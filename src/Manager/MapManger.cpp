@@ -1,7 +1,9 @@
 ﻿#include "MapManger.hpp"
 #include "../model/MapFile.hpp"
+#include "ObjectManager.hpp"
 #include <nlohmann/json.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <stdexcept>
@@ -64,6 +66,41 @@ Color requireColor(const nlohmann::json& object, const char* key)
     return {channels[0], channels[1], channels[2]};
 }
 
+struct TileFields
+{
+    std::string id;
+    std::string name;
+    std::string image;
+    bool canEnter = false;
+};
+
+int requirePositive(const nlohmann::json& object, const char* key)
+{
+    if (!object.contains(key) || !object[key].is_number_integer())
+        maptool::fail(std::string(key) + " must be an integer");
+    const int value = object[key].get<int>();
+    if (value <= 0) maptool::fail(std::string(key) + " must be positive");
+    return value;
+}
+
+TileFields readTile(const nlohmann::json& value)
+{
+    if (!value.is_object()) maptool::fail("tile needs an object");
+    for (const auto& field : value.items())
+        if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "canEnter")
+            maptool::fail("tile has unknown key " + field.key());
+    const auto id = requireText(value, "tile", "id");
+    if (!isTileId(id)) maptool::fail(id + " is not a numeric tile id");
+    if (!value.contains("canEnter") || !value["canEnter"].is_boolean())
+        maptool::fail(id + " needs name, image and canEnter");
+    TileFields fields;
+    fields.id = id;
+    fields.name = requireText(value, id, "name");
+    fields.image = requireText(value, id, "image");
+    fields.canEnter = value["canEnter"].get<bool>();
+    return fields;
+}
+
 std::optional<Cell> landingCell(Cell cell, int currentWidth, int currentHeight, int nextWidth, int nextHeight)
 {
     int landX = cell.x;
@@ -97,13 +134,16 @@ void MapManger::loadChapter(int chapter)
     if (!std::filesystem::is_directory(dir, error))
         maptool::fail("chapter not found: " + dir.generic_string());
     const auto worldFiles = worldMapFiles(dir);
+    std::vector<MapBounds> bounds;
     for (const auto& file : worldFiles)
     {
         auto map = loadMapFile(file.path);
         if (map.kind != "world") maptool::fail(file.path.filename().string() + " is not a world map");
         requireKnownTiles(currentMap_, map, file.path);
+        bounds.push_back(MapBounds{file.x, file.y, map.width, map.height});
     }
     chapter_ = chapter;
+    mapBounds_ = std::move(bounds);
     Log::info("load chapter " + std::to_string(chapter) + " maps " + std::to_string(worldFiles.size()));
     setCurrentMap(worldFiles.front().x, worldFiles.front().y);
 }
@@ -168,7 +208,7 @@ bool MapManger::loading() const noexcept
     return pending_.valid();
 }
 std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::path path, std::map<std::string, bool> canEnter,
-    int currentWidth, int currentHeight, Cell cell, int nextX, int nextY)
+    std::vector<std::vector<bool>> blocked, int currentWidth, int currentHeight, Cell cell, int nextX, int nextY)
 {
     auto loaded = loadMapFile(path);
     if (loaded.kind != "world") maptool::fail(path.filename().string() + " is not a world map");
@@ -185,7 +225,11 @@ std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::pa
     }
     const auto& tile = loaded.tiles[static_cast<std::size_t>(landing->y)][static_cast<std::size_t>(landing->x)];
     const auto found = canEnter.find(tile);
-    if (found == canEnter.end() || !found->second)
+    const bool objectBlocked = landing->y >= 0 && landing->x >= 0
+        && static_cast<std::size_t>(landing->y) < blocked.size()
+        && static_cast<std::size_t>(landing->x) < blocked[static_cast<std::size_t>(landing->y)].size()
+        && blocked[static_cast<std::size_t>(landing->y)][static_cast<std::size_t>(landing->x)];
+    if (found == canEnter.end() || !found->second || objectBlocked)
     {
         Log::warning("neighbor landing blocked at " + std::to_string(nextX) + "," + std::to_string(nextY)
             + " cell " + std::to_string(landing->x) + "," + std::to_string(landing->y) + " tile " + tile);
@@ -240,7 +284,8 @@ bool MapManger::beginNeighbor(Cell cell)
         }
         const auto& id = found->second.tiles[static_cast<std::size_t>(landing->y)][static_cast<std::size_t>(landing->x)];
         const auto info = currentMap_.find(id);
-        if (info == currentMap_.end() || !info->second.canEnter)
+        const bool objectBlocked = objects_ != nullptr && objects_->blocked(nextX, nextY, *landing);
+        if (info == currentMap_.end() || !info->second.canEnter || objectBlocked)
         {
             Log::warning("neighbor landing blocked at " + std::to_string(nextX) + "," + std::to_string(nextY)
                 + " cell " + std::to_string(landing->x) + "," + std::to_string(landing->y) + " tile " + id);
@@ -263,11 +308,14 @@ bool MapManger::beginNeighbor(Cell cell)
     std::map<std::string, bool> canEnter;
     for (const auto& [id, info] : currentMap_)
         canEnter.emplace(id, info.canEnter);
+    std::vector<std::vector<bool>> blocked;
+    if (objects_ != nullptr)
+        blocked = objects_->blockedGrid(nextX, nextY);
     const auto path = worldFilePath(nextX, nextY);
     const int width = current_.width;
     const int height = current_.height;
-    pending_ = std::async(std::launch::async, [path, canEnter, width, height, cell, nextX, nextY] {
-        return readNeighbor(path, canEnter, width, height, cell, nextX, nextY);
+    pending_ = std::async(std::launch::async, [path, canEnter, blocked, width, height, cell, nextX, nextY] {
+        return readNeighbor(path, canEnter, blocked, width, height, cell, nextX, nextY);
     });
     Log::info("load neighbor " + path.generic_string());
     return true;
@@ -309,16 +357,36 @@ const std::string& MapManger::tileAt(int x, int y) const noexcept
     if (y < 0 || x < 0 || y >= current_.height || x >= current_.width) return outside;
     return current_.tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
 }
+void MapManger::bind(const ObjectManager& objects) noexcept
+{
+    objects_ = &objects;
+}
 bool MapManger::walkable(Cell cell) const noexcept
 {
+    if (cell.y < 0 || cell.x < 0 || cell.y >= current_.height || cell.x >= current_.width) return false;
     const auto found = currentMap_.find(tileAt(cell.x, cell.y));
-    return found != currentMap_.end() && found->second.canEnter;
+    if (found == currentMap_.end() || !found->second.canEnter) return false;
+    return objects_ == nullptr || !objects_->blocked(currentX_, currentY_, cell);
 }
 const TileInfo& MapManger::tile(const std::string& id) const
 {
     const auto found = currentMap_.find(id);
     if (found == currentMap_.end()) maptool::failRange("unknown tile " + id);
     return found->second;
+}
+void MapManger::checkTile(const std::string& text, const std::string& label) const
+{
+    try
+    {
+        readTile(nlohmann::json::parse(text));
+    }
+    catch (const std::exception& error)
+    {
+        const std::string message = error.what();
+        const auto prefix = label + ": ";
+        if (message.starts_with(prefix)) throw;
+        maptool::fail(prefix + message);
+    }
 }
 void MapManger::loadTileInfo()
 {
@@ -360,24 +428,17 @@ void MapManger::loadTileInfo()
         if (!root.contains("tiles") || !root["tiles"].is_array()) maptool::fail("needs tiles");
         for (const auto& value : root["tiles"])
         {
-            if (!value.is_object()) maptool::fail("tile needs an object");
-            for (const auto& field : value.items())
-                if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "canEnter")
-                    maptool::fail("tile has unknown key " + field.key());
-            const auto id = requireText(value, "tile", "id");
-            if (!isTileId(id)) maptool::fail(id + " is not a numeric tile id");
-            if (currentMap_.contains(id)) maptool::fail("repeats tile " + id);
-            if (!value.contains("canEnter") || !value["canEnter"].is_boolean())
-                maptool::fail(id + " needs name, image and canEnter");
-            auto imagePath = std::filesystem::path(requireText(value, id, "image"));
+            const auto fields = readTile(value);
+            if (currentMap_.contains(fields.id)) maptool::fail("repeats tile " + fields.id);
+            auto imagePath = std::filesystem::path(fields.image);
             if (imagePath.is_relative()) imagePath = mapDir_ / imagePath;
             if (!std::filesystem::is_regular_file(imagePath))
-                maptool::fail(id + " image not found: " + imagePath.generic_string());
+                maptool::fail(fields.id + " image not found: " + imagePath.generic_string());
             TileInfo info;
-            info.name = requireText(value, id, "name");
+            info.name = fields.name;
             info.image = std::move(imagePath);
-            info.canEnter = value["canEnter"].get<bool>();
-            currentMap_.emplace(id, std::move(info));
+            info.canEnter = fields.canEnter;
+            currentMap_.emplace(fields.id, std::move(info));
         }
         if (currentMap_.empty()) maptool::fail("has no tiles");
     }
@@ -386,4 +447,13 @@ void MapManger::loadTileInfo()
         maptool::fail(file.generic_string() + ": " + error.what());
     }
 }
+
+void MapManger::checkGroundTiles(const std::vector<std::vector<std::string>>& tiles, const std::string& label) const
+{
+    for (const auto& row : tiles)
+        for (const auto& id : row)
+            if (!currentMap_.contains(id))
+                maptool::fail(label + " has unknown tile " + id);
+}
+
 }

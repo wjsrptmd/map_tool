@@ -1,14 +1,19 @@
 #include "Game.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include "util/Log.hpp"
 
 namespace maptool
 {
-	Game::Game() : service_(maps_, characters_) {}
+	Game::Game() : objects_(maps_.config().tileSize), service_(maps_, characters_)
+	{
+		maps_.bind(objects_);
+	}
 
 
 	const sf::Texture* Game::TilePictures::get(const MapManger& maps, const std::string& id)
@@ -74,6 +79,100 @@ namespace maptool
 		return sprites_.emplace(key, std::move(texture)).first->second;
 	}
 
+	namespace
+	{
+		float objectSortY(int mapY, float tileSize)
+		{
+			return static_cast<float>(mapY + 1) * tileSize;
+		}
+
+		float actorSortY(float visualTileY, float tileSize, float frameHeight, float anchorY)
+		{
+			return (visualTileY + 0.5f) * tileSize + (frameHeight - anchorY);
+		}
+
+		struct WorldDraw
+		{
+			float sortY = 0.f;
+			int kind = 0;
+			int order = 0;
+			std::string tie;
+			int mapX = 0;
+			int mapY = 0;
+			float tileX = 0.f;
+			float tileY = 0.f;
+			int actorIndex = -1;
+			int objectIndex = -1;
+		};
+
+		bool earlier(const WorldDraw& left, const WorldDraw& right)
+		{
+			if (left.sortY != right.sortY) return left.sortY < right.sortY;
+			if (left.kind != right.kind) return left.kind < right.kind;
+			if (left.kind == 0 && left.tie != right.tie) return left.tie < right.tie;
+			return left.order < right.order;
+		}
+
+		bool spansView(int left, int top, int width, int height, int viewX, int viewY, int viewWidth, int viewHeight)
+		{
+			const int right = left + width;
+			const int bottom = top + height;
+			return left < viewX + viewWidth && right > viewX && top < viewY + viewHeight && bottom > viewY;
+		}
+	}
+
+	void Game::drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY, int camX, int camY)
+	{
+		const auto& config = maps_.config();
+		const auto& sheet = characters_.config();
+		const auto& body = actor.body;
+		const auto& animation = body.animation(body.state, body.direction);
+		float along = 0.f;
+		const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
+		int frame = body.frame();
+		if (sliding && !actor.player && animation.frames > 0)
+		{
+			frame = static_cast<int>(along * static_cast<float>(animation.frames));
+			if (frame >= animation.frames) frame = animation.frames - 1;
+			if (frame < 0) frame = 0;
+		}
+		const float tile = config.tileSize;
+		const float screenX = std::round(config.margin.x + (tileX + .5f) * tile - static_cast<float>(camX));
+		const float screenY = std::round(config.margin.y + (tileY + .5f) * tile - static_cast<float>(camY));
+		sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
+		sprite.setOrigin({ body.anchor.x, body.anchor.y });
+		sprite.setPosition({ screenX, screenY });
+		out.draw(sprite);
+	}
+
+	const sf::Texture& Game::objectTexture(const ObjectInfo& info)
+	{
+		const auto key = info.image.generic_string();
+		if (const auto found = objectTextures_.find(key); found != objectTextures_.end()) return found->second;
+		sf::Texture texture(info.image);
+		texture.setSmooth(false);
+		const auto size = texture.getSize();
+		const auto& config = maps_.config();
+		const auto expectW = static_cast<unsigned>(std::lround(static_cast<float>(info.size.x) * config.tileSize));
+		const auto expectH = static_cast<unsigned>(std::lround(static_cast<float>(info.size.y) * config.tileSize));
+		if (size.x != expectW || size.y != expectH)
+			maptool::fail(info.image.generic_string() + " is " + std::to_string(size.x) + "x" + std::to_string(size.y)
+				+ ", expected " + std::to_string(expectW) + "x" + std::to_string(expectH));
+		Log::info("loaded object " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
+		return objectTextures_.emplace(key, std::move(texture)).first->second;
+	}
+
+	void Game::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int camX, int camY)
+	{
+		const auto& info = objects_.object(instance.objectId);
+		const auto& config = maps_.config();
+		sf::Sprite sprite(objectTexture(info));
+		sprite.setPosition({
+			std::round(config.margin.x + static_cast<float>(instance.position.x) * config.tileSize - static_cast<float>(camX)),
+			std::round(config.margin.y + static_cast<float>(instance.position.y) * config.tileSize - static_cast<float>(camY)) });
+		out.draw(sprite);
+	}
+
 	void Game::drawGame(sf::RenderTarget& out)
 	{
 		const auto& config = maps_.config();
@@ -105,41 +204,65 @@ namespace maptool
 			view.setScissor(sf::FloatRect({ margin.x / target.x, margin.y / target.y }, { viewW / target.x, viewH / target.y }));
 			out.setView(view);
 		}
+		const auto& actors = characters_.actors();
+		const auto& sheet = characters_.config();
+		std::vector<WorldDraw> items;
+		items.reserve(static_cast<std::size_t>(maps_.viewRows() + 2) * static_cast<std::size_t>(maps_.viewColumns() + 2) + actors.size());
 		for (int row = 0; row < maps_.viewRows() + 2; ++row)
 			for (int col = 0; col < maps_.viewColumns() + 2; ++col)
 			{
 				const int mapX = x0 + col;
 				const int mapY = y0 + row;
+				const auto& id = maps_.tileAt(mapX, mapY);
 				const sf::Vector2f position{ margin.x + mapX * tile - static_cast<float>(camX), margin.y + mapY * tile - static_cast<float>(camY) };
-				drawTile(out, pictures_.get(maps_, maps_.tileAt(mapX, mapY)), position);
+				drawTile(out, pictures_.get(maps_, id), position);
 			}
-		view.setScissor(previousScissor);
-		out.setView(view);
-		const auto& sheet = characters_.config();
-		for (const auto& actor : characters_.actors())
+		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		const int viewWidth = maps_.viewColumns() + 2;
+		const int viewHeight = maps_.viewRows() + 2;
+		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
 		{
+			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
+			const auto& info = objects_.object(instance.objectId);
+			if (!spansView(instance.position.x, instance.position.y, info.size.x, info.size.y, x0, y0, viewWidth, viewHeight))
+				continue;
+			WorldDraw item;
+			item.sortY = (static_cast<float>(instance.position.y) + info.sortAnchor.y) * tile;
+			item.kind = 0;
+			item.tie = instance.instanceId;
+			item.objectIndex = index;
+			items.push_back(item);
+		}
+		for (int index = 0; index < static_cast<int>(actors.size()); ++index)
+		{
+			const auto& actor = actors[static_cast<std::size_t>(index)];
 			if (actor.chapter != maps_.currentChapter() || actor.mapX != maps_.currentMapX() || actor.mapY != maps_.currentMapY())
 				continue;
-			const auto& body = actor.body;
-			const auto& animation = body.animation(body.state, body.direction);
 			float tileX = static_cast<float>(actor.x);
 			float tileY = static_cast<float>(actor.y);
 			float along = 0.f;
-			const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
-			int frame = body.frame();
-			if (sliding && !actor.player && animation.frames > 0)
-			{
-				frame = static_cast<int>(along * animation.frames);
-				if (frame >= animation.frames) frame = animation.frames - 1;
-				if (frame < 0) frame = 0;
-			}
-			const float screenX = std::round(margin.x + (tileX + .5f) * tile - static_cast<float>(camX));
-			const float screenY = std::round(margin.y + (tileY + .5f) * tile - static_cast<float>(camY));
-			sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
-			sprite.setOrigin({ body.anchor.x, body.anchor.y });
-			sprite.setPosition({ screenX, screenY });
-			out.draw(sprite);
+			service_.slide(actor.instance, tileX, tileY, along);
+			WorldDraw item;
+			item.sortY = actorSortY(tileY, tile, static_cast<float>(sheet.frameHeight), actor.body.anchor.y);
+			item.kind = 1;
+			item.order = actor.instance;
+			item.tileX = tileX;
+			item.tileY = tileY;
+			item.actorIndex = index;
+			items.push_back(item);
 		}
+		std::stable_sort(items.begin(), items.end(), [](const WorldDraw& left, const WorldDraw& right) { return earlier(left, right); });
+		for (const auto& item : items)
+		{
+			if (item.kind == 0)
+			{
+				drawObject(out, mapObjects[static_cast<std::size_t>(item.objectIndex)], camX, camY);
+				continue;
+			}
+			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camX, camY);
+		}
+		view.setScissor(previousScissor);
+		out.setView(view);
 	}
 
 	void Game::drawLoading(sf::RenderTarget& out) const
@@ -158,6 +281,7 @@ namespace maptool
 			+ " map " + std::to_string(settings.startMap.x) + "," + std::to_string(settings.startMap.y)
 			+ " character " + settings.characterId);
 		maps_.loadChapter(settings.chapter);
+		objects_.loadChapter(settings.chapter, maps_.chapterMaps());
 		maps_.setCurrentMap(settings.startMap.x, settings.startMap.y);
 		service_.placePlayer(settings.characterId, settings.chapter, settings.startMap);
 	}
@@ -631,10 +755,263 @@ namespace maptool
 		characters_.move(actorId, start.x, start.y);
 		characters_.at(actorId).idle(definition.defaultDirection);
 		if (!checkPlayerGlide(actorId, start)) return false;
+		if (!checkRenderOrder(actorId, start)) return false;
 
 		return maps_.currentChapter() == settings.chapter
 			&& maps_.currentMapX() == settings.startMap.x
 			&& maps_.currentMapY() == settings.startMap.y;
+	}
+
+	bool Game::checkRenderOrder(int actorId, Cell start)
+	{
+		if (!maps_.tile("00000001").canEnter || !maps_.tile("00000002").canEnter) return false;
+		if (maps_.tile("00000005").canEnter || maps_.tile("00000007").canEnter) return false;
+		const std::string label = "maps/map_info.json";
+		auto rejects = [&](const std::string& text, const std::string& field)
+		{
+			try
+			{
+				maps_.checkTile(text, label);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(label) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		if (!rejects("{\"id\":\"00000001\",\"name\":\"grass\",\"image\":\"images/grass.png\",\"canEnter\":true,\"renderLayer\":\"ground\"}", "unknown key renderLayer"))
+			return false;
+		try
+		{
+			maps_.checkGroundTiles({ { "00000006" } }, "0_0.map");
+			return false;
+		}
+		catch (const std::exception& error)
+		{
+			const std::string message = error.what();
+			if (message.find("0_0.map") == std::string::npos || message.find("unknown tile") == std::string::npos || message.find("00000006") == std::string::npos)
+				return false;
+		}
+		try
+		{
+			maps_.checkGroundTiles({ { "00000001", "00000002" }, { "00000005", "00000007" } }, "0_0.map");
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		try
+		{
+			maps_.checkTile("{\"id\":\"00000001\",\"name\":\"grass\",\"image\":\"images/grass.png\",\"canEnter\":true}", label);
+			maps_.checkTile("{\"id\":\"00000005\",\"name\":\"water\",\"image\":\"images/water.png\",\"canEnter\":false}", label);
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		const std::string objectLabel = "object_info.json";
+		auto rejectObject = [&](const std::string& text, const std::string& field)
+		{
+			try
+			{
+				objects_.checkObject(text, objectLabel);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(objectLabel) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		const std::string sample = "{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"]}";
+		if (!rejectObject("{\"id\":\"00000099\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"]}", "needs name"))
+			return false;
+		if (!rejectObject(sample.substr(0, sample.size() - 1) + ",\"extra\":1}", "unknown key extra")) return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":0,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"]}", "must be positive"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":\"left\",\"y\":1},\"collision\":[\"1\"]}", "must be a number"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\",\"1\"]}", "rows"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"11\"]}", "columns"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"2\"]}", "invalid cell"))
+			return false;
+		try
+		{
+			objects_.checkObject(sample, objectLabel);
+			objects_.checkImageSize("00000001", 48, 48, { 1, 1 }, 48.f);
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		try
+		{
+			objects_.checkImageSize("00000006", 48, 48, { 6, 7 }, 48.f);
+			return false;
+		}
+		catch (const std::exception& error)
+		{
+			const std::string message = error.what();
+			if (message.find("00000006") == std::string::npos || message.find("expected") == std::string::npos) return false;
+		}
+		try
+		{
+			objects_.resolveImage("../maps/map_info.json");
+			return false;
+		}
+		catch (const std::exception& error)
+		{
+			const std::string message = error.what();
+			if (message.find("path must stay inside objects") == std::string::npos) return false;
+		}
+		try
+		{
+			objects_.resolveImage("images/rock.png");
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		auto rejectObjects = [&](const std::string& text, const std::string& field)
+		{
+			try
+			{
+				objects_.checkObjects(text, objectLabel);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(objectLabel) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		if (!rejectObjects("{\"objects\":[" + sample + "," + sample + "]}", "repeats object")) return false;
+		if (!rejectObjects("{\"objects\":[" + sample + "],\"extra\":1}", "unknown key extra")) return false;
+		const std::string placementLabel = "object_placements.json";
+		auto rejectPlacement = [&](const std::string& text, int chapter, const std::string& field)
+		{
+			try
+			{
+				objects_.checkPlacements(text, placementLabel, chapter);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(placementLabel) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		const std::string placed = "{\"chapter1\":{\"maps\":[{\"map\":{\"x\":0,\"y\":0},\"objects\":[{\"instanceId\":\"a\",\"objectId\":\"00000001\",\"position\":{\"x\":0,\"y\":0}}]}]}}";
+		try
+		{
+			objects_.checkPlacements(placed, placementLabel, 1);
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		if (!rejectPlacement("{\"chapter1\":{\"maps\":[]}}", 2, "missing chapter2")) return false;
+		if (!rejectPlacement("{\"chapter1\":{\"maps\":[{\"map\":{\"x\":0,\"y\":0},\"objects\":[{\"instanceId\":\"a\",\"objectId\":\"00000001\",\"position\":{\"x\":0,\"y\":0}},{\"instanceId\":\"a\",\"objectId\":\"00000001\",\"position\":{\"x\":1,\"y\":0}}]}]}}", 1, "repeats instance"))
+			return false;
+		if (!rejectPlacement("{\"chapter1\":{\"maps\":[{\"map\":{\"x\":0,\"y\":0},\"objects\":[{\"instanceId\":\"a\",\"objectId\":\"00000999\",\"position\":{\"x\":0,\"y\":0}}]}]}}", 1, "unknown object"))
+			return false;
+		if (!rejectPlacement("{\"chapter1\":{\"maps\":[{\"map\":{\"x\":9,\"y\":9},\"objects\":[]}]}}", 1, "file not found")) return false;
+		if (!rejectPlacement("{\"chapter1\":{\"maps\":[{\"map\":{\"x\":0,\"y\":0},\"objects\":[{\"instanceId\":\"a\",\"objectId\":\"00000001\",\"position\":{\"x\":40,\"y\":0}}]}]}}", 1, "outside map"))
+			return false;
+		if (maps_.walkable({ 37, 1 })) return false;
+		const Cell ancient{ 17, 9 };
+		int ancientCount = 0;
+		const ObjectInstance* ancientInstance = nullptr;
+		for (const auto& instance : objects_.objects(maps_.currentMapX(), maps_.currentMapY()))
+		{
+			if (instance.objectId != "00000006") continue;
+			++ancientCount;
+			ancientInstance = &instance;
+		}
+		if (ancientCount != 1 || ancientInstance == nullptr || ancientInstance->position != ancient) return false;
+		for (int row = 0; row < 6; ++row)
+			for (int column = 0; column < 6; ++column)
+				if (!maps_.walkable({ ancient.x + column, ancient.y + row })) return false;
+		for (int column = 0; column < 6; ++column)
+			if (maps_.walkable({ ancient.x + column, ancient.y + 6 })) return false;
+		if (!spansView(0, -6, 6, 7, 0, 0, 27, 15) || spansView(0, -7, 6, 7, 0, 0, 27, 15)) return false;
+		const int savedMapX = maps_.currentMapX();
+		const int savedMapY = maps_.currentMapY();
+		maps_.setCurrentMap(3, 0);
+		bool sawWater = false;
+		for (int y = 0; y < maps_.current().height && !sawWater; ++y)
+			for (int x = 0; x < maps_.current().width; ++x)
+				if (maps_.tileAt(x, y) == "00000005")
+				{
+					if (maps_.walkable({ x, y })) return false;
+					sawWater = true;
+					break;
+				}
+		maps_.setCurrentMap(0, 1);
+		const bool openedBlockedLanding = maps_.beginNeighbor({ 15, -1 });
+		maps_.setCurrentMap(savedMapX, savedMapY);
+		if (!sawWater || openedBlockedLanding) return false;
+
+		const auto& sheet = characters_.config();
+		const auto& body = characters_.actor(actorId).body;
+		const float tile = maps_.config().tileSize;
+		const float frameHeight = static_cast<float>(sheet.frameHeight);
+		const float feet = frameHeight - body.anchor.y;
+		if (!(feet > 0.f)) return false;
+		const float above = actorSortY(4.f, tile, frameHeight, body.anchor.y);
+		const float baseline = objectSortY(5, tile);
+		const float below = actorSortY(6.f, tile, frameHeight, body.anchor.y);
+		if (!(above < baseline && below > baseline)) return false;
+		const auto& ancientInfo = objects_.object("00000006");
+		const float treeSort = (static_cast<float>(ancient.y) + ancientInfo.sortAnchor.y) * tile;
+		const float behindTree = actorSortY(static_cast<float>(ancient.y), tile, frameHeight, body.anchor.y);
+		const float inFrontOfTree = actorSortY(static_cast<float>(ancient.y) + ancientInfo.sortAnchor.y, tile, frameHeight, body.anchor.y);
+		if (!(behindTree < treeSort && inFrontOfTree > treeSort)) return false;
+		WorldDraw firstObject;
+		firstObject.sortY = treeSort;
+		firstObject.kind = 0;
+		firstObject.tie = "a";
+		WorldDraw secondObject = firstObject;
+		secondObject.tie = "b";
+		if (!earlier(firstObject, secondObject)) return false;
+		if (std::abs(above - ((4.f + 0.5f) * tile + feet)) > 0.001f) return false;
+		WorldDraw objectDraw;
+		objectDraw.sortY = baseline;
+		objectDraw.kind = 0;
+		objectDraw.order = 3;
+		WorldDraw actorDraw;
+		actorDraw.sortY = baseline;
+		actorDraw.kind = 1;
+		actorDraw.order = 9;
+		if (!earlier(objectDraw, actorDraw)) return false;
+		WorldDraw firstActor = actorDraw;
+		firstActor.order = 2;
+		WorldDraw secondActor = actorDraw;
+		secondActor.order = 9;
+		if (!earlier(firstActor, secondActor) || earlier(secondActor, firstActor)) return false;
+
+		Cell step{ 0, 1 };
+		if (!service_.standable(start + step, actorId)) step = { 0, -1 };
+		if (!service_.standable(start + step, actorId)) return false;
+		service_.setPlayerSpeed(4.f);
+		service_.advancePlayer(0.f, step);
+		service_.advancePlayer(0.125f, {});
+		float seenX = 0.f;
+		float seenY = 0.f;
+		float along = 0.f;
+		const bool sliding = service_.slide(actorId, seenX, seenY, along);
+		const float visual = actorSortY(seenY, tile, frameHeight, body.anchor.y);
+		const float logical = actorSortY(static_cast<float>(service_.playerCell().y), tile, frameHeight, body.anchor.y);
+		const bool sortedByVisual = sliding && std::abs(along - 0.5f) < 0.02f && std::abs(seenY - static_cast<float>(service_.playerCell().y)) > 0.2f
+			&& std::abs(visual - logical) > 0.2f;
+		service_.setPlayerSpeed(0.f);
+		service_.stopPlayer();
+		characters_.move(actorId, start.x, start.y);
+		characters_.at(actorId).idle(characters_.at(actorId).defaultDirection);
+		return sortedByVisual && service_.playerCell() == start;
 	}
 
 	bool Game::checkPlayerGlide(int actorId, Cell start)

@@ -49,12 +49,21 @@ struct GlobalConfig
     Color emptyTile;
 };
 
-// One tile from the selected project's map_info.json.
+// One ground tile from the selected project's map_info.json.
 struct TileInfo
 {
     std::string name;
     std::filesystem::path image;
     bool canEnter = false;
+};
+
+// Size of one chapter map, used when object placements are checked against the ground grid.
+struct MapBounds
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
 };
 
 // The loaded map. Each cell stores a tile id from map_info.json.
@@ -72,6 +81,8 @@ struct ViewMap
     std::vector<std::vector<std::string>> tiles;
 };
 
+class ObjectManager;
+
 // Owns the selected project's tile info, the current world map, and the adjacent maps kept ready for travel.
 class MapManger
 {
@@ -88,6 +99,10 @@ public:
     int viewRows() const noexcept { return config_.viewRows; }
     const std::string& projectName() const noexcept { return projectName_; }
     const TileInfo& tile(const std::string& id) const;
+    void checkTile(const std::string& text, const std::string& label) const;
+    void checkGroundTiles(const std::vector<std::vector<std::string>>& tiles, const std::string& label) const;
+    void bind(const ObjectManager& objects) noexcept;
+    const std::vector<MapBounds>& chapterMaps() const noexcept { return mapBounds_; }
     void loadChapter(int chapter);
     void setCurrentMap(int x, int y);
     void follow(Cell cell);
@@ -123,7 +138,7 @@ private:
     };
 
     static std::optional<PendingMap> readNeighbor(std::filesystem::path path, std::map<std::string, bool> canEnter,
-        int currentWidth, int currentHeight, Cell cell, int nextX, int nextY);
+        std::vector<std::vector<bool>> blocked, int currentWidth, int currentHeight, Cell cell, int nextX, int nextY);
     bool worldFileExists(int x, int y) const noexcept;
     std::filesystem::path worldFilePath(int x, int y) const;
     MapData loadWorld(int x, int y) const;
@@ -138,6 +153,8 @@ private:
     ViewMap view_;
     Cell focus_;
     std::map<std::string, TileInfo> currentMap_;
+    std::vector<MapBounds> mapBounds_;
+    const ObjectManager* objects_ = nullptr;
     GlobalConfig config_;
     int chapter_ = 0;
     int currentX_ = 0, currentY_ = 0;
