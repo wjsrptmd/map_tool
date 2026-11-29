@@ -59,6 +59,7 @@ private:
     void openChapter(const GameSettings& settings);
     bool checkPlacements(const GameSettings& settings);
     bool checkNpcMovement();
+    bool checkTerrain(int actorId, Cell start);
     bool checkPlayerGlide(int actorId, Cell start);
     bool checkRenderOrder(int actorId, Cell start);
     bool selfTest(const GameSettings& settings);

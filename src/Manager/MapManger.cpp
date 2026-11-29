@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
@@ -112,6 +113,253 @@ std::optional<Cell> landingCell(Cell cell, int currentWidth, int currentHeight, 
     if (landX < 0 || landY < 0 || landX >= nextWidth || landY >= nextHeight) return std::nullopt;
     return Cell{landX, landY};
 }
+
+bool acceptLanding(const std::string& tile, const std::map<std::string, bool>& canEnter, const std::vector<std::vector<bool>>& blocked,
+    Cell landing, int nextX, int nextY)
+{
+    const auto found = canEnter.find(tile);
+    const bool objectBlocked = landing.y >= 0 && landing.x >= 0
+        && static_cast<std::size_t>(landing.y) < blocked.size()
+        && static_cast<std::size_t>(landing.x) < blocked[static_cast<std::size_t>(landing.y)].size()
+        && blocked[static_cast<std::size_t>(landing.y)][static_cast<std::size_t>(landing.x)];
+    if (found == canEnter.end() || !found->second || objectBlocked)
+    {
+        Log::warning("neighbor landing blocked at " + std::to_string(nextX) + "," + std::to_string(nextY)
+            + " cell " + std::to_string(landing.x) + "," + std::to_string(landing.y) + " tile " + tile);
+        return false;
+    }
+    return true;
+}
+
+struct GroundView
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    const std::vector<std::vector<std::string>>* tiles = nullptr;
+};
+
+int requireSlopeInt(const nlohmann::json& object, const std::string& where, const char* key)
+{
+    if (!object.contains(key) || !object[key].is_number_integer())
+        maptool::fail(where + " " + key + " must be an integer");
+    return object[key].get<int>();
+}
+
+SlopeLowerEdge readLowerEdge(const nlohmann::json& value, const std::string& id)
+{
+    if (!value.contains("lowerEdge") || !value["lowerEdge"].is_string())
+        maptool::fail(id + " needs lowerEdge");
+    const auto edge = value["lowerEdge"].get<std::string>();
+    if (edge == "bottom") return SlopeLowerEdge::Bottom;
+    if (edge == "top") return SlopeLowerEdge::Top;
+    maptool::fail(id + " lowerEdge must be top or bottom");
+}
+
+std::pair<std::string, SlopeInfo> readSlopeDefinition(const nlohmann::json& value, const std::map<std::string, TileInfo>& tiles)
+{
+    if (!value.is_object()) maptool::fail("slope needs an object");
+    for (const auto& field : value.items())
+        if (field.key() != "id" && field.key() != "name" && field.key() != "size" && field.key() != "lowerEdge" && field.key() != "tiles")
+            maptool::fail("slope has unknown key " + field.key());
+    const auto id = requireText(value, "slope", "id");
+    SlopeInfo info;
+    info.name = requireText(value, id, "name");
+    if (!value.contains("size") || !value["size"].is_object()) maptool::fail(id + " needs size");
+    const auto& size = value["size"];
+    for (const auto& field : size.items())
+        if (field.key() != "x" && field.key() != "y")
+            maptool::fail(id + " size has unknown key " + field.key());
+    info.size = {requireSlopeInt(size, id + " size", "x"), requireSlopeInt(size, id + " size", "y")};
+    if (info.size.x != 2 || info.size.y != 3) maptool::fail(id + " size must be 2x3");
+    info.lowerEdge = readLowerEdge(value, id);
+    if (!value.contains("tiles") || !value["tiles"].is_array()) maptool::fail(id + " needs tiles");
+    if (static_cast<int>(value["tiles"].size()) != info.size.y)
+        maptool::fail(id + " tiles has " + std::to_string(value["tiles"].size()) + " rows, expected " + std::to_string(info.size.y));
+    for (int row = 0; row < info.size.y; ++row)
+    {
+        const auto& line = value["tiles"][static_cast<std::size_t>(row)];
+        if (!line.is_array()) maptool::fail(id + " tiles row " + std::to_string(row) + " must be an array");
+        if (static_cast<int>(line.size()) != info.size.x)
+            maptool::fail(id + " tiles row " + std::to_string(row) + " has " + std::to_string(line.size())
+                + " columns, expected " + std::to_string(info.size.x));
+        std::vector<std::string> ids;
+        for (int column = 0; column < info.size.x; ++column)
+        {
+            const auto& tile = line[static_cast<std::size_t>(column)];
+            if (!tile.is_string()) maptool::fail(id + " tiles row " + std::to_string(row) + " must be tile ids");
+            const auto tileId = tile.get<std::string>();
+            const auto found = tiles.find(tileId);
+            if (found == tiles.end()) maptool::fail(id + " has unknown tile " + tileId);
+            if (!found->second.canEnter) maptool::fail(id + " tile " + tileId + " cannot be entered");
+            ids.push_back(tileId);
+        }
+        info.tiles.push_back(std::move(ids));
+    }
+    return {id, std::move(info)};
+}
+
+std::map<std::string, SlopeInfo> readSlopeDocument(const nlohmann::json& root, const std::map<std::string, TileInfo>& tiles)
+{
+    if (!root.is_object()) maptool::fail("needs an object");
+    for (const auto& field : root.items())
+        if (field.key() != "slopes") maptool::fail("unknown key " + field.key());
+    if (!root.contains("slopes") || !root["slopes"].is_array()) maptool::fail("needs slopes");
+    std::map<std::string, SlopeInfo> slopes;
+    for (const auto& value : root["slopes"])
+    {
+        auto [id, info] = readSlopeDefinition(value, tiles);
+        if (slopes.contains(id)) maptool::fail("repeats slope " + id);
+        slopes.emplace(id, std::move(info));
+    }
+    if (slopes.empty()) maptool::fail("has no slopes");
+    return slopes;
+}
+
+std::string slopeWhere(const std::filesystem::path& file, int chapter, int mapX, int mapY, const std::string& instanceId)
+{
+    return file.generic_string() + " chapter" + std::to_string(chapter) + " map " + std::to_string(mapX) + ","
+        + std::to_string(mapY) + " " + instanceId;
+}
+
+const GroundView* findGround(const std::vector<GroundView>& grounds, int x, int y)
+{
+    for (const auto& ground : grounds)
+        if (ground.x == x && ground.y == y) return &ground;
+    return nullptr;
+}
+
+void checkSlopeBounds(const SlopeInstance& slope, const SlopeInfo& info, const GroundView& ground, const std::string& where)
+{
+    if (slope.position.x < 0 || slope.position.y < 0 || slope.position.x + info.size.x > ground.width
+        || slope.position.y + info.size.y > ground.height)
+        maptool::fail(where + " is outside the map");
+}
+
+void checkSlopeTiles(const SlopeInstance& slope, const SlopeInfo& info, const GroundView& ground, const std::string& where)
+{
+    for (int localY = 0; localY < info.size.y; ++localY)
+        for (int localX = 0; localX < info.size.x; ++localX)
+        {
+            const int x = slope.position.x + localX;
+            const int y = slope.position.y + localY;
+            const auto& tile = (*ground.tiles)[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
+            if (tile != info.tiles[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)])
+                maptool::fail(where + " tiles do not match at " + std::to_string(x) + "," + std::to_string(y));
+        }
+}
+
+struct PlacedSlopeGroup
+{
+    int x = 0;
+    int y = 0;
+    std::vector<SlopeInstance> slopes;
+};
+
+std::vector<PlacedSlopeGroup> readSlopePlacements(const nlohmann::json& root, int chapter, const std::filesystem::path& file,
+    const std::map<std::string, SlopeInfo>& definitions, const std::vector<GroundView>& grounds)
+{
+    if (!root.is_object()) maptool::fail("needs an object");
+    const auto chapterKey = "chapter" + std::to_string(chapter);
+    for (const auto& field : root.items())
+    {
+        const auto& key = field.key();
+        if (key.rfind("chapter", 0) != 0) maptool::fail("unknown key " + key);
+        const auto number = key.substr(7);
+        if (number.empty()) maptool::fail("unknown key " + key);
+        for (const unsigned char c : number)
+            if (c < '0' || c > '9') maptool::fail("unknown key " + key);
+    }
+    if (!root.contains(chapterKey)) maptool::fail(chapterKey + " is required");
+    const auto& chapterNode = root[chapterKey];
+    if (!chapterNode.is_object()) maptool::fail(chapterKey + " needs an object");
+    for (const auto& field : chapterNode.items())
+        if (field.key() != "maps") maptool::fail(chapterKey + " has unknown key " + field.key());
+    if (!chapterNode.contains("maps") || !chapterNode["maps"].is_array()) maptool::fail(chapterKey + " needs maps");
+    std::set<std::string> instanceIds;
+    std::set<std::pair<int, int>> maps;
+    std::vector<PlacedSlopeGroup> groups;
+    for (const auto& mapNode : chapterNode["maps"])
+    {
+        if (!mapNode.is_object()) maptool::fail(chapterKey + " map needs an object");
+        for (const auto& field : mapNode.items())
+            if (field.key() != "map" && field.key() != "slopes")
+                maptool::fail(chapterKey + " map has unknown key " + field.key());
+        if (!mapNode.contains("map") || !mapNode["map"].is_object()) maptool::fail(chapterKey + " needs map");
+        const auto& map = mapNode["map"];
+        for (const auto& field : map.items())
+            if (field.key() != "x" && field.key() != "y")
+                maptool::fail(chapterKey + " map has unknown key " + field.key());
+        const int mapX = requireSlopeInt(map, chapterKey + " map", "x");
+        const int mapY = requireSlopeInt(map, chapterKey + " map", "y");
+        if (!maps.insert({mapX, mapY}).second)
+            maptool::fail(chapterKey + " repeats map " + std::to_string(mapX) + "," + std::to_string(mapY));
+        const GroundView* ground = findGround(grounds, mapX, mapY);
+        if (ground == nullptr || ground->tiles == nullptr)
+            maptool::fail(file.generic_string() + " " + chapterKey + " map " + std::to_string(mapX) + "," + std::to_string(mapY) + " is not in the chapter");
+        if (!mapNode.contains("slopes") || !mapNode["slopes"].is_array()) maptool::fail(chapterKey + " needs slopes");
+        PlacedSlopeGroup group;
+        group.x = mapX;
+        group.y = mapY;
+        std::vector<std::vector<int>> index(static_cast<std::size_t>(ground->height), std::vector<int>(static_cast<std::size_t>(ground->width), -1));
+        for (const auto& value : mapNode["slopes"])
+        {
+            if (!value.is_object()) maptool::fail(chapterKey + " slope needs an object");
+            for (const auto& field : value.items())
+                if (field.key() != "instanceId" && field.key() != "slopeId" && field.key() != "position")
+                    maptool::fail(chapterKey + " slope has unknown key " + field.key());
+            SlopeInstance slope;
+            slope.instanceId = requireText(value, chapterKey + " slope", "instanceId");
+            slope.slopeId = requireText(value, slope.instanceId, "slopeId");
+            if (!instanceIds.insert(slope.instanceId).second)
+                maptool::fail(slope.instanceId + " repeats instance");
+            const auto defined = definitions.find(slope.slopeId);
+            if (defined == definitions.end()) maptool::fail(slope.instanceId + " unknown slope " + slope.slopeId);
+            if (!value.contains("position") || !value["position"].is_object()) maptool::fail(slope.instanceId + " needs position");
+            const auto& position = value["position"];
+            for (const auto& field : position.items())
+                if (field.key() != "x" && field.key() != "y")
+                    maptool::fail(slope.instanceId + " position has unknown key " + field.key());
+            slope.position = {requireSlopeInt(position, slope.instanceId + " position", "x"), requireSlopeInt(position, slope.instanceId + " position", "y")};
+            const auto where = slopeWhere(file, chapter, mapX, mapY, slope.instanceId);
+            checkSlopeBounds(slope, defined->second, *ground, where);
+            for (int localY = 0; localY < defined->second.size.y; ++localY)
+                for (int localX = 0; localX < defined->second.size.x; ++localX)
+                {
+                    const int x = slope.position.x + localX;
+                    const int y = slope.position.y + localY;
+                    auto& slot = index[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
+                    if (slot >= 0)
+                        maptool::fail(where + " overlaps " + group.slopes[static_cast<std::size_t>(slot)].instanceId
+                            + " at " + std::to_string(x) + "," + std::to_string(y));
+                    slot = static_cast<int>(group.slopes.size());
+                }
+            group.slopes.push_back(std::move(slope));
+        }
+        const int steps[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int y = 0; y < ground->height; ++y)
+            for (int x = 0; x < ground->width; ++x)
+            {
+                const int current = index[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
+                if (current < 0) continue;
+                for (const auto& step : steps)
+                {
+                    const int nextX = x + step[0];
+                    const int nextY = y + step[1];
+                    if (nextX < 0 || nextY < 0 || nextX >= ground->width || nextY >= ground->height) continue;
+                    const int neighbor = index[static_cast<std::size_t>(nextY)][static_cast<std::size_t>(nextX)];
+                    if (neighbor >= 0 && neighbor != current)
+                        maptool::fail(slopeWhere(file, chapter, mapX, mapY, group.slopes[static_cast<std::size_t>(current)].instanceId)
+                            + " touches " + group.slopes[static_cast<std::size_t>(neighbor)].instanceId);
+                }
+            }
+        for (const auto& slope : group.slopes)
+            checkSlopeTiles(slope, definitions.at(slope.slopeId), *ground, slopeWhere(file, chapter, mapX, mapY, slope.instanceId));
+        groups.push_back(std::move(group));
+    }
+    return groups;
+}
 }
 
 MapManger::MapManger()
@@ -124,6 +372,7 @@ MapManger::MapManger()
         maptool::fail("maps not found: " + mapDir_.generic_string());
     loadTileInfo();
     Log::info("loaded " + std::to_string(currentMap_.size()) + " tiles from " + mapDir_.generic_string());
+    loadSlopeInfo();
 }
 void MapManger::loadChapter(int chapter)
 {
@@ -134,16 +383,10 @@ void MapManger::loadChapter(int chapter)
     if (!std::filesystem::is_directory(dir, error))
         maptool::fail("chapter not found: " + dir.generic_string());
     const auto worldFiles = worldMapFiles(dir);
-    std::vector<MapBounds> bounds;
-    for (const auto& file : worldFiles)
-    {
-        auto map = loadMapFile(file.path);
-        if (map.kind != "world") maptool::fail(file.path.filename().string() + " is not a world map");
-        requireKnownTiles(currentMap_, map, file.path);
-        bounds.push_back(MapBounds{file.x, file.y, map.width, map.height});
-    }
     chapter_ = chapter;
-    mapBounds_ = std::move(bounds);
+    loaded_.clear();
+    terrain_.clear();
+    loadChapterTerrain(worldFiles);
     Log::info("load chapter " + std::to_string(chapter) + " maps " + std::to_string(worldFiles.size()));
     setCurrentMap(worldFiles.front().x, worldFiles.front().y);
 }
@@ -224,17 +467,8 @@ std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::pa
         return std::nullopt;
     }
     const auto& tile = loaded.tiles[static_cast<std::size_t>(landing->y)][static_cast<std::size_t>(landing->x)];
-    const auto found = canEnter.find(tile);
-    const bool objectBlocked = landing->y >= 0 && landing->x >= 0
-        && static_cast<std::size_t>(landing->y) < blocked.size()
-        && static_cast<std::size_t>(landing->x) < blocked[static_cast<std::size_t>(landing->y)].size()
-        && blocked[static_cast<std::size_t>(landing->y)][static_cast<std::size_t>(landing->x)];
-    if (found == canEnter.end() || !found->second || objectBlocked)
-    {
-        Log::warning("neighbor landing blocked at " + std::to_string(nextX) + "," + std::to_string(nextY)
-            + " cell " + std::to_string(landing->x) + "," + std::to_string(landing->y) + " tile " + tile);
+    if (!acceptLanding(tile, canEnter, blocked, *landing, nextX, nextY))
         return std::nullopt;
-    }
 
     PendingMap pending;
     pending.x = nextX;
@@ -272,6 +506,12 @@ bool MapManger::beginNeighbor(Cell cell)
         Log::warning("missing neighbor map " + std::to_string(nextX) + "," + std::to_string(nextY));
         return false;
     }
+    std::vector<std::vector<bool>> blocked;
+    if (objects_ != nullptr)
+        blocked = objects_->blockedGrid(nextX, nextY);
+    std::map<std::string, bool> canEnter;
+    for (const auto& [id, info] : currentMap_)
+        canEnter.emplace(id, info.canEnter);
 
     if (const auto found = loaded_.find(MapCoord{nextX, nextY}); found != loaded_.end())
     {
@@ -283,14 +523,8 @@ bool MapManger::beginNeighbor(Cell cell)
             return false;
         }
         const auto& id = found->second.tiles[static_cast<std::size_t>(landing->y)][static_cast<std::size_t>(landing->x)];
-        const auto info = currentMap_.find(id);
-        const bool objectBlocked = objects_ != nullptr && objects_->blocked(nextX, nextY, *landing);
-        if (info == currentMap_.end() || !info->second.canEnter || objectBlocked)
-        {
-            Log::warning("neighbor landing blocked at " + std::to_string(nextX) + "," + std::to_string(nextY)
-                + " cell " + std::to_string(landing->x) + "," + std::to_string(landing->y) + " tile " + id);
+        if (!acceptLanding(id, canEnter, blocked, *landing, nextX, nextY))
             return false;
-        }
         PendingMap ready;
         ready.x = nextX;
         ready.y = nextY;
@@ -305,12 +539,6 @@ bool MapManger::beginNeighbor(Cell cell)
         return true;
     }
 
-    std::map<std::string, bool> canEnter;
-    for (const auto& [id, info] : currentMap_)
-        canEnter.emplace(id, info.canEnter);
-    std::vector<std::vector<bool>> blocked;
-    if (objects_ != nullptr)
-        blocked = objects_->blockedGrid(nextX, nextY);
     const auto path = worldFilePath(nextX, nextY);
     const int width = current_.width;
     const int height = current_.height;
@@ -454,6 +682,182 @@ void MapManger::checkGroundTiles(const std::vector<std::vector<std::string>>& ti
         for (const auto& id : row)
             if (!currentMap_.contains(id))
                 maptool::fail(label + " has unknown tile " + id);
+}
+
+void MapManger::loadSlopeInfo()
+{
+    const auto file = mapDir_ / "slope_info.json";
+    try
+    {
+        std::ifstream in(file);
+        if (!in) maptool::fail("failed to open " + file.generic_string());
+        auto slopes = readSlopeDocument(nlohmann::json::parse(in), currentMap_);
+        const auto count = slopes.size();
+        slopeInfo_ = std::move(slopes);
+        Log::info("loaded " + std::to_string(count) + " slopes from " + file.generic_string());
+    }
+    catch (const std::exception& error)
+    {
+        maptool::fail(file.generic_string() + ": " + error.what());
+    }
+}
+
+void MapManger::loadChapterTerrain(const std::vector<WorldMapFile>& files)
+{
+    std::vector<MapBounds> bounds;
+    for (const auto& file : files)
+    {
+        auto map = loadWorld(file.x, file.y);
+        TerrainData terrain;
+        terrain.width = map.width;
+        terrain.height = map.height;
+        bounds.push_back(MapBounds{file.x, file.y, map.width, map.height});
+        loaded_.insert_or_assign(MapCoord{file.x, file.y}, std::move(map));
+        terrain_.insert_or_assign(MapCoord{file.x, file.y}, std::move(terrain));
+    }
+    mapBounds_ = std::move(bounds);
+    Log::info("loaded " + std::to_string(mapBounds_.size()) + " maps for chapter " + std::to_string(chapter_));
+
+    const auto placementFile = mapDir_ / "world" / "slope_placements.json";
+    try
+    {
+        std::ifstream in(placementFile);
+        if (!in) maptool::fail("failed to open " + placementFile.generic_string());
+        std::vector<GroundView> grounds;
+        for (const auto& bounds : mapBounds_)
+        {
+            const auto* map = findMap(bounds.x, bounds.y);
+            const auto* terrain = findTerrain(bounds.x, bounds.y);
+            if (map == nullptr || terrain == nullptr)
+                maptool::fail(placementFile.generic_string() + " missing map " + std::to_string(bounds.x) + "," + std::to_string(bounds.y));
+            grounds.push_back(GroundView{bounds.x, bounds.y, bounds.width, bounds.height, &map->tiles});
+        }
+        const auto groups = readSlopePlacements(nlohmann::json::parse(in), chapter_, placementFile, slopeInfo_, grounds);
+        int count = 0;
+        for (const auto& group : groups)
+        {
+            auto& terrain = terrain_.at(MapCoord{group.x, group.y});
+            count += static_cast<int>(group.slopes.size());
+            terrain.slopes = group.slopes;
+        }
+        Log::info("placed " + std::to_string(count) + " slopes on chapter " + std::to_string(chapter_));
+    }
+    catch (const std::exception& error)
+    {
+        maptool::fail(placementFile.generic_string() + ": " + error.what());
+    }
+}
+
+const MapData* MapManger::findMap(int x, int y) const noexcept
+{
+    const auto found = loaded_.find(MapCoord{x, y});
+    if (found == loaded_.end()) return nullptr;
+    return &found->second;
+}
+
+const TerrainData* MapManger::findTerrain(int x, int y) const noexcept
+{
+    const auto found = terrain_.find(MapCoord{x, y});
+    if (found == terrain_.end()) return nullptr;
+    return &found->second;
+}
+
+const TerrainData* MapManger::terrainAt(int mapX, int mapY) const noexcept
+{
+    return findTerrain(mapX, mapY);
+}
+
+bool MapManger::canStep(Cell from, Cell to) const noexcept
+{
+    return canStepOnMap(currentX_, currentY_, from, to);
+}
+
+bool MapManger::canStepOnMap(int mapX, int mapY, Cell from, Cell to) const noexcept
+{
+    const auto* map = findMap(mapX, mapY);
+    if (map == nullptr) return false;
+    const auto inside = [&](Cell cell) {
+        return cell.x >= 0 && cell.y >= 0 && cell.x < map->width && cell.y < map->height;
+    };
+    if (!inside(from) || !inside(to)) return false;
+    const int dx = to.x - from.x;
+    const int dy = to.y - from.y;
+    const int adx = dx < 0 ? -dx : dx;
+    const int ady = dy < 0 ? -dy : dy;
+    if (adx + ady != 1) return false;
+    const auto& tile = map->tiles[static_cast<std::size_t>(to.y)][static_cast<std::size_t>(to.x)];
+    const auto tileInfo = currentMap_.find(tile);
+    if (tileInfo == currentMap_.end() || !tileInfo->second.canEnter) return false;
+    if (objects_ != nullptr && objects_->blocked(mapX, mapY, to)) return false;
+    return true;
+}
+
+int MapManger::placedSlopeCount() const noexcept
+{
+    int count = 0;
+    for (const auto& entry : terrain_)
+        count += static_cast<int>(entry.second.slopes.size());
+    return count;
+}
+
+const SlopeInfo& MapManger::slope(const std::string& id) const
+{
+    const auto found = slopeInfo_.find(id);
+    if (found == slopeInfo_.end()) maptool::failRange("unknown slope " + id);
+    return found->second;
+}
+
+void MapManger::checkSlope(const std::string& text, const std::string& label) const
+{
+    try
+    {
+        readSlopeDefinition(nlohmann::json::parse(text), currentMap_);
+    }
+    catch (const std::exception& error)
+    {
+        const std::string message = error.what();
+        const auto prefix = label + ": ";
+        if (message.starts_with(prefix)) throw;
+        maptool::fail(prefix + message);
+    }
+}
+
+void MapManger::checkSlopes(const std::string& text, const std::string& label) const
+{
+    try
+    {
+        readSlopeDocument(nlohmann::json::parse(text), currentMap_);
+    }
+    catch (const std::exception& error)
+    {
+        const std::string message = error.what();
+        const auto prefix = label + ": ";
+        if (message.starts_with(prefix)) throw;
+        maptool::fail(prefix + message);
+    }
+}
+
+void MapManger::checkSlopePlacements(const std::string& text, const std::string& label) const
+{
+    try
+    {
+        std::vector<GroundView> grounds;
+        for (const auto& bounds : mapBounds_)
+        {
+            const auto* map = findMap(bounds.x, bounds.y);
+            const auto* terrain = findTerrain(bounds.x, bounds.y);
+            if (map == nullptr || terrain == nullptr) continue;
+            grounds.push_back(GroundView{bounds.x, bounds.y, bounds.width, bounds.height, &map->tiles});
+        }
+        readSlopePlacements(nlohmann::json::parse(text), chapter_, label, slopeInfo_, grounds);
+    }
+    catch (const std::exception& error)
+    {
+        const std::string message = error.what();
+        const auto prefix = label + ": ";
+        if (message.starts_with(prefix)) throw;
+        maptool::fail(prefix + message);
+    }
 }
 
 }

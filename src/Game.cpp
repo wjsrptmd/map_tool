@@ -854,10 +854,307 @@ namespace maptool
 		characters_.at(actorId).idle(definition.defaultDirection);
 		if (!checkPlayerGlide(actorId, start)) return false;
 		if (!checkRenderOrder(actorId, start)) return false;
+		if (!checkTerrain(actorId, start)) return false;
 
 		return maps_.currentChapter() == settings.chapter
 			&& maps_.currentMapX() == settings.startMap.x
 			&& maps_.currentMapY() == settings.startMap.y;
+	}
+
+	bool Game::checkTerrain(int actorId, Cell start)
+	{
+		struct Restore
+		{
+			Game* game;
+			int mapX;
+			int mapY;
+			int actor;
+			Cell cell;
+			~Restore()
+			{
+				if (game->maps_.loading()) game->maps_.pollNeighbor();
+				game->maps_.setCurrentMap(mapX, mapY);
+				game->characters_.move(actor, cell.x, cell.y);
+				game->characters_.at(actor).idle(game->characters_.character(game->characters_.actor(actor).body.id).defaultDirection);
+				game->service_.stopPlayer();
+			}
+		} restore{ this, maps_.currentMapX(), maps_.currentMapY(), actorId, start };
+
+		if (maps_.chapterMaps().empty() || maps_.placedSlopeCount() <= 0) return false;
+		const auto& north = maps_.slope("00000001");
+		const auto& south = maps_.slope("00000002");
+		if (north.name.empty() || south.name.empty() || north.size != Cell{ 2, 3 } || south.size != Cell{ 2, 3 }) return false;
+		if (north.lowerEdge != SlopeLowerEdge::Bottom || south.lowerEdge != SlopeLowerEdge::Top) return false;
+
+		const std::string slopeLabel = "slope_info.json";
+		const std::string slopeTiles = "[[\"00000008\",\"00000009\"],[\"00000010\",\"00000011\"],[\"00000012\",\"00000013\"]]";
+		const std::string slope = std::string("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"tiles\":") + slopeTiles + "}";
+		auto rejectsSlope = [&](const std::string& text, const std::string& field) {
+			try
+			{
+				maps_.checkSlope(text, slopeLabel);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(slopeLabel) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		auto rejectsSlopes = [&](const std::string& text, const std::string& field) {
+			try
+			{
+				maps_.checkSlopes(text, slopeLabel);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(slopeLabel) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		try { maps_.checkSlope(slope, slopeLabel); }
+		catch (const std::exception&) { return false; }
+		try { maps_.checkSlopes(std::string("{\"slopes\":[") + slope + "]}", slopeLabel); }
+		catch (const std::exception&) { return false; }
+		if (!rejectsSlopes(std::string("{\"slopes\":[") + slope + "," + slope + "]}", "repeats slope")) return false;
+		if (!rejectsSlopes(std::string("{\"slopes\":[") + slope + "],\"extra\":1}", "unknown key extra")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"tiles\":" + slopeTiles + "}", "needs name")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":2},\"lowerEdge\":\"bottom\",\"tiles\":" + slopeTiles + "}", "size must be 2x3")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"left\",\"tiles\":" + slopeTiles + "}", "lowerEdge")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"right\",\"tiles\":" + slopeTiles + "}", "lowerEdge")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"north\",\"tiles\":" + slopeTiles + "}", "lowerEdge")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"elevationDelta\":1,\"tiles\":" + slopeTiles + "}", "unknown key elevationDelta")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"tiles\":[[\"00000008\",\"00000009\"]]}", "rows")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"tiles\":[[\"00000008\"],[\"00000010\"],[\"00000012\"]]}", "columns")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"tiles\":[[\"00000999\",\"00000009\"],[\"00000010\",\"00000011\"],[\"00000012\",\"00000013\"]]}", "unknown tile")) return false;
+		if (!rejectsSlope("{\"id\":\"00000001\",\"name\":\"north\",\"size\":{\"x\":2,\"y\":3},\"lowerEdge\":\"bottom\",\"tiles\":[[\"00000005\",\"00000009\"],[\"00000010\",\"00000011\"],[\"00000012\",\"00000013\"]]}", "cannot be entered")) return false;
+
+		const MapBounds* fixtureMap = nullptr;
+		const TerrainData* fixtureTerrain = nullptr;
+		const SlopeInstance* fixtureSlope = nullptr;
+		for (const auto& bounds : maps_.chapterMaps())
+		{
+			const auto* terrain = maps_.terrainAt(bounds.x, bounds.y);
+			if (terrain != nullptr && !terrain->slopes.empty())
+			{
+				fixtureMap = &bounds;
+				fixtureTerrain = terrain;
+				fixtureSlope = &terrain->slopes.front();
+				break;
+			}
+		}
+		if (fixtureMap == nullptr || fixtureTerrain == nullptr || fixtureSlope == nullptr) return false;
+		const auto& fixtureShape = maps_.slope(fixtureSlope->slopeId);
+		auto mapExists = [&](int mapX, int mapY) {
+			return std::any_of(maps_.chapterMaps().begin(), maps_.chapterMaps().end(), [&](const MapBounds& bounds) {
+				return bounds.x == mapX && bounds.y == mapY;
+			});
+		};
+		auto positionJson = [](Cell position) {
+			return std::string("{\"x\":") + std::to_string(position.x) + ",\"y\":" + std::to_string(position.y) + "}";
+		};
+		auto slopeObjectJson = [&](const std::string& instanceId, const std::string& slopeId, Cell position, const std::string& extra = {}) {
+			return std::string("{\"instanceId\":\"") + instanceId + "\",\"slopeId\":\"" + slopeId
+				+ "\",\"position\":" + positionJson(position) + extra + "}";
+		};
+		auto placementDocument = [&](int mapX, int mapY, const std::string& slopes) {
+			return std::string("{\"chapter") + std::to_string(maps_.currentChapter())
+				+ "\":{\"maps\":[{\"map\":{\"x\":" + std::to_string(mapX) + ",\"y\":" + std::to_string(mapY)
+				+ "},\"slopes\":[" + slopes + "]}]}}";
+		};
+
+		const std::string placementLabel = "slope_placements.json";
+		auto rejectsPlacement = [&](const std::string& text, const std::string& field) {
+			try
+			{
+				maps_.checkSlopePlacements(text, placementLabel);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string message = error.what();
+				return message.find(placementLabel) != std::string::npos && message.find(field) != std::string::npos;
+			}
+		};
+		const std::string slopeObject = slopeObjectJson("a", fixtureSlope->slopeId, fixtureSlope->position);
+		const std::string validMap = placementDocument(fixtureMap->x, fixtureMap->y, slopeObject);
+		try { maps_.checkSlopePlacements(validMap, placementLabel); }
+		catch (const std::exception&) { return false; }
+		if (!rejectsPlacement("{}", "chapter" + std::to_string(maps_.currentChapter()) + " is required")) return false;
+		if (!rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y, slopeObject + "," + slopeObject), "repeats instance")) return false;
+		if (!rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y,
+			slopeObjectJson("a", "00000999", fixtureSlope->position)), "unknown slope")) return false;
+		if (!rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y,
+			slopeObjectJson("a", fixtureSlope->slopeId, { fixtureMap->width, fixtureMap->height })), "outside the map")) return false;
+		Cell missingMap{};
+		while (mapExists(missingMap.x, missingMap.y)) ++missingMap.x;
+		if (!rejectsPlacement(placementDocument(missingMap.x, missingMap.y, {}), "not in the chapter")) return false;
+		if (!rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y, slopeObject + ","
+			+ slopeObjectJson("b", fixtureSlope->slopeId, fixtureSlope->position)), "overlaps")) return false;
+		Cell touching = fixtureSlope->position + Cell{ fixtureShape.size.x, 0 };
+		if (touching.x + fixtureShape.size.x > fixtureMap->width)
+			touching = fixtureSlope->position - Cell{ fixtureShape.size.x, 0 };
+		if (!rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y, slopeObject + ","
+			+ slopeObjectJson("b", fixtureSlope->slopeId, touching)), "touches")) return false;
+		if (!rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y,
+			slopeObjectJson("a", fixtureSlope->slopeId, fixtureSlope->position, ",\"lowerElevation\":0")), "unknown key lowerElevation")) return false;
+		Cell mismatchedTiles{};
+		bool mismatchFound = false;
+		maps_.setCurrentMap(fixtureMap->x, fixtureMap->y);
+		for (int y = 0; y + fixtureShape.size.y <= fixtureMap->height && !mismatchFound; ++y)
+			for (int x = 0; x + fixtureShape.size.x <= fixtureMap->width && !mismatchFound; ++x)
+			{
+				bool matches = true;
+				for (int localY = 0; localY < fixtureShape.size.y && matches; ++localY)
+					for (int localX = 0; localX < fixtureShape.size.x; ++localX)
+						if (maps_.current().tiles[static_cast<std::size_t>(y + localY)][static_cast<std::size_t>(x + localX)]
+							!= fixtureShape.tiles[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)])
+						{
+							matches = false;
+							break;
+						}
+				if (!matches)
+				{
+					mismatchedTiles = { x, y };
+					mismatchFound = true;
+				}
+			}
+		if (!mismatchFound || !rejectsPlacement(placementDocument(fixtureMap->x, fixtureMap->y,
+			slopeObjectJson("bad-tiles", fixtureSlope->slopeId, mismatchedTiles)), "tiles do not match")) return false;
+
+		constexpr Cell Up{ 0, -1 };
+		constexpr Cell Down{ 0, 1 };
+		constexpr Cell Left{ -1, 0 };
+		constexpr Cell Right{ 1, 0 };
+		constexpr std::array<Cell, 4> Steps{ Right, Left, Down, Up };
+		auto walkSteps = [&](int mapX, int mapY, Cell from, Cell step, int count) {
+			maps_.setCurrentMap(mapX, mapY);
+			characters_.move(actorId, from.x, from.y);
+			service_.stopPlayer();
+			for (int i = 0; i < count; ++i)
+			{
+				const Cell before = service_.playerCell();
+				if (!maps_.canStep(before, before + step)) return false;
+				service_.movePlayer(step);
+				if (service_.playerCell() != before + step) return false;
+			}
+			return true;
+		};
+		int testedSlopes = 0;
+		bool testedSlopeSide = false;
+		for (const auto& bounds : maps_.chapterMaps())
+		{
+			const auto* terrain = maps_.terrainAt(bounds.x, bounds.y);
+			if (terrain == nullptr || terrain->width != bounds.width || terrain->height != bounds.height) return false;
+			for (const auto& placed : terrain->slopes)
+			{
+				const auto& shape = maps_.slope(placed.slopeId);
+				const Cell topInside = placed.position;
+				const Cell topOutside = topInside + Up;
+				const Cell bottomInside = placed.position + Cell{ 0, shape.size.y - 1 };
+				const Cell bottomOutside = bottomInside + Down;
+
+				const int passageSteps = shape.size.y + 1;
+				if (!walkSteps(bounds.x, bounds.y, topOutside, Down, passageSteps)) return false;
+				if (service_.playerCell() != bottomOutside) return false;
+				if (!walkSteps(bounds.x, bounds.y, bottomOutside, Up, passageSteps)) return false;
+				if (service_.playerCell() != topOutside) return false;
+
+				if (shape.size.x > 1)
+				{
+					const Cell middleLeft = placed.position + Cell{ 0, shape.size.y / 2 };
+					const Cell middleRight = middleLeft + Right;
+					maps_.setCurrentMap(bounds.x, bounds.y);
+					if (!maps_.canStep(middleLeft, middleRight)) return false;
+					characters_.move(actorId, middleLeft.x, middleLeft.y);
+					service_.stopPlayer();
+					service_.movePlayer(Right);
+					if (service_.playerCell() != middleRight || characters_.at(actorId).state != "walk") return false;
+				}
+
+				maps_.setCurrentMap(bounds.x, bounds.y);
+				for (int localY = 0; localY < shape.size.y; ++localY)
+					for (const Cell side : { Left, Right })
+					{
+						const int localX = side == Left ? 0 : shape.size.x - 1;
+						const Cell inside = placed.position + Cell{ localX, localY };
+						const Cell outside = inside + side;
+						if (outside.x < 0 || outside.y < 0 || outside.x >= bounds.width || outside.y >= bounds.height) continue;
+						if (!maps_.walkable(inside) || !maps_.walkable(outside)) continue;
+						if (!maps_.canStep(inside, outside) || !maps_.canStep(outside, inside)) return false;
+						characters_.move(actorId, inside.x, inside.y);
+						service_.stopPlayer();
+						service_.movePlayer(side);
+						if (service_.playerCell() != outside || characters_.at(actorId).state != "walk") return false;
+						service_.stopPlayer();
+						service_.movePlayer({ -side.x, -side.y });
+						if (service_.playerCell() != inside) return false;
+						testedSlopeSide = true;
+					}
+				++testedSlopes;
+			}
+		}
+		if (testedSlopes <= 0 || testedSlopes != maps_.placedSlopeCount() || !testedSlopeSide) return false;
+
+		bool cliff = false;
+		bool objectBlocked = false;
+		bool walkableStep = false;
+		for (const auto& bounds : maps_.chapterMaps())
+		{
+			maps_.setCurrentMap(bounds.x, bounds.y);
+			for (int y = 0; y < maps_.current().height; ++y)
+				for (int x = 0; x < maps_.current().width; ++x)
+				{
+					const Cell cell{ x, y };
+					if (!maps_.walkable(cell)) continue;
+					for (const Cell step : Steps)
+					{
+						const Cell next = cell + step;
+						if (next.x < 0 || next.y < 0 || next.x >= maps_.current().width || next.y >= maps_.current().height) continue;
+						const auto& tile = maps_.tileAt(next.x, next.y);
+						if (tile.empty()) continue;
+						if (!maps_.tile(tile).canEnter)
+						{
+							if (maps_.canStep(cell, next)) return false;
+							cliff = true;
+						}
+						else if (!maps_.walkable(next))
+						{
+							if (maps_.canStep(cell, next)) return false;
+							objectBlocked = true;
+						}
+						else if (maps_.canStep(cell, next))
+							walkableStep = true;
+					}
+				}
+		}
+		if (!cliff || !objectBlocked || !walkableStep) return false;
+
+		bool openedBoundary = false;
+		bool blockedBoundary = false;
+		for (const auto& bounds : maps_.chapterMaps())
+		{
+			const int targetX = bounds.x + Right.x;
+			if (!mapExists(targetX, bounds.y)) continue;
+			for (int y = 0; y < bounds.height; ++y)
+			{
+				maps_.setCurrentMap(bounds.x, bounds.y);
+				const bool opened = maps_.beginNeighbor({ bounds.width, y });
+				if (!opened)
+				{
+					if (maps_.loading()) maps_.pollNeighbor();
+					blockedBoundary = true;
+					continue;
+				}
+				const auto arrived = maps_.pollNeighbor();
+				if (!arrived || arrived->x != 0 || arrived->y != y
+					|| maps_.currentMapX() != targetX || maps_.currentMapY() != bounds.y) return false;
+				openedBoundary = true;
+			}
+		}
+		if (!openedBoundary || !blockedBoundary || maps_.loading()) return false;
+		return true;
 	}
 
 	bool Game::checkRenderOrder(int actorId, Cell start)

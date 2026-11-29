@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "../model/MapFile.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <future>
@@ -66,6 +67,38 @@ struct MapBounds
     int height = 0;
 };
 
+// The low side of a vertical slope. Left and right slopes are not supported.
+enum class SlopeLowerEdge
+{
+    Top,
+    Bottom
+};
+
+// One slope shape from slope_info.json. size is the cell footprint.
+struct SlopeInfo
+{
+    std::string name;
+    Cell size;
+    SlopeLowerEdge lowerEdge = SlopeLowerEdge::Bottom;
+    std::vector<std::vector<std::string>> tiles;
+};
+
+// One placed slope. position is the top-left cell of the footprint.
+struct SlopeInstance
+{
+    std::string instanceId;
+    std::string slopeId;
+    Cell position;
+};
+
+// Placed slope metadata for one map. Movement is governed by ground and object collision.
+struct TerrainData
+{
+    int width = 0;
+    int height = 0;
+    std::vector<SlopeInstance> slopes;
+};
+
 // The loaded map. Each cell stores a tile id from map_info.json.
 struct MapData
 {
@@ -113,6 +146,14 @@ public:
     int currentMapY() const noexcept { return currentY_; }
     const std::string& tileAt(int x, int y) const noexcept;
     bool walkable(Cell cell) const noexcept;
+    bool canStep(Cell from, Cell to) const noexcept;
+    bool canStepOnMap(int mapX, int mapY, Cell from, Cell to) const noexcept;
+    const TerrainData* terrainAt(int mapX, int mapY) const noexcept;
+    int placedSlopeCount() const noexcept;
+    const SlopeInfo& slope(const std::string& id) const;
+    void checkSlope(const std::string& text, const std::string& label) const;
+    void checkSlopes(const std::string& text, const std::string& label) const;
+    void checkSlopePlacements(const std::string& text, const std::string& label) const;
     bool loading() const noexcept;
     bool beginNeighbor(Cell cell);
     std::optional<Cell> pollNeighbor();
@@ -144,6 +185,10 @@ private:
     MapData loadWorld(int x, int y) const;
     void preloadNeighbors(int x, int y);
     void loadTileInfo();
+    void loadSlopeInfo();
+    void loadChapterTerrain(const std::vector<WorldMapFile>& files);
+    const MapData* findMap(int x, int y) const noexcept;
+    const TerrainData* findTerrain(int x, int y) const noexcept;
     void refreshView();
     void adopt(int x, int y, MapData map);
 
@@ -153,7 +198,9 @@ private:
     ViewMap view_;
     Cell focus_;
     std::map<std::string, TileInfo> currentMap_;
+    std::map<std::string, SlopeInfo> slopeInfo_;
     std::vector<MapBounds> mapBounds_;
+    std::map<MapCoord, TerrainData> terrain_;
     const ObjectManager* objects_ = nullptr;
     GlobalConfig config_;
     int chapter_ = 0;

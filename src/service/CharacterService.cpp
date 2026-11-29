@@ -207,9 +207,9 @@ bool CharacterService::beginPlayerStep(Cell step)
     const Cell before = playerCell();
     const Cell next = before + step;
     const auto facing = directionName(step);
-    if (maps_.walkable(next) && !occupied(next, player_))
+    if (maps_.canStep(before, next) && !occupied(next, player_))
         characters_.move(player_, next.x, next.y);
-    else if (maps_.walkable(next))
+    else if (maps_.canStep(before, next))
         Log::warning("player blocked by character at " + std::to_string(next.x) + "," + std::to_string(next.y) + " facing " + facing);
     else
         maps_.beginNeighbor(next);
@@ -587,16 +587,21 @@ void CharacterService::advanceNpcs(float seconds)
             routeIndex = next;
             followRoute = true;
         }
-        const Cell step = destination - Cell{actor.x, actor.y};
+        const Cell from{actor.x, actor.y};
+        const Cell step = destination - from;
         const bool held = std::find(reserved.begin(), reserved.end(), destination) != reserved.end();
-        if (step == Cell{} || held || !standable(destination, actor.instance))
+        const bool passage = standable(destination, actor.instance) && maps_.canStep(from, destination);
+        if (step == Cell{} || held || !passage)
         {
+            const int distance = std::abs(step.x) + std::abs(step.y);
             const char* reason = "blocked";
             if (step == Cell{}) reason = "already there";
             else if (held) reason = "reserved by another npc";
             else if (destination.x < 0 || destination.y < 0 || destination.x >= maps_.current().width || destination.y >= maps_.current().height)
                 reason = "outside the map";
             else if (!maps_.walkable(destination)) reason = "tile is blocked";
+            else if (distance == 1 && !maps_.canStep(from, destination)) reason = "slope blocks the step";
+            else if (distance != 1) reason = "step is blocked";
             else reason = "occupied";
             Log::warning("npc " + actor.instanceId + " stays at " + std::to_string(actor.x) + "," + std::to_string(actor.y)
                 + " and does not enter " + std::to_string(destination.x) + "," + std::to_string(destination.y)
