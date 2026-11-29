@@ -86,9 +86,64 @@ namespace maptool
 			return static_cast<float>(mapY + 1) * tileSize;
 		}
 
+		float placedObjectSortY(float topCell, float sortAnchorY, float tileSize)
+		{
+			return (topCell + sortAnchorY) * tileSize;
+		}
+
 		float actorSortY(float visualTileY, float tileSize, float frameHeight, float anchorY)
 		{
 			return (visualTileY + 0.5f) * tileSize + (frameHeight - anchorY);
+		}
+
+		int nearestCell(float tile)
+		{
+			return static_cast<int>(std::floor(tile + 0.5f));
+		}
+
+		bool rectanglesOverlap(float left, float top, float width, float height, float otherLeft, float otherTop, float otherWidth, float otherHeight)
+		{
+			return left < otherLeft + otherWidth && left + width > otherLeft
+				&& top < otherTop + otherHeight && top + height > otherTop;
+		}
+
+		bool objectCoversPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY, float tileSize,
+			float frameWidth, float frameHeight, float anchorX, float anchorY, bool isPlayer, bool sameMap)
+		{
+			if (!isPlayer || !sameMap || !info.occlusion) return false;
+			const int localX = nearestCell(tileX) - position.x;
+			const int localY = nearestCell(tileY) - position.y;
+			if (localX < 0 || localY < 0 || localX >= info.size.x || localY >= info.size.y) return false;
+			if (info.occlusion->mask[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] != '1') return false;
+			const float playerSort = actorSortY(tileY, tileSize, frameHeight, anchorY);
+			const float objectSort = placedObjectSortY(static_cast<float>(position.y), info.sortAnchor.y, tileSize);
+			if (!(objectSort > playerSort)) return false;
+			const float playerLeft = (tileX + 0.5f) * tileSize - anchorX;
+			const float playerTop = (tileY + 0.5f) * tileSize - anchorY;
+			const float objectLeft = static_cast<float>(position.x) * tileSize;
+			const float objectTop = static_cast<float>(position.y) * tileSize;
+			return rectanglesOverlap(playerLeft, playerTop, frameWidth, frameHeight,
+				objectLeft, objectTop, static_cast<float>(info.size.x) * tileSize, static_cast<float>(info.size.y) * tileSize);
+		}
+
+		float approachOcclusionAlpha(float current, float target, float fadeSpeed, float deltaSeconds)
+		{
+			const float factor = 1.f - std::exp(-fadeSpeed * deltaSeconds);
+			float next = current + (target - current) * factor;
+			next = std::clamp(next, 0.f, 255.f);
+			if (std::abs(next - target) < 0.05f) next = std::clamp(target, 0.f, 255.f);
+			return next;
+		}
+
+		bool takeMapChange(int& chapter, int& mapX, int& mapY, int nextChapter, int nextX, int nextY,
+			std::unordered_map<std::string, ObjectRenderState>& states)
+		{
+			if (chapter == nextChapter && mapX == nextX && mapY == nextY) return false;
+			states.clear();
+			chapter = nextChapter;
+			mapX = nextX;
+			mapY = nextY;
+			return true;
 		}
 
 		struct WorldDraw
@@ -162,7 +217,7 @@ namespace maptool
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
 
-	void Game::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int camX, int camY)
+	void Game::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int camX, int camY, std::uint8_t alpha)
 	{
 		const auto& info = objects_.object(instance.objectId);
 		const auto& config = maps_.config();
@@ -170,7 +225,42 @@ namespace maptool
 		sprite.setPosition({
 			std::round(config.margin.x + static_cast<float>(instance.position.x) * config.tileSize - static_cast<float>(camX)),
 			std::round(config.margin.y + static_cast<float>(instance.position.y) * config.tileSize - static_cast<float>(camY)) });
+		sprite.setColor(sf::Color(255, 255, 255, alpha));
 		out.draw(sprite);
+	}
+
+	void Game::updateObjectFade(float deltaSeconds)
+	{
+		const int chapter = maps_.currentChapter();
+		const int mapX = maps_.currentMapX();
+		const int mapY = maps_.currentMapY();
+		takeMapChange(fadeChapter_, fadeMapX_, fadeMapY_, chapter, mapX, mapY, objectRenderStates_);
+		const auto& sheet = characters_.config();
+		const float tile = maps_.config().tileSize;
+		const CharacterManager::Actor* player = nullptr;
+		float tileX = 0.f;
+		float tileY = 0.f;
+		for (const auto& actor : characters_.actors())
+		{
+			if (!actor.player || actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
+			player = &actor;
+			tileX = static_cast<float>(actor.x);
+			tileY = static_cast<float>(actor.y);
+			float along = 0.f;
+			service_.slide(actor.instance, tileX, tileY, along);
+			break;
+		}
+		for (const auto& instance : objects_.objects(mapX, mapY))
+		{
+			const auto& info = objects_.object(instance.objectId);
+			if (!info.occlusion) continue;
+			const bool fade = player != nullptr && objectCoversPlayer(info, instance.position, tileX, tileY, tile,
+				static_cast<float>(sheet.frameWidth), static_cast<float>(sheet.frameHeight),
+				player->body.anchor.x, player->body.anchor.y, true, true);
+			auto& state = objectRenderStates_[instance.instanceId];
+			const float target = fade ? static_cast<float>(info.occlusion->alpha) : 255.f;
+			state.alpha = approachOcclusionAlpha(state.alpha, target, info.occlusion->fadeSpeed, deltaSeconds);
+		}
 	}
 
 	void Game::drawGame(sf::RenderTarget& out)
@@ -227,7 +317,7 @@ namespace maptool
 			if (!spansView(instance.position.x, instance.position.y, info.size.x, info.size.y, x0, y0, viewWidth, viewHeight))
 				continue;
 			WorldDraw item;
-			item.sortY = (static_cast<float>(instance.position.y) + info.sortAnchor.y) * tile;
+			item.sortY = placedObjectSortY(static_cast<float>(instance.position.y), info.sortAnchor.y, tile);
 			item.kind = 0;
 			item.tie = instance.instanceId;
 			item.objectIndex = index;
@@ -256,7 +346,11 @@ namespace maptool
 		{
 			if (item.kind == 0)
 			{
-				drawObject(out, mapObjects[static_cast<std::size_t>(item.objectIndex)], camX, camY);
+				const auto& instance = mapObjects[static_cast<std::size_t>(item.objectIndex)];
+				std::uint8_t alpha = 255;
+				if (const auto found = objectRenderStates_.find(instance.instanceId); found != objectRenderStates_.end())
+					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(found->second.alpha, 0.f, 255.f)));
+				drawObject(out, instance, camX, camY, alpha);
 				continue;
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camX, camY);
@@ -280,6 +374,10 @@ namespace maptool
 		Log::info("open chapter " + std::to_string(settings.chapter)
 			+ " map " + std::to_string(settings.startMap.x) + "," + std::to_string(settings.startMap.y)
 			+ " character " + settings.characterId);
+		objectRenderStates_.clear();
+		fadeChapter_ = -1;
+		fadeMapX_ = -1;
+		fadeMapY_ = -1;
 		maps_.loadChapter(settings.chapter);
 		objects_.loadChapter(settings.chapter, maps_.chapterMaps());
 		maps_.setCurrentMap(settings.startMap.x, settings.startMap.y);
@@ -838,6 +936,49 @@ namespace maptool
 			return false;
 		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"2\"]}", "invalid cell"))
 			return false;
+		const std::string faded = "{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8,\"mask\":[\"1\"]}}";
+		try
+		{
+			objects_.checkObject(faded, objectLabel);
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8,\"mask\":[\"1\"],\"extra\":1}}", "unknown key extra"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"fadeSpeed\":8,\"mask\":[\"1\"]}}", "occlusion alpha"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"mask\":[\"1\"]}}", "fadeSpeed"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8}}", "needs mask"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":\"160\",\"fadeSpeed\":8,\"mask\":[\"1\"]}}", "must be an integer"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160.5,\"fadeSpeed\":8,\"mask\":[\"1\"]}}", "must be an integer"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":0,\"fadeSpeed\":8,\"mask\":[\"1\"]}}", "from 1 to 254"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":255,\"fadeSpeed\":8,\"mask\":[\"1\"]}}", "from 1 to 254"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":256,\"fadeSpeed\":8,\"mask\":[\"1\"]}}", "from 1 to 254"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":0,\"mask\":[\"1\"]}}", "must be positive"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":-1,\"mask\":[\"1\"]}}", "must be positive"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":1e999,\"mask\":[\"1\"]}}", "number overflow"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":NaN,\"mask\":[\"1\"]}}", "parse error"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8,\"mask\":[\"1\",\"1\"]}}", "rows"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8,\"mask\":[\"11\"]}}", "columns"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8,\"mask\":[\"2\"]}}", "invalid cell"))
+			return false;
+		if (!rejectObject("{\"id\":\"00000099\",\"name\":\"box\",\"image\":\"images/objects/rock.png\",\"size\":{\"x\":1,\"y\":1},\"sortAnchor\":{\"x\":0.5,\"y\":1},\"collision\":[\"1\"],\"occlusion\":{\"alpha\":160,\"fadeSpeed\":8,\"mask\":[\"0\"]}}", "no covered cell"))
+			return false;
 		try
 		{
 			objects_.checkObject(sample, objectLabel);
@@ -966,7 +1107,59 @@ namespace maptool
 		const float below = actorSortY(6.f, tile, frameHeight, body.anchor.y);
 		if (!(above < baseline && below > baseline)) return false;
 		const auto& ancientInfo = objects_.object("00000006");
-		const float treeSort = (static_cast<float>(ancient.y) + ancientInfo.sortAnchor.y) * tile;
+		if (!ancientInfo.occlusion || ancientInfo.occlusion->alpha != 160 || std::abs(ancientInfo.occlusion->fadeSpeed - 8.f) > 0.001f) return false;
+		if (ancientInfo.occlusion->mask.size() != 7 || ancientInfo.occlusion->mask.front() != "111111" || ancientInfo.occlusion->mask.back() != "000000")
+			return false;
+		const auto& bigTree = objects_.object("00000004");
+		if (!bigTree.occlusion || bigTree.occlusion->mask.size() != 2 || bigTree.occlusion->mask[0] != "11" || bigTree.occlusion->mask[1] != "00")
+			return false;
+		if (objects_.object("00000001").occlusion || objects_.object("00000002").occlusion || objects_.object("00000003").occlusion || objects_.object("00000005").occlusion)
+			return false;
+		const float frameWidth = static_cast<float>(sheet.frameWidth);
+		auto covers = [&](const ObjectInfo& info, Cell position, float tileX, float tileY, float anchorX, float anchorY, bool isPlayer, bool sameMap)
+		{
+			return objectCoversPlayer(info, position, tileX, tileY, tile, frameWidth, frameHeight, anchorX, anchorY, isPlayer, sameMap);
+		};
+		if (nearestCell(3.49f) != 3 || nearestCell(3.5f) != 4 || nearestCell(3.49f) != nearestCell(3.49f)) return false;
+		const float underX = static_cast<float>(ancient.x);
+		const float underY = static_cast<float>(ancient.y);
+		if (!covers(bigTree, Cell{ 0, 0 }, 0.f, 0.f, body.anchor.x, body.anchor.y, true, true)) return false;
+		if (covers(bigTree, Cell{ 0, 0 }, 0.f, 1.f, body.anchor.x, body.anchor.y, true, true)) return false;
+		if (!covers(ancientInfo, ancient, underX, underY, body.anchor.x, body.anchor.y, true, true)) return false;
+		if (covers(ancientInfo, ancient, underX, static_cast<float>(ancient.y + 6), body.anchor.x, body.anchor.y, true, true)) return false;
+		if (covers(ancientInfo, ancient, 0.f, 0.f, body.anchor.x, body.anchor.y, true, true)) return false;
+		if (covers(ancientInfo, ancient, underX, underY, body.anchor.x, body.anchor.y, false, true)) return false;
+		if (covers(ancientInfo, ancient, underX, underY, body.anchor.x, body.anchor.y, true, false)) return false;
+		if (covers(ancientInfo, ancient, underX, underY, 100000.f, body.anchor.y, true, true)) return false;
+		ObjectInfo behind = ancientInfo;
+		behind.sortAnchor.y = 0.f;
+		behind.occlusion = ancientInfo.occlusion;
+		behind.size = { 1, 1 };
+		behind.occlusion->mask = { "1" };
+		if (covers(behind, Cell{ 0, 0 }, 0.f, 0.f, body.anchor.x, body.anchor.y, true, true)) return false;
+		if (covers(objects_.object("00000002"), Cell{ 37, 1 }, 37.f, 1.f, body.anchor.x, body.anchor.y, true, true)) return false;
+		std::unordered_map<std::string, ObjectRenderState> fades;
+		fades["tree-a"].alpha = 255.f;
+		fades["tree-b"].alpha = 255.f;
+		fades["tree-a"].alpha = approachOcclusionAlpha(fades["tree-a"].alpha, 160.f, 8.f, 0.1f);
+		if (!(fades["tree-a"].alpha < 255.f && fades["tree-a"].alpha > 160.f && fades["tree-b"].alpha == 255.f)) return false;
+		const float restored = approachOcclusionAlpha(fades["tree-a"].alpha, 255.f, 8.f, 0.1f);
+		if (!(restored > fades["tree-a"].alpha && restored <= 255.f)) return false;
+		if (approachOcclusionAlpha(0.f, -40.f, 8.f, 5.f) != 0.f || approachOcclusionAlpha(255.f, 400.f, 8.f, 5.f) != 255.f) return false;
+		auto runFade = [](float dt, int steps)
+		{
+			float alpha = 255.f;
+			for (int i = 0; i < steps; ++i) alpha = approachOcclusionAlpha(alpha, 160.f, 8.f, dt);
+			return alpha;
+		};
+		if (std::abs(runFade(1.f / 30.f, 8) - runFade(1.f / 60.f, 16)) > 0.01f) return false;
+		fades["left-behind"].alpha = 80.f;
+		int heldChapter = 1;
+		int heldX = 0;
+		int heldY = 0;
+		if (!takeMapChange(heldChapter, heldX, heldY, 1, 1, 0, fades) || fades.contains("left-behind")) return false;
+		if (takeMapChange(heldChapter, heldX, heldY, 1, 1, 0, fades)) return false;
+		const float treeSort = placedObjectSortY(static_cast<float>(ancient.y), ancientInfo.sortAnchor.y, tile);
 		const float behindTree = actorSortY(static_cast<float>(ancient.y), tile, frameHeight, body.anchor.y);
 		const float inFrontOfTree = actorSortY(static_cast<float>(ancient.y) + ancientInfo.sortAnchor.y, tile, frameHeight, body.anchor.y);
 		if (!(behindTree < treeSort && inFrontOfTree > treeSort)) return false;
@@ -1210,6 +1403,7 @@ namespace maptool
 				service_.advancePlayer(deltaSeconds, desired);
 				service_.advanceNpcs(deltaSeconds);
 				characters_.advance(deltaSeconds);
+				updateObjectFade(deltaSeconds);
 				drawGame(window);
 			}
 			window.display();

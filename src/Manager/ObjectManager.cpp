@@ -67,7 +67,7 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     if (!value.is_object()) maptool::fail("object needs an object");
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
-            && field.key() != "sortAnchor" && field.key() != "collision")
+            && field.key() != "sortAnchor" && field.key() != "collision" && field.key() != "occlusion")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
@@ -104,6 +104,58 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
             if (cell != '0' && cell != '1')
                 maptool::fail(id + " collision row " + std::to_string(row) + " has an invalid cell");
         defined.info.collision.push_back(text);
+    }
+    if (value.contains("occlusion"))
+    {
+        const auto& occlusion = value["occlusion"];
+        if (!occlusion.is_object()) maptool::fail(id + " occlusion needs an object");
+        for (const auto& field : occlusion.items())
+            if (field.key() != "alpha" && field.key() != "fadeSpeed" && field.key() != "mask")
+                maptool::fail(id + " occlusion has unknown key " + field.key());
+        if (!occlusion.contains("alpha") || !occlusion["alpha"].is_number_integer())
+            maptool::fail(id + " occlusion alpha must be an integer");
+        const int alpha = occlusion["alpha"].get<int>();
+        if (alpha < 1 || alpha > 254) maptool::fail(id + " occlusion alpha must be from 1 to 254");
+        if (!occlusion.contains("fadeSpeed") || !occlusion["fadeSpeed"].is_number())
+            maptool::fail(id + " occlusion fadeSpeed must be a number");
+        float fadeSpeed = 0.f;
+        try
+        {
+            fadeSpeed = occlusion["fadeSpeed"].get<float>();
+        }
+        catch (const nlohmann::json::out_of_range&)
+        {
+            maptool::fail(id + " occlusion fadeSpeed must be finite");
+        }
+        if (!std::isfinite(fadeSpeed)) maptool::fail(id + " occlusion fadeSpeed must be finite");
+        if (!(fadeSpeed > 0.f)) maptool::fail(id + " occlusion fadeSpeed must be positive");
+        if (!occlusion.contains("mask") || !occlusion["mask"].is_array())
+            maptool::fail(id + " occlusion needs mask");
+        const auto& mask = occlusion["mask"];
+        if (static_cast<int>(mask.size()) != defined.info.size.y)
+            maptool::fail(id + " occlusion mask has " + std::to_string(mask.size()) + " rows, expected " + std::to_string(defined.info.size.y));
+        ObjectOcclusion parsed;
+        parsed.alpha = static_cast<std::uint8_t>(alpha);
+        parsed.fadeSpeed = fadeSpeed;
+        bool covered = false;
+        for (int row = 0; row < defined.info.size.y; ++row)
+        {
+            const auto& line = mask[static_cast<std::size_t>(row)];
+            if (!line.is_string()) maptool::fail(id + " occlusion mask row " + std::to_string(row) + " must be a string");
+            const auto text = line.get<std::string>();
+            if (static_cast<int>(text.size()) != defined.info.size.x)
+                maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has " + std::to_string(text.size())
+                    + " columns, expected " + std::to_string(defined.info.size.x));
+            for (const char cell : text)
+            {
+                if (cell != '0' && cell != '1')
+                    maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has an invalid cell");
+                if (cell == '1') covered = true;
+            }
+            parsed.mask.push_back(text);
+        }
+        if (!covered) maptool::fail(id + " occlusion mask has no covered cell");
+        defined.info.occlusion = std::move(parsed);
     }
     return defined;
 }

@@ -1,12 +1,22 @@
 #pragma once
 #include "MapManger.hpp"
+#include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace maptool
 {
+// Optional fade used when this object is drawn in front of the player.
+struct ObjectOcclusion
+{
+    std::uint8_t alpha = 255;
+    float fadeSpeed = 0.f;
+    std::vector<std::string> mask;
+};
+
 // One object definition from resources/objects/object_info.json.
 struct ObjectInfo
 {
@@ -15,6 +25,7 @@ struct ObjectInfo
     Cell size;
     Vec2 sortAnchor;
     std::vector<std::string> collision;
+    std::optional<ObjectOcclusion> occlusion;
 };
 
 // One placed object. position is the top-left cell of the image and collision mask.

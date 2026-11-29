@@ -213,7 +213,7 @@ public:
 다음을 검증한다.
 
 1. 최상위에는 `objects`만 허용한다.
-2. 각 오브젝트에는 `id`, `name`, `image`, `size`, `sortAnchor`, `collision`만 허용한다.
+2. 각 오브젝트에는 `id`, `name`, `image`, `size`, `sortAnchor`, `collision`과 선택 필드 `occlusion`만 허용한다.
 3. ID와 이름과 이미지 경로는 비어 있으면 안 된다.
 4. ID는 중복될 수 없다.
 5. `size.x`, `size.y`는 양의 정수다.
@@ -224,6 +224,8 @@ public:
 10. 충돌 문자열에는 `0`, `1`만 허용한다.
 11. 이미지 파일이 `resources/objects` 내부에 존재해야 한다.
 12. 텍스처 로드 후 이미지 크기가 `size * tileSize`와 정확히 일치해야 한다.
+
+`occlusion`이 존재하는 경우의 파싱, 인스턴스별 렌더 상태와 반투명 처리 요구사항은 `prompts/object_occlusion_fade_code_prompt.md`를 함께 적용한다. 이 필드를 알 수 없는 필드로 거부하면 안 된다.
 
 오류에는 파일 경로, 오브젝트 ID와 잘못된 필드 또는 행 번호를 포함한다.
 
