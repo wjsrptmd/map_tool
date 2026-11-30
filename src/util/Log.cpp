@@ -40,15 +40,15 @@ Log& Log::instance()
     return log;
 }
 
-void Log::openFile(const std::string& date)
+void Log::openFile(const std::string& stamp)
 {
-    if (file_.is_open() && date == date_) return;
-    const auto path = directory_ / (date + ".log");
+    if (file_.is_open() && stamp == stamp_) return;
+    const auto path = directory_ / (stamp + ".log");
     if (file_.is_open()) file_.close();
     file_.clear();
     file_.open(path, std::ios::app);
     if (!file_) throw std::runtime_error("failed to open " + path.generic_string());
-    date_ = date;
+    stamp_ = stamp;
 }
 
 void Log::open(const std::filesystem::path& directory)
@@ -59,7 +59,7 @@ void Log::open(const std::filesystem::path& directory)
     auto& log = instance();
     std::lock_guard lock(log.mutex_);
     log.directory_ = directory;
-    log.openFile(formatTime(localTime(), "%y%m%d"));
+    log.openFile(formatTime(localTime(), "%y%m%d%H"));
     log.enabled_ = true;
 }
 
@@ -84,7 +84,7 @@ void Log::write(const char* level, const std::string& message, const std::source
     std::lock_guard lock(log.mutex_);
     if (!log.enabled_) return;
     const auto local = localTime();
-    log.openFile(formatTime(local, "%y%m%d"));
+    log.openFile(formatTime(local, "%y%m%d%H"));
     log.file_ << '[' << formatTime(local, "%y-%m-%d %H:%M:%S") << "] [" << level << "] [" << locationText(location) << "] " << message << '\n';
     log.file_.flush();
 }

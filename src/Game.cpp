@@ -96,6 +96,35 @@ namespace maptool
 			return (visualTileY + 0.5f) * tileSize + (frameHeight - anchorY);
 		}
 
+		sf::Vector2f designSize(const MapManger& maps)
+		{
+			const auto& config = maps.config();
+			return {
+				static_cast<float>(maps.viewColumns()) * config.tileSize + config.margin.x * 2.f,
+				static_cast<float>(maps.viewRows()) * config.tileSize + config.margin.y * 2.f
+			};
+		}
+
+		// Maps the fixed design surface onto the window while keeping tile aspect.
+		sf::FloatRect fitViewport(sf::Vector2u target, sf::Vector2f design)
+		{
+			if (target.x == 0 || target.y == 0 || !(design.x > 0.f) || !(design.y > 0.f))
+				return { { 0.f, 0.f }, { 1.f, 1.f } };
+			const float scale = std::min(static_cast<float>(target.x) / design.x, static_cast<float>(target.y) / design.y);
+			const float width = design.x * scale / static_cast<float>(target.x);
+			const float height = design.y * scale / static_cast<float>(target.y);
+			return { { (1.f - width) * 0.5f, (1.f - height) * 0.5f }, { width, height } };
+		}
+
+		sf::FloatRect tileScissor(sf::FloatRect viewport, sf::Vector2f design, sf::Vector2f margin, float viewW, float viewH)
+		{
+			const float left = viewport.position.x + (margin.x / design.x) * viewport.size.x;
+			const float top = viewport.position.y + (margin.y / design.y) * viewport.size.y;
+			const float right = viewport.position.x + ((margin.x + viewW) / design.x) * viewport.size.x;
+			const float bottom = viewport.position.y + ((margin.y + viewH) / design.y) * viewport.size.y;
+			return { { left, top }, { std::max(0.f, right - left), std::max(0.f, bottom - top) } };
+		}
+
 		int nearestCell(float tile)
 		{
 			return static_cast<int>(std::floor(tile + 0.5f));
@@ -284,16 +313,18 @@ namespace maptool
 		const int camY = static_cast<int>(std::lround(origin.y * tile));
 		const int x0 = static_cast<int>(std::floor(origin.x)) - 1;
 		const int y0 = static_cast<int>(std::floor(origin.y)) - 1;
-		sf::View view = out.getView();
-		const sf::FloatRect previousScissor = view.getScissor();
-		const sf::Vector2f target(out.getSize());
-		if (target.x > 0.f && target.y > 0.f)
-		{
-			const float viewW = static_cast<float>(maps_.viewColumns()) * tile;
-			const float viewH = static_cast<float>(maps_.viewRows()) * tile;
-			view.setScissor(sf::FloatRect({ margin.x / target.x, margin.y / target.y }, { viewW / target.x, viewH / target.y }));
-			out.setView(view);
-		}
+		const sf::View previousView = out.getView();
+		const auto design = designSize(maps_);
+		const auto target = out.getSize();
+		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
+		const auto viewport = fitViewport(target, design);
+		view.setViewport(viewport);
+		const float viewW = static_cast<float>(maps_.viewColumns()) * tile;
+		const float viewH = static_cast<float>(maps_.viewRows()) * tile;
+		const auto scissor = tileScissor(viewport, design, margin, viewW, viewH);
+		if (scissor.size.x > 0.f && scissor.size.y > 0.f)
+			view.setScissor(scissor);
+		out.setView(view);
 		const auto& actors = characters_.actors();
 		const auto& sheet = characters_.config();
 		std::vector<WorldDraw> items;
@@ -355,8 +386,7 @@ namespace maptool
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camX, camY);
 		}
-		view.setScissor(previousScissor);
-		out.setView(view);
+		out.setView(previousView);
 	}
 
 	void Game::drawLoading(sf::RenderTarget& out) const
@@ -1651,6 +1681,11 @@ namespace maptool
 				{
 					Log::info("window closed");
 					window.close();
+				}
+				else if (const auto* resized = event->getIf<sf::Event::Resized>())
+				{
+					if (resized->size.x == 0 || resized->size.y == 0) continue;
+					Log::info("window resized " + std::to_string(resized->size.x) + "x" + std::to_string(resized->size.y));
 				}
 				else if (event->is<sf::Event::FocusLost>())
 				{

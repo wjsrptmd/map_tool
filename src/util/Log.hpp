@@ -8,7 +8,7 @@
 
 namespace maptool
 {
-// Daily log file used while debugMode is on. Calls do nothing until open().
+// Hourly log file used while debugMode is on. Calls do nothing until open().
 class Log
 {
 public:
@@ -21,11 +21,11 @@ public:
 private:
     static Log& instance();
     static void write(const char* level, const std::string& message, const std::source_location& location);
-    void openFile(const std::string& date);
+    void openFile(const std::string& stamp);
 
     std::mutex mutex_;
     std::filesystem::path directory_;
-    std::string date_;
+    std::string stamp_;
     std::ofstream file_;
     bool enabled_ = false;
 };
