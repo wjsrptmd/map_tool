@@ -1,8 +1,43 @@
 #include "KeyManager.hpp"
+#include "../model/MapFile.hpp"
 #include "../util/Log.hpp"
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <sstream>
 
 namespace maptool
 {
+namespace
+{
+constexpr int configVersion = 1;
+
+constexpr const char* actionNames[] = { "moveUp", "moveDown", "moveLeft", "moveRight", "interact" };
+static_assert(sizeof(actionNames) / sizeof(actionNames[0]) == static_cast<std::size_t>(KeyAction::Count),
+    "every KeyAction needs a name in key.config");
+
+// Same order as sf::Keyboard::Key, so the key value is the index.
+constexpr const char* keyNames[] = {
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+    "Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9",
+    "Escape", "LControl", "LShift", "LAlt", "LSystem", "RControl", "RShift", "RAlt", "RSystem", "Menu",
+    "LBracket", "RBracket", "Semicolon", "Comma", "Period", "Apostrophe", "Slash", "Backslash", "Grave",
+    "Equal", "Hyphen", "Space", "Enter", "Backspace", "Tab", "PageUp", "PageDown", "End", "Home",
+    "Insert", "Delete", "Add", "Subtract", "Multiply", "Divide", "Left", "Right", "Up", "Down",
+    "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15",
+    "Pause" };
+static_assert(sizeof(keyNames) / sizeof(keyNames[0]) == sf::Keyboard::KeyCount, "keyNames must cover every sf::Keyboard::Key");
+
+std::string lower(std::string text)
+{
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+}
+
 KeyManager::KeyManager()
 {
     bind(KeyAction::MoveUp, sf::Keyboard::Key::Up);
@@ -26,6 +61,102 @@ sf::Keyboard::Key KeyManager::binding(KeyAction action) const
 {
     if (action >= KeyAction::Count) maptool::failArgument("unknown key action");
     return state(action).key;
+}
+
+std::filesystem::path KeyManager::defaultFile()
+{
+    return projectDirectory().parent_path() / "config" / "key.config";
+}
+
+const char* KeyManager::actionName(KeyAction action)
+{
+    if (action >= KeyAction::Count) maptool::failArgument("unknown key action");
+    return actionNames[index(action)];
+}
+
+std::string KeyManager::keyName(sf::Keyboard::Key key)
+{
+    const int value = static_cast<int>(key);
+    if (value < 0 || value >= static_cast<int>(sf::Keyboard::KeyCount)) return "Unknown";
+    return keyNames[value];
+}
+
+std::optional<sf::Keyboard::Key> KeyManager::keyFromName(const std::string& name)
+{
+    const auto wanted = lower(name);
+    for (std::size_t i = 0; i < sf::Keyboard::KeyCount; ++i)
+        if (lower(keyNames[i]) == wanted) return static_cast<sf::Keyboard::Key>(i);
+    return std::nullopt;
+}
+
+void KeyManager::load(const std::filesystem::path& file)
+{
+    if (!std::filesystem::exists(file))
+    {
+        save(file);
+        Log::info("created key config " + file.generic_string());
+        return;
+    }
+    std::array<sf::Keyboard::Key, static_cast<std::size_t>(KeyAction::Count)> chosen{};
+    for (std::size_t i = 0; i < states_.size(); ++i) chosen[i] = states_[i].key;
+    try
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) maptool::fail("failed to open " + file.generic_string());
+        const auto root = nlohmann::json::parse(in);
+        if (!root.is_object()) maptool::fail("needs an object");
+        for (const auto& item : root.items())
+            if (item.key() != "version" && item.key() != "keys") maptool::fail("has unknown key " + item.key());
+        if (!root.contains("version") || !root["version"].is_number_integer() || root["version"].get<int>() != configVersion)
+            maptool::fail("version must be " + std::to_string(configVersion));
+        if (!root.contains("keys") || !root["keys"].is_object()) maptool::fail("keys needs an object");
+        for (const auto& item : root["keys"].items())
+        {
+            std::size_t found = states_.size();
+            for (std::size_t i = 0; i < states_.size(); ++i)
+                if (item.key() == actionNames[i]) found = i;
+            if (found == states_.size()) maptool::fail("keys has unknown action " + item.key());
+            if (!item.value().is_string()) maptool::fail("keys." + item.key() + " must be a key name");
+            const auto key = keyFromName(item.value().get<std::string>());
+            if (!key || *key == sf::Keyboard::Key::Unknown)
+                maptool::fail("keys." + item.key() + " has unknown key " + item.value().get<std::string>());
+            chosen[found] = *key;
+        }
+        for (std::size_t i = 0; i < chosen.size(); ++i)
+            for (std::size_t j = i + 1; j < chosen.size(); ++j)
+                if (chosen[i] == chosen[j])
+                    maptool::fail(std::string("keys ") + actionNames[i] + " and " + actionNames[j] + " both use " + keyName(chosen[i]));
+    }
+    catch (const std::exception& error)
+    {
+        const std::string message = error.what();
+        const auto prefix = file.generic_string() + ": ";
+        if (message.starts_with(prefix)) throw;
+        maptool::fail(prefix + message);
+    }
+    for (std::size_t i = 0; i < chosen.size(); ++i)
+        if (chosen[i] != states_[i].key) bind(static_cast<KeyAction>(i), chosen[i]);
+    Log::info("loaded key config " + file.generic_string());
+}
+
+void KeyManager::save(const std::filesystem::path& file) const
+{
+    nlohmann::ordered_json keys = nlohmann::ordered_json::object();
+    for (std::size_t i = 0; i < states_.size(); ++i) keys[actionNames[i]] = keyName(states_[i].key);
+    nlohmann::ordered_json root = nlohmann::ordered_json::object();
+    root["version"] = configVersion;
+    root["keys"] = keys;
+    if (file.has_parent_path()) std::filesystem::create_directories(file.parent_path());
+    auto temporary = file;
+    temporary += ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) maptool::fail("failed to write " + temporary.generic_string());
+        out << root.dump(2) << '\n';
+        if (!out) maptool::fail("failed to write " + temporary.generic_string());
+    }
+    std::filesystem::rename(temporary, file);
+    Log::info("saved key config " + file.generic_string());
 }
 
 void KeyManager::beginFrame()

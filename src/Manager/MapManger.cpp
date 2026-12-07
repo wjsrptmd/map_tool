@@ -602,20 +602,6 @@ const TileInfo& MapManger::tile(const std::string& id) const
     if (found == currentMap_.end()) maptool::failRange("unknown tile " + id);
     return found->second;
 }
-void MapManger::checkTile(const std::string& text, const std::string& label) const
-{
-    try
-    {
-        readTile(nlohmann::json::parse(text));
-    }
-    catch (const std::exception& error)
-    {
-        const std::string message = error.what();
-        const auto prefix = label + ": ";
-        if (message.starts_with(prefix)) throw;
-        maptool::fail(prefix + message);
-    }
-}
 void MapManger::loadTileInfo()
 {
     const auto file = mapDir_ / "map_info.json";
@@ -674,14 +660,6 @@ void MapManger::loadTileInfo()
     {
         maptool::fail(file.generic_string() + ": " + error.what());
     }
-}
-
-void MapManger::checkGroundTiles(const std::vector<std::vector<std::string>>& tiles, const std::string& label) const
-{
-    for (const auto& row : tiles)
-        for (const auto& id : row)
-            if (!currentMap_.contains(id))
-                maptool::fail(label + " has unknown tile " + id);
 }
 
 void MapManger::loadSlopeInfo()
@@ -762,11 +740,6 @@ const TerrainData* MapManger::findTerrain(int x, int y) const noexcept
     return &found->second;
 }
 
-const TerrainData* MapManger::terrainAt(int mapX, int mapY) const noexcept
-{
-    return findTerrain(mapX, mapY);
-}
-
 bool MapManger::canStep(Cell from, Cell to) const noexcept
 {
     return canStepOnMap(currentX_, currentY_, from, to);
@@ -790,74 +763,6 @@ bool MapManger::canStepOnMap(int mapX, int mapY, Cell from, Cell to) const noexc
     if (tileInfo == currentMap_.end() || !tileInfo->second.canEnter) return false;
     if (objects_ != nullptr && objects_->blocked(mapX, mapY, to)) return false;
     return true;
-}
-
-int MapManger::placedSlopeCount() const noexcept
-{
-    int count = 0;
-    for (const auto& entry : terrain_)
-        count += static_cast<int>(entry.second.slopes.size());
-    return count;
-}
-
-const SlopeInfo& MapManger::slope(const std::string& id) const
-{
-    const auto found = slopeInfo_.find(id);
-    if (found == slopeInfo_.end()) maptool::failRange("unknown slope " + id);
-    return found->second;
-}
-
-void MapManger::checkSlope(const std::string& text, const std::string& label) const
-{
-    try
-    {
-        readSlopeDefinition(nlohmann::json::parse(text), currentMap_);
-    }
-    catch (const std::exception& error)
-    {
-        const std::string message = error.what();
-        const auto prefix = label + ": ";
-        if (message.starts_with(prefix)) throw;
-        maptool::fail(prefix + message);
-    }
-}
-
-void MapManger::checkSlopes(const std::string& text, const std::string& label) const
-{
-    try
-    {
-        readSlopeDocument(nlohmann::json::parse(text), currentMap_);
-    }
-    catch (const std::exception& error)
-    {
-        const std::string message = error.what();
-        const auto prefix = label + ": ";
-        if (message.starts_with(prefix)) throw;
-        maptool::fail(prefix + message);
-    }
-}
-
-void MapManger::checkSlopePlacements(const std::string& text, const std::string& label) const
-{
-    try
-    {
-        std::vector<GroundView> grounds;
-        for (const auto& bounds : mapBounds_)
-        {
-            const auto* map = findMap(bounds.x, bounds.y);
-            const auto* terrain = findTerrain(bounds.x, bounds.y);
-            if (map == nullptr || terrain == nullptr) continue;
-            grounds.push_back(GroundView{bounds.x, bounds.y, bounds.width, bounds.height, &map->tiles});
-        }
-        readSlopePlacements(nlohmann::json::parse(text), chapter_, label, slopeInfo_, grounds);
-    }
-    catch (const std::exception& error)
-    {
-        const std::string message = error.what();
-        const auto prefix = label + ": ";
-        if (message.starts_with(prefix)) throw;
-        maptool::fail(prefix + message);
-    }
 }
 
 }

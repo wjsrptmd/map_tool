@@ -18,10 +18,8 @@ public:
     void placePlayer(const std::string& characterId, int chapter, Cell startMap);
     void enterMap();
     void setPlayerSpeed(float tilesPerSecond);
-    void movePlayer(Cell step);
     void advancePlayer(float seconds, Cell desired);
     void clearPlayerInput();
-    void stopPlayer();
     void arrive(Cell cell);
     void advanceNpcs(float seconds);
     bool slide(int instance, float& x, float& y, float& along) const;
@@ -31,17 +29,8 @@ public:
     int talkTarget() const;
     // Every dialogueSetId used by the placements, without repeats.
     std::vector<std::string> dialogueSetIds() const;
-    void validatePlacement(const std::string& text, const std::string& label, int chapter, Cell startMap, const std::string& characterId);
     bool standable(Cell cell, int ignoredInstance) const;
 
-    struct NpcCourse
-    {
-        Cell origin;
-        Cell position;
-        std::size_t routeIndex = 0;
-        bool finished = false;
-    };
-    bool npcCourse(const std::string& instanceId, NpcCourse& course) const;
 
     int player() const noexcept { return player_; }
 

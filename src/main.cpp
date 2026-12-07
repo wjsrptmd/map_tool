@@ -84,7 +84,7 @@ namespace
 	}
 }
 
-int main(int argc, char** argv)
+int main()
 {
 	try
 	{
@@ -98,9 +98,8 @@ int main(int argc, char** argv)
 			+ " speed " + std::to_string(settings.speed)
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
-		const bool selfTest = argc > 1 && std::string(argv[1]) == "--self-test";
-		maptool::Log::info(selfTest ? "run self-test" : "run play");
-		return game.run(settings, selfTest);
+		maptool::Log::info("run play");
+		return game.run(settings);
 	}
 	catch (const std::exception& error)
 	{

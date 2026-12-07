@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <initializer_list>
+#include <set>
 #include <sstream>
 #include <utility>
 
@@ -77,11 +78,6 @@ void DialogueManager::load(const std::string& dialogueSetId)
     sets_.emplace(dialogueSetId, std::move(loaded));
 }
 
-bool DialogueManager::loaded(const std::string& dialogueSetId) const
-{
-    return sets_.contains(dialogueSetId);
-}
-
 const DialogueManager::Set& DialogueManager::set(const std::string& dialogueSetId) const
 {
     const auto found = sets_.find(dialogueSetId);
@@ -94,15 +90,7 @@ std::string DialogueManager::cursorKey(const std::string& speakerId, const std::
     return speakerId + "|" + dialogueSetId;
 }
 
-const std::string& DialogueManager::upcoming(const std::string& speakerId, const std::string& dialogueSetId)
-{
-    const auto& loadedSet = set(dialogueSetId);
-    const auto found = cursors_.find(cursorKey(speakerId, dialogueSetId));
-    if (found == cursors_.end()) return loadedSet.start;
-    return found->second;
-}
-
-const std::string& DialogueManager::talk(const std::string& speakerId, const std::string& dialogueSetId)
+DialogueManager::Line DialogueManager::next(const std::string& speakerId, const std::string& dialogueSetId)
 {
     const auto& loadedSet = set(dialogueSetId);
     const auto key = cursorKey(speakerId, dialogueSetId);
@@ -110,13 +98,9 @@ const std::string& DialogueManager::talk(const std::string& speakerId, const std
     const std::string nodeId = found == cursors_.end() ? loadedSet.start : found->second;
     const auto& node = loadedSet.nodes.at(nodeId);
     cursors_[key] = node.next.empty() ? loadedSet.start : node.next;
-    Log::info("dialogue " + dialogueSetId + " speaker " + speakerId + " node " + nodeId + " next " + cursors_[key]);
-    return node.text;
-}
-
-void DialogueManager::checkFlow(const std::string& text, const std::string& label, const std::filesystem::path& folder)
-{
-    read(text, label, folder);
+    Log::info("dialogue " + dialogueSetId + " speaker " + speakerId + " node " + nodeId + (node.end ? " end" : "")
+        + " next " + cursors_[key]);
+    return { node.text, node.end };
 }
 
 DialogueManager::Set DialogueManager::read(const std::string& text, const std::string& label, const std::filesystem::path& folder)
@@ -133,18 +117,43 @@ DialogueManager::Set DialogueManager::read(const std::string& text, const std::s
         for (const auto& item : root["nodes"].items())
         {
             const auto where = "flow.nodes." + item.key();
-            requireKeys(item.value(), { "file" }, { "next" }, where);
+            requireKeys(item.value(), { "file" }, { "next", "end" }, where);
             const auto file = requireText(item.value(), "file", where);
             if (!validFileName(file)) maptool::fail(where + ".file must be a 5 digit .txt name, not " + file);
             Node node;
             if (item.value().contains("next")) node.next = requireText(item.value(), "next", where);
-            if (!folder.empty()) node.text = readText(folder / file);
+            if (item.value().contains("end"))
+            {
+                if (!item.value()["end"].is_boolean()) maptool::fail(where + ".end must be true or false");
+                node.end = item.value()["end"].get<bool>();
+            }
+            node.text = readText(folder / file);
             result.nodes.emplace(item.key(), std::move(node));
         }
         if (!result.nodes.contains(result.start)) maptool::fail("flow.start " + result.start + " is not in nodes");
         for (const auto& [id, node] : result.nodes)
             if (!node.next.empty() && !result.nodes.contains(node.next))
                 maptool::fail("flow.nodes." + id + ".next " + node.next + " is not in nodes");
+
+        // Every conversation must reach an end node. A conversation starts at flow.start
+        // and right after each end node, and a node with no next goes back to flow.start.
+        const auto after = [&](const Node& node) { return node.next.empty() ? result.start : node.next; };
+        std::set<std::string> begins{ result.start };
+        for (const auto& [id, node] : result.nodes)
+            if (node.end) begins.insert(after(node));
+        for (const auto& begin : begins)
+        {
+            std::set<std::string> seen;
+            std::string current = begin;
+            for (;;)
+            {
+                if (!seen.insert(current).second)
+                    maptool::fail("flow conversation starting at " + begin + " never ends: put \"end\": true on a node of the loop");
+                const auto& node = result.nodes.at(current);
+                if (node.end) break;
+                current = after(node);
+            }
+        }
         return result;
     }
     catch (const std::exception& error)

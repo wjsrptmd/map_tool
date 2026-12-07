@@ -2,7 +2,9 @@
 #include <SFML/Window.hpp>
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <optional>
+#include <string>
 
 namespace maptool
 {
@@ -25,6 +27,19 @@ public:
 
     void bind(KeyAction action, sf::Keyboard::Key key);
     sf::Keyboard::Key binding(KeyAction action) const;
+
+    // config/key.config
+    static std::filesystem::path defaultFile();
+    // Reads bindings from the file. Actions missing from the file keep their current key.
+    // A missing file is created from the current bindings. A broken file throws and changes nothing.
+    void load(const std::filesystem::path& file);
+    // Writes every binding to the file. A settings menu calls this after the player changes a key.
+    void save(const std::filesystem::path& file) const;
+
+    // Names used in key.config, for example "moveUp" and "Space".
+    static const char* actionName(KeyAction action);
+    static std::string keyName(sf::Keyboard::Key key);
+    static std::optional<sf::Keyboard::Key> keyFromName(const std::string& name);
 
     // Call once per frame before polling events. Clears the pressed/released edges.
     void beginFrame();

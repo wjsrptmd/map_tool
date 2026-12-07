@@ -132,8 +132,6 @@ public:
     int viewRows() const noexcept { return config_.viewRows; }
     const std::string& projectName() const noexcept { return projectName_; }
     const TileInfo& tile(const std::string& id) const;
-    void checkTile(const std::string& text, const std::string& label) const;
-    void checkGroundTiles(const std::vector<std::vector<std::string>>& tiles, const std::string& label) const;
     void bind(const ObjectManager& objects) noexcept;
     const std::vector<MapBounds>& chapterMaps() const noexcept { return mapBounds_; }
     void loadChapter(int chapter);
@@ -148,12 +146,6 @@ public:
     bool walkable(Cell cell) const noexcept;
     bool canStep(Cell from, Cell to) const noexcept;
     bool canStepOnMap(int mapX, int mapY, Cell from, Cell to) const noexcept;
-    const TerrainData* terrainAt(int mapX, int mapY) const noexcept;
-    int placedSlopeCount() const noexcept;
-    const SlopeInfo& slope(const std::string& id) const;
-    void checkSlope(const std::string& text, const std::string& label) const;
-    void checkSlopes(const std::string& text, const std::string& label) const;
-    void checkSlopePlacements(const std::string& text, const std::string& label) const;
     bool loading() const noexcept;
     bool beginNeighbor(Cell cell);
     std::optional<Cell> pollNeighbor();

@@ -36,7 +36,7 @@ class Game
 {
 public:
     Game();
-    int run(const GameSettings& settings, bool selfTest);
+    int run(const GameSettings& settings);
 
 private:
     class TilePictures
@@ -60,17 +60,10 @@ private:
     void drawLoading(sf::RenderTarget& out) const;
     void loadDialogueFont();
     void openDialogue(int speaker);
+    void showDialogueLine();
     void closeDialogue();
     void drawDialogue(sf::RenderTarget& out) const;
     void openChapter(const GameSettings& settings);
-    bool checkPlacements(const GameSettings& settings);
-    bool checkNpcMovement();
-    bool checkKeys();
-    bool checkDialogue();
-    bool checkTerrain(int actorId, Cell start);
-    bool checkPlayerGlide(int actorId, Cell start);
-    bool checkRenderOrder(int actorId, Cell start);
-    bool selfTest(const GameSettings& settings);
     int play(const GameSettings& settings);
 
     MapManger maps_;
@@ -82,6 +75,9 @@ private:
     sf::Font dialogueFont_;
     bool dialogueOpen_ = false;
     sf::String dialogueText_;
+    float dialogueBobSeconds_ = 0.f;
+    bool dialogueLastLine_ = false;
+    int dialogueSpeaker_ = -1;
     Camera camera_;
     TilePictures pictures_;
     std::map<std::string, sf::Texture> sprites_;

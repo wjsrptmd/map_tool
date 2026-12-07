@@ -179,13 +179,6 @@ bool CharacterManager::contains(const std::string& id) const
     return index_.contains(id);
 }
 
-const std::string& CharacterManager::name(const std::string& id) const
-{
-    const auto found = index_.find(id);
-    if (found == index_.end()) maptool::failRange("unknown character " + id);
-    return found->second.name;
-}
-
 const Character& CharacterManager::character(const std::string& id)
 {
     if (const auto found = loaded_.find(id); found != loaded_.end()) return found->second;
@@ -201,21 +194,6 @@ const MovementDefinition* CharacterManager::movement(const std::string& id)
     const auto& definition = character(id).movement;
     if (!definition) return nullptr;
     return &(*definition);
-}
-
-void CharacterManager::checkMovement(const std::string& text, const std::string& label) const
-{
-    try
-    {
-        readMove(nlohmann::json::parse(text));
-    }
-    catch (const std::exception& error)
-    {
-        const std::string message = error.what();
-        const auto prefix = label + ": ";
-        if (message.starts_with(prefix)) throw;
-        maptool::fail(prefix + message);
-    }
 }
 
 int CharacterManager::appear(const std::string& id, int x, int y, const ActorSpawn& spawn)

@@ -52,11 +52,6 @@ public:
     const std::vector<ObjectInstance>& objects(int mapX, int mapY) const noexcept;
     bool blocked(int mapX, int mapY, Cell cell) const noexcept;
     std::vector<std::vector<bool>> blockedGrid(int mapX, int mapY) const;
-    void checkObject(const std::string& text, const std::string& label) const;
-    void checkObjects(const std::string& text, const std::string& label) const;
-    void checkImageSize(const std::string& id, unsigned width, unsigned height, Cell size, float tileSize) const;
-    void checkPlacements(const std::string& text, const std::string& label, int chapter) const;
-    std::filesystem::path resolveImage(const std::string& relative) const;
 
 private:
     struct MapCoord

@@ -243,11 +243,6 @@ bool CharacterService::beginPlayerStep(Cell step)
     return true;
 }
 
-void CharacterService::movePlayer(Cell step)
-{
-    beginPlayerStep(step);
-}
-
 void CharacterService::advancePlayer(float seconds, Cell desired)
 {
     if (maps_.loading() || player_ < 0 || !(seconds >= 0.f)) return;
@@ -306,15 +301,6 @@ void CharacterService::clearPlayerInput()
     rejectedSet_ = false;
 }
 
-void CharacterService::stopPlayer()
-{
-    glide_.active = false;
-    clearPlayerInput();
-    auto& body = characters_.at(player_);
-    body.idle(body.direction);
-    Log::info("player stopped facing " + body.direction);
-}
-
 void CharacterService::arrive(Cell cell)
 {
     glide_.active = false;
@@ -367,11 +353,6 @@ std::vector<std::string> CharacterService::dialogueSetIds() const
                 if (std::find(ids.begin(), ids.end(), actor.dialogueSetId) == ids.end()) ids.push_back(actor.dialogueSetId);
             }
     return ids;
-}
-
-void CharacterService::validatePlacement(const std::string& text, const std::string& label, int chapter, Cell startMap, const std::string& characterId)
-{
-    readPlacements(text, label, chapter, startMap, characterId);
 }
 
 std::map<int, CharacterService::PlacedChapter> CharacterService::readPlacements(const std::string& text, const std::filesystem::path& file, int chapter, Cell startMap, const std::string& characterId)
@@ -728,17 +709,6 @@ bool CharacterService::slide(const std::string& instanceId, float& x, float& y, 
     if (along > 1.f) along = 1.f;
     x = state.departed.x + (state.position.x - state.departed.x) * along;
     y = state.departed.y + (state.position.y - state.departed.y) * along;
-    return true;
-}
-
-bool CharacterService::npcCourse(const std::string& instanceId, NpcCourse& course) const
-{
-    const auto found = motions_.find(instanceId);
-    if (found == motions_.end()) return false;
-    course.origin = found->second.origin;
-    course.position = found->second.position;
-    course.routeIndex = found->second.routeIndex;
-    course.finished = found->second.finished;
     return true;
 }
 

@@ -6,31 +6,38 @@
 namespace maptool
 {
 // Reads resources/dialogues/{language}/{dialogueSetId}/flow.json and its numbered .txt lines.
-// Each speaker (one NPC instance) remembers which node it shows next.
+//
+// One flow.json can hold several conversations. A node with "end": true is the last line of a conversation.
+// Each interaction plays lines from the speaker's current node up to and including the next end node, then the
+// speaker moves on to that end node's next, which is where its following conversation starts.
+// Each speaker (one NPC instance) remembers its own position.
 class DialogueManager
 {
 public:
+    // One line of a conversation. last is true on the end node: nothing follows in this conversation.
+    struct Line
+    {
+        std::string text;
+        bool last = false;
+    };
+
     explicit DialogueManager(std::string language = "korean");
 
     const std::string& language() const noexcept { return language_; }
 
-    // Loads and checks one dialogue set. Safe to call again; a loaded set is not read twice.
+    // Loads and checks one dialogue set from disk. Safe to call again; a loaded set is not read twice.
     void load(const std::string& dialogueSetId);
-    bool loaded(const std::string& dialogueSetId) const;
 
-    // Text the speaker says on this interaction. The speaker then moves on to the node's next.
-    const std::string& talk(const std::string& speakerId, const std::string& dialogueSetId);
-    // Node the speaker will show on its next interaction.
-    const std::string& upcoming(const std::string& speakerId, const std::string& dialogueSetId);
-
-    // Checks flow.json text. Node files are checked and read only when a folder is given. label is used in error messages.
-    static void checkFlow(const std::string& text, const std::string& label, const std::filesystem::path& folder = {});
+    // The speaker's next line, then the speaker moves on to the node's next.
+    // Call it again while the previous line was not last to continue the same conversation.
+    Line next(const std::string& speakerId, const std::string& dialogueSetId);
 
 private:
     struct Node
     {
         std::string text;
         std::string next;
+        bool end = false;
     };
     struct Set
     {
@@ -38,7 +45,7 @@ private:
         std::map<std::string, Node> nodes;
     };
 
-    // With an empty folder only the structure is checked and no text is loaded.
+    // Parses and checks flow.json text and reads every node file from the folder. label is used in error messages.
     static Set read(const std::string& text, const std::string& label, const std::filesystem::path& folder);
     static std::string readText(const std::filesystem::path& file);
     const Set& set(const std::string& dialogueSetId) const;
