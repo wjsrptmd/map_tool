@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -31,14 +32,14 @@ namespace maptool
 		return { color.r, color.g, color.b };
 	}
 
-	Cell Game::directionStep(sf::Keyboard::Key key)
+	Cell Game::directionStep(KeyAction action)
 	{
-		switch (key)
+		switch (action)
 		{
-		case sf::Keyboard::Key::Up: return { 0, -1 };
-		case sf::Keyboard::Key::Down: return { 0, 1 };
-		case sf::Keyboard::Key::Left: return { -1, 0 };
-		case sf::Keyboard::Key::Right: return { 1, 0 };
+		case KeyAction::MoveUp: return { 0, -1 };
+		case KeyAction::MoveDown: return { 0, 1 };
+		case KeyAction::MoveLeft: return { -1, 0 };
+		case KeyAction::MoveRight: return { 1, 0 };
 		default: return {};
 		}
 	}
@@ -399,6 +400,135 @@ namespace maptool
 		out.draw(bar);
 	}
 
+	namespace
+	{
+		struct DialogueBox
+		{
+			sf::FloatRect rect;
+			unsigned characterSize = 0;
+			float padding = 0.f;
+		};
+
+		// Bottom strip of the tile area, in design coordinates.
+		DialogueBox dialogueBox(const MapManger& maps)
+		{
+			const auto& config = maps.config();
+			const float tile = config.tileSize;
+			const float viewW = static_cast<float>(maps.viewColumns()) * tile;
+			const float viewH = static_cast<float>(maps.viewRows()) * tile;
+			const float gap = tile * 0.5f;
+			DialogueBox box;
+			box.padding = tile * 0.4f;
+			box.characterSize = static_cast<unsigned>(std::max(12.f, std::round(tile * 0.5f)));
+			const float height = tile * 3.f;
+			box.rect = { { config.margin.x + gap, config.margin.y + viewH - height - gap }, { viewW - gap * 2.f, height } };
+			return box;
+		}
+
+		// Breaks utf8 text into lines no wider than maxWidth. Prefers spaces, falls back to any character.
+		sf::String wrapDialogue(const sf::Font& font, unsigned characterSize, const std::string& utf8, float maxWidth)
+		{
+			const std::u32string source = sf::String::fromUtf8(utf8.begin(), utf8.end()).toUtf32();
+			sf::Text probe(font, "", characterSize);
+			const auto widthOf = [&](const std::u32string& text) {
+				probe.setString(sf::String::fromUtf32(text.begin(), text.end()));
+				return probe.getLocalBounds().size.x;
+			};
+			std::u32string result;
+			std::u32string line;
+			for (const char32_t c : source)
+			{
+				if (c == U'\n')
+				{
+					result += line;
+					result.push_back(U'\n');
+					line.clear();
+					continue;
+				}
+				line.push_back(c);
+				if (line.size() == 1 || widthOf(line) <= maxWidth) continue;
+				const auto space = line.find_last_of(U' ');
+				if (space != std::u32string::npos && space > 0)
+				{
+					result += line.substr(0, space);
+					result.push_back(U'\n');
+					line = line.substr(space + 1);
+				}
+				else
+				{
+					line.pop_back();
+					result += line;
+					result.push_back(U'\n');
+					line.assign(1, c);
+				}
+			}
+			result += line;
+			return sf::String::fromUtf32(result.begin(), result.end());
+		}
+	}
+
+	void Game::loadDialogueFont()
+	{
+		const std::filesystem::path candidates[] = {
+			projectDirectory() / "fonts" / "dialogue.ttf",
+			std::filesystem::path("C:/Windows/Fonts/malgun.ttf") };
+		for (const auto& file : candidates)
+		{
+			if (!std::filesystem::is_regular_file(file)) continue;
+			if (!dialogueFont_.openFromFile(file)) continue;
+			Log::info("dialogue font " + file.generic_string());
+			return;
+		}
+		maptool::fail("no dialogue font found: put a Korean font at " + candidates[0].generic_string());
+	}
+
+	void Game::openDialogue(int speaker)
+	{
+		const auto& actor = characters_.actor(speaker);
+		const std::string& line = dialogues_.talk(actor.instanceId, actor.dialogueSetId);
+		const auto box = dialogueBox(maps_);
+		dialogueText_ = wrapDialogue(dialogueFont_, box.characterSize, line, box.rect.size.x - box.padding * 2.f);
+		dialogueOpen_ = true;
+		Log::info("dialogue open " + actor.instanceId + " set " + actor.dialogueSetId);
+	}
+
+	void Game::closeDialogue()
+	{
+		if (!dialogueOpen_) return;
+		dialogueOpen_ = false;
+		dialogueText_.clear();
+		Log::info("dialogue close");
+	}
+
+	void Game::drawDialogue(sf::RenderTarget& out) const
+	{
+		if (!dialogueOpen_) return;
+		const auto design = designSize(maps_);
+		const sf::View previousView = out.getView();
+		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
+		view.setViewport(fitViewport(out.getSize(), design));
+		out.setView(view);
+		const auto box = dialogueBox(maps_);
+		sf::RectangleShape panel(box.rect.size);
+		panel.setPosition(box.rect.position);
+		panel.setFillColor(sf::Color(16, 16, 28, 230));
+		panel.setOutlineColor(sf::Color(232, 216, 176));
+		panel.setOutlineThickness(3.f);
+		out.draw(panel);
+		sf::Text text(dialogueFont_, dialogueText_, box.characterSize);
+		text.setFillColor(sf::Color::White);
+		text.setPosition({ box.rect.position.x + box.padding, box.rect.position.y + box.padding });
+		out.draw(text);
+		const unsigned hintSize = std::max(10u, box.characterSize * 6u / 10u);
+		sf::Text hint(dialogueFont_, "Space", hintSize);
+		hint.setFillColor(sf::Color(160, 160, 176));
+		const auto hintBounds = hint.getLocalBounds();
+		hint.setPosition({ box.rect.position.x + box.rect.size.x - box.padding - hintBounds.size.x - hintBounds.position.x,
+			box.rect.position.y + box.rect.size.y - box.padding * 0.5f - static_cast<float>(hintSize) * 1.4f });
+		out.draw(hint);
+		out.setView(previousView);
+	}
+
 	void Game::openChapter(const GameSettings& settings)
 	{
 		Log::info("open chapter " + std::to_string(settings.chapter)
@@ -412,6 +542,7 @@ namespace maptool
 		objects_.loadChapter(settings.chapter, maps_.chapterMaps());
 		maps_.setCurrentMap(settings.startMap.x, settings.startMap.y);
 		service_.placePlayer(settings.characterId, settings.chapter, settings.startMap);
+		for (const auto& id : service_.dialogueSetIds()) dialogues_.load(id);
 	}
 
 	bool Game::checkPlacements(const GameSettings& settings)
@@ -520,6 +651,125 @@ namespace maptool
 		if (maps_.currentChapter() != settings.chapter || maps_.currentMapX() != settings.startMap.x || maps_.currentMapY() != settings.startMap.y)
 			return false;
 		if (service_.playerCell() != home || countKeeper() != 1) return false;
+		return true;
+	}
+
+	bool Game::checkKeys()
+	{
+		KeyManager keys;
+		const auto press = [](sf::Keyboard::Key code) {
+			sf::Event::KeyPressed pressed;
+			pressed.code = code;
+			return sf::Event(pressed);
+		};
+		const auto release = [](sf::Keyboard::Key code) {
+			sf::Event::KeyReleased released;
+			released.code = code;
+			return sf::Event(released);
+		};
+		using Key = sf::Keyboard::Key;
+		if (keys.binding(KeyAction::Interact) != Key::Space || keys.binding(KeyAction::MoveUp) != Key::Up) return false;
+
+		keys.beginFrame();
+		if (!keys.handle(press(Key::Space)) || !keys.pressed(KeyAction::Interact) || !keys.held(KeyAction::Interact)) return false;
+		keys.beginFrame();
+		if (keys.pressed(KeyAction::Interact) || !keys.held(KeyAction::Interact)) return false;
+		if (keys.handle(press(Key::Space)) || keys.pressed(KeyAction::Interact)) return false;
+		keys.beginFrame();
+		if (!keys.handle(release(Key::Space)) || keys.held(KeyAction::Interact) || !keys.released(KeyAction::Interact)) return false;
+		if (keys.moving()) return false;
+
+		keys.handle(press(Key::Up));
+		keys.handle(press(Key::Left));
+		if (keys.moving() != KeyAction::MoveLeft) return false;
+		keys.handle(release(Key::Left));
+		if (keys.moving() != KeyAction::MoveUp) return false;
+		keys.handle(release(Key::Up));
+		if (keys.moving()) return false;
+
+		keys.handle(press(Key::Up));
+		keys.handle(press(Key::Space));
+		keys.handle(sf::Event(sf::Event::FocusLost{}));
+		if (keys.held(KeyAction::MoveUp) || keys.held(KeyAction::Interact) || keys.moving()) return false;
+
+		keys.bind(KeyAction::Interact, Key::Enter);
+		keys.handle(press(Key::Space));
+		if (keys.held(KeyAction::Interact)) return false;
+		if (!keys.handle(press(Key::Enter)) || !keys.held(KeyAction::Interact)) return false;
+		return true;
+	}
+
+	bool Game::checkDialogue()
+	{
+		const std::string setId = "ch1_west_gate_keeper";
+		const std::string keeperId = "ch1_west_gate_keeper_0001";
+		const int player = service_.player();
+		const Cell home = service_.playerCell();
+		const std::string facing = characters_.at(player).direction;
+		const CharacterManager::Actor* keeper = nullptr;
+		for (const auto& actor : characters_.actors())
+			if (actor.instanceId == keeperId) keeper = &actor;
+		if (!keeper || keeper->dialogueSetId != setId) return false;
+		const int keeperInstance = keeper->instance;
+		// This runs before any NPC has been advanced, so the keeper is still on its placed cell.
+		float seenX = 0.f;
+		float seenY = 0.f;
+		float along = 0.f;
+		if (service_.slide(keeperInstance, seenX, seenY, along)) return false;
+		const Cell keeperCell{ keeper->x, keeper->y };
+
+		const Cell around[] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
+		const char* names[] = { "up", "down", "left", "right" };
+		int side = -1;
+		for (int i = 0; i < 4 && side < 0; ++i)
+			if (maps_.walkable(keeperCell + around[i])) side = i;
+		if (side < 0) return false;
+		const Cell beside = keeperCell + around[side];
+		characters_.move(player, beside.x, beside.y);
+		characters_.at(player).idle(names[side ^ 1]);
+		const bool facingKeeper = service_.talkTarget() == keeperInstance;
+		characters_.at(player).idle(names[side]);
+		const bool facingAway = service_.talkTarget() == -1;
+		characters_.move(player, home.x, home.y);
+		characters_.at(player).idle(facing);
+		if (!facingKeeper || !facingAway || service_.playerCell() != home) return false;
+
+		if (!dialogues_.loaded(setId)) return false;
+		const std::string speaker = "dialogue-self-test";
+		const std::string first = dialogues_.talk(speaker, setId);
+		const std::string second = dialogues_.talk(speaker, setId);
+		const std::string third = dialogues_.talk(speaker, setId);
+		if (first.empty() || second.empty() || third.empty() || first == second || second == third) return false;
+		if (dialogues_.upcoming(speaker, setId) != "00001") return false;
+		if (dialogues_.talk(speaker, setId) != first) return false;
+		if (dialogues_.upcoming("someone-else", setId) != "00001") return false;
+
+		const std::string label = "flow-test";
+		const auto rejects = [&](const std::string& json, const std::string& field) {
+			try
+			{
+				DialogueManager::checkFlow(json, label);
+				return false;
+			}
+			catch (const std::exception& error)
+			{
+				const std::string text = error.what();
+				return text.find(label) != std::string::npos && text.find(field) != std::string::npos;
+			}
+		};
+		try
+		{
+			DialogueManager::checkFlow("{\"version\":1,\"start\":\"00001\",\"nodes\":{\"00001\":{\"file\":\"00001.txt\",\"next\":\"00001\"}}}", label);
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
+		if (!rejects("{\"version\":2,\"start\":\"00001\",\"nodes\":{\"00001\":{\"file\":\"00001.txt\"}}}", "flow.version")) return false;
+		if (!rejects("{\"version\":1,\"start\":\"00002\",\"nodes\":{\"00001\":{\"file\":\"00001.txt\"}}}", "is not in nodes")) return false;
+		if (!rejects("{\"version\":1,\"start\":\"00001\",\"nodes\":{\"00001\":{\"file\":\"1.txt\"}}}", "5 digit")) return false;
+		if (!rejects("{\"version\":1,\"start\":\"00001\",\"nodes\":{\"00001\":{\"file\":\"00001.txt\",\"next\":\"00009\"}}}", ".next")) return false;
+		if (!rejects("{\"version\":1,\"start\":\"00001\",\"nodes\":{\"00001\":{\"file\":\"00001.txt\",\"choices\":[]}}}", "unknown key choices")) return false;
 		return true;
 	}
 
@@ -815,7 +1065,7 @@ namespace maptool
 		const auto& sheet = characters_.config();
 		if (size.x != static_cast<unsigned>(sheet.frameWidth * animation.frames) || size.y != static_cast<unsigned>(sheet.frameHeight))
 			return false;
-		if (!checkPlacements(settings) || !checkNpcMovement()) return false;
+		if (!checkPlacements(settings) || !checkKeys() || !checkDialogue() || !checkNpcMovement()) return false;
 
 		Animation sample;
 		sample.frames = 4;
@@ -1668,13 +1918,13 @@ namespace maptool
 		Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 		sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
 		window.setFramerateLimit(static_cast<unsigned>(config.framerate));
-		constexpr sf::Keyboard::Key directions[] = {
-			sf::Keyboard::Key::Up, sf::Keyboard::Key::Down, sf::Keyboard::Key::Left, sf::Keyboard::Key::Right };
-		std::array<bool, 4> held{};
-		int moving = -1;
+		loadDialogueFont();
+		keys_.reset();
+		closeDialogue();
 		sf::Clock animation;
 		while (window.isOpen())
 		{
+			keys_.beginFrame();
 			while (const auto event = window.pollEvent())
 			{
 				if (event->is<sf::Event::Closed>())
@@ -1690,29 +1940,21 @@ namespace maptool
 				else if (event->is<sf::Event::FocusLost>())
 				{
 					Log::info("focus lost");
-					held.fill(false);
-					moving = -1;
+					keys_.handle(*event);
 					service_.clearPlayerInput();
 				}
-				else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
+				else
 				{
-					for (int i = 0; i < 4; ++i)
-					{
-						if (key->code != directions[i] || held[static_cast<std::size_t>(i)]) continue;
-						held[static_cast<std::size_t>(i)] = true;
-						moving = i;
-					}
+					keys_.handle(*event);
 				}
-				else if (const auto* key = event->getIf<sf::Event::KeyReleased>())
+			}
+			if (keys_.pressed(KeyAction::Interact))
+			{
+				if (dialogueOpen_) closeDialogue();
+				else if (!maps_.loading())
 				{
-					for (int i = 0; i < 4; ++i)
-						if (key->code == directions[i]) held[static_cast<std::size_t>(i)] = false;
-					if (moving >= 0 && !held[static_cast<std::size_t>(moving)])
-					{
-						moving = -1;
-						for (int i = 0; i < 4; ++i)
-							if (held[static_cast<std::size_t>(i)]) moving = i;
-					}
+					const int speaker = service_.talkTarget();
+					if (speaker >= 0) openDialogue(speaker);
 				}
 			}
 			if (auto arrived = maps_.pollNeighbor())
@@ -1731,12 +1973,14 @@ namespace maptool
 			{
 				float deltaSeconds = animation.restart().asSeconds();
 				if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
-				const Cell desired = moving >= 0 ? directionStep(directions[moving]) : Cell{};
+				const bool talking = dialogueOpen_;
+				const Cell desired = !talking && keys_.moving() ? directionStep(*keys_.moving()) : Cell{};
 				service_.advancePlayer(deltaSeconds, desired);
-				service_.advanceNpcs(deltaSeconds);
+				if (!talking) service_.advanceNpcs(deltaSeconds);
 				characters_.advance(deltaSeconds);
 				updateObjectFade(deltaSeconds);
 				drawGame(window);
+				drawDialogue(window);
 			}
 			window.display();
 		}

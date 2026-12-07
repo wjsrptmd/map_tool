@@ -74,5 +74,17 @@
     <ClInclude Include="src\manager\CharacterManager.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\manager\DialogueManager.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\manager\DialogueManager.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\manager\KeyManager.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\manager\KeyManager.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

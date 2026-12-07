@@ -27,6 +27,10 @@ public:
     bool slide(int instance, float& x, float& y, float& along) const;
     bool slide(const std::string& instanceId, float& x, float& y, float& along) const;
     Cell playerCell() const;
+    // The still NPC with a dialogue set that the player is standing next to and facing, or -1.
+    int talkTarget() const;
+    // Every dialogueSetId used by the placements, without repeats.
+    std::vector<std::string> dialogueSetIds() const;
     void validatePlacement(const std::string& text, const std::string& label, int chapter, Cell startMap, const std::string& characterId);
     bool standable(Cell cell, int ignoredInstance) const;
 
@@ -52,6 +56,7 @@ private:
         bool collision = false;
         bool enabled = false;
         std::string interactionId;
+        std::string dialogueSetId;
     };
     struct PlacedMap
     {

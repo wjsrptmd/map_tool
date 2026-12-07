@@ -1,6 +1,8 @@
 #pragma once
 #include "Camera.hpp"
 #include "service/CharacterService.hpp"
+#include "manager/DialogueManager.hpp"
+#include "manager/KeyManager.hpp"
 #include "manager/MapManger.hpp"
 #include "manager/ObjectManager.hpp"
 #include <SFML/Graphics.hpp>
@@ -47,7 +49,7 @@ private:
     };
 
     static sf::Color toSf(Color color);
-    static Cell directionStep(sf::Keyboard::Key key);
+    static Cell directionStep(KeyAction action);
     const sf::Texture& spriteTexture(const Animation& animation);
     void drawTile(sf::RenderTarget& out, const sf::Texture* texture, sf::Vector2f position) const;
     void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY, int camX, int camY);
@@ -56,9 +58,15 @@ private:
     void updateObjectFade(float deltaSeconds);
     void drawGame(sf::RenderTarget& out);
     void drawLoading(sf::RenderTarget& out) const;
+    void loadDialogueFont();
+    void openDialogue(int speaker);
+    void closeDialogue();
+    void drawDialogue(sf::RenderTarget& out) const;
     void openChapter(const GameSettings& settings);
     bool checkPlacements(const GameSettings& settings);
     bool checkNpcMovement();
+    bool checkKeys();
+    bool checkDialogue();
     bool checkTerrain(int actorId, Cell start);
     bool checkPlayerGlide(int actorId, Cell start);
     bool checkRenderOrder(int actorId, Cell start);
@@ -69,6 +77,11 @@ private:
     ObjectManager objects_;
     CharacterManager characters_;
     CharacterService service_;
+    KeyManager keys_;
+    DialogueManager dialogues_;
+    sf::Font dialogueFont_;
+    bool dialogueOpen_ = false;
+    sf::String dialogueText_;
     Camera camera_;
     TilePictures pictures_;
     std::map<std::string, sf::Texture> sprites_;

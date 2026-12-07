@@ -169,5 +169,9 @@
     <ClInclude Include="src\manager\ObjectManager.hpp" />
     <ClCompile Include="src\manager\CharacterManager.cpp" />
     <ClInclude Include="src\manager\CharacterManager.hpp" />
+    <ClCompile Include="src\manager\DialogueManager.cpp" />
+    <ClInclude Include="src\manager\DialogueManager.hpp" />
+    <ClCompile Include="src\manager\KeyManager.cpp" />
+    <ClInclude Include="src\manager\KeyManager.hpp" />
   </ItemGroup>
 </Project>

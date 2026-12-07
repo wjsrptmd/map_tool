@@ -231,6 +231,7 @@ int CharacterManager::appear(const std::string& id, int x, int y, const ActorSpa
     actor.player = spawn.player;
     actor.collision = spawn.collision;
     actor.interactionId = spawn.interactionId;
+    actor.dialogueSetId = spawn.dialogueSetId;
     actor.chapter = spawn.chapter;
     actor.mapX = spawn.mapX;
     actor.mapY = spawn.mapY;

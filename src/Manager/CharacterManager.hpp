@@ -13,6 +13,7 @@ struct ActorSpawn
     bool player = false;
     bool collision = false;
     std::string interactionId;
+    std::string dialogueSetId;
     int chapter = 0;
     int mapX = 0;
     int mapY = 0;
@@ -39,6 +40,7 @@ public:
         bool player = false;
         bool collision = false;
         std::string interactionId;
+        std::string dialogueSetId;
         int chapter = 0;
         int mapX = 0;
         int mapY = 0;

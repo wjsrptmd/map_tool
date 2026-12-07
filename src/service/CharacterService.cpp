@@ -48,7 +48,8 @@ int chapterIndex(const std::string& key)
     return value;
 }
 
-void requireFields(const nlohmann::json& object, std::initializer_list<const char*> keys, const std::string& where)
+void requireFields(const nlohmann::json& object, std::initializer_list<const char*> keys,
+    std::initializer_list<const char*> optionalKeys, const std::string& where)
 {
     if (!object.is_object()) maptool::fail(where + " needs an object");
     for (const auto& item : object.items())
@@ -56,10 +57,17 @@ void requireFields(const nlohmann::json& object, std::initializer_list<const cha
         bool known = false;
         for (const char* key : keys)
             if (item.key() == key) known = true;
+        for (const char* key : optionalKeys)
+            if (item.key() == key) known = true;
         if (!known) maptool::fail(where + " has unknown key " + item.key());
     }
     for (const char* key : keys)
         if (!object.contains(key)) maptool::fail(where + " " + std::string(key) + " is required");
+}
+
+void requireFields(const nlohmann::json& object, std::initializer_list<const char*> keys, const std::string& where)
+{
+    requireFields(object, keys, {}, where);
 }
 
 std::string requireText(const nlohmann::json& object, const char* key, const std::string& where)
@@ -175,6 +183,7 @@ void CharacterService::enterMap()
             spawn.instanceId = actor.instanceId;
             spawn.collision = actor.collision;
             spawn.interactionId = actor.interactionId;
+            spawn.dialogueSetId = actor.dialogueSetId;
             spawn.chapter = chapter;
             spawn.mapX = mapX;
             spawn.mapY = mapY;
@@ -322,6 +331,44 @@ Cell CharacterService::playerCell() const
     return {actor.x, actor.y};
 }
 
+int CharacterService::talkTarget() const
+{
+    if (player_ < 0 || maps_.loading() || glide_.active) return -1;
+    const auto& body = characters_.actor(player_).body;
+    Cell step{};
+    if (body.direction == "up") step = {0, -1};
+    else if (body.direction == "down") step = {0, 1};
+    else if (body.direction == "left") step = {-1, 0};
+    else if (body.direction == "right") step = {1, 0};
+    else return -1;
+    const Cell target = playerCell() + step;
+    for (const auto& actor : characters_.actors())
+    {
+        if (actor.player || actor.dialogueSetId.empty()) continue;
+        if (actor.chapter != maps_.currentChapter() || actor.mapX != maps_.currentMapX() || actor.mapY != maps_.currentMapY()) continue;
+        if (actor.x != target.x || actor.y != target.y) continue;
+        float x = 0.f;
+        float y = 0.f;
+        float along = 0.f;
+        if (slide(actor.instance, x, y, along)) continue;
+        return actor.instance;
+    }
+    return -1;
+}
+
+std::vector<std::string> CharacterService::dialogueSetIds() const
+{
+    std::vector<std::string> ids;
+    for (const auto& [number, chapter] : chapters_)
+        for (const auto& map : chapter.maps)
+            for (const auto& actor : map.actors)
+            {
+                if (actor.dialogueSetId.empty()) continue;
+                if (std::find(ids.begin(), ids.end(), actor.dialogueSetId) == ids.end()) ids.push_back(actor.dialogueSetId);
+            }
+    return ids;
+}
+
 void CharacterService::validatePlacement(const std::string& text, const std::string& label, int chapter, Cell startMap, const std::string& characterId)
 {
     readPlacements(text, label, chapter, startMap, characterId);
@@ -377,7 +424,8 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const
             for (const auto& actorValue : mapValue["actors"])
             {
                 const auto actorWhere = mapWhere + ".actors[" + std::to_string(actorIndex++) + "]";
-                requireFields(actorValue, {"instanceId", "characterId", "position", "direction", "state", "collision", "enabled", "interactionId"}, actorWhere);
+                requireFields(actorValue, {"instanceId", "characterId", "position", "direction", "state", "collision", "enabled", "interactionId"},
+                    {"dialogueSetId"}, actorWhere);
                 PlacedActor actor;
                 actor.instanceId = requireText(actorValue, "instanceId", actorWhere);
                 if (instances.contains(actor.instanceId))
@@ -390,6 +438,7 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const
                 actor.collision = requireBool(actorValue, "collision", actorWhere);
                 actor.enabled = requireBool(actorValue, "enabled", actorWhere);
                 actor.interactionId = requireText(actorValue, "interactionId", actorWhere);
+                if (actorValue.contains("dialogueSetId")) actor.dialogueSetId = requireText(actorValue, "dialogueSetId", actorWhere);
                 map.actors.push_back(std::move(actor));
             }
             chapter.maps.push_back(std::move(map));
