@@ -343,3 +343,10 @@
 - 백업: `resources/maps/world/backups/before_npc_dialogues_20261207/character_placements.json`
 - 검증: 배치 JSON 및 `flow.json` 문법, 5자리 파일명, 참조 대화 파일 존재 여부, 순환 연결을 확인
 
+
+- 작업 상태: **메인 스토리 4개 챕터 구조로 개편 (2026-12-07)**
+- 주요 설정: 주인공은 외딴 마을에서 어머니와 단둘이 살며, 제국군이 어머니를 데려가는 장면을 목격한 뒤 어머니를 찾으러 떠남.
+- 전개: 여행 도중 동료들을 만나고, 3장에서 저항군과 제국의 불멸 인체 실험을 알게 됨.
+- 최종장: 주인공은 실험으로 망가져 강력한 키메라가 된 어머니와 재회하고, 제국의 불멸 계획을 저지함.
+- 스토리 파일: `prompts/story.md`
+- 이전 버전 백업: `prompts/backups/before_main_story_rewrite_20261207/story.md`
