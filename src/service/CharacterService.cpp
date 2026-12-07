@@ -342,6 +342,26 @@ int CharacterService::talkTarget() const
     return -1;
 }
 
+void CharacterService::faceTowardPlayer(int npc)
+{
+    if (player_ < 0 || npc < 0 || npc == player_) return;
+    const auto& actor = characters_.actor(npc);
+    const Cell step = playerCell() - Cell{actor.x, actor.y};
+    if (step == Cell{}) return;
+    const auto facing = directionName(step);
+    auto& body = characters_.at(npc);
+    const auto idle = body.animations.find("idle");
+    if (idle == body.animations.end() || idle->second.find(facing) == idle->second.end())
+    {
+        Log::warning("npc " + actor.instanceId + " has no idle/" + facing + " to face the player");
+        return;
+    }
+    body.idle(facing);
+    // Keeps later idle() calls in advanceNpcs from turning the NPC back.
+    if (const auto found = motions_.find(actor.instanceId); found != motions_.end()) found->second.direction = facing;
+    Log::info("npc " + actor.instanceId + " faces the player " + facing);
+}
+
 std::vector<std::string> CharacterService::dialogueSetIds() const
 {
     std::vector<std::string> ids;

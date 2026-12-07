@@ -464,9 +464,13 @@ namespace maptool
 
 	void Game::loadDialogueFont()
 	{
+		// Avoid malgun.ttf (Regular): its ClearType-only TrueType hints collapse thin vertical vowel stems
+		// to zero width under SFML's grayscale FreeType rasterizer.
 		const std::filesystem::path candidates[] = {
 			projectDirectory() / "fonts" / "dialogue.ttf",
-			std::filesystem::path("C:/Windows/Fonts/malgun.ttf") };
+			projectDirectory() / "fonts" / "dialogue.otf",
+			std::filesystem::path("C:/Windows/Fonts/malgunbd.ttf"),
+			std::filesystem::path("C:/Windows/Fonts/gulim.ttc") };
 		for (const auto& file : candidates)
 		{
 			if (!std::filesystem::is_regular_file(file)) continue;
@@ -482,6 +486,7 @@ namespace maptool
 	{
 		const auto& actor = characters_.actor(speaker);
 		dialogueSpeaker_ = speaker;
+		service_.faceTowardPlayer(speaker);
 		Log::info("dialogue open " + actor.instanceId + " set " + actor.dialogueSetId);
 		showDialogueLine();
 	}
@@ -492,8 +497,8 @@ namespace maptool
 		const auto& actor = characters_.actor(dialogueSpeaker_);
 		const auto line = dialogues_.next(actor.instanceId, actor.dialogueSetId);
 		dialogueLastLine_ = line.last;
-		const auto box = dialogueBox(maps_);
-		dialogueText_ = wrapDialogue(dialogueFont_, box.characterSize, line.text, box.rect.size.x - box.padding * 2.f);
+		dialogueLine_ = line.text;
+		dialogueWrappedSize_ = 0;
 		dialogueOpen_ = true;
 		dialogueBobSeconds_ = 0.f;
 	}
@@ -503,11 +508,13 @@ namespace maptool
 		if (!dialogueOpen_) return;
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
-		dialogueText_.clear();
+		dialogueLine_.clear();
+		dialogueWrapped_.clear();
+		dialogueWrappedSize_ = 0;
 		Log::info("dialogue close");
 	}
 
-	void Game::drawDialogue(sf::RenderTarget& out) const
+	void Game::drawDialogue(sf::RenderTarget& out)
 	{
 		if (!dialogueOpen_) return;
 		const auto design = designSize(maps_);
@@ -522,10 +529,6 @@ namespace maptool
 		panel.setOutlineColor(sf::Color(232, 216, 176));
 		panel.setOutlineThickness(3.f);
 		out.draw(panel);
-		sf::Text text(dialogueFont_, dialogueText_, box.characterSize);
-		text.setFillColor(sf::Color::White);
-		text.setPosition({ box.rect.position.x + box.padding, box.rect.position.y + box.padding });
-		out.draw(text);
 		// Next-line marker: a small down triangle that bobs up and down. The last line shows none.
 		if (!dialogueLastLine_)
 		{
@@ -540,6 +543,26 @@ namespace maptool
 				box.rect.position.y + box.rect.size.y - box.padding * 0.5f - size * 0.7f - 6.f + bob });
 			out.draw(arrow);
 		}
+
+		// Text is drawn in window pixels at its final size and on whole pixels.
+		// Scaling it with the design view, or placing it between pixels, blurs thin strokes such as the vertical stroke of Korean vowels.
+		const auto target = out.getSize();
+		const auto fitted = fitViewport(target, design);
+		const float scale = fitted.size.x * static_cast<float>(target.x) / design.x;
+		const float originX = fitted.position.x * static_cast<float>(target.x);
+		const float originY = fitted.position.y * static_cast<float>(target.y);
+		out.setView(sf::View(sf::FloatRect({ 0.f, 0.f }, { static_cast<float>(target.x), static_cast<float>(target.y) })));
+		const auto characterSize = static_cast<unsigned>(std::max(1.f, std::round(static_cast<float>(box.characterSize) * scale)));
+		if (characterSize != dialogueWrappedSize_)
+		{
+			dialogueWrapped_ = wrapDialogue(dialogueFont_, characterSize, dialogueLine_, (box.rect.size.x - box.padding * 2.f) * scale);
+			dialogueWrappedSize_ = characterSize;
+		}
+		sf::Text text(dialogueFont_, dialogueWrapped_, characterSize);
+		text.setFillColor(sf::Color::White);
+		text.setPosition({ std::round(originX + (box.rect.position.x + box.padding) * scale),
+			std::round(originY + (box.rect.position.y + box.padding) * scale) });
+		out.draw(text);
 		out.setView(previousView);
 	}
 

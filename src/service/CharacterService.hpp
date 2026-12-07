@@ -27,6 +27,8 @@ public:
     Cell playerCell() const;
     // The still NPC with a dialogue set that the player is standing next to and facing, or -1.
     int talkTarget() const;
+    // Turns the NPC to face the player. Does nothing if they share a cell or the NPC has no idle pose for that direction.
+    void faceTowardPlayer(int npc);
     // Every dialogueSetId used by the placements, without repeats.
     std::vector<std::string> dialogueSetIds() const;
     bool standable(Cell cell, int ignoredInstance) const;

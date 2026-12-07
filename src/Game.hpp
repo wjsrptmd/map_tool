@@ -62,7 +62,7 @@ private:
     void openDialogue(int speaker);
     void showDialogueLine();
     void closeDialogue();
-    void drawDialogue(sf::RenderTarget& out) const;
+    void drawDialogue(sf::RenderTarget& out);
     void openChapter(const GameSettings& settings);
     int play(const GameSettings& settings);
 
@@ -74,7 +74,10 @@ private:
     DialogueManager dialogues_;
     sf::Font dialogueFont_;
     bool dialogueOpen_ = false;
-    sf::String dialogueText_;
+    std::string dialogueLine_;
+    // dialogueLine_ wrapped for the character size it was drawn at last.
+    sf::String dialogueWrapped_;
+    unsigned dialogueWrappedSize_ = 0;
     float dialogueBobSeconds_ = 0.f;
     bool dialogueLastLine_ = false;
     int dialogueSpeaker_ = -1;
