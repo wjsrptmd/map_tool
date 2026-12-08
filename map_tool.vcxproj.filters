@@ -24,6 +24,12 @@
     <ClInclude Include="src\Game.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\field\FieldController.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\field\FieldController.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClCompile Include="src\Camera.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
@@ -84,6 +90,57 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClInclude Include="src\manager\KeyManager.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleBoard.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleBoard.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattlePathfinder.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattlePathfinder.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleTargeting.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleTargeting.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleResolver.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleResolver.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleSession.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleSession.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleAI.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleAI.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleController.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleController.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleRenderer.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleRenderer.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\battle\BattleTypes.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
   </ItemGroup>

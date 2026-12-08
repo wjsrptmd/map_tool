@@ -59,9 +59,12 @@ public:
     bool contains(const std::string& id) const;
     const Character& character(const std::string& id);
     const MovementDefinition* movement(const std::string& id);
+    const AggroDefinition* aggro(const std::string& id);
     int appear(const std::string& id, int x, int y, const ActorSpawn& spawn);
     bool hasInstanceId(const std::string& id) const;
     void dismissOthers();
+    // Removes one spawned actor by instanceId. No-op when the id is missing.
+    void dismissByInstanceId(const std::string& instanceId);
     void placeOnMap(int instance, int chapter, int mapX, int mapY);
     void move(int instance, int x, int y);
     Character& at(int instance);

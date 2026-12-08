@@ -3,8 +3,10 @@
 #include "../manager/MapManger.hpp"
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <random>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace maptool
@@ -33,6 +35,17 @@ public:
     std::vector<std::string> dialogueSetIds() const;
     bool standable(Cell cell, int ignoredInstance) const;
 
+    // Chase when character.json has aggro. Battle contact when isEnemy is true.
+    static bool canChase(const CharacterManager::Actor& actor) noexcept;
+    static bool isEnemy(const CharacterManager::Actor& actor) noexcept;
+    // Seconds left for the discovery "!" above an NPC, or 0.
+    float alertMarkRemaining(const std::string& instanceId) const noexcept;
+    // After field movement: adjacent hostile, if any. Clears the pending trigger.
+    std::optional<int> pollBattleContact();
+    // Removes a defeated field enemy so it does not respawn on this chapter session.
+    void defeatHostile(const std::string& instanceId);
+    // Prevents immediate re-trigger against the same enemy after returning from battle.
+    void grantContactGrace(const std::string& instanceId);
 
     int player() const noexcept { return player_; }
 
@@ -75,6 +88,8 @@ private:
         float walkDuration = 0.f;
         std::size_t routeIndex = 0;
         bool finished = false;
+        bool aggro = false;
+        float alertRemaining = 0.f;
         std::string direction;
     };
 
@@ -82,6 +97,12 @@ private:
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
     bool beginPlayerStep(Cell step);
+    void noteBattleContact(int enemyInstance);
+    void scanHostileContact();
+    static int manhattan(Cell a, Cell b) noexcept;
+    Cell chaseStep(Cell from, Cell target, int ignoredInstance) const;
+    // radius: omnidirectional range. sight: facing line within distance. Default radius if neither.
+    bool spotsPlayer(Cell from, Cell player, const AggroDefinition* aggro, const std::string& facing) const;
 
     struct PlayerGlide
     {
@@ -96,6 +117,10 @@ private:
     CharacterManager& characters_;
     std::map<int, PlacedChapter> chapters_;
     std::map<std::string, NpcMovementState> motions_;
+    std::unordered_set<std::string> defeatedHostiles_;
+    std::optional<int> pendingBattleEnemy_;
+    // After leaving a contact battle, ignore this enemy until the player separates (manhattan > 1).
+    std::optional<std::string> contactGraceInstanceId_;
     PlayerGlide glide_;
     Cell pending_{};
     Cell rejected_{};

@@ -7,8 +7,7 @@
 
 - `prompts/forge_asset_workflow.md`: 타일·맵 리소스 작업 규칙 (승인·백업 규칙은 이 문서가 기준)
 - `prompts/forge_pixel_art_generation_prompt.md`: 초기 방향 문서. 모델 설정이 이 문서와 다르면 **이 문서가 우선**한다.
-- `prompts/forge_chapter1_villager_character_prompts.md`: Chapter 1 마을 주민 프롬프트 원문
-- `resources/characters/character_style_guide.md`: 캐릭터 비율과 스타일 기준
+- [캐릭터 생성 가이드](character_generation_guide.md): 공통 스타일과 Chapter 1 주민별 프롬프트
 - `tools/forge/diffusers_api/README.md`: 서버 설치·모델 파일 안내
 
 ---
@@ -128,7 +127,7 @@ taskkill //PID $PID //F
 
 1. 대상·크기·투명 배경 여부를 정리하고, 스타일 가이드와 기존 스프라이트를 확인한다.
 2. 서버가 `ready`인지 확인한다.
-3. `tools/forge/jobs/`에 job JSON을 만든다. 프롬프트는 `forge_chapter1_villager_character_prompts.md`의 영문 문구를 쓴다.
+3. `tools/forge/jobs/`에 job JSON을 만든다. [캐릭터 생성 가이드](character_generation_guide.md)의 주민별 영문 프롬프트를 참고한다.
 4. dry-run으로 확인한다.
 
    ```bash

@@ -151,6 +151,8 @@
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Game.cpp" />
     <ClInclude Include="src\Game.hpp" />
+    <ClCompile Include="src\field\FieldController.cpp" />
+    <ClInclude Include="src\field\FieldController.hpp" />
     <ClCompile Include="src\Camera.cpp" />
     <ClInclude Include="src\Camera.hpp" />
     <ClCompile Include="src\util\Log.cpp" />
@@ -173,5 +175,22 @@
     <ClInclude Include="src\manager\DialogueManager.hpp" />
     <ClCompile Include="src\manager\KeyManager.cpp" />
     <ClInclude Include="src\manager\KeyManager.hpp" />
+    <ClCompile Include="src\battle\BattleBoard.cpp" />
+    <ClInclude Include="src\battle\BattleBoard.hpp" />
+    <ClCompile Include="src\battle\BattlePathfinder.cpp" />
+    <ClInclude Include="src\battle\BattlePathfinder.hpp" />
+    <ClCompile Include="src\battle\BattleTargeting.cpp" />
+    <ClInclude Include="src\battle\BattleTargeting.hpp" />
+    <ClCompile Include="src\battle\BattleResolver.cpp" />
+    <ClInclude Include="src\battle\BattleResolver.hpp" />
+    <ClCompile Include="src\battle\BattleSession.cpp" />
+    <ClInclude Include="src\battle\BattleSession.hpp" />
+    <ClCompile Include="src\battle\BattleAI.cpp" />
+    <ClInclude Include="src\battle\BattleAI.hpp" />
+    <ClCompile Include="src\battle\BattleController.cpp" />
+    <ClInclude Include="src\battle\BattleController.hpp" />
+    <ClCompile Include="src\battle\BattleRenderer.cpp" />
+    <ClInclude Include="src\battle\BattleRenderer.hpp" />
+    <ClInclude Include="src\battle\BattleTypes.hpp" />
   </ItemGroup>
 </Project>

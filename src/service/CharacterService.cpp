@@ -26,6 +26,22 @@ std::string directionName(Cell step)
 
 constexpr float randomWaitMin = 0.5f;
 constexpr float randomWaitMax = 2.f;
+constexpr int defaultHostileVision = 5;
+
+float aggroStepPause(const AggroDefinition* aggro) noexcept
+{
+    if (aggro && aggro->stepWait) return *aggro->stepWait;
+    return 0.f;
+}
+
+Cell directionStep(const std::string& direction) noexcept
+{
+    if (direction == "up") return { 0, -1 };
+    if (direction == "down") return { 0, 1 };
+    if (direction == "left") return { -1, 0 };
+    if (direction == "right") return { 1, 0 };
+    return {};
+}
 
 bool isDirection(const std::string& value)
 {
@@ -140,6 +156,15 @@ void CharacterService::placePlayer(const std::string& characterId, int chapter, 
 
 void CharacterService::enterMap()
 {
+    for (auto& [instanceId, state] : motions_)
+    {
+        if (!state.aggro && state.alertRemaining <= 0.f) continue;
+        state.aggro = false;
+        state.alertRemaining = 0.f;
+        Log::info("clear aggro on map change " + instanceId);
+    }
+    pendingBattleEnemy_.reset();
+    contactGraceInstanceId_.reset();
     const int chapter = maps_.currentChapter();
     const int mapX = maps_.currentMapX();
     const int mapY = maps_.currentMapY();
@@ -162,23 +187,29 @@ void CharacterService::enterMap()
                 Log::info("skip disabled npc " + actor.instanceId);
                 continue;
             }
+            if (defeatedHostiles_.contains(actor.instanceId))
+            {
+                Log::info("skip defeated hostile " + actor.instanceId);
+                continue;
+            }
             if (characters_.hasInstanceId(actor.instanceId))
             {
                 Log::warning("npc already present " + actor.instanceId);
                 continue;
             }
             const MovementDefinition* definition = characters_.movement(actor.characterId);
-            const bool resume = definition && motions_.contains(actor.instanceId);
-            if (definition && !resume)
+            // Re-entering a map always restores the placement pose and patrol timers.
+            if (definition)
             {
                 NpcMovementState state;
                 state.origin = actor.position;
                 state.position = actor.position;
                 state.direction = actor.direction;
                 state.pause = standing(*definition);
-                motions_.emplace(actor.instanceId, state);
+                motions_.insert_or_assign(actor.instanceId, std::move(state));
             }
-            const Cell at = resume ? motions_.at(actor.instanceId).position : actor.position;
+            else
+                motions_.erase(actor.instanceId);
             ActorSpawn spawn;
             spawn.instanceId = actor.instanceId;
             spawn.collision = actor.collision;
@@ -189,16 +220,8 @@ void CharacterService::enterMap()
             spawn.mapY = mapY;
             spawn.state = actor.state;
             spawn.direction = actor.direction;
-            const int instance = characters_.appear(actor.characterId, at.x, at.y, spawn);
+            characters_.appear(actor.characterId, actor.position.x, actor.position.y, spawn);
             ++spawned;
-            if (resume)
-                Log::info("restore npc " + actor.instanceId + " at " + std::to_string(at.x) + "," + std::to_string(at.y)
-                    + " route " + std::to_string(motions_.at(actor.instanceId).routeIndex));
-            if (!resume) continue;
-            const auto& state = motions_.at(actor.instanceId);
-            auto& body = characters_.at(instance);
-            if (state.walkRemaining > 0.f) body.walk(state.direction);
-            else body.idle(state.direction);
         }
     }
     Log::info("enter map " + std::to_string(chapter) + " " + std::to_string(mapX) + "," + std::to_string(mapY)
@@ -210,6 +233,156 @@ void CharacterService::setPlayerSpeed(float tilesPerSecond)
     speed_ = tilesPerSecond > 0.f ? tilesPerSecond : 0.f;
 }
 
+bool CharacterService::canChase(const CharacterManager::Actor& actor) noexcept
+{
+    return !actor.player && actor.body.aggro.has_value();
+}
+
+bool CharacterService::isEnemy(const CharacterManager::Actor& actor) noexcept
+{
+    return !actor.player && actor.body.isEnemy;
+}
+
+float CharacterService::alertMarkRemaining(const std::string& instanceId) const noexcept
+{
+    const auto found = motions_.find(instanceId);
+    if (found == motions_.end()) return 0.f;
+    return found->second.alertRemaining;
+}
+
+int CharacterService::manhattan(Cell a, Cell b) noexcept
+{
+    const int dx = a.x < b.x ? b.x - a.x : a.x - b.x;
+    const int dy = a.y < b.y ? b.y - a.y : a.y - b.y;
+    return dx + dy;
+}
+
+void CharacterService::noteBattleContact(int enemyInstance)
+{
+    if (enemyInstance < 0) return;
+    if (!pendingBattleEnemy_)
+        Log::info("battle contact with instance " + std::to_string(enemyInstance));
+    pendingBattleEnemy_ = enemyInstance;
+}
+
+void CharacterService::scanHostileContact()
+{
+    if (player_ < 0 || maps_.loading()) return;
+    const Cell player = playerCell();
+    const int chapter = maps_.currentChapter();
+    const int mapX = maps_.currentMapX();
+    const int mapY = maps_.currentMapY();
+    if (contactGraceInstanceId_)
+    {
+        bool stillNear = false;
+        for (const auto& actor : characters_.actors())
+        {
+            if (actor.instanceId != *contactGraceInstanceId_) continue;
+            if (actor.chapter == chapter && actor.mapX == mapX && actor.mapY == mapY
+                && manhattan(player, { actor.x, actor.y }) <= 1)
+                stillNear = true;
+            break;
+        }
+        if (!stillNear) contactGraceInstanceId_.reset();
+    }
+    for (const auto& actor : characters_.actors())
+    {
+        if (!isEnemy(actor) || actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
+        if (contactGraceInstanceId_ && actor.instanceId == *contactGraceInstanceId_) continue;
+        if (manhattan(player, { actor.x, actor.y }) <= 1)
+        {
+            noteBattleContact(actor.instance);
+            return;
+        }
+    }
+}
+
+void CharacterService::grantContactGrace(const std::string& instanceId)
+{
+    if (instanceId.empty()) return;
+    contactGraceInstanceId_ = instanceId;
+    pendingBattleEnemy_.reset();
+}
+
+std::optional<int> CharacterService::pollBattleContact()
+{
+    scanHostileContact();
+    const auto value = pendingBattleEnemy_;
+    pendingBattleEnemy_.reset();
+    return value;
+}
+
+void CharacterService::defeatHostile(const std::string& instanceId)
+{
+    if (instanceId.empty()) return;
+    defeatedHostiles_.insert(instanceId);
+    motions_.erase(instanceId);
+    if (pendingBattleEnemy_)
+    {
+        bool clear = true;
+        for (const auto& actor : characters_.actors())
+        {
+            if (actor.instance != *pendingBattleEnemy_) continue;
+            clear = actor.instanceId == instanceId;
+            break;
+        }
+        if (clear) pendingBattleEnemy_.reset();
+    }
+    characters_.dismissByInstanceId(instanceId);
+    Log::info("hostile defeated on field " + instanceId);
+}
+
+Cell CharacterService::chaseStep(Cell from, Cell target, int ignoredInstance) const
+{
+    const Cell delta = target - from;
+    Cell primary{};
+    Cell secondary{};
+    if (std::abs(delta.x) >= std::abs(delta.y))
+    {
+        if (delta.x != 0) primary = { delta.x > 0 ? 1 : -1, 0 };
+        if (delta.y != 0) secondary = { 0, delta.y > 0 ? 1 : -1 };
+    }
+    else
+    {
+        if (delta.y != 0) primary = { 0, delta.y > 0 ? 1 : -1 };
+        if (delta.x != 0) secondary = { delta.x > 0 ? 1 : -1, 0 };
+    }
+    for (const Cell step : { primary, secondary })
+    {
+        if (step == Cell{}) continue;
+        const Cell next = from + step;
+        if (maps_.canStep(from, next) && standable(next, ignoredInstance)) return step;
+    }
+    return {};
+}
+
+bool CharacterService::spotsPlayer(Cell from, Cell player, const AggroDefinition* aggro, const std::string& facing) const
+{
+    if (from == player) return true;
+    if (aggro && aggro->sight)
+    {
+        const Cell step = directionStep(facing);
+        if (step == Cell{}) return false;
+        const int width = maps_.current().width;
+        const int height = maps_.current().height;
+        const int limit = *aggro->sight;
+        Cell previous = from;
+        Cell cursor = from + step;
+        for (int distance = 1; distance <= limit; ++distance)
+        {
+            if (cursor.x < 0 || cursor.y < 0 || cursor.x >= width || cursor.y >= height) return false;
+            if (!maps_.canStep(previous, cursor)) return false;
+            if (cursor == player) return true;
+            if (!maps_.walkable(cursor)) return false;
+            previous = cursor;
+            cursor = cursor + step;
+        }
+        return false;
+    }
+    const int vision = (aggro && aggro->radius) ? *aggro->radius : defaultHostileVision;
+    return manhattan(from, player) <= vision;
+}
+
 bool CharacterService::beginPlayerStep(Cell step)
 {
     if (step == Cell{} || maps_.loading() || player_ < 0 || glide_.active) return false;
@@ -219,7 +392,22 @@ bool CharacterService::beginPlayerStep(Cell step)
     if (maps_.canStep(before, next) && !occupied(next, player_))
         characters_.move(player_, next.x, next.y);
     else if (maps_.canStep(before, next))
+    {
+        for (const auto& actor : characters_.actors())
+        {
+            if (actor.instance == player_ || !actor.collision) continue;
+            if (actor.chapter != maps_.currentChapter() || actor.mapX != maps_.currentMapX() || actor.mapY != maps_.currentMapY())
+                continue;
+            if (actor.x == next.x && actor.y == next.y && isEnemy(actor))
+            {
+                if (!(contactGraceInstanceId_ && actor.instanceId == *contactGraceInstanceId_))
+                    noteBattleContact(actor.instance);
+                characters_.at(player_).idle(facing);
+                return false;
+            }
+        }
         Log::warning("player blocked by character at " + std::to_string(next.x) + "," + std::to_string(next.y) + " facing " + facing);
+    }
     else
         maps_.beginNeighbor(next);
     const bool moved = playerCell() != before;
@@ -290,9 +478,14 @@ void CharacterService::advancePlayer(float seconds, Cell desired)
         rejectedSet_ = true;
         return;
     }
-    if (!glide_.active) return;
+    if (!glide_.active)
+    {
+        scanHostileContact();
+        return;
+    }
     glide_.elapsed = seconds < glide_.duration ? seconds : glide_.duration;
     if (!(glide_.elapsed < glide_.duration)) glide_.active = false;
+    scanHostileContact();
 }
 
 void CharacterService::clearPlayerInput()
@@ -575,9 +768,56 @@ void CharacterService::advanceNpcs(float seconds)
         const auto found = motions_.find(actor.instanceId);
         if (found == motions_.end()) continue;
         auto& state = found->second;
+        if (state.alertRemaining > 0.f)
+        {
+            state.alertRemaining -= seconds;
+            if (state.alertRemaining < 0.f) state.alertRemaining = 0.f;
+        }
         const MovementDefinition* move = characters_.movement(actor.body.id);
         if (!move) continue;
         const MovementDefinition definition = *move;
+        const bool chaser = canChase(actor);
+        if (chaser && player_ >= 0)
+        {
+            const Cell player = playerCell();
+            const Cell here{ actor.x, actor.y };
+            const AggroDefinition* aggro = characters_.aggro(actor.body.id);
+            if (!state.aggro && spotsPlayer(here, player, aggro, state.direction))
+            {
+                Log::info("npc " + actor.instanceId + " spotted player at distance "
+                    + std::to_string(manhattan(here, player))
+                    + " facing " + state.direction);
+                state.aggro = true;
+                state.alertRemaining = (aggro && aggro->wait) ? *aggro->wait : 0.f;
+                state.walkRemaining = 0.f;
+                state.pause = 0.f;
+                state.elapsed = 0.f;
+                const Cell face = player - here;
+                if (face != Cell{})
+                {
+                    state.direction = directionName(face);
+                    characters_.at(actor.instance).idle(state.direction);
+                }
+                else
+                    characters_.at(actor.instance).idle(state.direction);
+                continue;
+            }
+            if (state.aggro && state.alertRemaining > 0.f)
+            {
+                state.walkRemaining = 0.f;
+                state.pause = 0.f;
+                state.elapsed = 0.f;
+                const Cell face = player - here;
+                if (face != Cell{})
+                {
+                    state.direction = directionName(face);
+                    characters_.at(actor.instance).idle(state.direction);
+                }
+                else
+                    characters_.at(actor.instance).idle(state.direction);
+                continue;
+            }
+        }
         if (state.walkRemaining > 0.f)
         {
             state.walkRemaining -= seconds;
@@ -586,7 +826,8 @@ void CharacterService::advanceNpcs(float seconds)
             state.walkRemaining = 0.f;
             characters_.at(actor.instance).idle(state.direction);
             if (state.finished) continue;
-            state.pause = standing(definition);
+            const AggroDefinition* aggroAfterWalk = characters_.aggro(actor.body.id);
+            state.pause = state.aggro ? aggroStepPause(aggroAfterWalk) : standing(definition);
             state.elapsed = overshoot;
             if (state.elapsed < state.pause) continue;
         }
@@ -600,42 +841,73 @@ void CharacterService::advanceNpcs(float seconds)
         Cell destination{};
         std::size_t routeIndex = state.routeIndex;
         bool followRoute = false;
-        if (definition.radius)
+        const AggroDefinition* aggro = characters_.aggro(actor.body.id);
+        if (chaser && player_ >= 0 && state.aggro)
         {
-            const Cell directions[] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
-            destination = Cell{actor.x, actor.y} + directions[std::uniform_int_distribution<int>(0, 3)(random_)];
-            const Cell offset = destination - state.origin;
-            if (std::abs(offset.x) + std::abs(offset.y) > *definition.radius)
+            const Cell player = playerCell();
+            const Cell here{ actor.x, actor.y };
+            const int dist = manhattan(here, player);
+            if (dist <= 1)
             {
-                Log::warning("npc " + actor.instanceId + " stays at " + std::to_string(actor.x) + "," + std::to_string(actor.y)
-                    + " because " + std::to_string(destination.x) + "," + std::to_string(destination.y)
-                    + " is outside radius " + std::to_string(*definition.radius));
+                if (isEnemy(actor) && !(contactGraceInstanceId_ && actor.instanceId == *contactGraceInstanceId_))
+                    noteBattleContact(actor.instance);
                 state.walkRemaining = 0.f;
-                state.pause = standing(definition);
+                state.pause = aggroStepPause(aggro);
+                state.elapsed = 0.f;
+                const Cell face = player - here;
+                if (face != Cell{}) characters_.at(actor.instance).idle(directionName(face));
+                continue;
+            }
+            const Cell step = chaseStep(here, player, actor.instance);
+            if (step == Cell{})
+            {
+                state.walkRemaining = 0.f;
+                state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
                 characters_.at(actor.instance).idle(state.direction);
                 continue;
             }
+            destination = here + step;
         }
-        else
+        if (!state.aggro || destination == Cell{})
         {
-            std::size_t next = state.routeIndex + 1;
-            if (next >= definition.route.size())
+            if (definition.radius)
             {
-                if (!definition.loop)
+                const Cell directions[] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+                destination = Cell{actor.x, actor.y} + directions[std::uniform_int_distribution<int>(0, 3)(random_)];
+                const Cell offset = destination - state.origin;
+                if (std::abs(offset.x) + std::abs(offset.y) > *definition.radius)
                 {
-                    Log::info("npc " + actor.instanceId + " finished route at " + std::to_string(actor.x) + "," + std::to_string(actor.y));
-                    state.finished = true;
+                    Log::warning("npc " + actor.instanceId + " stays at " + std::to_string(actor.x) + "," + std::to_string(actor.y)
+                        + " because " + std::to_string(destination.x) + "," + std::to_string(destination.y)
+                        + " is outside radius " + std::to_string(*definition.radius));
                     state.walkRemaining = 0.f;
+                    state.pause = state.aggro ? aggroStepPause(aggro) : standing(definition);
+                    state.elapsed = 0.f;
                     characters_.at(actor.instance).idle(state.direction);
                     continue;
                 }
-                next = 0;
             }
-            const MovementStep relative = definition.route[next];
-            destination = state.origin + Cell{relative.x, relative.y};
-            routeIndex = next;
-            followRoute = true;
+            else
+            {
+                std::size_t next = state.routeIndex + 1;
+                if (next >= definition.route.size())
+                {
+                    if (!definition.loop)
+                    {
+                        Log::info("npc " + actor.instanceId + " finished route at " + std::to_string(actor.x) + "," + std::to_string(actor.y));
+                        state.finished = true;
+                        state.walkRemaining = 0.f;
+                        characters_.at(actor.instance).idle(state.direction);
+                        continue;
+                    }
+                    next = 0;
+                }
+                const MovementStep relative = definition.route[next];
+                destination = state.origin + Cell{relative.x, relative.y};
+                routeIndex = next;
+                followRoute = true;
+            }
         }
         const Cell from{actor.x, actor.y};
         const Cell step = destination - from;
@@ -657,7 +929,7 @@ void CharacterService::advanceNpcs(float seconds)
                 + " and does not enter " + std::to_string(destination.x) + "," + std::to_string(destination.y)
                 + " because it is " + reason);
             state.walkRemaining = 0.f;
-            state.pause = standing(definition);
+            state.pause = state.aggro ? aggroStepPause(aggro) : standing(definition);
             state.elapsed = 0.f;
             characters_.at(actor.instance).idle(state.direction);
             continue;
@@ -672,7 +944,10 @@ void CharacterService::advanceNpcs(float seconds)
         pending.instanceId = actor.instanceId;
         pending.destination = destination;
         pending.direction = facing;
-        pending.cycle = 1.f / definition.speed;
+        const float moveSpeed = (state.aggro && aggro && aggro->speed)
+            ? *aggro->speed
+            : definition.speed;
+        pending.cycle = 1.f / moveSpeed;
         pending.routeIndex = routeIndex;
         pending.followRoute = followRoute;
         steps.push_back(std::move(pending));
@@ -681,8 +956,10 @@ void CharacterService::advanceNpcs(float seconds)
     {
         characters_.at(step.instance).walk(step.direction);
         characters_.move(step.instance, step.destination.x, step.destination.y);
+        const bool chasing = motions_.at(step.instanceId).aggro;
         Log::info("npc " + step.instanceId + " moved to " + std::to_string(step.destination.x) + "," + std::to_string(step.destination.y)
-            + " facing " + step.direction + (step.followRoute ? " route " + std::to_string(step.routeIndex) : " random"));
+            + " facing " + step.direction
+            + (chasing ? " chase" : (step.followRoute ? " route " + std::to_string(step.routeIndex) : " random")));
         auto& state = motions_.at(step.instanceId);
         state.departed = state.position;
         state.position = step.destination;
@@ -690,11 +967,20 @@ void CharacterService::advanceNpcs(float seconds)
         state.walkDuration = step.cycle;
         state.walkRemaining = step.cycle;
         state.elapsed = 0.f;
+        if (state.aggro)
+        {
+            state.pause = aggroStepPause(characters_.aggro(characters_.actor(step.instance).body.id));
+            const auto& chased = characters_.actor(step.instance);
+            if (isEnemy(chased) && player_ >= 0 && manhattan(state.position, playerCell()) <= 1)
+                noteBattleContact(step.instance);
+            continue;
+        }
         if (!step.followRoute) continue;
         state.routeIndex = step.routeIndex;
         const MovementDefinition& definition = *characters_.movement(characters_.actor(step.instance).body.id);
         if (!definition.loop && step.routeIndex + 1 == definition.route.size()) state.finished = true;
     }
+    scanHostileContact();
 }
 
 float CharacterService::standing(const MovementDefinition& definition)

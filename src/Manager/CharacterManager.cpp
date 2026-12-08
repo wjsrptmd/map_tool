@@ -141,6 +141,57 @@ MovementDefinition readMove(const nlohmann::json& move)
     return result;
 }
 
+AggroDefinition readAggro(const nlohmann::json& aggro)
+{
+    if (!aggro.is_object()) maptool::fail("aggro needs an object");
+    const bool hasRadius = aggro.contains("radius");
+    const bool hasSight = aggro.contains("sight");
+    if (hasRadius && hasSight) maptool::fail("aggro radius and sight are both set");
+    for (const auto& item : aggro.items())
+    {
+        const auto& key = item.key();
+        if (key != "speed" && key != "wait" && key != "stepWait" && key != "radius" && key != "sight")
+            maptool::fail("aggro has unknown key " + key);
+    }
+    AggroDefinition result;
+    if (aggro.contains("speed"))
+    {
+        if (!aggro["speed"].is_number()) maptool::fail("aggro.speed must be a positive number");
+        const float speed = aggro["speed"].get<float>();
+        if (!(speed > 0.f)) maptool::fail("aggro.speed must be a positive number");
+        result.speed = speed;
+    }
+    if (aggro.contains("wait"))
+    {
+        if (!aggro["wait"].is_number()) maptool::fail("aggro.wait must be a non-negative number");
+        const float wait = aggro["wait"].get<float>();
+        if (wait < 0.f) maptool::fail("aggro.wait must be a non-negative number");
+        result.wait = wait;
+    }
+    if (aggro.contains("stepWait"))
+    {
+        if (!aggro["stepWait"].is_number()) maptool::fail("aggro.stepWait must be a non-negative number");
+        const float stepWait = aggro["stepWait"].get<float>();
+        if (stepWait < 0.f) maptool::fail("aggro.stepWait must be a non-negative number");
+        result.stepWait = stepWait;
+    }
+    if (hasRadius)
+    {
+        if (!aggro["radius"].is_number_integer()) maptool::fail("aggro.radius must be an integer");
+        const int radius = aggro["radius"].get<int>();
+        if (radius < 0) maptool::fail("aggro.radius is out of range");
+        result.radius = radius;
+    }
+    if (hasSight)
+    {
+        if (!aggro["sight"].is_number_integer()) maptool::fail("aggro.sight must be an integer");
+        const int sight = aggro["sight"].get<int>();
+        if (sight < 0) maptool::fail("aggro.sight is out of range");
+        result.sight = sight;
+    }
+    return result;
+}
+
 std::filesystem::path fileInside(const std::filesystem::path& root, const std::filesystem::path& base, const std::string& text)
 {
     const std::filesystem::path relative(text);
@@ -185,13 +236,22 @@ const Character& CharacterManager::character(const std::string& id)
     const auto entry = index_.find(id);
     if (entry == index_.end()) maptool::failRange("unknown character " + id);
     const auto& loaded = loaded_.emplace(id, readCharacter(id, entry->second)).first->second;
-    Log::info("loaded character " + loaded.id + " " + loaded.name + (loaded.movement ? " with move" : " without move"));
+    Log::info("loaded character " + loaded.id + " " + loaded.name
+        + (loaded.movement ? " with move" : " without move")
+        + (loaded.aggro ? " with aggro" : ""));
     return loaded;
 }
 
 const MovementDefinition* CharacterManager::movement(const std::string& id)
 {
     const auto& definition = character(id).movement;
+    if (!definition) return nullptr;
+    return &(*definition);
+}
+
+const AggroDefinition* CharacterManager::aggro(const std::string& id)
+{
+    const auto& definition = character(id).aggro;
     if (!definition) return nullptr;
     return &(*definition);
 }
@@ -242,6 +302,16 @@ bool CharacterManager::hasInstanceId(const std::string& id) const
 void CharacterManager::dismissOthers()
 {
     actors_.erase(std::remove_if(actors_.begin(), actors_.end(), [](const Actor& actor) { return !actor.player; }), actors_.end());
+}
+
+void CharacterManager::dismissByInstanceId(const std::string& instanceId)
+{
+    if (instanceId.empty()) return;
+    const auto before = actors_.size();
+    actors_.erase(std::remove_if(actors_.begin(), actors_.end(),
+        [&](const Actor& actor) { return !actor.player && actor.instanceId == instanceId; }), actors_.end());
+    if (actors_.size() != before)
+        Log::info("dismiss npc " + instanceId);
 }
 
 void CharacterManager::placeOnMap(int instance, int chapter, int mapX, int mapY)
@@ -334,7 +404,8 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
         {
             const auto& key = item.key();
             if (key != "id" && key != "name" && key != "defaultState" && key != "defaultDirection"
-                && key != "anchor" && key != "collisionRadius" && key != "animations" && key != "move")
+                && key != "anchor" && key != "collisionRadius" && key != "animations" && key != "move"
+                && key != "aggro" && key != "isEnemy")
                 maptool::fail("unknown key " + key);
         }
         for (const char* key : {"id", "name", "defaultState", "defaultDirection", "anchor", "collisionRadius", "animations"})
@@ -373,6 +444,12 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
         }
         character.animation(character.defaultState, character.defaultDirection);
         if (root.contains("move")) character.movement = readMove(root["move"]);
+        if (root.contains("aggro")) character.aggro = readAggro(root["aggro"]);
+        if (root.contains("isEnemy"))
+        {
+            if (!root["isEnemy"].is_boolean()) maptool::fail("isEnemy must be a boolean");
+            character.isEnemy = root["isEnemy"].get<bool>();
+        }
         return character;
     }
     catch (const std::exception& error)

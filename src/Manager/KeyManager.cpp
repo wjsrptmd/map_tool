@@ -13,7 +13,7 @@ namespace
 {
 constexpr int configVersion = 1;
 
-constexpr const char* actionNames[] = { "moveUp", "moveDown", "moveLeft", "moveRight", "interact" };
+constexpr const char* actionNames[] = { "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel" };
 static_assert(sizeof(actionNames) / sizeof(actionNames[0]) == static_cast<std::size_t>(KeyAction::Count),
     "every KeyAction needs a name in key.config");
 
@@ -45,6 +45,7 @@ KeyManager::KeyManager()
     bind(KeyAction::MoveLeft, sf::Keyboard::Key::Left);
     bind(KeyAction::MoveRight, sf::Keyboard::Key::Right);
     bind(KeyAction::Interact, sf::Keyboard::Key::Space);
+    bind(KeyAction::Cancel, sf::Keyboard::Key::Escape);
 }
 
 void KeyManager::bind(KeyAction action, sf::Keyboard::Key key)

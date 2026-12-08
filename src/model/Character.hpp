@@ -39,6 +39,16 @@ struct MovementDefinition
     bool loop = false;
 };
 
+// Presence enables chase. radius and sight are mutually exclusive spotting modes.
+struct AggroDefinition
+{
+    std::optional<float> speed;
+    std::optional<float> wait;
+    std::optional<float> stepWait;
+    std::optional<int> radius;
+    std::optional<int> sight;
+};
+
 // A character definition plus the pose of one character on the map.
 class Character
 {
@@ -51,6 +61,8 @@ public:
     std::string defaultDirection;
     std::map<std::string, std::map<std::string, Animation>> animations;
     std::optional<MovementDefinition> movement;
+    std::optional<AggroDefinition> aggro;
+    bool isEnemy = false;
     std::string state;
     std::string direction;
     float elapsed = 0.f;

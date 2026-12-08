@@ -18,7 +18,7 @@
 - 생성 후보: `tools/forge/out/`
 - 게임 캐릭터 기본 프레임: 64×64px
 - 타일 기본 크기: 48×48px
-- 캐릭터 비율과 팔레트는 `resources/characters/character_style_guide.md`를 따른다.
+- 캐릭터 비율과 팔레트는 [캐릭터 생성 가이드](character_generation_guide.md)를 따른다.
 - 타일 작업은 `prompts/forge_asset_workflow.md`와 `prompts/forge_api_usage.md`를 따른다.
 
 ### 모델 선택

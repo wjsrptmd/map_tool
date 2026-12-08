@@ -1,0 +1,450 @@
+#include "BattleSession.hpp"
+#include "BattleResolver.hpp"
+#include "BattleTargeting.hpp"
+#include "../util/Log.hpp"
+#include <algorithm>
+#include <type_traits>
+#include <variant>
+
+namespace maptool
+{
+namespace
+{
+void expect(bool ok, const char* message)
+{
+	if (!ok) maptool::fail(std::string("battle self-test failed: ") + message);
+}
+}
+
+namespace
+{
+BattleUnit makeUnit(BattleUnitId id, Team team, Cell cell, BattleStats stats, const std::string& instance, const std::string& actor)
+{
+	BattleUnit unit;
+	unit.id = id;
+	unit.instanceId = instance;
+	unit.actorDefinitionId = actor;
+	unit.combatDefinitionId = instance;
+	unit.team = team;
+	unit.cell = cell;
+	unit.direction = team == Team::Player ? "right" : "left";
+	unit.base = stats;
+	unit.hp = stats.maxHp;
+	unit.mp = stats.maxMp;
+	unit.turnState = UnitTurnState::Ready;
+	return unit;
+}
+}
+
+BattleSession BattleSession::makeTestBattle()
+{
+	BattleSession session;
+	session.board_ = BattleBoard(8, 8, 1);
+	// A blocked wall column to exercise pathfinding.
+	for (int y = 2; y <= 5; ++y) session.board_.setEnterable({ 3, y }, false, 1);
+
+	BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
+	BattleStats ally{ 16, 0, 6, 1, 0, 0, 4, 3, 0 };
+	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 3 }, hero, "player_leader", "00000001"));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 4 }, ally, "player_ally", "00000002"));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 6, 3 }, foe, "enemy_bandit_01", "00000005"));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 6, 5 }, foe, "enemy_bandit_02", "00000005"));
+
+	session.rebuildOccupancy();
+	session.phase_ = BattlePhase::Starting;
+	session.round_ = 1;
+	return session;
+}
+
+BattleSession BattleSession::makeEncounter(const std::string& playerActorId, const std::string& enemyActorId, const std::string& enemyInstanceId)
+{
+	BattleSession session;
+	session.board_ = BattleBoard(8, 8, 1);
+	BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
+	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 2, 4 }, hero, "player_leader", playerActorId));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 5, 4 }, foe, enemyInstanceId, enemyActorId));
+	session.rebuildOccupancy();
+	session.phase_ = BattlePhase::Starting;
+	session.round_ = 1;
+	return session;
+}
+
+BattleUnit* BattleSession::unit(BattleUnitId id)
+{
+	for (auto& unit : units_)
+		if (unit.id == id) return &unit;
+	return nullptr;
+}
+
+const BattleUnit* BattleSession::unit(BattleUnitId id) const
+{
+	for (const auto& unit : units_)
+		if (unit.id == id) return &unit;
+	return nullptr;
+}
+
+void BattleSession::rebuildOccupancy()
+{
+	board_.clearOccupants();
+	for (const auto& unit : units_)
+		if (unit.turnState != UnitTurnState::Defeated)
+			board_.place(unit.id, unit.cell);
+}
+
+void BattleSession::beginPlayerPhase()
+{
+	CommandResult ignored;
+	setPhase(BattlePhase::PlayerPhase, ignored);
+	for (auto& unit : units_)
+		if (unit.team == Team::Player && unit.turnState != UnitTurnState::Defeated)
+			unit.turnState = UnitTurnState::Ready;
+}
+
+bool BattleSession::teamActed(Team team) const
+{
+	for (const auto& unit : units_)
+		if (unit.team == team && unit.turnState != UnitTurnState::Defeated && unit.turnState != UnitTurnState::Acted)
+			return false;
+	return true;
+}
+
+bool BattleSession::living(Team team) const
+{
+	for (const auto& unit : units_)
+		if (unit.team == team && unit.turnState != UnitTurnState::Defeated)
+			return true;
+	return false;
+}
+
+MoveReach BattleSession::moveReach(BattleUnitId id) const
+{
+	const BattleUnit* u = unit(id);
+	if (!u || u->turnState == UnitTurnState::Defeated) return {};
+	if (u->turnState != UnitTurnState::Ready) return {};
+	return BattlePathfinder::reachable(board_, u->cell, u->base.move, u->id);
+}
+
+std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id) const
+{
+	return BattleTargeting::meleeTargets(board_, units_, id);
+}
+
+BattleUnit& BattleSession::requireLiving(BattleUnitId id, Team expected)
+{
+	BattleUnit* u = unit(id);
+	if (!u) maptool::fail("unknown battle unit");
+	if (u->team != expected) maptool::fail("unit belongs to the wrong team for this phase");
+	if (u->turnState == UnitTurnState::Defeated) maptool::fail("unit is defeated");
+	return *u;
+}
+
+CommandResult BattleSession::execute(const BattleCommand& command)
+{
+	CommandResult result = std::visit([&](const auto& cmd) -> CommandResult
+	{
+		using T = std::decay_t<decltype(cmd)>;
+		if constexpr (std::is_same_v<T, MoveCommand>) return executeMove(cmd);
+		else if constexpr (std::is_same_v<T, AttackCommand>) return executeAttack(cmd);
+		else return executeWait(cmd);
+	}, command);
+	if (result.ok) afterCommand(result);
+	return result;
+}
+
+CommandResult BattleSession::executeMove(const MoveCommand& command)
+{
+	CommandResult result;
+	if (phase_ != BattlePhase::PlayerPhase && phase_ != BattlePhase::EnemyPhase)
+	{
+		result.error = "cannot move outside a team phase";
+		return result;
+	}
+	BattleUnit* u = unit(command.unit);
+	if (!u)
+	{
+		result.error = "unknown unit";
+		return result;
+	}
+	if ((phase_ == BattlePhase::PlayerPhase && u->team != Team::Player)
+		|| (phase_ == BattlePhase::EnemyPhase && u->team != Team::Enemy))
+	{
+		result.error = "unit cannot act in this phase";
+		return result;
+	}
+	if (u->turnState != UnitTurnState::Ready)
+	{
+		result.error = "unit has already moved or acted";
+		return result;
+	}
+
+	const MoveReach reach = BattlePathfinder::reachable(board_, u->cell, u->base.move, u->id);
+	const int width = board_.width();
+	if (!reach.costSoFar.count(BattlePathfinder::key(command.destination, width)))
+	{
+		result.error = "destination is not reachable";
+		return result;
+	}
+	const auto path = BattlePathfinder::reconstructPath(reach, u->cell, command.destination, width);
+	if (path.empty())
+	{
+		result.error = "no path to destination";
+		return result;
+	}
+
+	board_.moveOccupant(u->cell, command.destination);
+	u->cell = command.destination;
+	if (path.size() >= 2)
+	{
+		const Cell delta = path[path.size() - 1] - path[path.size() - 2];
+		if (delta.x > 0) u->direction = "right";
+		else if (delta.x < 0) u->direction = "left";
+		else if (delta.y > 0) u->direction = "down";
+		else if (delta.y < 0) u->direction = "up";
+	}
+	u->turnState = UnitTurnState::Moved;
+	result.ok = true;
+	result.events.push_back({ BattleEventType::Moved, u->id, std::nullopt, 0, u->cell });
+	return result;
+}
+
+CommandResult BattleSession::executeAttack(const AttackCommand& command)
+{
+	CommandResult result;
+	if (phase_ != BattlePhase::PlayerPhase && phase_ != BattlePhase::EnemyPhase)
+	{
+		result.error = "cannot attack outside a team phase";
+		return result;
+	}
+	BattleUnit* attacker = unit(command.attacker);
+	BattleUnit* target = unit(command.target);
+	if (!attacker || !target)
+	{
+		result.error = "unknown attacker or target";
+		return result;
+	}
+	if ((phase_ == BattlePhase::PlayerPhase && attacker->team != Team::Player)
+		|| (phase_ == BattlePhase::EnemyPhase && attacker->team != Team::Enemy))
+	{
+		result.error = "attacker cannot act in this phase";
+		return result;
+	}
+	if (attacker->turnState != UnitTurnState::Ready && attacker->turnState != UnitTurnState::Moved)
+	{
+		result.error = "attacker cannot act";
+		return result;
+	}
+	if (target->turnState == UnitTurnState::Defeated)
+	{
+		result.error = "target is already defeated";
+		return result;
+	}
+
+	const auto targets = BattleTargeting::meleeTargets(board_, units_, attacker->id);
+	if (std::find(targets.begin(), targets.end(), target->id) == targets.end())
+	{
+		result.error = "target is out of melee range";
+		return result;
+	}
+
+	const int damage = BattleResolver::physicalDamage(*attacker, *target);
+	target->hp = std::max(0, target->hp - damage);
+	result.ok = true;
+	result.events.push_back({ BattleEventType::Damaged, attacker->id, target->id, damage, target->cell });
+	if (target->hp <= 0)
+	{
+		target->turnState = UnitTurnState::Defeated;
+		board_.clear(target->cell);
+		result.events.push_back({ BattleEventType::Defeated, attacker->id, target->id, 0, target->cell });
+	}
+	else if (manhattan(attacker->cell, target->cell) == 1)
+	{
+		// Counter once if the defender still has melee reach (always true at dist 1).
+		const int counter = BattleResolver::physicalDamage(*target, *attacker);
+		attacker->hp = std::max(0, attacker->hp - counter);
+		result.events.push_back({ BattleEventType::Damaged, target->id, attacker->id, counter, attacker->cell });
+		if (attacker->hp <= 0)
+		{
+			attacker->turnState = UnitTurnState::Defeated;
+			board_.clear(attacker->cell);
+			result.events.push_back({ BattleEventType::Defeated, target->id, attacker->id, 0, attacker->cell });
+		}
+	}
+
+	if (attacker->turnState != UnitTurnState::Defeated)
+		attacker->turnState = UnitTurnState::Acted;
+	return result;
+}
+
+CommandResult BattleSession::executeWait(const WaitCommand& command)
+{
+	CommandResult result;
+	BattleUnit* u = unit(command.unit);
+	if (!u)
+	{
+		result.error = "unknown unit";
+		return result;
+	}
+	if ((phase_ == BattlePhase::PlayerPhase && u->team != Team::Player)
+		|| (phase_ == BattlePhase::EnemyPhase && u->team != Team::Enemy))
+	{
+		result.error = "unit cannot wait in this phase";
+		return result;
+	}
+	if (u->turnState != UnitTurnState::Ready && u->turnState != UnitTurnState::Moved)
+	{
+		result.error = "unit cannot wait";
+		return result;
+	}
+	u->turnState = UnitTurnState::Acted;
+	result.ok = true;
+	result.events.push_back({ BattleEventType::Waited, u->id, std::nullopt, 0, u->cell });
+	return result;
+}
+
+void BattleSession::setPhase(BattlePhase phase, CommandResult& result)
+{
+	phase_ = phase;
+	result.events.push_back({ BattleEventType::PhaseChanged, 0, std::nullopt, static_cast<int>(phase), {} });
+}
+
+void BattleSession::checkEnd(CommandResult& result)
+{
+	if (!living(Team::Enemy))
+	{
+		setPhase(BattlePhase::Victory, result);
+		result.events.push_back({ BattleEventType::BattleWon, 0, std::nullopt, 0, {} });
+		setPhase(BattlePhase::Finished, result);
+		return;
+	}
+	if (!living(Team::Player))
+	{
+		setPhase(BattlePhase::Defeat, result);
+		result.events.push_back({ BattleEventType::BattleLost, 0, std::nullopt, 0, {} });
+		setPhase(BattlePhase::Finished, result);
+	}
+}
+
+void BattleSession::maybeAdvancePhase(CommandResult& result)
+{
+	if (phase_ == BattlePhase::Finished || phase_ == BattlePhase::Victory || phase_ == BattlePhase::Defeat)
+		return;
+
+	if (phase_ == BattlePhase::PlayerPhase && teamActed(Team::Player))
+	{
+		for (auto& unit : units_)
+			if (unit.team == Team::Enemy && unit.turnState != UnitTurnState::Defeated)
+				unit.turnState = UnitTurnState::Ready;
+		setPhase(BattlePhase::EnemyPhase, result);
+		return;
+	}
+	if (phase_ == BattlePhase::EnemyPhase && teamActed(Team::Enemy))
+	{
+		++round_;
+		for (auto& unit : units_)
+			if (unit.team == Team::Player && unit.turnState != UnitTurnState::Defeated)
+				unit.turnState = UnitTurnState::Ready;
+		setPhase(BattlePhase::PlayerPhase, result);
+	}
+}
+
+void BattleSession::afterCommand(CommandResult& result)
+{
+	checkEnd(result);
+	if (phase_ != BattlePhase::Finished) maybeAdvancePhase(result);
+}
+
+bool BattleSession::revertMove(const PendingTurn& pending)
+{
+	BattleUnit* u = unit(pending.unit);
+	if (!u || u->turnState == UnitTurnState::Defeated) return false;
+	if (u->turnState != UnitTurnState::Moved && u->turnState != UnitTurnState::Ready) return false;
+	if (u->cell != pending.origin)
+	{
+		if (!board_.inBounds(pending.origin)) return false;
+		if (board_.occupant(pending.origin) && board_.occupant(pending.origin) != u->id) return false;
+		board_.clear(u->cell);
+		u->cell = pending.origin;
+		board_.place(u->id, u->cell);
+	}
+	u->direction = pending.originalDirection;
+	u->turnState = UnitTurnState::Ready;
+	return true;
+}
+
+void BattleSession::runSelfTests()
+{
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		expect(session.phase() == BattlePhase::PlayerPhase, "player phase start");
+		const BattleUnit& hero = *session.unit(1);
+		const MoveReach reach = session.moveReach(hero.id);
+		expect(!reach.reachable.empty(), "hero has move tiles");
+		expect(!reach.costSoFar.count(BattlePathfinder::key({ 3, 3 }, session.board().width())), "wall blocks cell");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		auto moved = session.execute(MoveCommand{ 1, { 2, 3 } });
+		expect(moved.ok, "hero move");
+		expect(session.unit(1)->turnState == UnitTurnState::Moved, "moved state");
+		auto bad = session.execute(MoveCommand{ 1, { 2, 4 } });
+		expect(!bad.ok, "second move rejected");
+		auto waited = session.execute(WaitCommand{ 1 });
+		expect(waited.ok, "wait after move");
+		expect(session.unit(1)->turnState == UnitTurnState::Acted, "acted after wait");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		// Place hero next to enemy by direct setup.
+		session.unit(1)->cell = { 5, 3 };
+		session.rebuildOccupancy();
+		session.unit(1)->turnState = UnitTurnState::Ready;
+		auto attack = session.execute(AttackCommand{ 1, 3 });
+		expect(attack.ok, "melee attack");
+		expect(session.unit(3)->hp < session.unit(3)->base.maxHp, "damage applied");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		session.unit(3)->hp = 1;
+		session.unit(3)->base.defense = 0;
+		session.unit(1)->cell = { 5, 3 };
+		session.unit(1)->base.attack = 50;
+		session.rebuildOccupancy();
+		session.unit(1)->turnState = UnitTurnState::Ready;
+		auto attack = session.execute(AttackCommand{ 1, 3 });
+		expect(attack.ok, "killing blow");
+		expect(session.unit(3)->turnState == UnitTurnState::Defeated, "enemy defeated");
+		expect(!session.board().occupant({ 6, 3 }), "occupancy cleared");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		session.unit(3)->hp = 0;
+		session.unit(3)->turnState = UnitTurnState::Defeated;
+		session.unit(4)->hp = 0;
+		session.unit(4)->turnState = UnitTurnState::Defeated;
+		session.rebuildOccupancy();
+		CommandResult result;
+		result.ok = true;
+		session.afterCommand(result);
+		expect(session.phase() == BattlePhase::Finished, "victory finishes battle");
+		bool won = false;
+		for (const auto& event : result.events)
+			if (event.type == BattleEventType::BattleWon) won = true;
+		expect(won, "battle won event");
+	}
+	{
+		// Cancel-move restoration is controller-side; pathfinder path stays inside move budget.
+		BattleBoard board(5, 5, 1);
+		const MoveReach reach = BattlePathfinder::reachable(board, { 2, 2 }, 2, std::nullopt);
+		const auto path = BattlePathfinder::reconstructPath(reach, { 2, 2 }, { 2, 4 }, 5);
+		expect(path.size() == 3, "path length for dist 2");
+		expect(path.front() == Cell{ 2, 2 } && path.back() == Cell{ 2, 4 }, "path ends");
+	}
+}
+}
