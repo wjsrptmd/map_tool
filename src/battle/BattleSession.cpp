@@ -57,14 +57,54 @@ BattleSession BattleSession::makeTestBattle()
 	return session;
 }
 
-BattleSession BattleSession::makeEncounter(const std::string& playerActorId, const std::string& enemyActorId, const std::string& enemyInstanceId)
+BattleSession BattleSession::makeEncounter(
+	const std::vector<BattleParticipant>& allies,
+	const std::vector<BattleParticipant>& enemies,
+	const BattleMapDefinition& map,
+	std::uint64_t battleRandomSeed)
 {
+	if (map.width <= 0 || map.height <= 0)
+		maptool::fail("battle map " + map.id + " has an invalid size");
+	if (allies.empty()) maptool::fail("battle encounter needs at least one ally");
+	if (enemies.empty()) maptool::fail("battle encounter needs at least one enemy");
+	if (allies.size() > map.playerSpawns.size())
+		maptool::fail("battle map " + map.id + " has " + std::to_string(map.playerSpawns.size())
+			+ " player spawns for " + std::to_string(allies.size()) + " allies");
+	if (enemies.size() > map.enemySpawns.size())
+		maptool::fail("battle map " + map.id + " has " + std::to_string(map.enemySpawns.size())
+			+ " enemy spawns for " + std::to_string(enemies.size()) + " enemies");
+
 	BattleSession session;
-	session.board_ = BattleBoard(8, 8, 1);
+	session.mapId_ = map.id;
+	session.battleRandomSeed_ = battleRandomSeed;
+	session.board_ = BattleBoard(map.width, map.height, map.defaultMoveCost);
+	for (const auto& cost : map.moveCosts)
+		session.board_.setEnterable(cost.cell, true, cost.cost);
+	for (const Cell cell : map.blocked)
+		session.board_.setEnterable(cell, false, map.defaultMoveCost);
+
 	BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
 	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
-	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 2, 4 }, hero, "player_leader", playerActorId));
-	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 5, 4 }, foe, enemyInstanceId, enemyActorId));
+	for (std::size_t i = 0; i < allies.size(); ++i)
+	{
+		const auto& ally = allies[i];
+		if (ally.actorDefinitionId.empty()) maptool::fail("ally actorDefinitionId is empty");
+		const std::string instance = ally.instanceId.empty()
+			? ("ally_" + std::to_string(i))
+			: ally.instanceId;
+		session.units_.push_back(makeUnit(
+			session.nextId_++, Team::Player, map.playerSpawns[i], hero, instance, ally.actorDefinitionId));
+	}
+	for (std::size_t i = 0; i < enemies.size(); ++i)
+	{
+		const auto& enemy = enemies[i];
+		if (enemy.actorDefinitionId.empty()) maptool::fail("enemy actorDefinitionId is empty");
+		const std::string instance = enemy.instanceId.empty()
+			? ("enemy_" + std::to_string(i))
+			: enemy.instanceId;
+		session.units_.push_back(makeUnit(
+			session.nextId_++, Team::Enemy, map.enemySpawns[i], foe, instance, enemy.actorDefinitionId));
+	}
 	session.rebuildOccupancy();
 	session.phase_ = BattlePhase::Starting;
 	session.round_ = 1;

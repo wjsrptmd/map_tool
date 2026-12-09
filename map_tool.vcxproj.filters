@@ -122,6 +122,21 @@
     <ClInclude Include="src\battle\BattleSession.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="src\battle\BattleMapDefinition.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleTileCatalog.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleTileCatalog.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleMapPool.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleMapPool.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClCompile Include="src\battle\BattleAI.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>

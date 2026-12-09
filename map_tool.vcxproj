@@ -192,5 +192,10 @@
     <ClCompile Include="src\battle\BattleRenderer.cpp" />
     <ClInclude Include="src\battle\BattleRenderer.hpp" />
     <ClInclude Include="src\battle\BattleTypes.hpp" />
+    <ClInclude Include="src\battle\BattleMapDefinition.hpp" />
+    <ClCompile Include="src\battle\BattleTileCatalog.cpp" />
+    <ClInclude Include="src\battle\BattleTileCatalog.hpp" />
+    <ClCompile Include="src\battle\BattleMapPool.cpp" />
+    <ClInclude Include="src\battle\BattleMapPool.hpp" />
   </ItemGroup>
 </Project>

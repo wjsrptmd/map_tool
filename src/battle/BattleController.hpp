@@ -1,15 +1,18 @@
 #pragma once
 #include "BattleAI.hpp"
+#include "BattleMapPool.hpp"
 #include "BattleSession.hpp"
 #include "BattleTypes.hpp"
 #include "../manager/KeyManager.hpp"
+#include <cstdint>
+#include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
 namespace maptool
 {
-// Phase-1 input state machine. Lives in Game until Field/Battle controllers are split out.
 class BattleController
 {
 public:
@@ -20,16 +23,23 @@ public:
 		Defeat
 	};
 
-	void startEncounter(const std::string& playerActorId, const std::string& enemyActorId, const std::string& enemyInstanceId);
+	void startEncounter(
+		const std::vector<BattleParticipant>& allies,
+		const std::vector<BattleParticipant>& enemies);
+	void startEncounterWithSeed(
+		const std::vector<BattleParticipant>& allies,
+		const std::vector<BattleParticipant>& enemies,
+		std::uint64_t encounterSeed);
 	bool active() const noexcept { return active_; }
 	Outcome outcome() const noexcept { return outcome_; }
-	const std::string& contactEnemyInstanceId() const noexcept { return contactEnemyInstanceId_; }
+	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept { return encounterEnemyInstanceIds_; }
 	void leave();
 
 	void update(float deltaSeconds, KeyManager& keys);
 	BattleInputState inputState() const noexcept { return inputState_; }
 	BattleSession& session() noexcept { return session_; }
 	const BattleSession& session() const noexcept { return session_; }
+	const BattleMapDefinition& mapDefinition() const;
 
 	Cell cursor() const noexcept { return cursor_; }
 	std::optional<BattleUnitId> selected() const noexcept { return selected_; }
@@ -50,10 +60,19 @@ private:
 	void tickEnemy();
 	bool isPlayerTurn() const noexcept;
 	void beginSession(BattleSession session);
+	std::uint64_t nextEncounterSeed();
+
+	BattleMapPool mapPool_;
+	std::shared_ptr<const BattleMapDefinition> selectedMap_;
+	std::uint64_t encounterSeed_ = 0;
+	std::uint64_t mapSelectionSeed_ = 0;
+	std::uint64_t battleRandomSeed_ = 0;
+	std::uint64_t encounterCounter_ = 0;
+	std::mt19937_64 seedRng_{ std::random_device{}() };
 
 	bool active_ = false;
 	Outcome outcome_ = Outcome::None;
-	std::string contactEnemyInstanceId_;
+	std::vector<std::string> encounterEnemyInstanceIds_;
 	BattleSession session_;
 	BattleInputState inputState_ = BattleInputState::FreeCursor;
 	Cell cursor_;

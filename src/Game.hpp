@@ -10,6 +10,7 @@
 #include "manager/ObjectManager.hpp"
 #include <SFML/Graphics.hpp>
 #include <string>
+#include <vector>
 
 namespace maptool
 {
@@ -31,6 +32,7 @@ struct GameSettings
 	Cell startMap;
 	std::string characterId;
 	float speed = 0.f;
+	std::vector<std::string> party;
 };
 
 // Owns shared world services and switches Field / Dialogue / Battle controllers.
@@ -60,5 +62,6 @@ private:
 	BattleController battle_;
 	BattleRenderer battleRenderer_;
 	GameMode mode_ = GameMode::Field;
+	GameSettings settings_;
 };
 }

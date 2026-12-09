@@ -164,7 +164,7 @@ void CharacterService::enterMap()
         Log::info("clear aggro on map change " + instanceId);
     }
     pendingBattleEnemy_.reset();
-    contactGraceInstanceId_.reset();
+    contactGraceInstanceIds_.clear();
     const int chapter = maps_.currentChapter();
     const int mapX = maps_.currentMapX();
     const int mapY = maps_.currentMapY();
@@ -272,36 +272,37 @@ void CharacterService::scanHostileContact()
     const int chapter = maps_.currentChapter();
     const int mapX = maps_.currentMapX();
     const int mapY = maps_.currentMapY();
-    if (contactGraceInstanceId_)
+    if (!contactGraceInstanceIds_.empty())
     {
-        bool stillNear = false;
-        for (const auto& actor : characters_.actors())
+        std::vector<std::string> drop;
+        for (const auto& id : contactGraceInstanceIds_)
         {
-            if (actor.instanceId != *contactGraceInstanceId_) continue;
-            if (actor.chapter == chapter && actor.mapX == mapX && actor.mapY == mapY
-                && manhattan(player, { actor.x, actor.y }) <= 1)
-                stillNear = true;
-            break;
+            bool stillNear = false;
+            for (const auto& actor : characters_.actors())
+            {
+                if (actor.instanceId != id) continue;
+                if (actor.chapter == chapter && actor.mapX == mapX && actor.mapY == mapY
+                    && manhattan(player, { actor.x, actor.y }) <= 1)
+                    stillNear = true;
+                break;
+            }
+            if (!stillNear) drop.push_back(id);
         }
-        if (!stillNear) contactGraceInstanceId_.reset();
+        for (const auto& id : drop) contactGraceInstanceIds_.erase(id);
     }
-    for (const auto& actor : characters_.actors())
-    {
-        if (!isEnemy(actor) || actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
-        if (contactGraceInstanceId_ && actor.instanceId == *contactGraceInstanceId_) continue;
-        if (manhattan(player, { actor.x, actor.y }) <= 1)
-        {
-            noteBattleContact(actor.instance);
-            return;
-        }
-    }
+    // Battle starts only on a bump (player/enemy stepping into the other), not mere adjacency.
 }
 
 void CharacterService::grantContactGrace(const std::string& instanceId)
 {
     if (instanceId.empty()) return;
-    contactGraceInstanceId_ = instanceId;
+    contactGraceInstanceIds_.insert(instanceId);
     pendingBattleEnemy_.reset();
+}
+
+void CharacterService::grantContactGrace(const std::vector<std::string>& instanceIds)
+{
+    for (const auto& id : instanceIds) grantContactGrace(id);
 }
 
 std::optional<int> CharacterService::pollBattleContact()
@@ -400,7 +401,7 @@ bool CharacterService::beginPlayerStep(Cell step)
                 continue;
             if (actor.x == next.x && actor.y == next.y && isEnemy(actor))
             {
-                if (!(contactGraceInstanceId_ && actor.instanceId == *contactGraceInstanceId_))
+                if (!contactGraceInstanceIds_.contains(actor.instanceId))
                     noteBattleContact(actor.instance);
                 characters_.at(player_).idle(facing);
                 return false;
@@ -847,27 +848,44 @@ void CharacterService::advanceNpcs(float seconds)
             const Cell player = playerCell();
             const Cell here{ actor.x, actor.y };
             const int dist = manhattan(here, player);
-            if (dist <= 1)
+            if (dist == 0)
             {
-                if (isEnemy(actor) && !(contactGraceInstanceId_ && actor.instanceId == *contactGraceInstanceId_))
+                if (isEnemy(actor) && !contactGraceInstanceIds_.contains(actor.instanceId))
                     noteBattleContact(actor.instance);
-                state.walkRemaining = 0.f;
-                state.pause = aggroStepPause(aggro);
-                state.elapsed = 0.f;
-                const Cell face = player - here;
-                if (face != Cell{}) characters_.at(actor.instance).idle(directionName(face));
-                continue;
-            }
-            const Cell step = chaseStep(here, player, actor.instance);
-            if (step == Cell{})
-            {
                 state.walkRemaining = 0.f;
                 state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
                 characters_.at(actor.instance).idle(state.direction);
                 continue;
             }
+            const Cell step = chaseStep(here, player, actor.instance);
+            if (step == Cell{})
+            {
+                // Ortho-adjacent: treat the blocked bump into the player as contact.
+                const Cell delta = player - here;
+                if (isEnemy(actor) && !contactGraceInstanceIds_.contains(actor.instanceId)
+                    && manhattan(here, player) == 1
+                    && std::abs(delta.x) + std::abs(delta.y) == 1)
+                    noteBattleContact(actor.instance);
+                state.walkRemaining = 0.f;
+                state.pause = aggroStepPause(aggro);
+                state.elapsed = 0.f;
+                const Cell face = delta;
+                if (face != Cell{}) characters_.at(actor.instance).idle(directionName(face));
+                else characters_.at(actor.instance).idle(state.direction);
+                continue;
+            }
             destination = here + step;
+            if (destination == player)
+            {
+                if (isEnemy(actor) && !contactGraceInstanceIds_.contains(actor.instanceId))
+                    noteBattleContact(actor.instance);
+                state.walkRemaining = 0.f;
+                state.pause = aggroStepPause(aggro);
+                state.elapsed = 0.f;
+                characters_.at(actor.instance).idle(directionName(step));
+                continue;
+            }
         }
         if (!state.aggro || destination == Cell{})
         {
@@ -971,7 +989,7 @@ void CharacterService::advanceNpcs(float seconds)
         {
             state.pause = aggroStepPause(characters_.aggro(characters_.actor(step.instance).body.id));
             const auto& chased = characters_.actor(step.instance);
-            if (isEnemy(chased) && player_ >= 0 && manhattan(state.position, playerCell()) <= 1)
+            if (isEnemy(chased) && player_ >= 0 && state.position == playerCell())
                 noteBattleContact(step.instance);
             continue;
         }

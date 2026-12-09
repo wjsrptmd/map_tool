@@ -1,4 +1,5 @@
 #include "BattleRenderer.hpp"
+#include "../util/Log.hpp"
 #include <cmath>
 #include <string>
 
@@ -13,30 +14,63 @@ sf::Color overlay(sf::Color base, std::uint8_t alpha)
 }
 }
 
+const sf::Texture& BattleRenderer::tileTexture(const std::filesystem::path& image)
+{
+	const auto key = image.generic_string();
+	if (const auto found = tileTextures_.find(key); found != tileTextures_.end())
+		return found->second;
+	sf::Texture texture(image);
+	texture.setSmooth(false);
+	Log::info("loaded battle tile " + key);
+	return tileTextures_.emplace(key, std::move(texture)).first->second;
+}
+
 void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
-	float tileSize, sf::Vector2f origin) const
+	float tileSize, sf::Vector2f origin)
 {
 	const BattleSession& session = battle.session();
 	const BattleBoard& board = session.board();
+	const BattleMapDefinition& map = battle.mapDefinition();
+	if (map.width != board.width() || map.height != board.height())
+		maptool::fail("battle map definition size does not match the board");
+	if (static_cast<int>(map.tiles.size()) != map.height)
+		maptool::fail("battle map tiles height mismatch");
 
 	for (int y = 0; y < board.height(); ++y)
 	{
+		if (static_cast<int>(map.tiles[static_cast<std::size_t>(y)].size()) != map.width)
+			maptool::fail("battle map tiles width mismatch");
 		for (int x = 0; x < board.width(); ++x)
 		{
 			const Cell cell{ x, y };
-			sf::RectangleShape tile({ tileSize - 1.f, tileSize - 1.f });
-			tile.setPosition({ origin.x + x * tileSize, origin.y + y * tileSize });
+			const auto& tileId = map.tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
+			const auto imageFound = map.tileImages.find(tileId);
+			if (imageFound == map.tileImages.end())
+				maptool::fail("battle map missing tile image for " + tileId);
+			const sf::Texture& texture = tileTexture(imageFound->second);
+			sf::Sprite sprite(texture);
+			const auto size = texture.getSize();
+			if (size.x == 0 || size.y == 0) maptool::fail("battle tile texture is empty: " + tileId);
+			sprite.setScale({ tileSize / static_cast<float>(size.x), tileSize / static_cast<float>(size.y) });
+			sprite.setPosition({ origin.x + x * tileSize, origin.y + y * tileSize });
+			out.draw(sprite);
+
 			const BattleCell& info = board.at(cell);
-			tile.setFillColor(info.enterable ? sf::Color(40, 48, 40) : sf::Color(20, 20, 24));
-			tile.setOutlineThickness(1.f);
-			tile.setOutlineColor(sf::Color(70, 70, 70));
-			out.draw(tile);
+			if (!info.enterable)
+			{
+				sf::RectangleShape shade({ tileSize, tileSize });
+				shade.setPosition({ origin.x + x * tileSize, origin.y + y * tileSize });
+				shade.setFillColor(overlay(sf::Color(0, 0, 0), 110));
+				shade.setOutlineThickness(1.f);
+				shade.setOutlineColor(sf::Color(90, 90, 90));
+				out.draw(shade);
+			}
 		}
 	}
 
 	for (const Cell cell : battle.moveTiles().reachable)
 	{
-		sf::RectangleShape tile({ tileSize - 1.f, tileSize - 1.f });
+		sf::RectangleShape tile({ tileSize, tileSize });
 		tile.setPosition({ origin.x + cell.x * tileSize, origin.y + cell.y * tileSize });
 		tile.setFillColor(overlay(sf::Color(60, 120, 220), 90));
 		tile.setOutlineThickness(1.f);
@@ -51,7 +85,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		{
 			const BattleUnit* unit = session.unit(id);
 			if (!unit) continue;
-			sf::RectangleShape tile({ tileSize - 1.f, tileSize - 1.f });
+			sf::RectangleShape tile({ tileSize, tileSize });
 			tile.setPosition({ origin.x + unit->cell.x * tileSize, origin.y + unit->cell.y * tileSize });
 			tile.setFillColor(overlay(sf::Color(200, 60, 60), 100));
 			tile.setOutlineThickness(1.f);

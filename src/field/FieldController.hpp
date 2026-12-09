@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace maptool
 {
@@ -41,6 +42,7 @@ public:
 	std::optional<int> pollBattleContact();
 	void defeatHostile(const std::string& instanceId);
 	void grantContactGrace(const std::string& instanceId);
+	void grantContactGrace(const std::vector<std::string>& instanceIds);
 
 	// Advance field or dialogue. Does nothing useful while maps are loading except that draw still works.
 	void update(float deltaSeconds, KeyManager& keys);

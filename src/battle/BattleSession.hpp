@@ -1,8 +1,11 @@
 #pragma once
 #include "BattleBoard.hpp"
+#include "BattleMapDefinition.hpp"
 #include "BattlePathfinder.hpp"
 #include "BattleTypes.hpp"
+#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace maptool
@@ -11,13 +14,19 @@ class BattleSession
 {
 public:
 	static BattleSession makeTestBattle();
-	// One player and one field enemy on a small open board.
-	static BattleSession makeEncounter(const std::string& playerActorId, const std::string& enemyActorId, const std::string& enemyInstanceId);
+	// Allies N and enemies M on a board built from a verified battle map definition.
+	static BattleSession makeEncounter(
+		const std::vector<BattleParticipant>& allies,
+		const std::vector<BattleParticipant>& enemies,
+		const BattleMapDefinition& map,
+		std::uint64_t battleRandomSeed);
 
 	BattlePhase phase() const noexcept { return phase_; }
 	int round() const noexcept { return round_; }
 	const BattleBoard& board() const noexcept { return board_; }
 	const std::vector<BattleUnit>& units() const noexcept { return units_; }
+	const std::string& mapId() const noexcept { return mapId_; }
+	std::uint64_t battleRandomSeed() const noexcept { return battleRandomSeed_; }
 	BattleUnit* unit(BattleUnitId id);
 	const BattleUnit* unit(BattleUnitId id) const;
 
@@ -52,5 +61,7 @@ private:
 	BattlePhase phase_ = BattlePhase::Starting;
 	int round_ = 1;
 	BattleUnitId nextId_ = 1;
+	std::string mapId_;
+	std::uint64_t battleRandomSeed_ = 0;
 };
 }

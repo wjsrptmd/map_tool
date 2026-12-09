@@ -71,6 +71,13 @@ struct BattleStats
 	int jump = 0;
 };
 
+// One ally or enemy entering a battle. Field enemies keep instanceId for return handling.
+struct BattleParticipant
+{
+	std::string actorDefinitionId;
+	std::string instanceId;
+};
+
 struct BattleUnit
 {
 	BattleUnitId id = 0;

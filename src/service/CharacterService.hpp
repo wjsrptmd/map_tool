@@ -44,8 +44,9 @@ public:
     std::optional<int> pollBattleContact();
     // Removes a defeated field enemy so it does not respawn on this chapter session.
     void defeatHostile(const std::string& instanceId);
-    // Prevents immediate re-trigger against the same enemy after returning from battle.
+    // Prevents immediate re-trigger against these enemies until the player separates.
     void grantContactGrace(const std::string& instanceId);
+    void grantContactGrace(const std::vector<std::string>& instanceIds);
 
     int player() const noexcept { return player_; }
 
@@ -119,8 +120,8 @@ private:
     std::map<std::string, NpcMovementState> motions_;
     std::unordered_set<std::string> defeatedHostiles_;
     std::optional<int> pendingBattleEnemy_;
-    // After leaving a contact battle, ignore this enemy until the player separates (manhattan > 1).
-    std::optional<std::string> contactGraceInstanceId_;
+    // After leaving a contact battle, ignore these enemies until the player separates (manhattan > 1).
+    std::unordered_set<std::string> contactGraceInstanceIds_;
     PlayerGlide glide_;
     Cell pending_{};
     Cell rejected_{};

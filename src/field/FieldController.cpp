@@ -56,6 +56,11 @@ namespace maptool
 		service_.grantContactGrace(instanceId);
 	}
 
+	void FieldController::grantContactGrace(const std::vector<std::string>& instanceIds)
+	{
+		service_.grantContactGrace(instanceIds);
+	}
+
 
 	const sf::Texture* FieldController::TilePictures::get(const MapManger& maps, const std::string& id)
 	{

@@ -1,4 +1,5 @@
 #include "BattleController.hpp"
+#include "../util/Log.hpp"
 #include <algorithm>
 
 namespace maptool
@@ -21,10 +22,56 @@ void BattleController::beginSession(BattleSession session)
 	refreshStatus();
 }
 
-void BattleController::startEncounter(const std::string& playerActorId, const std::string& enemyActorId, const std::string& enemyInstanceId)
+std::uint64_t BattleController::nextEncounterSeed()
 {
-	contactEnemyInstanceId_ = enemyInstanceId;
-	beginSession(BattleSession::makeEncounter(playerActorId, enemyActorId, enemyInstanceId));
+	++encounterCounter_;
+	const std::uint64_t mixed = seedRng_() ^ (encounterCounter_ * 0x9e3779b97f4a7c15ULL);
+	return mixed == 0 ? 1 : mixed;
+}
+
+void BattleController::startEncounter(
+	const std::vector<BattleParticipant>& allies,
+	const std::vector<BattleParticipant>& enemies)
+{
+	startEncounterWithSeed(allies, enemies, nextEncounterSeed());
+}
+
+void BattleController::startEncounterWithSeed(
+	const std::vector<BattleParticipant>& allies,
+	const std::vector<BattleParticipant>& enemies,
+	std::uint64_t encounterSeed)
+{
+	if (allies.empty()) maptool::fail("battle encounter needs at least one ally");
+	if (enemies.empty()) maptool::fail("battle encounter needs at least one enemy");
+
+	const BattleMapSelection selection = mapPool_.pickDefault(encounterSeed);
+	selectedMap_ = selection.definition;
+	if (allies.size() > selectedMap_->playerSpawns.size())
+		maptool::fail("party size " + std::to_string(allies.size())
+			+ " exceeds player spawns on " + selectedMap_->id);
+	std::vector<BattleParticipant> cappedEnemies = enemies;
+	if (cappedEnemies.size() > selectedMap_->enemySpawns.size())
+		cappedEnemies.resize(selectedMap_->enemySpawns.size());
+	encounterEnemyInstanceIds_.clear();
+	for (const auto& enemy : cappedEnemies)
+		if (!enemy.instanceId.empty())
+			encounterEnemyInstanceIds_.push_back(enemy.instanceId);
+
+	encounterSeed_ = selection.encounterSeed;
+	mapSelectionSeed_ = selection.mapSelectionSeed;
+	battleRandomSeed_ = selection.battleRandomSeed;
+	Log::info("battle map " + selectedMap_->id
+		+ " seed " + std::to_string(encounterSeed_)
+		+ " board " + std::to_string(selectedMap_->width) + "x" + std::to_string(selectedMap_->height)
+		+ " allies " + std::to_string(allies.size())
+		+ " enemies " + std::to_string(cappedEnemies.size()));
+	beginSession(BattleSession::makeEncounter(allies, cappedEnemies, *selectedMap_, battleRandomSeed_));
+}
+
+const BattleMapDefinition& BattleController::mapDefinition() const
+{
+	if (!selectedMap_) maptool::fail("battle map definition is not selected");
+	return *selectedMap_;
 }
 
 void BattleController::leave()
@@ -51,8 +98,10 @@ void BattleController::refreshStatus()
 	default: phase = "시작"; break;
 	}
 
-	statusLine_ = std::string(phase) + "  R" + std::to_string(session_.round())
-		+ "  cursor " + std::to_string(cursor_.x) + "," + std::to_string(cursor_.y);
+	statusLine_ = std::string(phase) + "  R" + std::to_string(session_.round());
+	if (!session_.mapId().empty())
+		statusLine_ += "  " + session_.mapId();
+	statusLine_ += "  cursor " + std::to_string(cursor_.x) + "," + std::to_string(cursor_.y);
 
 	if (inputState_ == BattleInputState::UnitCommand)
 		statusLine_ += commandIndex_ == 0 ? "  [공격] 대기" : "  공격 [대기]";

@@ -1,4 +1,5 @@
 #include "Game.hpp"
+#include "battle/BattleMapPool.hpp"
 #include "battle/BattleSession.hpp"
 #include "model/MapFile.hpp"
 #include "util/Log.hpp"
@@ -57,23 +58,36 @@ void Game::openChapter(const GameSettings& settings)
 
 void Game::startContactBattle(int enemyInstance)
 {
-	const auto& enemy = characters_.actor(enemyInstance);
-	const auto& player = characters_.actor(service_.player());
 	field_.closeDialogue();
 	keys_.reset();
 	field_.clearPlayerInput();
-	battle_.startEncounter(player.body.id, enemy.body.id, enemy.instanceId);
+
+	std::vector<BattleParticipant> allies;
+	allies.reserve(settings_.party.size());
+	for (const auto& id : settings_.party)
+		allies.push_back({ id, id == settings_.characterId ? characters_.actor(service_.player()).instanceId : std::string{} });
+
+	// Contact battles currently include only the enemy that touched the player.
+	const auto& enemy = characters_.actor(enemyInstance);
+	std::vector<BattleParticipant> enemies{ { enemy.body.id, enemy.instanceId } };
+
+	battle_.startEncounter(allies, enemies);
 	mode_ = GameMode::Battle;
-	Log::info("contact battle with " + enemy.instanceId + " (" + enemy.body.id + ")");
+	Log::info("contact battle allies " + std::to_string(allies.size())
+		+ " enemies " + std::to_string(enemies.size())
+		+ " lead " + enemy.instanceId);
 }
 
 void Game::returnFromBattle()
 {
-	const std::string enemyId = battle_.contactEnemyInstanceId();
-	if (battle_.outcome() == BattleController::Outcome::Victory && !enemyId.empty())
-		field_.defeatHostile(enemyId);
-	else if (!enemyId.empty())
-		field_.grantContactGrace(enemyId);
+	const auto& enemyIds = battle_.encounterEnemyInstanceIds();
+	if (battle_.outcome() == BattleController::Outcome::Victory)
+	{
+		for (const auto& enemyId : enemyIds)
+			field_.defeatHostile(enemyId);
+	}
+	else if (!enemyIds.empty())
+		field_.grantContactGrace(enemyIds);
 	mode_ = GameMode::Field;
 	keys_.reset();
 	field_.clearPlayerInput();
@@ -82,6 +96,7 @@ void Game::returnFromBattle()
 
 int Game::play(const GameSettings& settings)
 {
+	settings_ = settings;
 	openChapter(settings);
 	service_.setPlayerSpeed(settings.speed);
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));
@@ -101,6 +116,7 @@ int Game::play(const GameSettings& settings)
 	{
 		BattleSession::runSelfTests();
 		Log::info("battle self-tests passed");
+		BattleMapPool::runSelfTests();
 	}
 	sf::Clock animation;
 	while (window.isOpen())
