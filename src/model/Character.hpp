@@ -68,6 +68,7 @@ public:
     float elapsed = 0.f;
 
     const Animation& animation(const std::string& state, const std::string& direction) const;
+    const Animation* findAnimation(const std::string& state, const std::string& direction) const noexcept;
     void pose(const std::string& state, const std::string& direction);
     void walk(const std::string& direction);
     void idle(const std::string& direction);

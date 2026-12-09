@@ -189,8 +189,14 @@
     <ClInclude Include="src\battle\BattleAI.hpp" />
     <ClCompile Include="src\battle\BattleController.cpp" />
     <ClInclude Include="src\battle\BattleController.hpp" />
+    <ClCompile Include="src\battle\BattleCharacterAssets.cpp" />
+    <ClInclude Include="src\battle\BattleCharacterAssets.hpp" />
+    <ClCompile Include="src\battle\BattlePresentation.cpp" />
+    <ClInclude Include="src\battle\BattlePresentation.hpp" />
     <ClCompile Include="src\battle\BattleRenderer.cpp" />
     <ClInclude Include="src\battle\BattleRenderer.hpp" />
+    <ClCompile Include="src\battle\BattleScene.cpp" />
+    <ClInclude Include="src\battle\BattleScene.hpp" />
     <ClInclude Include="src\battle\BattleTypes.hpp" />
     <ClInclude Include="src\battle\BattleMapDefinition.hpp" />
     <ClCompile Include="src\battle\BattleTileCatalog.cpp" />

@@ -1,9 +1,16 @@
 #include "BattleController.hpp"
+#include "BattleCharacterAssets.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
 
 namespace maptool
 {
+BattleController::BattleController(BattleCharacterAssets& assets)
+	: assets_(assets)
+	, presentation_(assets)
+{
+}
+
 void BattleController::beginSession(BattleSession session)
 {
 	session_ = std::move(session);
@@ -19,6 +26,7 @@ void BattleController::beginSession(BattleSession session)
 	animating_ = {};
 	animTimer_ = 0.f;
 	cursor_ = session_.unit(1) ? session_.unit(1)->cell : Cell{};
+	presentation_.begin(session_);
 	refreshStatus();
 }
 
@@ -78,6 +86,7 @@ void BattleController::leave()
 {
 	active_ = false;
 	inputState_ = BattleInputState::BattleEnded;
+	presentation_.clear();
 }
 
 bool BattleController::isPlayerTurn() const noexcept
@@ -160,10 +169,16 @@ void BattleController::moveCursor(Cell step)
 	cursor_ = next;
 }
 
+namespace
+{
+constexpr float kActionHoldSeconds = 0.40f;
+constexpr float kEnemyThinkSeconds = 0.25f;
+}
+
 void BattleController::beginAnimating(CommandResult result)
 {
 	animating_ = std::move(result);
-	animTimer_ = 0.25f;
+	animTimer_ = kActionHoldSeconds;
 	inputState_ = BattleInputState::Animating;
 }
 
@@ -355,6 +370,7 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 	{
 		animTimer_ -= deltaSeconds;
 		if (animTimer_ <= 0.f) finishAnimating();
+		presentation_.update(deltaSeconds, session_);
 		refreshStatus();
 		return;
 	}
@@ -364,9 +380,10 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 		animTimer_ -= deltaSeconds;
 		if (animTimer_ <= 0.f)
 		{
-			animTimer_ = 0.15f;
+			animTimer_ = kEnemyThinkSeconds;
 			tickEnemy();
 		}
+		presentation_.update(deltaSeconds, session_);
 		refreshStatus();
 		return;
 	}
@@ -377,6 +394,7 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 	if (keys.pressed(KeyAction::MoveDown)) moveCursor({ 0, 1 });
 	if (keys.pressed(KeyAction::MoveLeft)) moveCursor({ -1, 0 });
 	if (keys.pressed(KeyAction::MoveRight)) moveCursor({ 1, 0 });
+	presentation_.update(deltaSeconds, session_);
 	refreshStatus();
 }
 }

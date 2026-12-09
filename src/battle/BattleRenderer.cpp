@@ -1,7 +1,13 @@
 #include "BattleRenderer.hpp"
+#include "BattleCharacterAssets.hpp"
+#include "BattleController.hpp"
+#include "../model/Character.hpp"
 #include "../util/Log.hpp"
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace maptool
 {
@@ -12,6 +18,24 @@ sf::Color overlay(sf::Color base, std::uint8_t alpha)
 	base.a = alpha;
 	return base;
 }
+
+struct DrawUnit
+{
+	const BattleUnit* unit = nullptr;
+	const BattleUnitVisualState* visual = nullptr;
+};
+
+bool drawOrder(const DrawUnit& a, const DrawUnit& b)
+{
+	if (a.visual->visualY != b.visual->visualY) return a.visual->visualY < b.visual->visualY;
+	if (a.visual->visualX != b.visual->visualX) return a.visual->visualX < b.visual->visualX;
+	return a.unit->id < b.unit->id;
+}
+}
+
+BattleRenderer::BattleRenderer(BattleCharacterAssets& assets)
+	: assets_(assets)
+{
 }
 
 const sf::Texture& BattleRenderer::tileTexture(const std::filesystem::path& image)
@@ -94,36 +118,15 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 
+	std::vector<DrawUnit> drawList;
+	drawList.reserve(session.units().size());
 	for (const auto& unit : session.units())
 	{
-		if (unit.turnState == UnitTurnState::Defeated) continue;
-		const float cx = origin.x + (unit.cell.x + 0.5f) * tileSize;
-		const float cy = origin.y + (unit.cell.y + 0.5f) * tileSize;
-		sf::CircleShape body(tileSize * 0.32f);
-		body.setOrigin({ body.getRadius(), body.getRadius() });
-		body.setPosition({ cx, cy });
-		const bool acted = unit.turnState == UnitTurnState::Acted;
-		if (unit.team == Team::Player)
-			body.setFillColor(acted ? sf::Color(80, 120, 200) : sf::Color(80, 180, 255));
-		else
-			body.setFillColor(acted ? sf::Color(140, 70, 70) : sf::Color(220, 80, 80));
-		if (battle.selected() && *battle.selected() == unit.id)
-			body.setOutlineThickness(3.f);
-		else
-			body.setOutlineThickness(1.f);
-		body.setOutlineColor(sf::Color::White);
-		out.draw(body);
-
-		if (font)
-		{
-			sf::Text hp(*font, std::to_string(unit.hp), static_cast<unsigned>(std::max(10.f, tileSize * 0.28f)));
-			hp.setFillColor(sf::Color::White);
-			const auto bounds = hp.getLocalBounds();
-			hp.setPosition({ std::round(cx - bounds.size.x * 0.5f - bounds.position.x),
-				std::round(cy - bounds.size.y * 0.5f - bounds.position.y) });
-			out.draw(hp);
-		}
+		const BattleUnitVisualState* visual = battle.presentation().visual(unit.id);
+		if (!visual || !visual->visible) continue;
+		drawList.push_back({ &unit, visual });
 	}
+	std::sort(drawList.begin(), drawList.end(), drawOrder);
 
 	{
 		sf::RectangleShape cursor({ tileSize - 3.f, tileSize - 3.f });
@@ -133,6 +136,35 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		cursor.setOutlineThickness(2.f);
 		cursor.setOutlineColor(sf::Color(255, 230, 80));
 		out.draw(cursor);
+	}
+
+	const auto& sheet = assets_.sheet();
+	for (const DrawUnit& item : drawList)
+	{
+		const Animation* animation = assets_.findAnimation(
+			item.unit->actorDefinitionId, item.visual->pose, item.visual->direction);
+		if (!animation)
+			maptool::fail("battle draw missing " + item.visual->pose + "/" + item.visual->direction
+				+ " for " + item.unit->actorDefinitionId);
+		const sf::Texture& texture = assets_.texture(*animation);
+		const int frame = animationFrame(*animation, item.visual->elapsed);
+		sf::Sprite sprite(texture, sf::IntRect(
+			{ frame * sheet.frameWidth, 0 },
+			{ sheet.frameWidth, sheet.frameHeight }));
+		const Character& body = assets_.character(item.unit->actorDefinitionId);
+		sprite.setOrigin({ body.anchor.x, body.anchor.y });
+		const float cx = origin.x + (item.visual->visualX + 0.5f) * tileSize;
+		const float cy = origin.y + (item.visual->visualY + 0.5f) * tileSize;
+		sprite.setPosition({ cx, cy });
+		const bool acted = item.unit->turnState == UnitTurnState::Acted;
+		const float dim = acted ? 0.72f : 1.f;
+		const std::uint8_t alpha = static_cast<std::uint8_t>(std::clamp(item.visual->alpha, 0.f, 255.f));
+		sprite.setColor(sf::Color(
+			static_cast<std::uint8_t>(255.f * dim),
+			static_cast<std::uint8_t>(255.f * dim),
+			static_cast<std::uint8_t>(255.f * dim),
+			alpha));
+		out.draw(sprite);
 	}
 
 	if (font)

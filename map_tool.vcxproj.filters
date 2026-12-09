@@ -149,10 +149,28 @@
     <ClInclude Include="src\battle\BattleController.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\battle\BattleCharacterAssets.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleCharacterAssets.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattlePresentation.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattlePresentation.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClCompile Include="src\battle\BattleRenderer.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClInclude Include="src\battle\BattleRenderer.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleScene.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleScene.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="src\battle\BattleTypes.hpp">

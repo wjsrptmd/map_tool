@@ -46,14 +46,17 @@ namespace
 			if (!object.contains(key)) maptool::fail(std::string(key) + " is required");
 	}
 
-	std::filesystem::path sourceDirectory()
+	std::filesystem::path repositoryRoot()
 	{
-		for (auto dir = maptool::projectDirectory();; dir = dir.parent_path())
-		{
-			const auto candidate = dir / "src" / "game_config.json";
-			if (std::filesystem::is_regular_file(candidate)) return candidate.parent_path();
-			if (dir.parent_path() == dir) maptool::fail("src/game_config.json not found");
-		}
+		return maptool::projectDirectory().parent_path();
+	}
+
+	std::filesystem::path configDirectory()
+	{
+		const auto dir = repositoryRoot() / "config";
+		if (!std::filesystem::is_directory(dir))
+			maptool::fail("config directory not found: " + dir.generic_string());
+		return dir;
 	}
 
 	nlohmann::json loadJson(const std::filesystem::path& file)
@@ -65,11 +68,14 @@ namespace
 
 	maptool::GameSettings readSettings()
 	{
-		const auto root = loadJson(sourceDirectory() / "game_config.json");
-		requireKeys(root, { "debugMode", "project", "viewShift", "startMap", "character" });
+		const auto configDir = configDirectory();
+		const auto configFile = configDir / "game_config.json";
+		const auto root = loadJson(configFile);
+		requireKeys(root, { "debugMode", "project", "viewShift", "startMap", "character", "battle" });
 		requireKeys(root["viewShift"], { "x", "y" });
 		requireKeys(root["startMap"], { "chapter", "x", "y" });
 		requireKeys(root["character"], { "id", "speed" });
+		requireKeys(root["battle"], { "speed" });
 		maptool::GameSettings settings;
 		if (!root["debugMode"].is_boolean()) maptool::fail("debugMode must be a boolean");
 		settings.debugMode = root["debugMode"].get<bool>();
@@ -80,8 +86,10 @@ namespace
 		settings.characterId = jsonText(root["character"], "id");
 		settings.speed = jsonFloat(root["character"], "speed");
 		if (!(settings.speed > 0.f)) maptool::fail("speed must be a positive number");
+		settings.battleSpeed = jsonFloat(root["battle"], "speed");
+		if (!(settings.battleSpeed > 0.f)) maptool::fail("battle.speed must be a positive number");
 
-		const auto partyFile = sourceDirectory().parent_path() / "config" / "party.json";
+		const auto partyFile = configDir / "party.json";
 		const auto partyRoot = loadJson(partyFile);
 		requireKeys(partyRoot, { "members" });
 		if (!partyRoot["members"].is_array() || partyRoot["members"].empty())
@@ -103,13 +111,14 @@ int main()
 	try
 	{
 		const auto settings = readSettings();
-		if (settings.debugMode) maptool::Log::open(sourceDirectory().parent_path() / "logs");
+		if (settings.debugMode) maptool::Log::open(repositoryRoot() / "logs");
 		maptool::Log::info("---------- program start ----------");
 		maptool::Log::info("settings project " + settings.project
 			+ " chapter " + std::to_string(settings.chapter)
 			+ " map " + std::to_string(settings.startMap.x) + "," + std::to_string(settings.startMap.y)
 			+ " character " + settings.characterId
 			+ " speed " + std::to_string(settings.speed)
+			+ " battle.speed " + std::to_string(settings.battleSpeed)
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
 		maptool::Log::info("run play");

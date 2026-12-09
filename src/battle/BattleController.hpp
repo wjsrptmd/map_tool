@@ -1,6 +1,7 @@
 #pragma once
 #include "BattleAI.hpp"
 #include "BattleMapPool.hpp"
+#include "BattlePresentation.hpp"
 #include "BattleSession.hpp"
 #include "BattleTypes.hpp"
 #include "../manager/KeyManager.hpp"
@@ -13,6 +14,8 @@
 
 namespace maptool
 {
+class BattleCharacterAssets;
+
 class BattleController
 {
 public:
@@ -22,6 +25,8 @@ public:
 		Victory,
 		Defeat
 	};
+
+	explicit BattleController(BattleCharacterAssets& assets);
 
 	void startEncounter(
 		const std::vector<BattleParticipant>& allies,
@@ -40,6 +45,7 @@ public:
 	BattleSession& session() noexcept { return session_; }
 	const BattleSession& session() const noexcept { return session_; }
 	const BattleMapDefinition& mapDefinition() const;
+	const BattlePresentation& presentation() const noexcept { return presentation_; }
 
 	Cell cursor() const noexcept { return cursor_; }
 	std::optional<BattleUnitId> selected() const noexcept { return selected_; }
@@ -62,6 +68,8 @@ private:
 	void beginSession(BattleSession session);
 	std::uint64_t nextEncounterSeed();
 
+	BattleCharacterAssets& assets_;
+	BattlePresentation presentation_;
 	BattleMapPool mapPool_;
 	std::shared_ptr<const BattleMapDefinition> selectedMap_;
 	std::uint64_t encounterSeed_ = 0;

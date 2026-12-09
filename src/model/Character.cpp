@@ -13,15 +13,19 @@ int animationFrame(const Animation& animation, float elapsed)
     return index % animation.frames;
 }
 
-const Animation& Character::animation(const std::string& pose, const std::string& facing) const
+const Animation* Character::findAnimation(const std::string& pose, const std::string& facing) const noexcept
 {
     const auto states = animations.find(pose);
-    if (states == animations.end())
-        maptool::fail("missing animation " + pose + "/" + facing);
+    if (states == animations.end()) return nullptr;
     const auto found = states->second.find(facing);
-    if (found == states->second.end())
-        maptool::fail("missing animation " + pose + "/" + facing);
-    return found->second;
+    if (found == states->second.end()) return nullptr;
+    return &found->second;
+}
+
+const Animation& Character::animation(const std::string& pose, const std::string& facing) const
+{
+    if (const Animation* found = findAnimation(pose, facing)) return *found;
+    maptool::fail("missing animation " + pose + "/" + facing);
 }
 
 void Character::pose(const std::string& nextState, const std::string& facing)

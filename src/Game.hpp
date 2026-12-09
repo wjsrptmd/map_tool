@@ -1,7 +1,6 @@
 #pragma once
 #include "Camera.hpp"
-#include "battle/BattleController.hpp"
-#include "battle/BattleRenderer.hpp"
+#include "battle/BattleScene.hpp"
 #include "field/FieldController.hpp"
 #include "service/CharacterService.hpp"
 #include "manager/DialogueManager.hpp"
@@ -22,7 +21,7 @@ enum class GameMode
 	Result
 };
 
-// Values read from src/game_config.json.
+// Values read from config/game_config.json.
 struct GameSettings
 {
 	std::string project;
@@ -32,6 +31,7 @@ struct GameSettings
 	Cell startMap;
 	std::string characterId;
 	float speed = 0.f;
+	float battleSpeed = 1.f;
 	std::vector<std::string> party;
 };
 
@@ -59,8 +59,7 @@ private:
 	Camera camera_;
 	sf::Font dialogueFont_;
 	FieldController field_;
-	BattleController battle_;
-	BattleRenderer battleRenderer_;
+	BattleScene battle_;
 	GameMode mode_ = GameMode::Field;
 	GameSettings settings_;
 };

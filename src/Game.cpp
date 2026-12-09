@@ -1,4 +1,5 @@
 #include "Game.hpp"
+#include "battle/BattleCharacterAssets.hpp"
 #include "battle/BattleMapPool.hpp"
 #include "battle/BattleSession.hpp"
 #include "model/MapFile.hpp"
@@ -15,6 +16,7 @@ Game::Game()
 	: objects_(maps_.config().tileSize)
 	, service_(maps_, characters_)
 	, field_(maps_, objects_, characters_, service_, dialogues_, camera_, dialogueFont_)
+	, battle_(characters_)
 {
 	maps_.bind(objects_);
 }
@@ -97,6 +99,7 @@ void Game::returnFromBattle()
 int Game::play(const GameSettings& settings)
 {
 	settings_ = settings;
+	battle_.setSpeed(settings.battleSpeed);
 	openChapter(settings);
 	service_.setPlayerSpeed(settings.speed);
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));
@@ -117,6 +120,14 @@ int Game::play(const GameSettings& settings)
 		BattleSession::runSelfTests();
 		Log::info("battle self-tests passed");
 		BattleMapPool::runSelfTests();
+		BattleCharacterAssets::runSelfTests();
+		battle_.startEncounterWithSeed(
+			{ BattleParticipant{ "00000001", {} } },
+			{ BattleParticipant{ "00000005", {} } },
+			1);
+		if (!battle_.active()) maptool::fail("battle scene smoke start failed");
+		battle_.leave();
+		Log::info("battle scene smoke start passed");
 	}
 	sf::Clock animation;
 	while (window.isOpen())
@@ -179,7 +190,7 @@ int Game::play(const GameSettings& settings)
 			const float boardH = battle_.session().board().height() * tile;
 			const float originX = config.margin.x + std::max(0.f, (maps_.viewColumns() * tile - boardW) * 0.5f);
 			const float originY = config.margin.y + std::max(0.f, (maps_.viewRows() * tile - boardH) * 0.5f - 24.f);
-			battleRenderer_.draw(window, battle_, &dialogueFont_, tile, { originX, originY });
+			battle_.draw(window, &dialogueFont_, tile, { originX, originY });
 		}
 		else
 		{
