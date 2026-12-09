@@ -384,6 +384,16 @@ bool CharacterService::spotsPlayer(Cell from, Cell player, const AggroDefinition
     return manhattan(from, player) <= vision;
 }
 
+bool CharacterService::outwardBoundary(Cell cell, Cell step) const noexcept
+{
+    const auto& map = maps_.current();
+    if (step == Cell{-1, 0}) return cell.x == 0;
+    if (step == Cell{1, 0}) return cell.x == map.width - 1;
+    if (step == Cell{0, -1}) return cell.y == 0;
+    if (step == Cell{0, 1}) return cell.y == map.height - 1;
+    return false;
+}
+
 bool CharacterService::beginPlayerStep(Cell step)
 {
     if (step == Cell{} || maps_.loading() || player_ < 0 || glide_.active) return false;
@@ -429,6 +439,13 @@ bool CharacterService::beginPlayerStep(Cell step)
     }
     const Cell arrived = playerCell();
     Log::info("player moved to " + std::to_string(arrived.x) + "," + std::to_string(arrived.y) + " facing " + facing);
+    // Mouse paths stop on the edge tile; arriving there facing out opens the neighbor map.
+    if (outwardBoundary(arrived, step))
+    {
+        Log::info("boundary exit from " + std::to_string(arrived.x) + "," + std::to_string(arrived.y)
+            + " facing " + facing);
+        maps_.beginNeighbor(arrived + step);
+    }
     return true;
 }
 
@@ -502,6 +519,8 @@ void CharacterService::arrive(Cell cell)
     Log::info("player arrives at " + std::to_string(cell.x) + "," + std::to_string(cell.y)
         + " on map " + std::to_string(maps_.currentMapX()) + "," + std::to_string(maps_.currentMapY()));
     characters_.move(player_, cell.x, cell.y);
+    auto& body = characters_.at(player_);
+    body.idle(body.direction);
     enterMap();
 }
 
@@ -554,6 +573,15 @@ void CharacterService::faceTowardPlayer(int npc)
     // Keeps later idle() calls in advanceNpcs from turning the NPC back.
     if (const auto found = motions_.find(actor.instanceId); found != motions_.end()) found->second.direction = facing;
     Log::info("npc " + actor.instanceId + " faces the player " + facing);
+}
+
+void CharacterService::facePlayerToward(Cell target)
+{
+    if (player_ < 0) return;
+    const Cell step = target - playerCell();
+    const int distance = (step.x < 0 ? -step.x : step.x) + (step.y < 0 ? -step.y : step.y);
+    if (distance != 1) return;
+    characters_.at(player_).idle(directionName(step));
 }
 
 std::vector<std::string> CharacterService::dialogueSetIds() const

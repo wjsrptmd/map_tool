@@ -7,6 +7,7 @@
 #include "../service/CharacterService.hpp"
 #include <SFML/Graphics.hpp>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <optional>
 #include <string>
@@ -44,6 +45,12 @@ public:
 	void grantContactGrace(const std::string& instanceId);
 	void grantContactGrace(const std::vector<std::string>& instanceIds);
 
+	// Left-click on a walkable tile starts (or replaces) a click-to-move path.
+	void onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize);
+	// Tracks the tile under the cursor for the move focus overlay.
+	void onMouseMove(sf::Vector2i pixel, sf::Vector2u windowSize);
+	void clearHover();
+
 	// Advance field or dialogue. Does nothing useful while maps are loading except that draw still works.
 	void update(float deltaSeconds, KeyManager& keys);
 	void draw(sf::RenderTarget& out);
@@ -71,6 +78,37 @@ private:
 	void openDialogue(int speaker);
 	void showDialogueLine();
 	void drawDialogue(sf::RenderTarget& out);
+	enum class HoverFocus
+	{
+		Blocked,
+		Walkable,
+		Interactable,
+		Enemy
+	};
+
+	struct ClickFollow
+	{
+		int actorInstance = -1;
+		Cell lastTarget{};
+		bool enemy = false;
+	};
+
+	void clearClickPath();
+	void clearClickFollow();
+	void clearClickMove();
+	std::optional<Cell> pixelToCell(sf::Vector2i pixel, sf::Vector2u windowSize) const;
+	std::deque<Cell> findClickPath(Cell from, Cell to) const;
+	Cell clickPathStep() const;
+	HoverFocus hoverFocusAt(Cell cell) const;
+	bool hoverInteractableObject(Cell cell) const;
+	void drawHoverTile(sf::RenderTarget& out, sf::Vector2f margin, float tile, int camX, int camY) const;
+	static bool actorMouseInteractable(const CharacterManager::Actor& actor) noexcept;
+	static bool actorMouseFollowable(const CharacterManager::Actor& actor) noexcept;
+	std::optional<int> followableActorAt(Cell cell) const;
+	std::optional<Cell> bestApproachCell(Cell from, Cell target) const;
+	void refreshFollowPath();
+	bool tryStartFollowInteraction();
+	std::optional<Cell> followBumpStep() const;
 
 	MapManger& maps_;
 	ObjectManager& objects_;
@@ -80,6 +118,12 @@ private:
 	Camera& camera_;
 	sf::Font& dialogueFont_;
 
+	std::deque<Cell> clickPath_;
+	std::optional<ClickFollow> clickFollow_;
+	std::optional<Cell> hoverCell_;
+	// After a map transition, ignore still-held move keys until they are all released
+	// so the player remains on the entry boundary instead of walking off it immediately.
+	bool ignoreHeldMove_ = false;
 	bool dialogueOpen_ = false;
 	std::string dialogueLine_;
 	sf::String dialogueWrapped_;

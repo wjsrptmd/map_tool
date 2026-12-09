@@ -5,7 +5,9 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <queue>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace maptool
@@ -38,7 +40,29 @@ namespace maptool
 
 	void FieldController::clearPlayerInput()
 	{
+		clearClickMove();
 		service_.clearPlayerInput();
+	}
+
+	void FieldController::clearClickPath()
+	{
+		clickPath_.clear();
+	}
+
+	void FieldController::clearClickFollow()
+	{
+		clickFollow_.reset();
+	}
+
+	void FieldController::clearClickMove()
+	{
+		clearClickPath();
+		clearClickFollow();
+	}
+
+	void FieldController::clearHover()
+	{
+		hoverCell_.reset();
 	}
 
 	std::optional<int> FieldController::pollBattleContact()
@@ -398,6 +422,7 @@ namespace maptool
 				const sf::Vector2f position{ margin.x + mapX * tile - static_cast<float>(camX), margin.y + mapY * tile - static_cast<float>(camY) };
 				drawTile(out, pictures_.get(maps_, id), position);
 			}
+		drawHoverTile(out, margin, tile, camX, camY);
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
 		const int viewWidth = maps_.viewColumns() + 2;
 		const int viewHeight = maps_.viewRows() + 2;
@@ -529,11 +554,435 @@ namespace maptool
 	// Starts a conversation with the NPC and shows its first line.
 	void FieldController::openDialogue(int speaker)
 	{
+		clearClickMove();
+		service_.clearPlayerInput();
 		const auto& actor = characters_.actor(speaker);
 		dialogueSpeaker_ = speaker;
 		service_.faceTowardPlayer(speaker);
 		Log::info("dialogue open " + actor.instanceId + " set " + actor.dialogueSetId);
 		showDialogueLine();
+	}
+
+	std::optional<Cell> FieldController::pixelToCell(sf::Vector2i pixel, sf::Vector2u windowSize) const
+	{
+		if (maps_.loading() || windowSize.x == 0 || windowSize.y == 0) return std::nullopt;
+		const auto& config = maps_.config();
+		const float tile = config.tileSize;
+		if (!(tile > 0.f)) return std::nullopt;
+
+		const auto design = designSize(maps_);
+		const auto viewport = fitViewport(windowSize, design);
+		const float nx = static_cast<float>(pixel.x) / static_cast<float>(windowSize.x);
+		const float ny = static_cast<float>(pixel.y) / static_cast<float>(windowSize.y);
+		if (nx < viewport.position.x || ny < viewport.position.y
+			|| nx >= viewport.position.x + viewport.size.x || ny >= viewport.position.y + viewport.size.y)
+			return std::nullopt;
+
+		const float designX = (nx - viewport.position.x) / viewport.size.x * design.x;
+		const float designY = (ny - viewport.position.y) / viewport.size.y * design.y;
+
+		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
+		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
+		for (const auto& actor : characters_.actors())
+		{
+			if (!actor.player) continue;
+			focusX = static_cast<float>(actor.x);
+			focusY = static_cast<float>(actor.y);
+			float along = 0.f;
+			service_.slide(actor.instance, focusX, focusY, along);
+			break;
+		}
+		const Vec2 origin = camera_.viewOrigin(maps_, focusX, focusY);
+		const int camX = static_cast<int>(std::lround(origin.x * tile));
+		const int camY = static_cast<int>(std::lround(origin.y * tile));
+		const float mapPixelX = designX - config.margin.x + static_cast<float>(camX);
+		const float mapPixelY = designY - config.margin.y + static_cast<float>(camY);
+		if (mapPixelX < 0.f || mapPixelY < 0.f) return std::nullopt;
+		const Cell cell{
+			static_cast<int>(std::floor(mapPixelX / tile)),
+			static_cast<int>(std::floor(mapPixelY / tile))
+		};
+		const auto& map = maps_.current();
+		if (cell.x < 0 || cell.y < 0 || cell.x >= map.width || cell.y >= map.height) return std::nullopt;
+		return cell;
+	}
+
+	std::deque<Cell> FieldController::findClickPath(Cell from, Cell to) const
+	{
+		std::deque<Cell> empty;
+		if (from == to) return empty;
+		if (!service_.standable(to, service_.player())) return empty;
+
+		const auto& map = maps_.current();
+		const int width = map.width;
+		const auto key = [width](Cell cell) { return cell.y * width + cell.x; };
+		std::queue<Cell> frontier;
+		std::unordered_map<int, Cell> cameFrom;
+		frontier.push(from);
+		cameFrom.emplace(key(from), from);
+
+		constexpr Cell dirs[] = { {0, -1}, {0, 1}, {-1, 0}, {1, 0} };
+		bool found = false;
+		while (!frontier.empty())
+		{
+			const Cell current = frontier.front();
+			frontier.pop();
+			if (current == to)
+			{
+				found = true;
+				break;
+			}
+			for (const Cell step : dirs)
+			{
+				const Cell next = current + step;
+				if (cameFrom.contains(key(next))) continue;
+				if (!maps_.canStep(current, next)) continue;
+				if (!service_.standable(next, service_.player())) continue;
+				cameFrom.emplace(key(next), current);
+				frontier.push(next);
+			}
+		}
+		if (!found) return empty;
+
+		std::deque<Cell> path;
+		for (Cell cursor = to; cursor != from; cursor = cameFrom.at(key(cursor)))
+			path.push_front(cursor);
+		return path;
+	}
+
+	Cell FieldController::clickPathStep() const
+	{
+		if (clickPath_.empty()) return {};
+		const Cell here = service_.playerCell();
+		const Cell next = clickPath_.front();
+		const Cell step = next - here;
+		if (std::abs(step.x) + std::abs(step.y) != 1) return {};
+		return step;
+	}
+
+	bool FieldController::actorMouseInteractable(const CharacterManager::Actor& actor) noexcept
+	{
+		return !actor.player
+			&& !CharacterService::isEnemy(actor)
+			&& (!actor.dialogueSetId.empty() || !actor.interactionId.empty());
+	}
+
+	bool FieldController::actorMouseFollowable(const CharacterManager::Actor& actor) noexcept
+	{
+		if (actor.player) return false;
+		if (CharacterService::isEnemy(actor)) return true;
+		return actorMouseInteractable(actor);
+	}
+
+	std::optional<int> FieldController::followableActorAt(Cell cell) const
+	{
+		const int chapter = maps_.currentChapter();
+		const int mapX = maps_.currentMapX();
+		const int mapY = maps_.currentMapY();
+		std::optional<int> interactable;
+		for (const auto& actor : characters_.actors())
+		{
+			if (!actorMouseFollowable(actor)) continue;
+			if (actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
+			if (actor.x != cell.x || actor.y != cell.y) continue;
+			if (CharacterService::isEnemy(actor)) return actor.instance;
+			interactable = actor.instance;
+		}
+		return interactable;
+	}
+
+	std::optional<Cell> FieldController::bestApproachCell(Cell from, Cell target) const
+	{
+		constexpr Cell dirs[] = { {0, -1}, {0, 1}, {-1, 0}, {1, 0} };
+		std::optional<Cell> best;
+		std::size_t bestCost = static_cast<std::size_t>(-1);
+		for (const Cell step : dirs)
+		{
+			const Cell approach = target + step;
+			if (approach == from) return from;
+			if (!service_.standable(approach, service_.player())) continue;
+			auto path = findClickPath(from, approach);
+			if (path.empty()) continue;
+			if (path.size() < bestCost)
+			{
+				bestCost = path.size();
+				best = approach;
+			}
+		}
+		return best;
+	}
+
+	void FieldController::refreshFollowPath()
+	{
+		if (!clickFollow_) return;
+		const int instance = clickFollow_->actorInstance;
+		bool found = false;
+		Cell target{};
+		for (const auto& actor : characters_.actors())
+		{
+			if (actor.instance != instance) continue;
+			const bool stillValid = clickFollow_->enemy
+				? CharacterService::isEnemy(actor)
+				: actorMouseInteractable(actor);
+			if (!stillValid
+				|| actor.chapter != maps_.currentChapter()
+				|| actor.mapX != maps_.currentMapX()
+				|| actor.mapY != maps_.currentMapY())
+			{
+				Log::warning("click follow lost " + actor.instanceId);
+				clearClickMove();
+				return;
+			}
+			target = { actor.x, actor.y };
+			found = true;
+			break;
+		}
+		if (!found)
+		{
+			Log::warning("click follow target missing");
+			clearClickMove();
+			return;
+		}
+
+		const Cell here = service_.playerCell();
+		const int distance = std::abs(here.x - target.x) + std::abs(here.y - target.y);
+		if (distance <= 1)
+		{
+			clearClickPath();
+			clickFollow_->lastTarget = target;
+			return;
+		}
+
+		const bool targetMoved = target != clickFollow_->lastTarget;
+		clickFollow_->lastTarget = target;
+		const auto approach = bestApproachCell(here, target);
+		if (!approach)
+		{
+			Log::warning("click follow unreachable " + std::to_string(target.x) + "," + std::to_string(target.y));
+			clearClickMove();
+			return;
+		}
+		if (*approach == here)
+		{
+			clearClickPath();
+			return;
+		}
+		if (!targetMoved && !clickPath_.empty() && clickPath_.back() == *approach) return;
+		clickPath_ = findClickPath(here, *approach);
+		if (clickPath_.empty())
+		{
+			Log::warning("click follow path failed to " + std::to_string(approach->x) + "," + std::to_string(approach->y));
+			clearClickMove();
+		}
+	}
+
+	std::optional<Cell> FieldController::followBumpStep() const
+	{
+		if (!clickFollow_ || !clickFollow_->enemy || dialogueOpen_ || maps_.loading() || service_.playerGliding())
+			return std::nullopt;
+		const CharacterManager::Actor* target = nullptr;
+		for (const auto& actor : characters_.actors())
+		{
+			if (actor.instance != clickFollow_->actorInstance) continue;
+			target = &actor;
+			break;
+		}
+		if (target == nullptr || !CharacterService::isEnemy(*target)) return std::nullopt;
+		if (target->chapter != maps_.currentChapter()
+			|| target->mapX != maps_.currentMapX()
+			|| target->mapY != maps_.currentMapY())
+			return std::nullopt;
+
+		const Cell here = service_.playerCell();
+		const Cell there = { target->x, target->y };
+		if (std::abs(here.x - there.x) + std::abs(here.y - there.y) != 1) return std::nullopt;
+
+		float x = 0.f;
+		float y = 0.f;
+		float along = 0.f;
+		if (service_.slide(target->instance, x, y, along)) return std::nullopt;
+		return there - here;
+	}
+
+	bool FieldController::tryStartFollowInteraction()
+	{
+		if (!clickFollow_ || clickFollow_->enemy || dialogueOpen_ || maps_.loading() || service_.playerGliding())
+			return false;
+		const int instance = clickFollow_->actorInstance;
+		const CharacterManager::Actor* target = nullptr;
+		for (const auto& actor : characters_.actors())
+		{
+			if (actor.instance != instance) continue;
+			target = &actor;
+			break;
+		}
+		if (target == nullptr || !actorMouseInteractable(*target))
+		{
+			clearClickMove();
+			return false;
+		}
+		if (target->chapter != maps_.currentChapter()
+			|| target->mapX != maps_.currentMapX()
+			|| target->mapY != maps_.currentMapY())
+		{
+			clearClickMove();
+			return false;
+		}
+
+		const Cell here = service_.playerCell();
+		const Cell there = { target->x, target->y };
+		if (std::abs(here.x - there.x) + std::abs(here.y - there.y) != 1) return false;
+
+		float x = 0.f;
+		float y = 0.f;
+		float along = 0.f;
+		if (service_.slide(target->instance, x, y, along)) return false;
+
+		service_.facePlayerToward(there);
+		if (target->dialogueSetId.empty())
+		{
+			Log::info("click interact reached " + target->instanceId + " with no dialogue");
+			clearClickMove();
+			return true;
+		}
+		Log::info("click interact " + target->instanceId);
+		openDialogue(target->instance);
+		return true;
+	}
+
+	void FieldController::onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize)
+	{
+		if (button != sf::Mouse::Button::Left) return;
+		if (maps_.loading()) return;
+		if (dialogueOpen_)
+		{
+			if (dialogueLastLine_) closeDialogue();
+			else showDialogueLine();
+			return;
+		}
+		hoverCell_ = pixelToCell(pixel, windowSize);
+		const auto cell = hoverCell_;
+		if (!cell) return;
+
+		service_.clearPlayerInput();
+		const Cell here = service_.playerCell();
+		if (*cell == here)
+		{
+			clearClickMove();
+			Log::info("click move cancel at " + std::to_string(cell->x) + "," + std::to_string(cell->y));
+			return;
+		}
+
+		if (const auto target = followableActorAt(*cell))
+		{
+			const auto& actor = characters_.actor(*target);
+			clearClickPath();
+			clickFollow_ = ClickFollow{ *target, *cell, CharacterService::isEnemy(actor) };
+			Log::info(std::string(clickFollow_->enemy ? "click follow enemy " : "click follow actor ")
+				+ actor.instanceId);
+			if (!clickFollow_->enemy && tryStartFollowInteraction()) return;
+			refreshFollowPath();
+			return;
+		}
+
+		if (hoverInteractableObject(*cell))
+		{
+			// Interactable objects are not placed yet.
+			clearClickMove();
+			Log::warning("click interact object not implemented at "
+				+ std::to_string(cell->x) + "," + std::to_string(cell->y));
+			return;
+		}
+
+		clearClickFollow();
+		auto path = findClickPath(here, *cell);
+		if (path.empty())
+		{
+			clearClickPath();
+			Log::warning("click move unreachable " + std::to_string(cell->x) + "," + std::to_string(cell->y));
+			return;
+		}
+		clickPath_ = std::move(path);
+		Log::info("click move to " + std::to_string(cell->x) + "," + std::to_string(cell->y)
+			+ " steps " + std::to_string(clickPath_.size()));
+	}
+
+	void FieldController::onMouseMove(sf::Vector2i pixel, sf::Vector2u windowSize)
+	{
+		if (dialogueOpen_ || maps_.loading())
+		{
+			clearHover();
+			return;
+		}
+		hoverCell_ = pixelToCell(pixel, windowSize);
+	}
+
+	bool FieldController::hoverInteractableObject(Cell cell) const
+	{
+		// Pickups / usable objects are not placed yet. When they exist, mark cells they cover here.
+		(void)cell;
+		return false;
+	}
+
+	FieldController::HoverFocus FieldController::hoverFocusAt(Cell cell) const
+	{
+		const int chapter = maps_.currentChapter();
+		const int mapX = maps_.currentMapX();
+		const int mapY = maps_.currentMapY();
+		bool interactable = hoverInteractableObject(cell);
+		for (const auto& actor : characters_.actors())
+		{
+			if (actor.player) continue;
+			if (actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
+			if (actor.x != cell.x || actor.y != cell.y) continue;
+			if (CharacterService::isEnemy(actor)) return HoverFocus::Enemy;
+			if (!actor.dialogueSetId.empty() || !actor.interactionId.empty())
+				interactable = true;
+		}
+		if (interactable) return HoverFocus::Interactable;
+		if (maps_.walkable(cell) && !objects_.blocked(mapX, mapY, cell))
+			return HoverFocus::Walkable;
+		return HoverFocus::Blocked;
+	}
+
+	void FieldController::drawHoverTile(sf::RenderTarget& out, sf::Vector2f margin, float tile, int camX, int camY) const
+	{
+		if (!hoverCell_ || dialogueOpen_ || maps_.loading()) return;
+		const Cell cell = *hoverCell_;
+		const auto& map = maps_.current();
+		if (cell.x < 0 || cell.y < 0 || cell.x >= map.width || cell.y >= map.height) return;
+
+		sf::Color fill;
+		sf::Color outline;
+		switch (hoverFocusAt(cell))
+		{
+		case HoverFocus::Enemy:
+			fill = sf::Color(220, 64, 64, 48);
+			outline = sf::Color(230, 72, 72, 220);
+			break;
+		case HoverFocus::Interactable:
+			fill = sf::Color(72, 200, 96, 48);
+			outline = sf::Color(64, 220, 96, 220);
+			break;
+		case HoverFocus::Walkable:
+			fill = sf::Color(255, 220, 64, 48);
+			outline = sf::Color(255, 210, 48, 220);
+			break;
+		case HoverFocus::Blocked:
+			fill = sf::Color(128, 128, 128, 48);
+			outline = sf::Color(168, 168, 168, 220);
+			break;
+		}
+
+		sf::RectangleShape focus({ tile, tile });
+		focus.setPosition({
+			margin.x + static_cast<float>(cell.x) * tile - static_cast<float>(camX),
+			margin.y + static_cast<float>(cell.y) * tile - static_cast<float>(camY)
+		});
+		focus.setFillColor(fill);
+		focus.setOutlineColor(outline);
+		focus.setOutlineThickness(-2.f);
+		out.draw(focus);
 	}
 
 	// Shows the next line of the running conversation in the dialogue box.
@@ -630,6 +1079,8 @@ namespace maptool
 
 		if (auto arrived = maps_.pollNeighbor())
 		{
+			clearClickMove();
+			ignoreHeldMove_ = true;
 			Log::info("neighbor landing " + std::to_string(arrived->x) + "," + std::to_string(arrived->y));
 			service_.arrive(*arrived);
 			maps_.follow(camera_.focus(maps_, service_.playerCell()));
@@ -637,11 +1088,63 @@ namespace maptool
 
 		if (maps_.loading()) return;
 
+		if (ignoreHeldMove_ && !keys.moving()) ignoreHeldMove_ = false;
+
 		const bool talking = dialogueOpen_;
 		if (talking) dialogueBobSeconds_ += deltaSeconds;
-		const Cell desired = !talking && keys.moving() ? directionStep(*keys.moving()) : Cell{};
+		if (talking)
+		{
+			clearClickMove();
+			clearHover();
+		}
+		else if (keys.moving() && !ignoreHeldMove_) clearClickMove();
+
+		if (!talking && clickFollow_)
+		{
+			refreshFollowPath();
+			if (!clickFollow_->enemy) tryStartFollowInteraction();
+		}
+
+		Cell desired{};
+		if (!dialogueOpen_)
+		{
+			if (keys.moving() && !ignoreHeldMove_) desired = directionStep(*keys.moving());
+			else if (const auto bump = followBumpStep())
+			{
+				desired = *bump;
+				Log::info("click enemy bump "
+					+ characters_.actor(clickFollow_->actorInstance).instanceId);
+			}
+			else if (!clickPath_.empty())
+			{
+				const Cell here = service_.playerCell();
+				while (!clickPath_.empty() && clickPath_.front() == here) clickPath_.pop_front();
+				if (!clickPath_.empty())
+				{
+					const Cell next = clickPath_.front();
+					if (!maps_.canStep(here, next) || !service_.standable(next, service_.player()))
+					{
+						if (clickFollow_) refreshFollowPath();
+						else
+						{
+							const Cell goal = clickPath_.back();
+							clickPath_ = findClickPath(here, goal);
+							while (!clickPath_.empty() && clickPath_.front() == here) clickPath_.pop_front();
+						}
+					}
+					desired = clickPathStep();
+					if (desired == Cell{} && !clickPath_.empty())
+					{
+						Log::warning("click move path broken at " + std::to_string(here.x) + "," + std::to_string(here.y));
+						clearClickMove();
+					}
+				}
+			}
+		}
 		service_.advancePlayer(deltaSeconds, desired);
-		if (!talking) service_.advanceNpcs(deltaSeconds);
+		if (maps_.loading()) clearClickMove();
+		else if (!dialogueOpen_ && clickFollow_ && !clickFollow_->enemy) tryStartFollowInteraction();
+		if (!dialogueOpen_) service_.advanceNpcs(deltaSeconds);
 		characters_.advance(deltaSeconds);
 		updateObjectFade(deltaSeconds);
 	}

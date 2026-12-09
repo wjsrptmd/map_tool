@@ -139,6 +139,21 @@ int Game::play(const GameSettings& settings)
 				Log::info("focus lost");
 				keys_.handle(*event);
 				field_.clearPlayerInput();
+				field_.clearHover();
+			}
+			else if (event->is<sf::Event::MouseLeft>())
+			{
+				field_.clearHover();
+			}
+			else if (const auto* mouse = event->getIf<sf::Event::MouseButtonPressed>())
+			{
+				if (mode_ != GameMode::Battle)
+					field_.onMousePress(mouse->button, mouse->position, window.getSize());
+			}
+			else if (const auto* moved = event->getIf<sf::Event::MouseMoved>())
+			{
+				if (mode_ != GameMode::Battle)
+					field_.onMouseMove(moved->position, window.getSize());
 			}
 			else
 			{

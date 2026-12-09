@@ -31,6 +31,9 @@ public:
     int talkTarget() const;
     // Turns the NPC to face the player. Does nothing if they share a cell or the NPC has no idle pose for that direction.
     void faceTowardPlayer(int npc);
+    // Turns the player to face an adjacent cell. No-op when not ortho-adjacent.
+    void facePlayerToward(Cell target);
+    bool playerGliding() const noexcept { return glide_.active; }
     // Every dialogueSetId used by the placements, without repeats.
     std::vector<std::string> dialogueSetIds() const;
     bool standable(Cell cell, int ignoredInstance) const;
@@ -104,6 +107,8 @@ private:
     Cell chaseStep(Cell from, Cell target, int ignoredInstance) const;
     // radius: omnidirectional range. sight: facing line within distance. Default radius if neither.
     bool spotsPlayer(Cell from, Cell player, const AggroDefinition* aggro, const std::string& facing) const;
+    // True when standing on the map edge that the step is facing out of.
+    bool outwardBoundary(Cell cell, Cell step) const noexcept;
 
     struct PlayerGlide
     {
