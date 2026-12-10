@@ -7,7 +7,7 @@ namespace maptool
 {
 namespace
 {
-constexpr const char* kDirections[] = { "up", "down", "left", "right" };
+constexpr const char* kLogicalDirections[] = { "up", "down", "left", "right" };
 }
 
 BattlePresentation::BattlePresentation(BattleCharacterAssets& assets)
@@ -28,19 +28,11 @@ void BattlePresentation::validateAndInitUnit(const BattleUnit& unit)
 		maptool::fail("battle unit " + std::to_string(unit.id)
 			+ " missing character definition " + unit.actorDefinitionId);
 
-	for (const char* direction : kDirections)
-	{
-		if (!assets_.findAnimation(unit.actorDefinitionId, "battle_idle", direction))
-			maptool::fail("battle unit " + std::to_string(unit.id)
-				+ " character " + unit.actorDefinitionId
-				+ " missing battle_idle/" + direction);
-	}
 	assets_.ensureBattleIdle(unit.actorDefinitionId);
+	for (const char* direction : kLogicalDirections)
+		assets_.resolveAnimation(unit.actorDefinitionId, "battle_idle", direction);
 
-	if (!assets_.findAnimation(unit.actorDefinitionId, "battle_idle", unit.direction))
-		maptool::fail("battle unit " + std::to_string(unit.id)
-			+ " character " + unit.actorDefinitionId
-			+ " cannot init battle_idle/" + unit.direction);
+	assets_.resolveAnimation(unit.actorDefinitionId, "battle_idle", unit.direction);
 
 	BattleUnitVisualState visual;
 	visual.unitId = unit.id;

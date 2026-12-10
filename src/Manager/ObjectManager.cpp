@@ -67,7 +67,8 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     if (!value.is_object()) maptool::fail("object needs an object");
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
-            && field.key() != "sortAnchor" && field.key() != "collision" && field.key() != "occlusion")
+            && field.key() != "sortAnchor" && field.key() != "anchor" && field.key() != "collision"
+            && field.key() != "occlusion")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
@@ -88,6 +89,15 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
         || defined.info.sortAnchor.x > static_cast<float>(defined.info.size.x)
         || defined.info.sortAnchor.y > static_cast<float>(defined.info.size.y))
         maptool::fail(id + " sortAnchor is outside the object");
+    if (value.contains("anchor"))
+    {
+        if (!value["anchor"].is_array() || value["anchor"].size() != 2
+            || !value["anchor"][0].is_number() || !value["anchor"][1].is_number())
+            maptool::fail(id + " anchor must be [pixelX, pixelY]");
+        defined.info.visualAnchor.pixelX = value["anchor"][0].get<float>();
+        defined.info.visualAnchor.pixelY = value["anchor"][1].get<float>();
+        defined.info.visualAnchor.explicitPixels = true;
+    }
     if (!value.contains("collision") || !value["collision"].is_array()) maptool::fail(id + " needs collision");
     const auto& collision = value["collision"];
     if (static_cast<int>(collision.size()) != defined.info.size.y)

@@ -36,6 +36,21 @@
     <ClInclude Include="src\Camera.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\render\IsometricProjection.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\render\IsometricProjection.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\FacingResolve.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\field\FieldView.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\field\FieldView.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClCompile Include="src\util\Log.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
@@ -135,6 +150,12 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClInclude Include="src\battle\BattleMapPool.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleProjection.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleProjection.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClCompile Include="src\battle\BattleAI.cpp">

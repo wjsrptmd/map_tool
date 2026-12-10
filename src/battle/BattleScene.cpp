@@ -37,9 +37,11 @@ void BattleScene::update(float deltaSeconds, KeyManager& keys)
 	controller_.update(deltaSeconds * speed_, keys);
 }
 
-void BattleScene::draw(sf::RenderTarget& target, const sf::Font* font, float tileSize, sf::Vector2f origin)
+void BattleScene::draw(sf::RenderTarget& target, const sf::Font* font, sf::Vector2f origin,
+	const BattleViewMetrics& metrics)
 {
-	renderer_.draw(target, controller_, font, tileSize, origin);
+	BattleProjection projection(metrics);
+	renderer_.draw(target, controller_, font, projection, origin);
 }
 
 void BattleScene::leave()
@@ -70,5 +72,10 @@ const BattleSession& BattleScene::session() const noexcept
 const BattleMapDefinition& BattleScene::mapDefinition() const
 {
 	return controller_.mapDefinition();
+}
+
+BattleViewRect BattleScene::viewBounds(const BattleViewMetrics& metrics) const
+{
+	return renderer_.viewBounds(mapDefinition(), metrics);
 }
 }

@@ -155,6 +155,11 @@
     <ClInclude Include="src\field\FieldController.hpp" />
     <ClCompile Include="src\Camera.cpp" />
     <ClInclude Include="src\Camera.hpp" />
+    <ClCompile Include="src\render\IsometricProjection.cpp" />
+    <ClInclude Include="src\render\IsometricProjection.hpp" />
+    <ClInclude Include="src\render\FacingResolve.hpp" />
+    <ClCompile Include="src\field\FieldView.cpp" />
+    <ClInclude Include="src\field\FieldView.hpp" />
     <ClCompile Include="src\util\Log.cpp" />
     <ClInclude Include="src\util\Log.hpp" />
     <ClCompile Include="src\model\Character.cpp" />
@@ -203,5 +208,7 @@
     <ClInclude Include="src\battle\BattleTileCatalog.hpp" />
     <ClCompile Include="src\battle\BattleMapPool.cpp" />
     <ClInclude Include="src\battle\BattleMapPool.hpp" />
+    <ClCompile Include="src\battle\BattleProjection.cpp" />
+    <ClInclude Include="src\battle\BattleProjection.hpp" />
   </ItemGroup>
 </Project>

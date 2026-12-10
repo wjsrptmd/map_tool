@@ -1,10 +1,12 @@
 #include "FieldController.hpp"
 #include "../model/MapFile.hpp"
+#include "../render/FacingResolve.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <queue>
 #include <string>
 #include <unordered_map>
@@ -27,6 +29,12 @@ namespace maptool
 		, dialogues_(dialogues)
 		, camera_(camera)
 		, dialogueFont_(dialogueFont)
+		, view_(FieldViewConfig{
+			maps.config().viewColumns * maps.config().tileSize + maps.config().margin.x * 2.f,
+			maps.config().viewRows * maps.config().tileSize + maps.config().margin.y * 2.f,
+			maps.config().margin.x,
+			maps.config().margin.y,
+			0.f })
 	{
 	}
 
@@ -113,23 +121,57 @@ namespace maptool
 		}
 	}
 
-	void FieldController::drawTile(sf::RenderTarget& out, const sf::Texture* texture, sf::Vector2f position) const
+	void FieldController::drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const
 	{
-		const auto& config = maps_.config();
-		const float tile = config.tileSize;
-		if (texture == nullptr || texture->getSize().x == 0 || texture->getSize().y == 0)
+		const auto& metrics = view_.projection().metrics();
+		sf::Color fill = toSf(maps_.config().emptyTile);
+		if (!tileId.empty())
 		{
-			sf::RectangleShape empty({ tile, tile });
-			empty.setPosition(position);
-			empty.setFillColor(toSf(config.emptyTile));
-			out.draw(empty);
-			return;
+			auto found = tileColors_.find(tileId);
+			if (found == tileColors_.end())
+			{
+				// Development fallback: tinted procedural diamond (not a squashed square tile).
+				unsigned hash = 2166136261u;
+				for (unsigned char c : tileId) hash = (hash ^ c) * 16777619u;
+				const auto& empty = maps_.config().emptyTile;
+				fill = sf::Color(
+					static_cast<std::uint8_t>(40 + (hash & 127)),
+					static_cast<std::uint8_t>(70 + ((hash >> 8) & 127)),
+					static_cast<std::uint8_t>(40 + ((hash >> 16) & 63)),
+					255);
+				if (tileId == "00000093") fill = sf::Color(50, 90, 160, 230);
+				else if (tileId == "00000077") fill = sf::Color(130, 100, 60, 255);
+				(void)empty;
+				found = tileColors_.emplace(tileId, fill).first;
+			}
+			fill = found->second;
 		}
-		sf::Sprite sprite(*texture);
-		const auto size = texture->getSize();
-		sprite.setScale({ tile / static_cast<float>(size.x), tile / static_cast<float>(size.y) });
-		sprite.setPosition(position);
-		out.draw(sprite);
+		sf::ConvexShape diamond(4);
+		diamond.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
+		diamond.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });
+		diamond.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
+		diamond.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
+		diamond.setPosition(center);
+		diamond.setFillColor(fill);
+		diamond.setOutlineColor(sf::Color(20, 20, 20, 80));
+		diamond.setOutlineThickness(1.f);
+		out.draw(diamond);
+	}
+
+	FieldCameraState FieldController::currentCamera() const
+	{
+		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
+		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
+		for (const auto& actor : characters_.actors())
+		{
+			if (!actor.player) continue;
+			focusX = static_cast<float>(actor.x);
+			focusY = static_cast<float>(actor.y);
+			float along = 0.f;
+			service_.slide(actor.instance, focusX, focusY, along);
+			break;
+		}
+		return camera_.viewCamera(view_, maps_, focusX, focusY, 0.f);
 	}
 
 	const sf::Texture& FieldController::spriteTexture(const Animation& animation)
@@ -151,73 +193,30 @@ namespace maptool
 
 	namespace
 	{
-		float placedObjectSortY(float topCell, float sortAnchorY, float tileSize)
-		{
-			return (topCell + sortAnchorY) * tileSize;
-		}
-
-		float actorSortY(float visualTileY, float tileSize, float frameHeight, float anchorY)
-		{
-			return (visualTileY + 0.5f) * tileSize + (frameHeight - anchorY);
-		}
-
-		sf::Vector2f designSize(const MapManger& maps)
-		{
-			const auto& config = maps.config();
-			return {
-				static_cast<float>(maps.viewColumns()) * config.tileSize + config.margin.x * 2.f,
-				static_cast<float>(maps.viewRows()) * config.tileSize + config.margin.y * 2.f
-			};
-		}
-
-		// Maps the fixed design surface onto the window while keeping tile aspect.
-		sf::FloatRect fitViewport(sf::Vector2u target, sf::Vector2f design)
-		{
-			if (target.x == 0 || target.y == 0 || !(design.x > 0.f) || !(design.y > 0.f))
-				return { { 0.f, 0.f }, { 1.f, 1.f } };
-			const float scale = std::min(static_cast<float>(target.x) / design.x, static_cast<float>(target.y) / design.y);
-			const float width = design.x * scale / static_cast<float>(target.x);
-			const float height = design.y * scale / static_cast<float>(target.y);
-			return { { (1.f - width) * 0.5f, (1.f - height) * 0.5f }, { width, height } };
-		}
-
-		sf::FloatRect tileScissor(sf::FloatRect viewport, sf::Vector2f design, sf::Vector2f margin, float viewW, float viewH)
-		{
-			const float left = viewport.position.x + (margin.x / design.x) * viewport.size.x;
-			const float top = viewport.position.y + (margin.y / design.y) * viewport.size.y;
-			const float right = viewport.position.x + ((margin.x + viewW) / design.x) * viewport.size.x;
-			const float bottom = viewport.position.y + ((margin.y + viewH) / design.y) * viewport.size.y;
-			return { { left, top }, { std::max(0.f, right - left), std::max(0.f, bottom - top) } };
-		}
-
 		int nearestCell(float tile)
 		{
 			return static_cast<int>(std::floor(tile + 0.5f));
 		}
 
-		bool rectanglesOverlap(float left, float top, float width, float height, float otherLeft, float otherTop, float otherWidth, float otherHeight)
+		sf::FloatRect playScissor(sf::FloatRect viewport, sf::Vector2f design, const FieldViewConfig& config)
 		{
-			return left < otherLeft + otherWidth && left + width > otherLeft
-				&& top < otherTop + otherHeight && top + height > otherTop;
+			const float left = viewport.position.x + (config.marginX / design.x) * viewport.size.x;
+			const float top = viewport.position.y + (config.marginY / design.y) * viewport.size.y;
+			const float right = viewport.position.x + ((design.x - config.marginX) / design.x) * viewport.size.x;
+			const float bottom = viewport.position.y
+				+ ((design.y - config.marginY - config.uiBottom) / design.y) * viewport.size.y;
+			return { { left, top }, { std::max(0.f, right - left), std::max(0.f, bottom - top) } };
 		}
 
-		bool objectCoversPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY, float tileSize,
-			float frameWidth, float frameHeight, float anchorX, float anchorY, bool isPlayer, bool sameMap)
+		bool objectCoversPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
+			float playerFootY, float objectFootY, bool isPlayer, bool sameMap)
 		{
 			if (!isPlayer || !sameMap || !info.occlusion) return false;
 			const int localX = nearestCell(tileX) - position.x;
 			const int localY = nearestCell(tileY) - position.y;
 			if (localX < 0 || localY < 0 || localX >= info.size.x || localY >= info.size.y) return false;
 			if (info.occlusion->mask[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] != '1') return false;
-			const float playerSort = actorSortY(tileY, tileSize, frameHeight, anchorY);
-			const float objectSort = placedObjectSortY(static_cast<float>(position.y), info.sortAnchor.y, tileSize);
-			if (!(objectSort > playerSort)) return false;
-			const float playerLeft = (tileX + 0.5f) * tileSize - anchorX;
-			const float playerTop = (tileY + 0.5f) * tileSize - anchorY;
-			const float objectLeft = static_cast<float>(position.x) * tileSize;
-			const float objectTop = static_cast<float>(position.y) * tileSize;
-			return rectanglesOverlap(playerLeft, playerTop, frameWidth, frameHeight,
-				objectLeft, objectTop, static_cast<float>(info.size.x) * tileSize, static_cast<float>(info.size.y) * tileSize);
+			return objectFootY > playerFootY;
 		}
 
 		float approachOcclusionAlpha(float current, float target, float fadeSpeed, float deltaSeconds)
@@ -270,12 +269,13 @@ namespace maptool
 		}
 	}
 
-	void FieldController::drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY, int camX, int camY)
+	void FieldController::drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
+		const FieldCameraState& camera)
 	{
-		const auto& config = maps_.config();
 		const auto& sheet = characters_.config();
 		const auto& body = actor.body;
-		const auto& animation = body.animation(body.state, body.direction);
+		const ResolvedFacing facing = resolveLogicalFacing(body.direction);
+		const auto& animation = body.animation(body.state, facing.key);
 		float along = 0.f;
 		const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
 		int frame = body.frame();
@@ -285,18 +285,20 @@ namespace maptool
 			if (frame >= animation.frames) frame = animation.frames - 1;
 			if (frame < 0) frame = 0;
 		}
-		const float tile = config.tileSize;
-		const float screenX = std::round(config.margin.x + (tileX + .5f) * tile - static_cast<float>(camX));
-		const float screenY = std::round(config.margin.y + (tileY + .5f) * tile - static_cast<float>(camY));
+		const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
+		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
+		const float screenX = std::round(screen.x);
+		const float screenY = std::round(screen.y);
 		sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
 		sprite.setOrigin({ body.anchor.x, body.anchor.y });
+		sprite.setScale({ facing.mirrored ? -1.f : 1.f, 1.f });
 		sprite.setPosition({ screenX, screenY });
 		out.draw(sprite);
 
 		const float alert = service_.alertMarkRemaining(actor.instanceId);
 		if (alert > 0.f)
 		{
-			const unsigned size = static_cast<unsigned>(std::max(14.f, std::round(tile * 0.55f)));
+			const unsigned size = 18;
 			sf::Text bang(dialogueFont_, "!", size);
 			bang.setFillColor(sf::Color(255, 220, 48));
 			bang.setOutlineColor(sf::Color(20, 20, 20));
@@ -320,6 +322,7 @@ namespace maptool
 		sf::Texture texture(info.image);
 		texture.setSmooth(false);
 		const auto size = texture.getSize();
+		// Keep legacy orthogonal asset size contract for existing object images.
 		const auto& config = maps_.config();
 		const auto expectW = static_cast<unsigned>(std::lround(static_cast<float>(info.size.x) * config.tileSize));
 		const auto expectH = static_cast<unsigned>(std::lround(static_cast<float>(info.size.y) * config.tileSize));
@@ -330,14 +333,24 @@ namespace maptool
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
 
-	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int camX, int camY, std::uint8_t alpha)
+	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha)
 	{
 		const auto& info = objects_.object(instance.objectId);
 		const auto& config = maps_.config();
+		const float footCellX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
+		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
+		const IsoPoint foot = view_.projection().project(footCellX, footCellY, 0.f);
+		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		sf::Sprite sprite(objectTexture(info));
-		sprite.setPosition({
-			std::round(config.margin.x + static_cast<float>(instance.position.x) * config.tileSize - static_cast<float>(camX)),
-			std::round(config.margin.y + static_cast<float>(instance.position.y) * config.tileSize - static_cast<float>(camY)) });
+		float originX = info.visualAnchor.pixelX;
+		float originY = info.visualAnchor.pixelY;
+		if (!info.visualAnchor.explicitPixels)
+		{
+			originX = info.sortAnchor.x * config.tileSize;
+			originY = info.sortAnchor.y * config.tileSize;
+		}
+		sprite.setOrigin({ originX, originY });
+		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
 		out.draw(sprite);
 	}
@@ -348,8 +361,6 @@ namespace maptool
 		const int mapX = maps_.currentMapX();
 		const int mapY = maps_.currentMapY();
 		takeMapChange(fadeChapter_, fadeMapX_, fadeMapY_, chapter, mapX, mapY, objectRenderStates_);
-		const auto& sheet = characters_.config();
-		const float tile = maps_.config().tileSize;
 		const CharacterManager::Actor* player = nullptr;
 		float tileX = 0.f;
 		float tileY = 0.f;
@@ -363,13 +374,18 @@ namespace maptool
 			service_.slide(actor.instance, tileX, tileY, along);
 			break;
 		}
+		const float playerFootY = player
+			? view_.projection().project(tileX, tileY, 0.f).y
+			: 0.f;
 		for (const auto& instance : objects_.objects(mapX, mapY))
 		{
 			const auto& info = objects_.object(instance.objectId);
 			if (!info.occlusion) continue;
-			const bool fade = player != nullptr && objectCoversPlayer(info, instance.position, tileX, tileY, tile,
-				static_cast<float>(sheet.frameWidth), static_cast<float>(sheet.frameHeight),
-				player->body.anchor.x, player->body.anchor.y, true, true);
+			const float objectFootY = view_.projection().project(
+				static_cast<float>(instance.position.x) + info.sortAnchor.x,
+				static_cast<float>(instance.position.y) + info.sortAnchor.y, 0.f).y;
+			const bool fade = player != nullptr && objectCoversPlayer(
+				info, instance.position, tileX, tileY, playerFootY, objectFootY, true, true);
 			auto& state = objectRenderStates_[instance.instanceId];
 			const float target = fade ? static_cast<float>(info.occlusion->alpha) : 255.f;
 			state.alpha = approachOcclusionAlpha(state.alpha, target, info.occlusion->fadeSpeed, deltaSeconds);
@@ -378,65 +394,49 @@ namespace maptool
 
 	void FieldController::drawWorld(sf::RenderTarget& out)
 	{
-		const auto& config = maps_.config();
-		const float tile = config.tileSize;
-		const sf::Vector2f margin{ config.margin.x, config.margin.y };
-		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
-		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
-		for (const auto& actor : characters_.actors())
-		{
-			if (!actor.player) continue;
-			focusX = static_cast<float>(actor.x);
-			focusY = static_cast<float>(actor.y);
-			float along = 0.f;
-			service_.slide(actor.instance, focusX, focusY, along);
-			break;
-		}
-		const Vec2 origin = camera_.viewOrigin(maps_, focusX, focusY);
-		const int camX = static_cast<int>(std::lround(origin.x * tile));
-		const int camY = static_cast<int>(std::lround(origin.y * tile));
-		const int x0 = static_cast<int>(std::floor(origin.x)) - 1;
-		const int y0 = static_cast<int>(std::floor(origin.y)) - 1;
+		const FieldCameraState camera = currentCamera();
 		const sf::View previousView = out.getView();
-		const auto design = designSize(maps_);
+		const auto design = view_.designSize();
 		const auto target = out.getSize();
 		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
-		const auto viewport = fitViewport(target, design);
+		const auto viewport = FieldViewTransform::fitViewport(target, design);
 		view.setViewport(viewport);
-		const float viewW = static_cast<float>(maps_.viewColumns()) * tile;
-		const float viewH = static_cast<float>(maps_.viewRows()) * tile;
-		const auto scissor = tileScissor(viewport, design, margin, viewW, viewH);
+		const auto scissor = playScissor(viewport, design, view_.config());
 		if (scissor.size.x > 0.f && scissor.size.y > 0.f)
 			view.setScissor(scissor);
 		out.setView(view);
+
+		const auto& map = maps_.current();
 		const auto& actors = characters_.actors();
-		const auto& sheet = characters_.config();
 		std::vector<WorldDraw> items;
-		items.reserve(static_cast<std::size_t>(maps_.viewRows() + 2) * static_cast<std::size_t>(maps_.viewColumns() + 2) + actors.size());
-		for (int row = 0; row < maps_.viewRows() + 2; ++row)
-			for (int col = 0; col < maps_.viewColumns() + 2; ++col)
+		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
+
+		// Initial pass: draw all loaded map tiles (correct first; cull later).
+		for (int mapY = 0; mapY < map.height; ++mapY)
+		{
+			for (int mapX = 0; mapX < map.width; ++mapX)
 			{
-				const int mapX = x0 + col;
-				const int mapY = y0 + row;
 				const auto& id = maps_.tileAt(mapX, mapY);
-				const sf::Vector2f position{ margin.x + mapX * tile - static_cast<float>(camX), margin.y + mapY * tile - static_cast<float>(camY) };
-				drawTile(out, pictures_.get(maps_, id), position);
+				const IsoPoint center = view_.projection().project(static_cast<float>(mapX), static_cast<float>(mapY), 0.f);
+				const sf::Vector2f screen = view_.designFromWorld(center, camera);
+				drawDiamondTile(out, id, { std::round(screen.x), std::round(screen.y) });
 			}
-		drawHoverTile(out, margin, tile, camX, camY);
+		}
+		drawHoverTile(out, camera);
+
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
-		const int viewWidth = maps_.viewColumns() + 2;
-		const int viewHeight = maps_.viewRows() + 2;
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
 		{
 			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
 			const auto& info = objects_.object(instance.objectId);
-			if (!spansView(instance.position.x, instance.position.y, info.size.x, info.size.y, x0, y0, viewWidth, viewHeight))
-				continue;
 			WorldDraw item;
-			item.sortY = placedObjectSortY(static_cast<float>(instance.position.y), info.sortAnchor.y, tile);
+			item.sortY = view_.projection().project(
+				static_cast<float>(instance.position.x) + info.sortAnchor.x,
+				static_cast<float>(instance.position.y) + info.sortAnchor.y, 0.f).y;
 			item.kind = 0;
 			item.tie = instance.instanceId;
 			item.objectIndex = index;
+			item.order = index;
 			items.push_back(item);
 		}
 		for (int index = 0; index < static_cast<int>(actors.size()); ++index)
@@ -449,7 +449,7 @@ namespace maptool
 			float along = 0.f;
 			service_.slide(actor.instance, tileX, tileY, along);
 			WorldDraw item;
-			item.sortY = actorSortY(tileY, tile, static_cast<float>(sheet.frameHeight), actor.body.anchor.y);
+			item.sortY = view_.projection().project(tileX, tileY, 0.f).y;
 			item.kind = 1;
 			item.order = actor.instance;
 			item.tileX = tileX;
@@ -466,10 +466,10 @@ namespace maptool
 				std::uint8_t alpha = 255;
 				if (const auto found = objectRenderStates_.find(instance.instanceId); found != objectRenderStates_.end())
 					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(found->second.alpha, 0.f, 255.f)));
-				drawObject(out, instance, camX, camY, alpha);
+				drawObject(out, instance, camera, alpha);
 				continue;
 			}
-			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camX, camY);
+			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
 		}
 		out.setView(previousView);
 	}
@@ -566,45 +566,37 @@ namespace maptool
 	std::optional<Cell> FieldController::pixelToCell(sf::Vector2i pixel, sf::Vector2u windowSize) const
 	{
 		if (maps_.loading() || windowSize.x == 0 || windowSize.y == 0) return std::nullopt;
-		const auto& config = maps_.config();
-		const float tile = config.tileSize;
-		if (!(tile > 0.f)) return std::nullopt;
+		const auto designPos = view_.windowToDesign(pixel, windowSize);
+		if (!designPos) return std::nullopt;
 
-		const auto design = designSize(maps_);
-		const auto viewport = fitViewport(windowSize, design);
-		const float nx = static_cast<float>(pixel.x) / static_cast<float>(windowSize.x);
-		const float ny = static_cast<float>(pixel.y) / static_cast<float>(windowSize.y);
-		if (nx < viewport.position.x || ny < viewport.position.y
-			|| nx >= viewport.position.x + viewport.size.x || ny >= viewport.position.y + viewport.size.y)
-			return std::nullopt;
-
-		const float designX = (nx - viewport.position.x) / viewport.size.x * design.x;
-		const float designY = (ny - viewport.position.y) / viewport.size.y * design.y;
-
-		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
-		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
-		for (const auto& actor : characters_.actors())
-		{
-			if (!actor.player) continue;
-			focusX = static_cast<float>(actor.x);
-			focusY = static_cast<float>(actor.y);
-			float along = 0.f;
-			service_.slide(actor.instance, focusX, focusY, along);
-			break;
-		}
-		const Vec2 origin = camera_.viewOrigin(maps_, focusX, focusY);
-		const int camX = static_cast<int>(std::lround(origin.x * tile));
-		const int camY = static_cast<int>(std::lround(origin.y * tile));
-		const float mapPixelX = designX - config.margin.x + static_cast<float>(camX);
-		const float mapPixelY = designY - config.margin.y + static_cast<float>(camY);
-		if (mapPixelX < 0.f || mapPixelY < 0.f) return std::nullopt;
-		const Cell cell{
-			static_cast<int>(std::floor(mapPixelX / tile)),
-			static_cast<int>(std::floor(mapPixelY / tile))
-		};
+		const FieldCameraState camera = currentCamera();
+		const IsoPoint world = view_.worldFromDesign(*designPos, camera);
+		const IsoPoint approx = view_.projection().unproject(world.x, world.y, 0.f);
 		const auto& map = maps_.current();
-		if (cell.x < 0 || cell.y < 0 || cell.x >= map.width || cell.y >= map.height) return std::nullopt;
-		return cell;
+
+		std::optional<Cell> best;
+		float bestDepth = -std::numeric_limits<float>::infinity();
+		const int baseX = static_cast<int>(std::floor(approx.x));
+		const int baseY = static_cast<int>(std::floor(approx.y));
+		for (int dy = -2; dy <= 2; ++dy)
+		{
+			for (int dx = -2; dx <= 2; ++dx)
+			{
+				const Cell cell{ baseX + dx, baseY + dy };
+				if (cell.x < 0 || cell.y < 0 || cell.x >= map.width || cell.y >= map.height) continue;
+				if (!view_.projection().containsDiamond(world.x, world.y,
+					static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f))
+					continue;
+				const float depth = view_.projection().project(
+					static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f).y;
+				if (!best || depth >= bestDepth)
+				{
+					best = cell;
+					bestDepth = depth;
+				}
+			}
+		}
+		return best;
 	}
 
 	std::deque<Cell> FieldController::findClickPath(Cell from, Cell to) const
@@ -945,7 +937,7 @@ namespace maptool
 		return HoverFocus::Blocked;
 	}
 
-	void FieldController::drawHoverTile(sf::RenderTarget& out, sf::Vector2f margin, float tile, int camX, int camY) const
+	void FieldController::drawHoverTile(sf::RenderTarget& out, const FieldCameraState& camera) const
 	{
 		if (!hoverCell_ || dialogueOpen_ || maps_.loading()) return;
 		const Cell cell = *hoverCell_;
@@ -974,14 +966,18 @@ namespace maptool
 			break;
 		}
 
-		sf::RectangleShape focus({ tile, tile });
-		focus.setPosition({
-			margin.x + static_cast<float>(cell.x) * tile - static_cast<float>(camX),
-			margin.y + static_cast<float>(cell.y) * tile - static_cast<float>(camY)
-		});
+		const auto& metrics = view_.projection().metrics();
+		const IsoPoint center = view_.projection().project(static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f);
+		const sf::Vector2f screen = view_.designFromWorld(center, camera);
+		sf::ConvexShape focus(4);
+		focus.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
+		focus.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });
+		focus.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
+		focus.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
+		focus.setPosition({ std::round(screen.x), std::round(screen.y) });
 		focus.setFillColor(fill);
 		focus.setOutlineColor(outline);
-		focus.setOutlineThickness(-2.f);
+		focus.setOutlineThickness(2.f);
 		out.draw(focus);
 	}
 
@@ -1011,10 +1007,10 @@ namespace maptool
 	void FieldController::drawDialogue(sf::RenderTarget& out)
 	{
 		if (!dialogueOpen_) return;
-		const auto design = designSize(maps_);
+		const auto design = view_.designSize();
 		const sf::View previousView = out.getView();
 		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
-		view.setViewport(fitViewport(out.getSize(), design));
+		view.setViewport(FieldViewTransform::fitViewport(out.getSize(), design));
 		out.setView(view);
 		const auto box = dialogueBox(maps_);
 		sf::RectangleShape panel(box.rect.size);
@@ -1041,7 +1037,7 @@ namespace maptool
 		// Text is drawn in window pixels at its final size and on whole pixels.
 		// Scaling it with the design view, or placing it between pixels, blurs thin strokes such as the vertical stroke of Korean vowels.
 		const auto target = out.getSize();
-		const auto fitted = fitViewport(target, design);
+		const auto fitted = FieldViewTransform::fitViewport(target, design);
 		const float scale = fitted.size.x * static_cast<float>(target.x) / design.x;
 		const float originX = fitted.position.x * static_cast<float>(target.x);
 		const float originY = fitted.position.y * static_cast<float>(target.y);

@@ -17,13 +17,22 @@ struct ObjectOcclusion
     std::vector<std::string> mask;
 };
 
+// Pixel foot anchor inside the object image. Defaults preserve legacy top-left layout.
+struct ObjectVisualAnchor
+{
+	float pixelX = 0.f;
+	float pixelY = 0.f;
+	bool explicitPixels = false;
+};
+
 // One object definition from resources/objects/object_info.json.
 struct ObjectInfo
 {
     std::string name;
     std::filesystem::path image;
     Cell size;
-    Vec2 sortAnchor;
+    Vec2 sortAnchor; // footprint-local sort foot in cell units
+    ObjectVisualAnchor visualAnchor;
     std::vector<std::string> collision;
     std::optional<ObjectOcclusion> occlusion;
 };

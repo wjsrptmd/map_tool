@@ -1,13 +1,14 @@
 #include "BattleMapPool.hpp"
+#include "BattleBoard.hpp"
 #include "BattleSession.hpp"
 #include "BattleTileCatalog.hpp"
 #include "../model/MapFile.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <limits>
-#include <queue>
 #include <random>
 #include <set>
 #include <system_error>
@@ -96,34 +97,38 @@ Cell readCell(const nlohmann::json& value, const std::string& where, int width, 
 	return cell;
 }
 
-bool spawnsConnected(int width, int height, const std::vector<Cell>& blocked, Cell from, Cell to)
+Cell directionOffset(const std::string& direction)
 {
-	std::vector<char> wall(static_cast<std::size_t>(width * height), 0);
-	for (const Cell cell : blocked)
-		wall[static_cast<std::size_t>(cellKey(cell, width))] = 1;
-	if (wall[static_cast<std::size_t>(cellKey(from, width))] || wall[static_cast<std::size_t>(cellKey(to, width))])
-		return false;
-	std::vector<char> seen(static_cast<std::size_t>(width * height), 0);
-	std::queue<Cell> queue;
-	queue.push(from);
-	seen[static_cast<std::size_t>(cellKey(from, width))] = 1;
-	const Cell steps[] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
-	while (!queue.empty())
-	{
-		const Cell here = queue.front();
-		queue.pop();
-		if (here.x == to.x && here.y == to.y) return true;
-		for (const Cell step : steps)
-		{
-			const Cell next{ here.x + step.x, here.y + step.y };
-			if (next.x < 0 || next.y < 0 || next.x >= width || next.y >= height) continue;
-			const int key = cellKey(next, width);
-			if (seen[static_cast<std::size_t>(key)] || wall[static_cast<std::size_t>(key)]) continue;
-			seen[static_cast<std::size_t>(key)] = 1;
-			queue.push(next);
-		}
-	}
-	return false;
+	if (direction == "up") return { 0, -1 };
+	if (direction == "down") return { 0, 1 };
+	if (direction == "left") return { -1, 0 };
+	if (direction == "right") return { 1, 0 };
+	return {};
+}
+
+bool isLogicalDirection(const std::string& direction)
+{
+	return direction == "up" || direction == "down" || direction == "left" || direction == "right";
+}
+
+BattleBoard boardFromDefinition(const BattleMapDefinition& def)
+{
+	BattleBoard board(def.width, def.height, def.defaultMoveCost);
+	for (const auto& cost : def.moveCosts)
+		board.setEnterable(cost.cell, true, cost.cost);
+	for (const Cell cell : def.blocked)
+		board.setEnterable(cell, false, def.defaultMoveCost);
+	for (int y = 0; y < def.height; ++y)
+		for (int x = 0; x < def.width; ++x)
+			board.setElevation({ x, y }, def.elevations[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)]);
+	for (const auto& slope : def.slopes)
+		board.setSlope(slope.cell, slope.direction);
+	return board;
+}
+
+bool spawnsConnected(const BattleMapDefinition& def, Cell from, Cell to)
+{
+	return boardFromDefinition(def).cellsConnected(from, to);
 }
 
 BattleMapDefinition loadMapFile(
@@ -142,11 +147,15 @@ BattleMapDefinition loadMapFile(
 	const auto where = file.generic_string();
 	requireObjectKeys(root, {
 		"version", "id", "size", "tileCatalog", "defaultMoveCost", "tiles",
-		"blocked", "moveCosts", "playerSpawns", "enemySpawns", "requireSpawnConnectivity"
+		"elevations", "slopes", "blocked", "moveCosts", "playerSpawns", "enemySpawns",
+		"requireSpawnConnectivity", "drawOuterCliffs"
 	}, where);
 
-	if (!root.contains("version") || !root["version"].is_number_integer() || root["version"].get<int>() != 1)
-		maptool::fail(where + " version must be 1");
+	if (!root.contains("version") || !root["version"].is_number_integer())
+		maptool::fail(where + " version must be an integer");
+	const int version = root["version"].get<int>();
+	if (version != 2)
+		maptool::fail(where + " version must be 2 (convert orthogonal maps before loading)");
 	if (!root.contains("id") || !root["id"].is_string() || root["id"].get<std::string>().empty())
 		maptool::fail(where + " id is required");
 	const auto id = root["id"].get<std::string>();
@@ -180,7 +189,7 @@ BattleMapDefinition loadMapFile(
 		maptool::fail(where + " tiles has " + std::to_string(root["tiles"].size()) + " rows, expected " + std::to_string(height));
 
 	BattleMapDefinition def;
-	def.version = 1;
+	def.version = version;
 	def.id = id;
 	def.width = width;
 	def.height = height;
@@ -203,6 +212,32 @@ BattleMapDefinition loadMapFile(
 		}
 	}
 	def.tileImages = catalog.imagesFor(def.tiles, where);
+
+	if (!root.contains("elevations") || !root["elevations"].is_array())
+		maptool::fail(where + " elevations must be an array");
+	if (static_cast<int>(root["elevations"].size()) != height)
+		maptool::fail(where + " elevations has " + std::to_string(root["elevations"].size())
+			+ " rows, expected " + std::to_string(height));
+	def.elevations.resize(static_cast<std::size_t>(height));
+	for (int y = 0; y < height; ++y)
+	{
+		const auto& row = root["elevations"][static_cast<std::size_t>(y)];
+		const auto rowWhere = where + " elevations[" + std::to_string(y) + "]";
+		if (!row.is_array() || static_cast<int>(row.size()) != width)
+			maptool::fail(rowWhere + " must have " + std::to_string(width) + " columns");
+		def.elevations[static_cast<std::size_t>(y)].resize(static_cast<std::size_t>(width));
+		for (int x = 0; x < width; ++x)
+		{
+			const auto& value = row[static_cast<std::size_t>(x)];
+			if (!value.is_number_integer())
+				maptool::fail(rowWhere + "[" + std::to_string(x) + "] must be an integer");
+			const int elevation = value.get<int>();
+			if (elevation < 0 || elevation > BattleBoard::kMaxElevation)
+				maptool::fail(rowWhere + "[" + std::to_string(x) + "] must be between 0 and "
+					+ std::to_string(BattleBoard::kMaxElevation));
+			def.elevations[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)] = elevation;
+		}
+	}
 
 	std::unordered_set<int> blockedKeys;
 	if (!root.contains("blocked") || !root["blocked"].is_array())
@@ -233,6 +268,33 @@ BattleMapDefinition loadMapFile(
 		if (blockedKeys.contains(key)) maptool::fail(itemWhere + " overlaps blocked");
 		if (!costKeys.insert(key).second) maptool::fail(itemWhere + " repeats a cell");
 		def.moveCosts.push_back({ cell, cost });
+	}
+
+	std::unordered_set<int> slopeKeys;
+	if (!root.contains("slopes") || !root["slopes"].is_array())
+		maptool::fail(where + " slopes must be an array");
+	for (std::size_t i = 0; i < root["slopes"].size(); ++i)
+	{
+		const auto itemWhere = where + " slopes[" + std::to_string(i) + "]";
+		const auto& item = root["slopes"][i];
+		requireObjectKeys(item, { "cell", "direction" }, itemWhere);
+		const Cell cell = readCell(item["cell"], itemWhere + ".cell", width, height);
+		const int key = cellKey(cell, width);
+		if (blockedKeys.contains(key)) maptool::fail(itemWhere + " is blocked");
+		if (!slopeKeys.insert(key).second) maptool::fail(itemWhere + " repeats a cell");
+		if (!item.contains("direction") || !item["direction"].is_string())
+			maptool::fail(itemWhere + ".direction must be a string");
+		const auto direction = item["direction"].get<std::string>();
+		if (!isLogicalDirection(direction))
+			maptool::fail(itemWhere + ".direction must be up/down/left/right");
+		const Cell neighbor = cell + directionOffset(direction);
+		if (neighbor.x < 0 || neighbor.y < 0 || neighbor.x >= width || neighbor.y >= height)
+			maptool::fail(itemWhere + " points outside the map");
+		const int fromElev = def.elevations[static_cast<std::size_t>(cell.y)][static_cast<std::size_t>(cell.x)];
+		const int toElev = def.elevations[static_cast<std::size_t>(neighbor.y)][static_cast<std::size_t>(neighbor.x)];
+		if (std::abs(fromElev - toElev) != 1)
+			maptool::fail(itemWhere + " elevation difference must be exactly 1");
+		def.slopes.push_back({ cell, direction });
 	}
 
 	auto readSpawns = [&](const char* key, std::vector<Cell>& out)
@@ -267,8 +329,14 @@ BattleMapDefinition loadMapFile(
 			maptool::fail(where + " requireSpawnConnectivity must be a boolean");
 		def.requireSpawnConnectivity = root["requireSpawnConnectivity"].get<bool>();
 	}
+	if (root.contains("drawOuterCliffs"))
+	{
+		if (!root["drawOuterCliffs"].is_boolean())
+			maptool::fail(where + " drawOuterCliffs must be a boolean");
+		def.drawOuterCliffs = root["drawOuterCliffs"].get<bool>();
+	}
 	if (def.requireSpawnConnectivity
-		&& !spawnsConnected(width, height, def.blocked, def.playerSpawns.front(), def.enemySpawns.front()))
+		&& !spawnsConnected(def, def.playerSpawns.front(), def.enemySpawns.front()))
 		maptool::fail(where + " first player and enemy spawns are not connected");
 
 	return def;
@@ -420,7 +488,12 @@ void BattleMapPool::runSelfTests()
 	expect(pool.map("forest_01").width == 9 && pool.map("forest_01").height == 9, "forest size");
 	expect(pool.map("corridor_01").width == 10 && pool.map("corridor_01").height == 8, "corridor size");
 	expect(pool.map("plain_01").blocked.size() == 2, "plain blocked count");
+	expect(pool.map("plain_01").version == 2, "plain version 2");
+	expect(pool.map("plain_01").elevations.size() == 8, "plain elevations rows");
+	expect(pool.map("plain_01").elevations[2][5] == 1, "plain plateau elevation");
+	expect(!pool.map("plain_01").slopes.empty(), "plain slopes present");
 	expect(pool.map("forest_01").moveCosts.size() >= 3, "forest move costs");
+	expect(pool.map("forest_01").slopes.empty(), "forest flat slopes");
 	expect(pool.map("corridor_01").blocked.size() == 48, "corridor blocked count");
 
 	const auto a = pool.pickDefault(42);
@@ -452,6 +525,10 @@ void BattleMapPool::runSelfTests()
 		BattleSession session = BattleSession::makeEncounter(allies, enemies, plain, 99);
 		expect(!session.board().at({ 3, 3 }).enterable, "plain blocked applied");
 		expect(!session.board().at({ 4, 4 }).enterable, "plain blocked applied 2");
+		expect(session.board().at({ 5, 2 }).elevation == 1, "plain elevation applied");
+		expect(session.board().canTraverse({ 4, 2 }, { 5, 2 }), "plain slope traverse");
+		expect(!session.board().canTraverse({ 5, 2 }, { 5, 3 }) || session.board().at({ 5, 3 }).elevation == 1,
+			"plain plateau same height");
 		expect(session.board().occupant(plain.playerSpawns.front()).has_value(), "player spawn occupied");
 		expect(session.board().occupant(plain.enemySpawns.front()).has_value(), "enemy spawn occupied");
 	}

@@ -1,8 +1,10 @@
 #include "BattleSession.hpp"
+#include "BattleProjection.hpp"
 #include "BattleResolver.hpp"
 #include "BattleTargeting.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
+#include <cmath>
 #include <type_traits>
 #include <variant>
 
@@ -82,6 +84,18 @@ BattleSession BattleSession::makeEncounter(
 		session.board_.setEnterable(cost.cell, true, cost.cost);
 	for (const Cell cell : map.blocked)
 		session.board_.setEnterable(cell, false, map.defaultMoveCost);
+
+	if (static_cast<int>(map.elevations.size()) != map.height)
+		maptool::fail("battle map " + map.id + " elevations height mismatch");
+	for (int y = 0; y < map.height; ++y)
+	{
+		if (static_cast<int>(map.elevations[static_cast<std::size_t>(y)].size()) != map.width)
+			maptool::fail("battle map " + map.id + " elevations width mismatch");
+		for (int x = 0; x < map.width; ++x)
+			session.board_.setElevation({ x, y }, map.elevations[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)]);
+	}
+	for (const auto& slope : map.slopes)
+		session.board_.setSlope(slope.cell, slope.direction);
 
 	BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
 	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
@@ -485,6 +499,40 @@ void BattleSession::runSelfTests()
 		const auto path = BattlePathfinder::reconstructPath(reach, { 2, 2 }, { 2, 4 }, 5);
 		expect(path.size() == 3, "path length for dist 2");
 		expect(path.front() == Cell{ 2, 2 } && path.back() == Cell{ 2, 4 }, "path ends");
+	}
+	{
+		BattleBoard board(4, 4, 1);
+		board.setElevation({ 1, 1 }, 1);
+		board.setElevation({ 2, 1 }, 2);
+		expect(board.canTraverse({ 0, 1 }, { 1, 1 }) == false, "cliff height 1 without slope blocked");
+		expect(board.canTraverse({ 1, 1 }, { 2, 1 }) == false, "cliff height 2 blocked");
+		board.setSlope({ 0, 1 }, "right");
+		expect(board.canTraverse({ 0, 1 }, { 1, 1 }), "slope up allowed");
+		expect(board.canTraverse({ 1, 1 }, { 0, 1 }), "slope down allowed");
+		const MoveReach reach = BattlePathfinder::reachable(board, { 0, 1 }, 3, std::nullopt);
+		expect(reach.costSoFar.count(BattlePathfinder::key({ 1, 1 }, 4)) != 0, "pathfinder uses slope");
+		expect(reach.costSoFar.count(BattlePathfinder::key({ 2, 1 }, 4)) == 0, "pathfinder blocks height 2");
+	}
+	{
+		BattleProjection projection;
+		const ProjectedPoint a = projection.project(0.f, 0.f, 0.f);
+		expect(a.x == 0.f && a.y == 0.f, "project origin");
+		const ProjectedPoint b = projection.project(1.f, 0.f, 0.f);
+		expect(b.x == 32.f && b.y == 16.f, "project +x");
+		const ProjectedPoint c = projection.project(0.f, 1.f, 0.f);
+		expect(c.x == -32.f && c.y == 16.f, "project +y");
+		const ProjectedPoint d = projection.project(0.f, 0.f, 1.f);
+		expect(d.y == -16.f, "elevation raises screen y negative");
+		const auto roundTrip = projection.unproject(b.x, b.y, 0.f);
+		expect(std::abs(roundTrip.first - 1.f) < 0.001f && std::abs(roundTrip.second - 0.f) < 0.001f, "unproject");
+		expect(projection.hitTestCell(b.x, b.y, 1.f, 0.f, 0.f), "hitTest center");
+		expect(!projection.hitTestCell(b.x + 40.f, b.y, 1.f, 0.f, 0.f), "hitTest outside");
+		BattleMapDefinition map;
+		map.width = 3;
+		map.height = 2;
+		map.elevations = { { 0, 0, 1 }, { 0, 0, 1 } };
+		const BattleViewRect bounds = projection.boardBounds(map);
+		expect(bounds.width > 0.f && bounds.height > 0.f, "bounds positive");
 	}
 }
 }

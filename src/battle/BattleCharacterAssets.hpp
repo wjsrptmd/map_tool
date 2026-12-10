@@ -7,6 +7,13 @@
 
 namespace maptool
 {
+struct ResolvedBattleAnimation
+{
+	const Animation* animation = nullptr;
+	bool mirrored = false;
+	std::string facingKey;
+};
+
 // Shared battle character definitions and SFML textures for Presentation + Renderer.
 class BattleCharacterAssets
 {
@@ -24,10 +31,15 @@ public:
 		const std::string& state,
 		const std::string& direction);
 
+	ResolvedBattleAnimation resolveAnimation(
+		const std::string& actorDefinitionId,
+		const std::string& pose,
+		const std::string& logicalDirection);
+
 	// Loads (or reuses) a texture and validates sheet size against CharacterConfig.
 	const sf::Texture& texture(const Animation& animation);
 
-	// Semantic + image checks for battle_idle in all four directions.
+	// Semantic + image checks for battle_idle front/back originals.
 	void ensureBattleIdle(const std::string& actorDefinitionId);
 
 	static void runSelfTests();

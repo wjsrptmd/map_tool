@@ -1,5 +1,6 @@
 #pragma once
 #include "../Camera.hpp"
+#include "FieldView.hpp"
 #include "../manager/DialogueManager.hpp"
 #include "../manager/KeyManager.hpp"
 #include "../manager/MapManger.hpp"
@@ -69,12 +70,14 @@ private:
 	static sf::Color toSf(Color color);
 	static Cell directionStep(KeyAction action);
 	const sf::Texture& spriteTexture(const Animation& animation);
-	void drawTile(sf::RenderTarget& out, const sf::Texture* texture, sf::Vector2f position) const;
-	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY, int camX, int camY);
+	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
+	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
+		const FieldCameraState& camera);
 	const sf::Texture& objectTexture(const ObjectInfo& info);
-	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int camX, int camY, std::uint8_t alpha);
+	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha);
 	void updateObjectFade(float deltaSeconds);
 	void drawWorld(sf::RenderTarget& out);
+	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void showDialogueLine();
 	void drawDialogue(sf::RenderTarget& out);
@@ -101,7 +104,7 @@ private:
 	Cell clickPathStep() const;
 	HoverFocus hoverFocusAt(Cell cell) const;
 	bool hoverInteractableObject(Cell cell) const;
-	void drawHoverTile(sf::RenderTarget& out, sf::Vector2f margin, float tile, int camX, int camY) const;
+	void drawHoverTile(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	static bool actorMouseInteractable(const CharacterManager::Actor& actor) noexcept;
 	static bool actorMouseFollowable(const CharacterManager::Actor& actor) noexcept;
 	std::optional<int> followableActorAt(Cell cell) const;
@@ -131,9 +134,11 @@ private:
 	float dialogueBobSeconds_ = 0.f;
 	bool dialogueLastLine_ = false;
 	int dialogueSpeaker_ = -1;
+	FieldViewTransform view_;
 	TilePictures pictures_;
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
+	mutable std::map<std::string, sf::Color> tileColors_;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
 	int fadeChapter_ = -1;
 	int fadeMapX_ = -1;

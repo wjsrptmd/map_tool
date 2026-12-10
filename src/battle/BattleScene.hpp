@@ -1,6 +1,7 @@
 #pragma once
 #include "BattleCharacterAssets.hpp"
 #include "BattleController.hpp"
+#include "BattleProjection.hpp"
 #include "BattleRenderer.hpp"
 #include "BattleTypes.hpp"
 #include "../manager/CharacterManager.hpp"
@@ -29,7 +30,8 @@ public:
 		const std::vector<BattleParticipant>& enemies,
 		std::uint64_t encounterSeed);
 	void update(float deltaSeconds, KeyManager& keys);
-	void draw(sf::RenderTarget& target, const sf::Font* font, float tileSize, sf::Vector2f origin);
+	void draw(sf::RenderTarget& target, const sf::Font* font, sf::Vector2f origin,
+		const BattleViewMetrics& metrics = {});
 	void leave();
 
 	bool active() const noexcept;
@@ -37,6 +39,7 @@ public:
 	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept;
 	const BattleSession& session() const noexcept;
 	const BattleMapDefinition& mapDefinition() const;
+	BattleViewRect viewBounds(const BattleViewMetrics& metrics = {}) const;
 
 private:
 	BattleCharacterAssets assets_;

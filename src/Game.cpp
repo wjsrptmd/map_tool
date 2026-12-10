@@ -1,7 +1,10 @@
 #include "Game.hpp"
 #include "battle/BattleCharacterAssets.hpp"
 #include "battle/BattleMapPool.hpp"
+#include "battle/BattleProjection.hpp"
 #include "battle/BattleSession.hpp"
+#include "field/FieldView.hpp"
+#include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
@@ -104,8 +107,15 @@ int Game::play(const GameSettings& settings)
 	service_.setPlayerSpeed(settings.characterSpeed);
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));
 	const auto& config = maps_.config();
-	const auto width = static_cast<unsigned>(maps_.viewColumns() * config.tileSize + config.margin.x * 2);
-	const auto height = static_cast<unsigned>(maps_.viewRows() * config.tileSize + config.margin.y * 2);
+	const FieldViewConfig fieldView{
+		maps_.viewColumns() * config.tileSize + config.margin.x * 2.f,
+		maps_.viewRows() * config.tileSize + config.margin.y * 2.f,
+		config.margin.x,
+		config.margin.y,
+		0.f
+	};
+	const auto width = static_cast<unsigned>(fieldView.designWidth);
+	const auto height = static_cast<unsigned>(fieldView.designHeight);
 	const std::string title = config.windowTitle + " - " + maps_.projectName();
 	Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
@@ -117,6 +127,7 @@ int Game::play(const GameSettings& settings)
 	mode_ = GameMode::Field;
 	if (settings.debugMode)
 	{
+		IsometricProjection::runSelfTests();
 		BattleSession::runSelfTests();
 		Log::info("battle self-tests passed");
 		BattleMapPool::runSelfTests();
@@ -185,12 +196,13 @@ int Game::play(const GameSettings& settings)
 
 		if (mode_ == GameMode::Battle)
 		{
-			const float tile = config.tileSize;
-			const float boardW = battle_.session().board().width() * tile;
-			const float boardH = battle_.session().board().height() * tile;
-			const float originX = config.margin.x + std::max(0.f, (maps_.viewColumns() * tile - boardW) * 0.5f);
-			const float originY = config.margin.y + std::max(0.f, (maps_.viewRows() * tile - boardH) * 0.5f - 24.f);
-			battle_.draw(window, &dialogueFont_, tile, { originX, originY });
+			const BattleViewMetrics metrics;
+			const BattleViewRect bounds = battle_.viewBounds(metrics);
+			const float fieldW = fieldView.designWidth - fieldView.marginX * 2.f;
+			const float fieldH = fieldView.designHeight - fieldView.marginY * 2.f;
+			const float originX = fieldView.marginX + (fieldW - bounds.width) * 0.5f - bounds.left;
+			const float originY = fieldView.marginY + (fieldH - bounds.height) * 0.5f - bounds.top;
+			battle_.draw(window, &dialogueFont_, { originX, originY }, metrics);
 		}
 		else
 		{

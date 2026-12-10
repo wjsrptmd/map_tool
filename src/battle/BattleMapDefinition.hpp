@@ -15,6 +15,12 @@ struct BattleMoveCost
 	int cost = 1;
 };
 
+struct BattleSlope
+{
+	Cell cell;
+	std::string direction; // up, down, left, right: logical board direction toward the connected neighbor
+};
+
 struct BattleMapDefinition
 {
 	int version = 1;
@@ -24,11 +30,14 @@ struct BattleMapDefinition
 	std::string tileCatalog;
 	int defaultMoveCost = 1;
 	std::vector<std::vector<std::string>> tiles;
+	std::vector<std::vector<int>> elevations;
+	std::vector<BattleSlope> slopes;
 	std::vector<Cell> blocked;
 	std::vector<BattleMoveCost> moveCosts;
 	std::vector<Cell> playerSpawns;
 	std::vector<Cell> enemySpawns;
 	bool requireSpawnConnectivity = true;
+	bool drawOuterCliffs = true;
 	std::map<std::string, std::filesystem::path> tileImages;
 };
 

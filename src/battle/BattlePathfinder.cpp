@@ -43,8 +43,11 @@ MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int
 			const BattleCell& tile = board.at(next);
 			if (!tile.enterable) continue;
 			if (tile.occupant && tile.occupant != mover) continue;
+			if (!board.canTraverse(current.cell, next)) continue;
 
-			const int nextCost = current.cost + tile.moveCost;
+			const int stepCost = board.traversalCost(current.cell, next);
+			if (stepCost < 1) continue;
+			const int nextCost = current.cost + stepCost;
 			if (nextCost > movePoints) continue;
 			const int nextKey = key(next, width);
 			const auto existing = result.costSoFar.find(nextKey);
