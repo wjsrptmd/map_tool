@@ -99,9 +99,9 @@ void Game::returnFromBattle()
 int Game::play(const GameSettings& settings)
 {
 	settings_ = settings;
-	battle_.setSpeed(settings.battleSpeed);
+	battle_.setSpeed(settings.speed);
 	openChapter(settings);
-	service_.setPlayerSpeed(settings.speed);
+	service_.setPlayerSpeed(settings.characterSpeed);
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));
 	const auto& config = maps_.config();
 	const auto width = static_cast<unsigned>(maps_.viewColumns() * config.tileSize + config.margin.x * 2);

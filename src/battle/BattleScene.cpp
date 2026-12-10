@@ -33,7 +33,7 @@ void BattleScene::startEncounterWithSeed(
 
 void BattleScene::update(float deltaSeconds, KeyManager& keys)
 {
-	// Scales idle frames, action holds, enemy think delay, and future move/attack tweens.
+	// Global speed scales idle frames, action holds, enemy think, and future move/attack tweens.
 	controller_.update(deltaSeconds * speed_, keys);
 }
 

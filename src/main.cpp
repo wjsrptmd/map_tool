@@ -71,23 +71,22 @@ namespace
 		const auto configDir = configDirectory();
 		const auto configFile = configDir / "game_config.json";
 		const auto root = loadJson(configFile);
-		requireKeys(root, { "debugMode", "project", "viewShift", "startMap", "character", "battle" });
+		requireKeys(root, { "debugMode", "project", "speed", "viewShift", "startMap", "character" });
 		requireKeys(root["viewShift"], { "x", "y" });
 		requireKeys(root["startMap"], { "chapter", "x", "y" });
 		requireKeys(root["character"], { "id", "speed" });
-		requireKeys(root["battle"], { "speed" });
 		maptool::GameSettings settings;
 		if (!root["debugMode"].is_boolean()) maptool::fail("debugMode must be a boolean");
 		settings.debugMode = root["debugMode"].get<bool>();
 		settings.project = jsonText(root, "project");
+		settings.speed = jsonFloat(root, "speed");
+		if (!(settings.speed > 0.f)) maptool::fail("speed must be a positive number");
 		settings.viewShift = { jsonInt(root["viewShift"], "x"), jsonInt(root["viewShift"], "y") };
 		settings.chapter = jsonInt(root["startMap"], "chapter");
 		settings.startMap = { jsonInt(root["startMap"], "x"), jsonInt(root["startMap"], "y") };
 		settings.characterId = jsonText(root["character"], "id");
-		settings.speed = jsonFloat(root["character"], "speed");
-		if (!(settings.speed > 0.f)) maptool::fail("speed must be a positive number");
-		settings.battleSpeed = jsonFloat(root["battle"], "speed");
-		if (!(settings.battleSpeed > 0.f)) maptool::fail("battle.speed must be a positive number");
+		settings.characterSpeed = jsonFloat(root["character"], "speed");
+		if (!(settings.characterSpeed > 0.f)) maptool::fail("character.speed must be a positive number");
 
 		const auto partyFile = configDir / "party.json";
 		const auto partyRoot = loadJson(partyFile);
@@ -118,7 +117,7 @@ int main()
 			+ " map " + std::to_string(settings.startMap.x) + "," + std::to_string(settings.startMap.y)
 			+ " character " + settings.characterId
 			+ " speed " + std::to_string(settings.speed)
-			+ " battle.speed " + std::to_string(settings.battleSpeed)
+			+ " character.speed " + std::to_string(settings.characterSpeed)
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
 		maptool::Log::info("run play");

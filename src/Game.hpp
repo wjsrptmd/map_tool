@@ -30,8 +30,8 @@ struct GameSettings
 	int chapter = 1;
 	Cell startMap;
 	std::string characterId;
-	float speed = 0.f;
-	float battleSpeed = 1.f;
+	float speed = 1.f;          // global time scale (anim + battle pacing)
+	float characterSpeed = 0.f; // field move speed from character.speed
 	std::vector<std::string> party;
 };
 
