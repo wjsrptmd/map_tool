@@ -21,7 +21,7 @@ enum class GameMode
 	Result
 };
 
-// Values read from config/game_config.json.
+// Values read from resources/config/game_config.json.
 struct GameSettings
 {
 	std::string project;

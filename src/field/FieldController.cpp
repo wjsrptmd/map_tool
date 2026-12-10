@@ -64,7 +64,7 @@ namespace maptool
 	{
 		void saveCameraZoomToConfig(float zoom)
 		{
-			const auto file = projectDirectory().parent_path() / "config" / "game_config.json";
+			const auto file = projectDirectory() / "config" / "game_config.json";
 			nlohmann::json root;
 			{
 				std::ifstream in(file);

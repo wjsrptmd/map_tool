@@ -30,7 +30,7 @@ public:
     void bind(KeyAction action, sf::Keyboard::Key key);
     sf::Keyboard::Key binding(KeyAction action) const;
 
-    // config/key.config
+    // resources/config/key.config
     static std::filesystem::path defaultFile();
     // Reads bindings from the file. Actions missing from the file keep their current key.
     // A missing file is created from the current bindings. A broken file throws and changes nothing.

@@ -41,12 +41,12 @@ namespace maptool
 			const auto start = dir;
 			for (;;)
 			{
-				if (std::filesystem::is_regular_file(dir / "config" / "start_config.json")) return dir;
+				if (std::filesystem::is_regular_file(dir / "resources" / "config" / "start_config.json")) return dir;
 				const auto parent = dir.parent_path();
 				if (parent == dir) break;
 				dir = parent;
 			}
-			maptool::fail("config/start_config.json not found from " + start.generic_string());
+			maptool::fail("resources/config/start_config.json not found from " + start.generic_string());
 		}
 
 	}

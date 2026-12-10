@@ -53,7 +53,7 @@ namespace
 
 	std::filesystem::path configDirectory()
 	{
-		const auto dir = repositoryRoot() / "config";
+		const auto dir = maptool::projectDirectory() / "config";
 		if (!std::filesystem::is_directory(dir))
 			maptool::fail("config directory not found: " + dir.generic_string());
 		return dir;

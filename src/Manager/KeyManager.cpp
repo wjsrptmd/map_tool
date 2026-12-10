@@ -68,7 +68,7 @@ sf::Keyboard::Key KeyManager::binding(KeyAction action) const
 
 std::filesystem::path KeyManager::defaultFile()
 {
-    return projectDirectory().parent_path() / "config" / "key.config";
+    return projectDirectory() / "config" / "key.config";
 }
 
 const char* KeyManager::actionName(KeyAction action)
