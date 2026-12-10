@@ -30,9 +30,23 @@ private:
     bool enabled_ = false;
 };
 
+// Swallows the error log while a test expects fail() to throw.
+class SuppressFailLog
+{
+public:
+    SuppressFailLog() noexcept { ++depth_; }
+    ~SuppressFailLog() { --depth_; }
+    SuppressFailLog(const SuppressFailLog&) = delete;
+    SuppressFailLog& operator=(const SuppressFailLog&) = delete;
+    static bool active() noexcept { return depth_ > 0; }
+
+private:
+    static inline int depth_ = 0;
+};
+
 [[noreturn]] inline void fail(const std::string& message, const std::source_location& location = std::source_location::current())
 {
-    Log::error(message, location);
+    if (!SuppressFailLog::active()) Log::error(message, location);
     throw std::runtime_error(message);
 }
 

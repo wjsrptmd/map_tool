@@ -2,10 +2,12 @@
 #include "../model/MapFile.hpp"
 #include "../render/FacingResolve.hpp"
 #include "../util/Log.hpp"
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <queue>
 #include <string>
@@ -51,6 +53,40 @@ namespace maptool
 		view_.setCameraZoom(zoom);
 	}
 
+	void FieldController::setDebugTools(bool enabled)
+	{
+		debugTools_ = enabled;
+		if (!debugTools_) objectDebug_ = false;
+	}
+
+	namespace
+	{
+		void saveCameraZoomToConfig(float zoom)
+		{
+			const auto file = projectDirectory().parent_path() / "config" / "game_config.json";
+			nlohmann::json root;
+			{
+				std::ifstream in(file);
+				if (!in) maptool::fail("failed to open " + file.generic_string());
+				root = nlohmann::json::parse(in);
+			}
+			if (!root.is_object() || !root.contains("cameraZoom"))
+				maptool::fail(file.generic_string() + " needs cameraZoom");
+			// One decimal place. Whole numbers stay ints (2, not 2.0).
+			// Round in double so a float like 1.6f is not dumped as 1.600000023841858.
+			const double rounded = std::round(static_cast<double>(zoom) * 10.0) / 10.0;
+			if (std::fabs(rounded - std::round(rounded)) < 1e-9)
+				root["cameraZoom"] = static_cast<int>(std::lround(rounded));
+			else
+				root["cameraZoom"] = rounded;
+			std::ofstream out(file, std::ios::trunc);
+			if (!out) maptool::fail("failed to write " + file.generic_string());
+			out << root.dump(2) << '\n';
+			if (!out) maptool::fail("failed to write " + file.generic_string());
+			Log::info("saved cameraZoom " + std::to_string(zoom) + " to " + file.generic_string());
+		}
+	}
+
 	void FieldController::adjustCameraZoomBySteps(int steps)
 	{
 		if (steps == 0) return;
@@ -63,6 +99,7 @@ namespace maptool
 		const float next = std::clamp(snapped, kMinZoom, kMaxZoom);
 		if (std::fabs(next - current) < 0.001f) return;
 		view_.setCameraZoom(next);
+		saveCameraZoomToConfig(next);
 		Log::info("field cameraZoom " + std::to_string(next));
 	}
 
@@ -211,11 +248,6 @@ namespace maptool
 
 	namespace
 	{
-		int nearestCell(float tile)
-		{
-			return static_cast<int>(std::floor(tile + 0.5f));
-		}
-
 		sf::FloatRect playScissor(sf::FloatRect viewport, sf::Vector2f design, const FieldViewConfig& config)
 		{
 			const float left = viewport.position.x + (config.marginX / design.x) * viewport.size.x;
@@ -224,17 +256,6 @@ namespace maptool
 			const float bottom = viewport.position.y
 				+ ((design.y - config.marginY - config.uiBottom) / design.y) * viewport.size.y;
 			return { { left, top }, { std::max(0.f, right - left), std::max(0.f, bottom - top) } };
-		}
-
-		bool objectCoversPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
-			float playerFootY, float objectFootY, bool isPlayer, bool sameMap)
-		{
-			if (!isPlayer || !sameMap || !info.occlusion) return false;
-			const int localX = nearestCell(tileX) - position.x;
-			const int localY = nearestCell(tileY) - position.y;
-			if (localX < 0 || localY < 0 || localX >= info.size.x || localY >= info.size.y) return false;
-			if (info.occlusion->mask[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] != '1') return false;
-			return objectFootY > playerFootY;
 		}
 
 		float approachOcclusionAlpha(float current, float target, float fadeSpeed, float deltaSeconds)
@@ -260,9 +281,10 @@ namespace maptool
 		struct WorldDraw
 		{
 			float sortY = 0.f;
+			float sortX = 0.f;
 			int kind = 0;
 			int order = 0;
-			std::string tie;
+			std::string id;
 			int mapX = 0;
 			int mapY = 0;
 			float tileX = 0.f;
@@ -273,10 +295,9 @@ namespace maptool
 
 		bool earlier(const WorldDraw& left, const WorldDraw& right)
 		{
-			if (left.sortY != right.sortY) return left.sortY < right.sortY;
-			if (left.kind != right.kind) return left.kind < right.kind;
-			if (left.kind == 0 && left.tie != right.tie) return left.tie < right.tie;
-			return left.order < right.order;
+			return earlierWorldDraw(
+				{ left.sortY, left.sortX, left.kind, left.id, left.order },
+				{ right.sortY, right.sortX, right.kind, right.id, right.order });
 		}
 
 		bool spansView(int left, int top, int width, int height, int viewX, int viewY, int viewWidth, int viewHeight)
@@ -354,28 +375,100 @@ namespace maptool
 	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha)
 	{
 		const auto& info = objects_.object(instance.objectId);
+		// sortAnchor is only the image's logical foot. Draw order comes from objectSortDepth().
 		const float footCellX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
 		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
 		const IsoPoint foot = view_.projection().project(footCellX, footCellY, 0.f);
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		const sf::Texture& texture = objectTexture(info);
 		sf::Sprite sprite(texture);
-		float originX = info.visualAnchor.pixelX;
-		float originY = info.visualAnchor.pixelY;
-		if (!info.visualAnchor.explicitPixels)
-		{
-			// Map footprint-local sortAnchor onto the image, independent of iso tile metrics.
-			const float cellW = static_cast<float>(texture.getSize().x) / static_cast<float>(info.size.x);
-			const float cellH = static_cast<float>(texture.getSize().y) / static_cast<float>(info.size.y);
-			originX = info.sortAnchor.x * cellW;
-			originY = info.sortAnchor.y * cellH;
-		}
 		const float zoom = view_.worldDrawScale();
-		sprite.setOrigin({ originX, originY });
+		sprite.setOrigin({ info.visualAnchor.pixelX, info.visualAnchor.pixelY });
 		sprite.setScale({ zoom, zoom });
 		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
 		out.draw(sprite);
+	}
+
+	void FieldController::drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const
+	{
+		const auto design = view_.designSize();
+		const auto& metrics = view_.projection().metrics();
+		const float zoom = view_.worldDrawScale();
+		const auto& instances = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		const auto cellCenter = [&](float cellX, float cellY)
+		{
+			const IsoPoint world = view_.projection().project(cellX, cellY, 0.f);
+			const sf::Vector2f screen = view_.designFromWorld(world, camera);
+			return sf::Vector2f{ std::round(screen.x), std::round(screen.y) };
+		};
+		const auto diamond = [&](sf::Vector2f center, sf::Color fill, sf::Color outline, float thickness, float scale)
+		{
+			sf::ConvexShape shape(4);
+			shape.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
+			shape.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });
+			shape.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
+			shape.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
+			shape.setPosition(center);
+			shape.setScale({ zoom * scale, zoom * scale });
+			shape.setFillColor(fill);
+			shape.setOutlineColor(outline);
+			shape.setOutlineThickness(thickness);
+			out.draw(shape);
+		};
+		const auto dot = [&](float cellX, float cellY, sf::Color color, float radius)
+		{
+			sf::CircleShape mark(radius);
+			mark.setOrigin({ radius, radius });
+			mark.setPosition(cellCenter(cellX, cellY));
+			mark.setScale({ zoom, zoom });
+			mark.setFillColor(color);
+			out.draw(mark);
+		};
+
+		for (const auto& instance : instances)
+		{
+			const auto& info = objects_.object(instance.objectId);
+			const ObjectFront front = objectFrontSample(instance, info, view_.projection());
+			const float footX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
+			const float footY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
+			const sf::Vector2f footScreen = cellCenter(footX, footY);
+			if (footScreen.x < -design.x || footScreen.y < -design.y
+				|| footScreen.x > design.x * 2.f || footScreen.y > design.y * 2.f)
+				continue;
+
+			for (int localY = 0; localY < info.size.y; ++localY)
+			{
+				for (int localX = 0; localX < info.size.x; ++localX)
+				{
+					const Cell world{ instance.position.x + localX, instance.position.y + localY };
+					const sf::Vector2f at = cellCenter(static_cast<float>(world.x), static_cast<float>(world.y));
+					const bool solid = info.collision[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
+					const bool cover = info.occlusion
+						&& info.occlusion->mask[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
+					if (solid)
+						diamond(at, sf::Color(220, 40, 40, 90), sf::Color(220, 40, 40, 210), 1.5f, 1.f);
+					else
+						diamond(at, sf::Color(0, 0, 0, 0), sf::Color(80, 220, 90, 170), 1.f, 1.f);
+					if (cover)
+						diamond(at, sf::Color(120, 70, 220, 80), sf::Color(170, 130, 255, 190), 1.f, 0.62f);
+					diamond(at, sf::Color(0, 0, 0, 0), sf::Color(255, 255, 255, 220), 1.f, 1.f);
+					if (front.fromCollision && front.cell == world)
+						diamond(at, sf::Color(0, 0, 0, 0), sf::Color(255, 140, 0, 230), 2.5f, 1.f);
+				}
+			}
+			dot(static_cast<float>(instance.position.x), static_cast<float>(instance.position.y), sf::Color::White, 3.f);
+			dot(footX, footY, sf::Color(255, 220, 40), 4.f);
+			if (front.fromCollision)
+				dot(static_cast<float>(front.cell.x), static_cast<float>(front.cell.y), sf::Color(255, 140, 0), 3.5f);
+			sf::Text label(dialogueFont_, instance.objectId + " " + instance.instanceId, 11);
+			label.setFillColor(sf::Color(255, 255, 255, 230));
+			label.setOutlineColor(sf::Color(0, 0, 0, 210));
+			label.setOutlineThickness(1.f);
+			label.setScale({ zoom, zoom });
+			label.setPosition({ std::round(footScreen.x + 6.f * zoom), std::round(footScreen.y - 14.f * zoom) });
+			out.draw(label);
+		}
 	}
 
 	void FieldController::updateObjectFade(float deltaSeconds)
@@ -404,11 +497,9 @@ namespace maptool
 		{
 			const auto& info = objects_.object(instance.objectId);
 			if (!info.occlusion) continue;
-			const float objectFootY = view_.projection().project(
-				static_cast<float>(instance.position.x) + info.sortAnchor.x,
-				static_cast<float>(instance.position.y) + info.sortAnchor.y, 0.f).y;
-			const bool fade = player != nullptr && objectCoversPlayer(
-				info, instance.position, tileX, tileY, playerFootY, objectFootY, true, true);
+			const float objectFrontY = objectSortDepth(instance, info, view_.projection());
+			const bool fade = player != nullptr && objectHidesPlayer(
+				info, instance.position, tileX, tileY, playerFootY, objectFrontY, view_.projection());
 			auto& state = objectRenderStates_[instance.instanceId];
 			const float target = fade ? static_cast<float>(info.occlusion->alpha) : 255.f;
 			state.alpha = approachOcclusionAlpha(state.alpha, target, info.occlusion->fadeSpeed, deltaSeconds);
@@ -452,12 +543,12 @@ namespace maptool
 		{
 			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
 			const auto& info = objects_.object(instance.objectId);
+			const ObjectFront front = objectFrontSample(instance, info, view_.projection());
 			WorldDraw item;
-			item.sortY = view_.projection().project(
-				static_cast<float>(instance.position.x) + info.sortAnchor.x,
-				static_cast<float>(instance.position.y) + info.sortAnchor.y, 0.f).y;
+			item.sortY = front.sortY;
+			item.sortX = front.sortX;
 			item.kind = 0;
-			item.tie = instance.instanceId;
+			item.id = instance.instanceId;
 			item.objectIndex = index;
 			item.order = index;
 			items.push_back(item);
@@ -471,9 +562,12 @@ namespace maptool
 			float tileY = static_cast<float>(actor.y);
 			float along = 0.f;
 			service_.slide(actor.instance, tileX, tileY, along);
+			const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
 			WorldDraw item;
-			item.sortY = view_.projection().project(tileX, tileY, 0.f).y;
+			item.sortY = foot.y;
+			item.sortX = foot.x;
 			item.kind = 1;
+			item.id = actor.instanceId;
 			item.order = actor.instance;
 			item.tileX = tileX;
 			item.tileY = tileY;
@@ -494,6 +588,7 @@ namespace maptool
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
 		}
+		if (objectDebug_) drawObjectDebug(out, camera);
 		out.setView(previousView);
 	}
 
@@ -962,7 +1057,7 @@ namespace maptool
 				interactable = true;
 		}
 		if (interactable) return HoverFocus::Interactable;
-		if (maps_.walkable(cell) && !objects_.blocked(mapX, mapY, cell))
+		if (maps_.walkable(cell))
 			return HoverFocus::Walkable;
 		return HoverFocus::Blocked;
 	}
@@ -1091,6 +1186,12 @@ namespace maptool
 
 	void FieldController::update(float deltaSeconds, KeyManager& keys)
 	{
+		if (debugTools_ && keys.pressed(KeyAction::ObjectDebug))
+		{
+			objectDebug_ = !objectDebug_;
+			Log::info(std::string("object collision debug ") + (objectDebug_ ? "on" : "off"));
+		}
+
 		if (keys.pressed(KeyAction::Interact))
 		{
 			if (dialogueOpen_)

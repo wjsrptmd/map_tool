@@ -1,18 +1,39 @@
 #include "ObjectManager.hpp"
+#include "../field/FieldView.hpp"
 #include "../model/MapFile.hpp"
+#include "../service/CharacterService.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <SFML/Graphics/Image.hpp>
+#include <algorithm>
 #include <cmath>
+#include <deque>
 #include <fstream>
+#include <queue>
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 
 namespace maptool
 {
 namespace
 {
+constexpr std::uint8_t coveringAlpha = 128;
+
+void markCoveringPixels(ObjectInfo& info, const sf::Image& image)
+{
+    info.opaque.clear();
+    if (!info.occlusion) return;
+    const auto size = image.getSize();
+    const std::size_t count = static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y);
+    info.opaque.assign(count, 0);
+    const std::uint8_t* pixels = image.getPixelsPtr();
+    for (std::size_t index = 0; index < count; ++index)
+        if (pixels[index * 4 + 3] >= coveringAlpha)
+            info.opaque[index] = 1;
+}
+
 std::string requireText(const nlohmann::json& object, const std::string& id, const char* key)
 {
     if (!object.contains(key) || !object[key].is_string())
@@ -47,13 +68,12 @@ int requireInteger(const nlohmann::json& object, const std::string& where, const
     return object[key].get<int>();
 }
 
-void requireImageSize(const std::string& id, unsigned width, unsigned height, Cell size, float tileSize)
+void requireAnchorPixels(const std::string& id, float x, float y, unsigned width, unsigned height)
 {
-    const unsigned expectW = static_cast<unsigned>(std::lround(static_cast<float>(size.x) * tileSize));
-    const unsigned expectH = static_cast<unsigned>(std::lround(static_cast<float>(size.y) * tileSize));
-    if (width != expectW || height != expectH)
-        maptool::fail(id + " image is " + std::to_string(width) + "x" + std::to_string(height)
-            + ", expected " + std::to_string(expectW) + "x" + std::to_string(expectH));
+    if (!std::isfinite(x) || !std::isfinite(y))
+        maptool::fail(id + " anchor must be finite");
+    if (x < 0.f || y < 0.f || x > static_cast<float>(width) || y > static_cast<float>(height))
+        maptool::fail(id + " anchor is outside the image");
 }
 
 struct DefinedObject
@@ -85,19 +105,19 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     for (const auto& field : anchor.items())
         if (field.key() != "x" && field.key() != "y") maptool::fail(id + " sortAnchor has unknown key " + field.key());
     defined.info.sortAnchor = {requireFinite(anchor, id + " sortAnchor", "x"), requireFinite(anchor, id + " sortAnchor", "y")};
+    // sortAnchor is the image's logical foot inside the footprint, not a draw-sort depth.
+    const float maxAnchorX = static_cast<float>(defined.info.size.x - 1);
+    const float maxAnchorY = static_cast<float>(defined.info.size.y - 1);
     if (defined.info.sortAnchor.x < 0.f || defined.info.sortAnchor.y < 0.f
-        || defined.info.sortAnchor.x > static_cast<float>(defined.info.size.x)
-        || defined.info.sortAnchor.y > static_cast<float>(defined.info.size.y))
-        maptool::fail(id + " sortAnchor is outside the object");
-    if (value.contains("anchor"))
-    {
-        if (!value["anchor"].is_array() || value["anchor"].size() != 2
-            || !value["anchor"][0].is_number() || !value["anchor"][1].is_number())
-            maptool::fail(id + " anchor must be [pixelX, pixelY]");
-        defined.info.visualAnchor.pixelX = value["anchor"][0].get<float>();
-        defined.info.visualAnchor.pixelY = value["anchor"][1].get<float>();
-        defined.info.visualAnchor.explicitPixels = true;
-    }
+        || defined.info.sortAnchor.x > maxAnchorX || defined.info.sortAnchor.y > maxAnchorY)
+        maptool::fail(id + " sortAnchor is outside the footprint");
+    if (!value.contains("anchor") || !value["anchor"].is_array() || value["anchor"].size() != 2
+        || !value["anchor"][0].is_number() || !value["anchor"][1].is_number())
+        maptool::fail(id + " anchor must be [pixelX, pixelY]");
+    defined.info.visualAnchor.pixelX = value["anchor"][0].get<float>();
+    defined.info.visualAnchor.pixelY = value["anchor"][1].get<float>();
+    if (!std::isfinite(defined.info.visualAnchor.pixelX) || !std::isfinite(defined.info.visualAnchor.pixelY))
+        maptool::fail(id + " anchor must be finite");
     if (!value.contains("collision") || !value["collision"].is_array()) maptool::fail(id + " needs collision");
     const auto& collision = value["collision"];
     if (static_cast<int>(collision.size()) != defined.info.size.y)
@@ -120,7 +140,7 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
         const auto& occlusion = value["occlusion"];
         if (!occlusion.is_object()) maptool::fail(id + " occlusion needs an object");
         for (const auto& field : occlusion.items())
-            if (field.key() != "alpha" && field.key() != "fadeSpeed" && field.key() != "mask")
+            if (field.key() != "alpha" && field.key() != "fadeSpeed" && field.key() != "mask" && field.key() != "coverSprite")
                 maptool::fail(id + " occlusion has unknown key " + field.key());
         if (!occlusion.contains("alpha") || !occlusion["alpha"].is_number_integer())
             maptool::fail(id + " occlusion alpha must be an integer");
@@ -147,6 +167,12 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
         ObjectOcclusion parsed;
         parsed.alpha = static_cast<std::uint8_t>(alpha);
         parsed.fadeSpeed = fadeSpeed;
+        if (occlusion.contains("coverSprite"))
+        {
+            if (!occlusion["coverSprite"].is_boolean())
+                maptool::fail(id + " occlusion coverSprite must be a boolean");
+            parsed.coverSprite = occlusion["coverSprite"].get<bool>();
+        }
         bool covered = false;
         for (int row = 0; row < defined.info.size.y; ++row)
         {
@@ -333,9 +359,13 @@ void ObjectManager::loadDefinitions()
             sf::Image image;
             if (!image.loadFromFile(info.image))
                 maptool::fail(id + " image not found: " + info.image.generic_string());
-            // Visual image size is independent of logical footprint; do not force size*tileSize.
-            if (image.getSize().x == 0 || image.getSize().y == 0)
+            const auto imageSize = image.getSize();
+            if (imageSize.x == 0 || imageSize.y == 0)
                 maptool::fail(id + " image is empty: " + info.image.generic_string());
+            requireAnchorPixels(id, info.visualAnchor.pixelX, info.visualAnchor.pixelY, imageSize.x, imageSize.y);
+            info.imageWidth = imageSize.x;
+            info.imageHeight = imageSize.y;
+            markCoveringPixels(info, image);
             (void)tileSize_;
         }
         const auto count = objects.size();
@@ -415,6 +445,526 @@ std::vector<std::vector<bool>> ObjectManager::blockedGrid(int mapX, int mapY) co
     const auto found = placed_.find(MapCoord{mapX, mapY});
     if (found == placed_.end()) return {};
     return found->second.blocked;
+}
+
+ObjectFront objectFrontSample(const ObjectInstance& instance, const ObjectInfo& info, const IsometricProjection& projection)
+{
+    ObjectFront front;
+    bool found = false;
+    int bestLocalX = -1;
+    int bestLocalY = -1;
+    for (int localY = 0; localY < info.size.y; ++localY)
+    {
+        const auto& row = info.collision[static_cast<std::size_t>(localY)];
+        for (int localX = 0; localX < info.size.x; ++localX)
+        {
+            if (row[static_cast<std::size_t>(localX)] != '1') continue;
+            const IsoPoint point = projection.project(
+                static_cast<float>(instance.position.x + localX),
+                static_cast<float>(instance.position.y + localY), 0.f);
+            const bool closer = !found
+                || point.y > front.sortY
+                || (point.y == front.sortY && point.x > front.sortX)
+                || (point.y == front.sortY && point.x == front.sortX
+                    && (localY > bestLocalY || (localY == bestLocalY && localX > bestLocalX)));
+            if (!closer) continue;
+            found = true;
+            front.sortX = point.x;
+            front.sortY = point.y;
+            front.fromCollision = true;
+            front.cell = { instance.position.x + localX, instance.position.y + localY };
+            bestLocalX = localX;
+            bestLocalY = localY;
+        }
+    }
+    if (found) return front;
+    const IsoPoint foot = projection.project(
+        static_cast<float>(instance.position.x) + info.sortAnchor.x,
+        static_cast<float>(instance.position.y) + info.sortAnchor.y, 0.f);
+    front.sortX = foot.x;
+    front.sortY = foot.y;
+    front.fromCollision = false;
+    front.cell = instance.position;
+    return front;
+}
+
+float objectSortDepth(const ObjectInstance& instance, const ObjectInfo& info, const IsometricProjection& projection)
+{
+    return objectFrontSample(instance, info, projection).sortY;
+}
+
+bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
+    float playerFootY, float objectFootY, const IsometricProjection& projection)
+{
+    if (!info.occlusion || !(objectFootY > playerFootY)) return false;
+    if (info.opaque.empty() || info.imageWidth == 0 || info.imageHeight == 0) return false;
+    const IsoPoint foot = projection.project(
+        static_cast<float>(position.x) + info.sortAnchor.x,
+        static_cast<float>(position.y) + info.sortAnchor.y, 0.f);
+    const IsoPoint player = projection.project(tileX, tileY, 0.f);
+    // Protagonist frame is 64x64 with the foot at (32, 60).
+    constexpr float bodyHalfWidth = 16.f;
+    constexpr float bodyHeight = 60.f;
+    const float bodyLeft = player.x - bodyHalfWidth;
+    const float bodyRight = player.x + bodyHalfWidth;
+    const float bodyTop = player.y - bodyHeight;
+    const float bodyBottom = player.y;
+    const float spriteLeft = bodyLeft - foot.x + info.visualAnchor.pixelX;
+    const float spriteRight = bodyRight - foot.x + info.visualAnchor.pixelX;
+    const float spriteTop = bodyTop - foot.y + info.visualAnchor.pixelY;
+    const float spriteBottom = bodyBottom - foot.y + info.visualAnchor.pixelY;
+    const int width = static_cast<int>(info.imageWidth);
+    const int height = static_cast<int>(info.imageHeight);
+    const int x0 = std::max(0, static_cast<int>(std::floor(spriteLeft)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(spriteTop)));
+    const int x1 = std::min(width, static_cast<int>(std::ceil(spriteRight)));
+    const int y1 = std::min(height, static_cast<int>(std::ceil(spriteBottom)));
+    if (x0 >= x1 || y0 >= y1) return false;
+    for (int y = y0; y < y1; ++y)
+    {
+        const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        for (int x = x0; x < x1; ++x)
+            if (info.opaque[row + static_cast<std::size_t>(x)] != 0)
+                return true;
+    }
+    return false;
+}
+
+bool earlierWorldDraw(const WorldSortKey& left, const WorldSortKey& right)
+{
+    if (left.sortY != right.sortY) return left.sortY < right.sortY;
+    if (left.kind != right.kind) return left.kind < right.kind;
+    if (left.sortX != right.sortX) return left.sortX < right.sortX;
+    if (left.id != right.id) return left.id < right.id;
+    return left.order < right.order;
+}
+
+namespace
+{
+void stampCollision(std::vector<std::vector<bool>>& blocked, const ObjectInstance& instance, const ObjectInfo& info)
+{
+    for (int localY = 0; localY < info.size.y; ++localY)
+        for (int localX = 0; localX < info.size.x; ++localX)
+            if (info.collision[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1')
+                blocked[static_cast<std::size_t>(instance.position.y + localY)][static_cast<std::size_t>(instance.position.x + localX)] = true;
+}
+
+nlohmann::json sampleObject()
+{
+    return {
+        {"id", "test"},
+        {"name", "test"},
+        {"image", "images/rock.png"},
+        {"size", {{"x", 1}, {"y", 1}}},
+        {"sortAnchor", {{"x", 0.0}, {"y", 0.0}}},
+        {"anchor", {0, 0}},
+        {"collision", {"0"}}
+    };
+}
+
+void requireRejected(const std::string& name, const nlohmann::json& value)
+{
+    try
+    {
+        SuppressFailLog quiet;
+        readObjectDefinition(value);
+        (void)quiet;
+    }
+    catch (const std::exception&)
+    {
+        return;
+    }
+    maptool::fail(name + " was accepted");
+}
+
+void requireAnchorRejected(const std::string& name, float x, float y, unsigned width, unsigned height)
+{
+    try
+    {
+        SuppressFailLog quiet;
+        requireAnchorPixels(name, x, y, width, height);
+        (void)quiet;
+    }
+    catch (const std::exception&)
+    {
+        return;
+    }
+    maptool::fail(name + " anchor was accepted");
+}
+
+bool insideMap(const MapBounds& bounds, Cell cell)
+{
+    return cell.x >= 0 && cell.y >= 0 && cell.x < bounds.width && cell.y < bounds.height;
+}
+
+std::deque<Cell> routeAround(const MapManger& maps, int mapX, int mapY, Cell from, Cell to, int reach)
+{
+    std::deque<Cell> empty;
+    if (from == to) return empty;
+    const int minX = std::min(from.x, to.x) - reach;
+    const int minY = std::min(from.y, to.y) - reach;
+    const int maxX = std::max(from.x, to.x) + reach;
+    const int maxY = std::max(from.y, to.y) + reach;
+    const auto key = [](Cell cell) { return cell.y * 100000 + cell.x; };
+    std::queue<Cell> frontier;
+    std::unordered_map<int, Cell> cameFrom;
+    frontier.push(from);
+    cameFrom.emplace(key(from), from);
+    constexpr Cell dirs[] = { {0, -1}, {0, 1}, {-1, 0}, {1, 0} };
+    bool found = false;
+    while (!frontier.empty())
+    {
+        const Cell current = frontier.front();
+        frontier.pop();
+        if (current == to)
+        {
+            found = true;
+            break;
+        }
+        for (const Cell step : dirs)
+        {
+            const Cell next = current + step;
+            if (next.x < minX || next.y < minY || next.x > maxX || next.y > maxY) continue;
+            if (cameFrom.contains(key(next))) continue;
+            if (!maps.canStepOnMap(mapX, mapY, current, next)) continue;
+            cameFrom.emplace(key(next), current);
+            frontier.push(next);
+        }
+    }
+    if (!found) return empty;
+    std::deque<Cell> path;
+    for (Cell cursor = to; cursor != from; cursor = cameFrom.at(key(cursor)))
+        path.push_front(cursor);
+    return path;
+}
+}
+
+void ObjectManager::runSelfTests()
+{
+    std::vector<std::vector<bool>> grid(8, std::vector<bool>(8, false));
+    ObjectInfo one;
+    one.size = {1, 1};
+    one.sortAnchor = {0.f, 0.f};
+    one.collision = {"1"};
+    stampCollision(grid, ObjectInstance{"a", "one", {2, 3}}, one);
+    if (!grid[3][2] || grid[3][1] || grid[2][2]) maptool::fail("1x1 collision baked to the wrong cell");
+
+    ObjectInfo two;
+    two.size = {2, 2};
+    two.sortAnchor = {0.5f, 1.f};
+    two.collision = {"00", "11"};
+    stampCollision(grid, ObjectInstance{"b", "two", {0, 0}}, two);
+    if (grid[0][0] || grid[0][1] || !grid[1][0] || !grid[1][1]) maptool::fail("2x2 collision baked to the wrong cells");
+
+    ObjectInfo three;
+    three.size = {3, 3};
+    three.sortAnchor = {1.f, 2.f};
+    three.collision = {"000", "111", "111"};
+    std::vector<std::vector<bool>> house(5, std::vector<bool>(5, false));
+    stampCollision(house, ObjectInstance{"c", "three", {1, 1}}, three);
+    if (house[1][1] || house[1][2] || house[1][3]) maptool::fail("3x3 roof row was blocked");
+    if (!house[2][1] || !house[2][3] || !house[3][1] || !house[3][2] || !house[3][3]) maptool::fail("3x3 body was not blocked");
+
+    stampCollision(grid, ObjectInstance{"overlap", "one", {2, 3}}, one);
+    if (!grid[3][2] || !grid[1][0]) maptool::fail("merged collision cleared an earlier block");
+
+    std::vector<std::vector<bool>> open(2, std::vector<bool>(2, false));
+    ObjectInfo decor;
+    decor.size = {2, 2};
+    decor.sortAnchor = {0.5f, 1.f};
+    decor.collision = {"00", "00"};
+    stampCollision(open, ObjectInstance{"d", "decor", {0, 0}}, decor);
+    if (open[0][0] || open[0][1] || open[1][0] || open[1][1]) maptool::fail("all-zero collision blocked a cell");
+
+    requireAnchorPixels("edge", 0.f, 48.f, 48, 48);
+    requireAnchorPixels("edge", 48.f, 0.f, 48, 48);
+    requireAnchorRejected("negative", -0.1f, 0.f, 48, 48);
+    requireAnchorRejected("wide", 48.1f, 0.f, 48, 48);
+    requireAnchorRejected("tall", 0.f, 49.f, 48, 48);
+
+    auto missingAnchor = sampleObject();
+    missingAnchor.erase("anchor");
+    requireRejected("missing anchor", missingAnchor);
+    auto badAnchor = sampleObject();
+    badAnchor["anchor"] = "center";
+    requireRejected("anchor shape", badAnchor);
+    auto outsideFoot = sampleObject();
+    outsideFoot["sortAnchor"] = {{"x", 1.0}, {"y", 0.0}};
+    requireRejected("sortAnchor outside", outsideFoot);
+    auto badRows = sampleObject();
+    badRows["collision"] = {"0", "0"};
+    requireRejected("collision rows", badRows);
+    auto badColumns = sampleObject();
+    badColumns["collision"] = {"11"};
+    requireRejected("collision columns", badColumns);
+    auto badMask = sampleObject();
+    badMask["occlusion"] = {{"alpha", 160}, {"fadeSpeed", 8.0}, {"mask", {"11"}}};
+    requireRejected("occlusion mask size", badMask);
+    (void)readObjectDefinition(sampleObject());
+
+    IsometricProjection projection;
+    ObjectInstance wide{ "wide", "three", {10, 20} };
+    const ObjectFront body = objectFrontSample(wide, three, projection);
+    if (!body.fromCollision || body.cell != Cell{12, 22}) maptool::fail("objectSortDepth picked the wrong front cell");
+    const float expectY = projection.project(12.f, 22.f).y;
+    if (objectSortDepth(wide, three, projection) != expectY || body.sortY != expectY)
+        maptool::fail("objectSortDepth is not the front cell projected Y");
+
+    ObjectInfo tied;
+    tied.size = {2, 2};
+    tied.sortAnchor = {0.5f, 1.f};
+    tied.collision = {"01", "10"};
+    const ObjectFront tie = objectFrontSample(ObjectInstance{"tie", "tied", {0, 0}}, tied, projection);
+    if (tie.cell != Cell{1, 0}) maptool::fail("equal depth did not keep a stable front cell");
+
+    ObjectInstance grass{ "grass", "decor", {4, 5} };
+    const ObjectFront plain = objectFrontSample(grass, decor, projection);
+    const IsoPoint foot = projection.project(4.f + decor.sortAnchor.x, 5.f + decor.sortAnchor.y);
+    if (plain.fromCollision || plain.sortY != foot.y || plain.sortX != foot.x)
+        maptool::fail("decorative sort depth did not use sortAnchor");
+
+    std::vector<WorldSortKey> items = {
+        {10.f, 1.f, 0, "b", 0},
+        {10.f, 0.f, 0, "a", 1},
+        {10.f, 0.f, 1, "actor", 2},
+        {9.f, 5.f, 0, "back", 3},
+        {10.f, 0.f, 0, "c", 4}
+    };
+    auto first = items;
+    auto second = items;
+    std::reverse(second.begin(), second.end());
+    std::stable_sort(first.begin(), first.end(), earlierWorldDraw);
+    std::stable_sort(second.begin(), second.end(), earlierWorldDraw);
+    const std::vector<std::string> expectIds = {"back", "a", "c", "b", "actor"};
+    for (std::size_t i = 0; i < expectIds.size(); ++i)
+        if (first[i].id != expectIds[i] || second[i].id != expectIds[i])
+            maptool::fail("world draw order is not stable");
+    auto again = first;
+    std::stable_sort(again.begin(), again.end(), earlierWorldDraw);
+    for (std::size_t i = 0; i < again.size(); ++i)
+        if (again[i].id != first[i].id || again[i].order != first[i].order)
+            maptool::fail("world draw order changed between sorts");
+
+    FieldViewTransform view;
+    const FieldCameraState camera{100.f, 200.f};
+    const IsoPoint world = view.projection().project(3.f, 5.f);
+    const sf::Vector2f origin = view.designFromWorld({camera.centerX, camera.centerY}, camera);
+    for (const float zoom : {0.5f, 1.f, 2.f})
+    {
+        view.setCameraZoom(zoom);
+        const sf::Vector2f at = view.designFromWorld(world, camera);
+        const sf::Vector2f center = view.designFromWorld({camera.centerX, camera.centerY}, camera);
+        if (std::fabs(center.x - origin.x) > 0.01f || std::fabs(center.y - origin.y) > 0.01f)
+            maptool::fail("camera center left the play origin when zoom changed");
+        if (std::fabs((at.x - center.x) - (world.x - camera.centerX) * zoom) > 0.01f
+            || std::fabs((at.y - center.y) - (world.y - camera.centerY) * zoom) > 0.01f)
+            maptool::fail("projected cell did not stay locked under zoom");
+        if (std::fabs(view.worldDrawScale() - zoom) > 0.001f)
+            maptool::fail("overlay scale does not follow cameraZoom");
+    }
+
+    ObjectInfo canopy;
+    canopy.size = {1, 1};
+    canopy.sortAnchor = {0.f, 0.f};
+    canopy.visualAnchor = {0.f, 80.f};
+    canopy.imageWidth = 80;
+    canopy.imageHeight = 80;
+    canopy.collision = {"0"};
+    canopy.occlusion = ObjectOcclusion{};
+    canopy.opaque.assign(80u * 80u, 0);
+    for (unsigned y = 0; y < 80; ++y)
+        for (unsigned x = 0; x < 10; ++x)
+            canopy.opaque[static_cast<std::size_t>(y) * 80u + x] = 1;
+    const float canopyFront = objectSortDepth(ObjectInstance{"canopy", "canopy", {0, 0}}, canopy, projection);
+    const auto hidesAt = [&](float tileX, float tileY)
+    {
+        const float playerY = projection.project(tileX, tileY).y;
+        return objectHidesPlayer(canopy, {0, 0}, tileX, tileY, playerY, canopyFront, projection);
+    };
+    const IsoPoint behindCover = projection.unproject(5.f, -20.f);
+    const IsoPoint behindClear = projection.unproject(50.f, -20.f);
+    const IsoPoint inFront = projection.unproject(5.f, 30.f);
+    if (!hidesAt(behindCover.x, behindCover.y))
+        maptool::fail("opaque sprite did not hide a player standing behind it");
+    if (hidesAt(behindClear.x, behindClear.y))
+        maptool::fail("transparent sprite region hid the player");
+    if (hidesAt(inFront.x, inFront.y))
+        maptool::fail("sprite hid a player drawn in front of it");
+    canopy.occlusion.reset();
+    if (hidesAt(behindCover.x, behindCover.y))
+        maptool::fail("object without occlusion hid the player");
+    Log::info("object collision self-tests passed");
+}
+
+void ObjectManager::runFieldMovementTests(const MapManger& maps, const CharacterService& actors) const
+{
+    constexpr Cell dirs[] = { {0, -1}, {0, 1}, {-1, 0}, {1, 0} };
+    const int hereX = maps.currentMapX();
+    const int hereY = maps.currentMapY();
+    int blockedSteps = 0;
+    int openSteps = 0;
+    int npcProbes = 0;
+    int openSides = 0;
+    bool rockFour = false;
+    bool treeBody = false;
+    bool cottageBody = false;
+    bool house3 = false;
+    bool house4 = false;
+    bool ancientBody = false;
+    bool grassWalk = false;
+    bool clickAround = false;
+
+    for (const auto& bounds : maps.chapterMaps())
+    {
+        std::vector<std::vector<bool>> expected(
+            static_cast<std::size_t>(bounds.height), std::vector<bool>(static_cast<std::size_t>(bounds.width), false));
+        for (const auto& instance : objects(bounds.x, bounds.y))
+            stampCollision(expected, instance, object(instance.objectId));
+        if (expected != blockedGrid(bounds.x, bounds.y))
+            maptool::fail("baked collision does not match the masks on map "
+                + std::to_string(bounds.x) + "," + std::to_string(bounds.y));
+
+        for (const auto& instance : objects(bounds.x, bounds.y))
+        {
+            const auto& info = object(instance.objectId);
+            openSides = 0;
+            for (int localY = 0; localY < info.size.y; ++localY)
+            {
+                for (int localX = 0; localX < info.size.x; ++localX)
+                {
+                    const Cell cell{ instance.position.x + localX, instance.position.y + localY };
+                    const bool solid = info.collision[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
+                    if (solid && !blocked(bounds.x, bounds.y, cell))
+                        maptool::fail(instance.instanceId + " collision cell is walkable");
+                    if (!solid && !blocked(bounds.x, bounds.y, cell) && bounds.x == hereX && bounds.y == hereY && maps.walkable(cell))
+                    {
+                        if (instance.objectId == "00000001") grassWalk = true;
+                        for (const Cell dir : dirs)
+                        {
+                            const Cell from = cell + dir;
+                            if (!insideMap(bounds, from) || !maps.walkable(from)) continue;
+                            if (!maps.canStep(from, cell))
+                                maptool::fail("walkable open object cell rejected at "
+                                    + std::to_string(cell.x) + "," + std::to_string(cell.y));
+                            ++openSteps;
+                        }
+                    }
+                    if (!blocked(bounds.x, bounds.y, cell)) continue;
+                    for (const Cell dir : dirs)
+                    {
+                        const Cell from = cell + dir;
+                        if (!insideMap(bounds, from)) continue;
+                        if (maps.canStepOnMap(bounds.x, bounds.y, from, cell))
+                            maptool::fail("step entered blocked cell " + std::to_string(cell.x) + "," + std::to_string(cell.y));
+                        ++blockedSteps;
+                        if (bounds.x != hereX || bounds.y != hereY || blocked(bounds.x, bounds.y, from)) continue;
+                        const Cell step = actors.chaseStep(from, cell, actors.player());
+                        if (step != Cell{})
+                            maptool::fail("npc stepped into " + instance.instanceId);
+                        ++npcProbes;
+                        if (!blocked(bounds.x, bounds.y, from)) ++openSides;
+                    }
+                }
+            }
+            if (instance.objectId == "00000002" && openSides >= 4) rockFour = true;
+            if (instance.objectId == "00000004"
+                && blocked(bounds.x, bounds.y, instance.position + Cell{0, 1})
+                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 1}))
+                treeBody = true;
+            if (instance.objectId == "00000007"
+                && blocked(bounds.x, bounds.y, instance.position + Cell{0, 1})
+                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 1})
+                && !info.collision[0].empty())
+                cottageBody = true;
+            if ((instance.objectId == "00000005" || instance.objectId == "00000008")
+                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
+                && !blocked(bounds.x, bounds.y, instance.position + Cell{1, 0}))
+                house3 = true;
+            if (instance.objectId == "00000009"
+                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
+                && !blocked(bounds.x, bounds.y, instance.position + Cell{1, 0}))
+                house4 = true;
+            if (instance.objectId == "00000006"
+                && blocked(bounds.x, bounds.y, instance.position + Cell{2, 6})
+                && blocked(bounds.x, bounds.y, instance.position + Cell{3, 5})
+                && !blocked(bounds.x, bounds.y, instance.position + Cell{0, 0})
+                && !blocked(bounds.x, bounds.y, instance.position + Cell{5, 0}))
+                ancientBody = true;
+
+            if (!clickAround && instance.objectId == "00000002")
+            {
+                const Cell rock = instance.position;
+                const Cell left = rock + Cell{-1, 0};
+                const Cell right = rock + Cell{1, 0};
+                if (insideMap(bounds, left) && insideMap(bounds, right)
+                    && !blocked(bounds.x, bounds.y, left) && !blocked(bounds.x, bounds.y, right)
+                    && maps.canStepOnMap(bounds.x, bounds.y, left + Cell{-1, 0}, left)
+                    && maps.canStepOnMap(bounds.x, bounds.y, right, right + Cell{1, 0}))
+                {
+                    if (maps.canStepOnMap(bounds.x, bounds.y, left, rock))
+                        maptool::fail("keyboard step entered a rock");
+                    const auto path = routeAround(maps, bounds.x, bounds.y, left, right, 4);
+                    if (!path.empty())
+                    {
+                        Cell previous = left;
+                        for (const Cell step : path)
+                        {
+                            if (step == rock || blocked(bounds.x, bounds.y, step))
+                                maptool::fail("click path entered a rock");
+                            if (!maps.canStepOnMap(bounds.x, bounds.y, previous, step))
+                                maptool::fail("click path step disagrees with canStep");
+                            previous = step;
+                        }
+                        clickAround = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!rockFour) maptool::fail("no rock can be approached from four open sides");
+    if (!treeBody) maptool::fail("tree trunk cells are not blocked");
+    if (!cottageBody) maptool::fail("cottage front cells are not blocked");
+    if (!house3) maptool::fail("3x3 house body and roof do not match the mask");
+    if (!house4) maptool::fail("4x3 farmhouse body and roof do not match the mask");
+    if (!ancientBody) maptool::fail("ancient tree trunk and outer cells do not match the mask");
+    if (!grassWalk) maptool::fail("passable grass is not walkable on the current map");
+    if (!clickAround) maptool::fail("click path could not walk around a rock");
+    if (blockedSteps == 0 || openSteps == 0 || npcProbes == 0) maptool::fail("field movement probes did not run");
+
+    IsometricProjection hideProjection;
+    const auto expectHide = [&](const char* name, const ObjectInfo& info, Cell origin, float tileX, float tileY, bool expect)
+    {
+        const float front = objectSortDepth(ObjectInstance{"hide", info.name, origin}, info, hideProjection);
+        const float playerY = hideProjection.project(tileX, tileY).y;
+        if (objectHidesPlayer(info, origin, tileX, tileY, playerY, front, hideProjection) != expect)
+            maptool::fail(name);
+    };
+    const auto& largeTree = object("00000004");
+    expectHide("large tree stays solid under its canopy", largeTree, {10, 10}, 10.f, 10.f, true);
+    expectHide("large tree stays solid beside the mask", largeTree, {10, 10}, 9.f, 10.f, true);
+    expectHide("large tree stays solid behind the mask", largeTree, {10, 10}, 9.f, 9.f, true);
+    expectHide("large tree fades on an uncovered mask cell", largeTree, {10, 10}, 11.f, 10.f, false);
+    expectHide("large tree fades in front of the trunk", largeTree, {10, 10}, 10.f, 12.f, false);
+    const auto& mediumHouse = object("00000005");
+    expectHide("house stays solid where the roof covers the player", mediumHouse, {0, 0}, -1.f, -1.f, true);
+    expectHide("house fades in front of the building", mediumHouse, {0, 0}, 2.f, 3.f, false);
+    for (const char* id : {"00000003", "00000004", "00000005", "00000006", "00000007", "00000008", "00000009"})
+    {
+        const auto& info = object(id);
+        if (!info.occlusion || info.opaque.empty())
+            maptool::fail(std::string(id) + " is missing sprite coverage");
+    }
+    for (const char* id : {"00000001", "00000002"})
+    {
+        const auto& info = object(id);
+        if (info.occlusion || !info.opaque.empty())
+            maptool::fail(std::string(id) + " should stay fully opaque");
+    }
+    Log::info("field object movement tests passed"
+        + std::string(" blockedSteps ") + std::to_string(blockedSteps)
+        + " openSteps " + std::to_string(openSteps)
+        + " npcProbes " + std::to_string(npcProbes));
 }
 
 }

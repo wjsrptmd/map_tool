@@ -17,6 +17,7 @@ enum class KeyAction
     MoveRight,
     Interact,
     Cancel,
+    ObjectDebug,
     Count
 };
 

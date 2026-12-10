@@ -38,6 +38,7 @@ public:
 
 	void onChapterOpened();
 	void setCameraZoom(float zoom);
+	void setDebugTools(bool enabled);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
 	// Mouse-wheel zoom: each notch changes zoom by 0.4. Clamped to [0.4, max].
 	void adjustCameraZoomBySteps(int steps);
@@ -80,6 +81,7 @@ private:
 		const FieldCameraState& camera);
 	const sf::Texture& objectTexture(const ObjectInfo& info);
 	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha);
+	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);
 	void drawWorld(sf::RenderTarget& out);
 	FieldCameraState currentCamera() const;
@@ -144,6 +146,8 @@ private:
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
+	bool debugTools_ = false;
+	bool objectDebug_ = false;
 	int fadeChapter_ = -1;
 	int fadeMapX_ = -1;
 	int fadeMapY_ = -1;

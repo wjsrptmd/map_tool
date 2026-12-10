@@ -126,9 +126,13 @@ int Game::play(const GameSettings& settings)
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
 	field_.closeDialogue();
+	field_.setDebugTools(settings.debugMode);
 	mode_ = GameMode::Field;
 	if (settings.debugMode)
 	{
+		ObjectManager::runSelfTests();
+		objects_.runFieldMovementTests(maps_, service_);
+		const auto blockedBefore = objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY());
 		IsometricProjection::runSelfTests();
 		BattleSession::runSelfTests();
 		Log::info("battle self-tests passed");
@@ -141,6 +145,9 @@ int Game::play(const GameSettings& settings)
 		if (!battle_.active()) maptool::fail("battle scene smoke start failed");
 		battle_.leave();
 		Log::info("battle scene smoke start passed");
+		if (objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY()) != blockedBefore)
+			maptool::fail("blocked grid changed during battle");
+		Log::info("blocked grid held across battle");
 	}
 	sf::Clock animation;
 	while (window.isOpen())

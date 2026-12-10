@@ -37,6 +37,8 @@ public:
     // Every dialogueSetId used by the placements, without repeats.
     std::vector<std::string> dialogueSetIds() const;
     bool standable(Cell cell, int ignoredInstance) const;
+    // Next orthogonal step toward target. Uses MapManger::canStep, so objects block NPCs.
+    Cell chaseStep(Cell from, Cell target, int ignoredInstance) const;
 
     // Chase when character.json has aggro. Battle contact when isEnemy is true.
     static bool canChase(const CharacterManager::Actor& actor) noexcept;
@@ -104,7 +106,6 @@ private:
     void noteBattleContact(int enemyInstance);
     void scanHostileContact();
     static int manhattan(Cell a, Cell b) noexcept;
-    Cell chaseStep(Cell from, Cell target, int ignoredInstance) const;
     // radius: omnidirectional range. sight: facing line within distance. Default radius if neither.
     bool spotsPlayer(Cell from, Cell player, const AggroDefinition* aggro, const std::string& facing) const;
     // True when standing on the map edge that the step is facing out of.
