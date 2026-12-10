@@ -13,6 +13,7 @@ namespace maptool
 // Optional fade used when this object's sprite hides the player.
 // mask and coverSprite remain in the file for debug drawing and older data.
 // The fade itself follows opaque sprite pixels, and every occlusion object uses that same test.
+// It turns on when those pixels cover at least 30% of the 32x60 body, which is 576 image pixels.
 struct ObjectOcclusion
 {
     std::uint8_t alpha = 255;
@@ -76,7 +77,7 @@ struct WorldSortKey
 ObjectFront objectFrontSample(const ObjectInstance& instance, const ObjectInfo& info, const IsometricProjection& projection);
 float objectSortDepth(const ObjectInstance& instance, const ObjectInfo& info, const IsometricProjection& projection);
 bool earlierWorldDraw(const WorldSortKey& left, const WorldSortKey& right);
-// True when this occlusion object is drawn over the player and its opaque pixels cover the player body.
+// True when this occlusion object is drawn over the player and opaque pixels cover at least 30% of the body.
 bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
     float playerFootY, float objectFootY, const IsometricProjection& projection);
 

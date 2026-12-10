@@ -80,7 +80,9 @@ private:
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera);
 	const sf::Texture& objectTexture(const ObjectInfo& info);
-	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha);
+	bool ensureOcclusionShader();
+	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera,
+		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot);
 	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);
 	void drawWorld(sf::RenderTarget& out);
@@ -145,6 +147,8 @@ private:
 	TilePictures pictures_;
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
+	std::optional<sf::Shader> occlusionShader_;
+	bool occlusionShaderFailed_ = false;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
 	bool debugTools_ = false;
 	bool objectDebug_ = false;

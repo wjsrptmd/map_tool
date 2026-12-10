@@ -503,8 +503,12 @@ bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float
         static_cast<float>(position.y) + info.sortAnchor.y, 0.f);
     const IsoPoint player = projection.project(tileX, tileY, 0.f);
     // Protagonist frame is 64x64 with the foot at (32, 60).
+    // 30% of this fixed image-pixel box is 576. Camera zoom only scales the draw, so the count stays put.
     constexpr float bodyHalfWidth = 16.f;
     constexpr float bodyHeight = 60.f;
+    constexpr int bodyPixels = 32 * 60;
+    constexpr int coverPercent = 30;
+    constexpr int neededCoverPixels = (bodyPixels * coverPercent + 99) / 100;
     const float bodyLeft = player.x - bodyHalfWidth;
     const float bodyRight = player.x + bodyHalfWidth;
     const float bodyTop = player.y - bodyHeight;
@@ -520,14 +524,14 @@ bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float
     const int x1 = std::min(width, static_cast<int>(std::ceil(spriteRight)));
     const int y1 = std::min(height, static_cast<int>(std::ceil(spriteBottom)));
     if (x0 >= x1 || y0 >= y1) return false;
+    int covered = 0;
     for (int y = y0; y < y1; ++y)
     {
         const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
         for (int x = x0; x < x1; ++x)
-            if (info.opaque[row + static_cast<std::size_t>(x)] != 0)
-                return true;
+            covered += info.opaque[row + static_cast<std::size_t>(x)] != 0 ? 1 : 0;
     }
-    return false;
+    return covered >= neededCoverPixels;
 }
 
 bool earlierWorldDraw(const WorldSortKey& left, const WorldSortKey& right)
@@ -943,7 +947,7 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
     const auto& largeTree = object("00000004");
     expectHide("large tree stays solid under its canopy", largeTree, {10, 10}, 10.f, 10.f, true);
     expectHide("large tree stays solid beside the mask", largeTree, {10, 10}, 9.f, 10.f, true);
-    expectHide("large tree stays solid behind the mask", largeTree, {10, 10}, 9.f, 9.f, true);
+    expectHide("large tree stays opaque when less than thirty percent of the body is covered", largeTree, {10, 10}, 9.f, 9.f, false);
     expectHide("large tree fades on an uncovered mask cell", largeTree, {10, 10}, 11.f, 10.f, false);
     expectHide("large tree fades in front of the trunk", largeTree, {10, 10}, 10.f, 12.f, false);
     const auto& mediumHouse = object("00000005");

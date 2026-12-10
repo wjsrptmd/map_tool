@@ -11,6 +11,7 @@
 #include <limits>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -372,7 +373,48 @@ namespace maptool
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
 
-	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha)
+	bool FieldController::ensureOcclusionShader()
+	{
+		if (occlusionShader_) return true;
+		if (occlusionShaderFailed_) return false;
+		if (!sf::Shader::isAvailable())
+		{
+			occlusionShaderFailed_ = true;
+			Log::warning("object occlusion shader is unavailable");
+			return false;
+		}
+		// gl_TexCoord is normalized. The circle is measured in texture pixels around the body.
+		const std::string_view source = R"glsl(
+uniform sampler2D texture;
+uniform vec2 textureSize;
+uniform vec2 playerPixel;
+uniform vec2 centerOffset;
+uniform float radius;
+uniform float edge;
+
+void main()
+{
+    vec2 pixel = gl_TexCoord[0].xy * textureSize;
+    vec4 tex = texture2D(texture, gl_TexCoord[0].xy);
+    vec2 delta = pixel - (playerPixel + centerOffset);
+    float cover = 1.0 - smoothstep(radius - edge, radius, length(delta));
+    gl_FragColor = vec4(tex.rgb, tex.a * mix(1.0, gl_Color.a, cover));
+}
+)glsl";
+		sf::Shader shader;
+		if (!shader.loadFromMemory(source, sf::Shader::Type::Fragment))
+		{
+			occlusionShaderFailed_ = true;
+			Log::warning("object occlusion shader failed to load");
+			return false;
+		}
+		shader.setUniform("texture", sf::Shader::CurrentTexture);
+		occlusionShader_ = std::move(shader);
+		return true;
+	}
+
+	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera,
+		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot)
 	{
 		const auto& info = objects_.object(instance.objectId);
 		// sortAnchor is only the image's logical foot. Draw order comes from objectSortDepth().
@@ -387,7 +429,29 @@ namespace maptool
 		sprite.setScale({ zoom, zoom });
 		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
-		out.draw(sprite);
+		// First-pass circle: 48px across the body, with a 12px soft rim. Centered on the torso.
+		constexpr float circleRadius = 48.f;
+		constexpr float circleEdge = 12.f;
+		constexpr float circleCenterUp = 30.f;
+		const bool localFade = alpha < 255 && playerFoot && ensureOcclusionShader();
+		if (!localFade)
+		{
+			out.draw(sprite);
+			return;
+		}
+		const sf::Vector2f playerPixel{
+			info.visualAnchor.pixelX + (playerFoot->x - foot.x),
+			info.visualAnchor.pixelY + (playerFoot->y - foot.y)
+		};
+		sf::Shader& shader = *occlusionShader_;
+		shader.setUniform("textureSize", sf::Vector2f(texture.getSize()));
+		shader.setUniform("playerPixel", playerPixel);
+		shader.setUniform("centerOffset", sf::Vector2f{ 0.f, -circleCenterUp });
+		shader.setUniform("radius", circleRadius);
+		shader.setUniform("edge", circleEdge);
+		sf::RenderStates states;
+		states.shader = &shader;
+		out.draw(sprite, states);
 	}
 
 	void FieldController::drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const
@@ -508,6 +572,7 @@ namespace maptool
 
 	void FieldController::drawWorld(sf::RenderTarget& out)
 	{
+		ensureOcclusionShader();
 		const FieldCameraState camera = currentCamera();
 		const sf::View previousView = out.getView();
 		const auto design = view_.designSize();
@@ -538,6 +603,7 @@ namespace maptool
 		}
 		drawHoverTile(out, camera);
 
+		std::optional<IsoPoint> playerFoot;
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
 		{
@@ -563,6 +629,8 @@ namespace maptool
 			float along = 0.f;
 			service_.slide(actor.instance, tileX, tileY, along);
 			const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
+			if (actor.player)
+				playerFoot = foot;
 			WorldDraw item;
 			item.sortY = foot.y;
 			item.sortX = foot.x;
@@ -583,7 +651,7 @@ namespace maptool
 				std::uint8_t alpha = 255;
 				if (const auto found = objectRenderStates_.find(instance.instanceId); found != objectRenderStates_.end())
 					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(found->second.alpha, 0.f, 255.f)));
-				drawObject(out, instance, camera, alpha);
+				drawObject(out, instance, camera, alpha, playerFoot);
 				continue;
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
