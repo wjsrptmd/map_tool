@@ -253,7 +253,7 @@ int BattleBoard::traversalCost(Cell from, Cell to) const;
 대각선 바닥 타일은 기본적으로 `64×32` 투명 PNG를 사용한다.
 
 ```text
-resources/battles_iso/
+resources/battles/
   tile_catalog.json
   tiles/
     grass_top.png
@@ -369,8 +369,8 @@ diamond.setPoint(3, { -tileWidth * 0.5f, 0.f });
 
 ```json
 "battle_idle": {
-  "front": { "image": "sprites/battle_iso/idle/front.png", "frames": 4, "fps": 4, "loop": true },
-  "back": { "image": "sprites/battle_iso/idle/back.png", "frames": 4, "fps": 4, "loop": true }
+  "front": { "image": "sprites/battle_idle/front.png", "frames": 4, "fps": 4, "loop": true },
+  "back": { "image": "sprites/battle_idle/back.png", "frames": 4, "fps": 4, "loop": true }
 }
 ```
 

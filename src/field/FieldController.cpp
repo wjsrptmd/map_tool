@@ -46,6 +46,11 @@ namespace maptool
 		fadeMapY_ = -1;
 	}
 
+	void FieldController::setCameraZoom(float zoom)
+	{
+		view_.setCameraZoom(zoom);
+	}
+
 	void FieldController::clearPlayerInput()
 	{
 		clearClickMove();
@@ -94,13 +99,13 @@ namespace maptool
 	}
 
 
-	const sf::Texture* FieldController::TilePictures::get(const MapManger& maps, const std::string& id)
+	const sf::Texture* FieldController::TilePictures::get(const MapManger& maps, const std::string& id) const
 	{
 		if (id.empty()) return nullptr;
 		const auto found = loaded_.find(id);
 		if (found != loaded_.end()) return &found->second;
 		sf::Texture texture(maps.tile(id).image);
-		texture.setSmooth(true);
+		texture.setSmooth(false);
 		return &loaded_.try_emplace(id, std::move(texture)).first->second;
 	}
 
@@ -124,38 +129,36 @@ namespace maptool
 	void FieldController::drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const
 	{
 		const auto& metrics = view_.projection().metrics();
-		sf::Color fill = toSf(maps_.config().emptyTile);
-		if (!tileId.empty())
+		const sf::Vector2f tileScale = view_.tileDrawScale();
+		if (tileId.empty())
 		{
-			auto found = tileColors_.find(tileId);
-			if (found == tileColors_.end())
-			{
-				// Development fallback: tinted procedural diamond (not a squashed square tile).
-				unsigned hash = 2166136261u;
-				for (unsigned char c : tileId) hash = (hash ^ c) * 16777619u;
-				const auto& empty = maps_.config().emptyTile;
-				fill = sf::Color(
-					static_cast<std::uint8_t>(40 + (hash & 127)),
-					static_cast<std::uint8_t>(70 + ((hash >> 8) & 127)),
-					static_cast<std::uint8_t>(40 + ((hash >> 16) & 63)),
-					255);
-				if (tileId == "00000093") fill = sf::Color(50, 90, 160, 230);
-				else if (tileId == "00000077") fill = sf::Color(130, 100, 60, 255);
-				(void)empty;
-				found = tileColors_.emplace(tileId, fill).first;
-			}
-			fill = found->second;
+			sf::ConvexShape diamond(4);
+			diamond.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
+			diamond.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });
+			diamond.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
+			diamond.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
+			diamond.setPosition(center);
+			diamond.setScale(tileScale);
+			diamond.setFillColor(toSf(maps_.config().emptyTile));
+			out.draw(diamond);
+			return;
 		}
-		sf::ConvexShape diamond(4);
-		diamond.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
-		diamond.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });
-		diamond.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
-		diamond.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
-		diamond.setPosition(center);
-		diamond.setFillColor(fill);
-		diamond.setOutlineColor(sf::Color(20, 20, 20, 80));
-		diamond.setOutlineThickness(1.f);
-		out.draw(diamond);
+
+		const sf::Texture* texture = pictures_.get(maps_, tileId);
+		if (!texture)
+			maptool::fail("missing field iso tile texture for " + tileId);
+		const auto size = texture->getSize();
+		const auto expectW = static_cast<unsigned>(std::lround(metrics.tileWidth));
+		const auto expectH = static_cast<unsigned>(std::lround(metrics.tileHeight));
+		if (size.x != expectW || size.y != expectH)
+			maptool::fail("field iso tile " + tileId + " is " + std::to_string(size.x) + "x" + std::to_string(size.y)
+				+ ", expected " + std::to_string(expectW) + "x" + std::to_string(expectH)
+				+ " (do not squash orthogonal tiles)");
+		sf::Sprite sprite(*texture);
+		sprite.setOrigin({ metrics.tileWidth * 0.5f, metrics.tileHeight * 0.5f });
+		sprite.setScale(tileScale);
+		sprite.setPosition(center);
+		out.draw(sprite);
 	}
 
 	FieldCameraState FieldController::currentCamera() const
@@ -275,10 +278,14 @@ namespace maptool
 		const auto& sheet = characters_.config();
 		const auto& body = actor.body;
 		const ResolvedFacing facing = resolveLogicalFacing(body.direction);
-		const auto& animation = body.animation(body.state, facing.key);
+		const std::string& pose = body.state;
+		if (!body.findAnimation(pose, facing.key))
+			maptool::fail("character " + body.id + " missing diagonal pose " + pose + "/" + facing.key
+				+ " (expected sprites/" + pose + "/{front,back}.png)");
+		const auto& animation = body.animation(pose, facing.key);
 		float along = 0.f;
 		const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
-		int frame = body.frame();
+		int frame = animationFrame(animation, body.elapsed);
 		if (sliding && !actor.player && animation.frames > 0)
 		{
 			frame = static_cast<int>(along * static_cast<float>(animation.frames));
@@ -289,9 +296,10 @@ namespace maptool
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		const float screenX = std::round(screen.x);
 		const float screenY = std::round(screen.y);
+		const float zoom = view_.worldDrawScale();
 		sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
 		sprite.setOrigin({ body.anchor.x, body.anchor.y });
-		sprite.setScale({ facing.mirrored ? -1.f : 1.f, 1.f });
+		sprite.setScale({ (facing.mirrored ? -zoom : zoom), zoom });
 		sprite.setPosition({ screenX, screenY });
 		out.draw(sprite);
 
@@ -304,12 +312,12 @@ namespace maptool
 			bang.setOutlineColor(sf::Color(20, 20, 20));
 			bang.setOutlineThickness(2.f);
 			const auto bounds = bang.getLocalBounds();
-			const float pop = std::min(1.f, alert / 0.2f);
-			const float bob = std::sin(alert * 10.f) * 3.f;
+			const float pop = std::min(1.f, alert / 0.2f) * zoom;
+			const float bob = std::sin(alert * 10.f) * 3.f * zoom;
 			bang.setScale({ pop, pop });
 			bang.setPosition({
 				std::round(screenX - (bounds.size.x * 0.5f + bounds.position.x) * pop),
-				std::round(screenY - body.anchor.y - 6.f - bob - (bounds.size.y + bounds.position.y) * pop)
+				std::round(screenY - (body.anchor.y + 6.f) * zoom - bob - (bounds.size.y + bounds.position.y) * pop)
 			});
 			out.draw(bang);
 		}
@@ -322,13 +330,8 @@ namespace maptool
 		sf::Texture texture(info.image);
 		texture.setSmooth(false);
 		const auto size = texture.getSize();
-		// Keep legacy orthogonal asset size contract for existing object images.
-		const auto& config = maps_.config();
-		const auto expectW = static_cast<unsigned>(std::lround(static_cast<float>(info.size.x) * config.tileSize));
-		const auto expectH = static_cast<unsigned>(std::lround(static_cast<float>(info.size.y) * config.tileSize));
-		if (size.x != expectW || size.y != expectH)
-			maptool::fail(info.image.generic_string() + " is " + std::to_string(size.x) + "x" + std::to_string(size.y)
-				+ ", expected " + std::to_string(expectW) + "x" + std::to_string(expectH));
+		if (size.x == 0 || size.y == 0)
+			maptool::fail(info.image.generic_string() + " is empty");
 		Log::info("loaded object " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
@@ -336,20 +339,25 @@ namespace maptool
 	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera, std::uint8_t alpha)
 	{
 		const auto& info = objects_.object(instance.objectId);
-		const auto& config = maps_.config();
 		const float footCellX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
 		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
 		const IsoPoint foot = view_.projection().project(footCellX, footCellY, 0.f);
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
-		sf::Sprite sprite(objectTexture(info));
+		const sf::Texture& texture = objectTexture(info);
+		sf::Sprite sprite(texture);
 		float originX = info.visualAnchor.pixelX;
 		float originY = info.visualAnchor.pixelY;
 		if (!info.visualAnchor.explicitPixels)
 		{
-			originX = info.sortAnchor.x * config.tileSize;
-			originY = info.sortAnchor.y * config.tileSize;
+			// Map footprint-local sortAnchor onto the image, independent of iso tile metrics.
+			const float cellW = static_cast<float>(texture.getSize().x) / static_cast<float>(info.size.x);
+			const float cellH = static_cast<float>(texture.getSize().y) / static_cast<float>(info.size.y);
+			originX = info.sortAnchor.x * cellW;
+			originY = info.sortAnchor.y * cellH;
 		}
+		const float zoom = view_.worldDrawScale();
 		sprite.setOrigin({ originX, originY });
+		sprite.setScale({ zoom, zoom });
 		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
 		out.draw(sprite);
@@ -967,6 +975,7 @@ namespace maptool
 		}
 
 		const auto& metrics = view_.projection().metrics();
+		const float zoom = view_.worldDrawScale();
 		const IsoPoint center = view_.projection().project(static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f);
 		const sf::Vector2f screen = view_.designFromWorld(center, camera);
 		sf::ConvexShape focus(4);
@@ -975,6 +984,7 @@ namespace maptool
 		focus.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
 		focus.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
 		focus.setPosition({ std::round(screen.x), std::round(screen.y) });
+		focus.setScale({ zoom, zoom });
 		focus.setFillColor(fill);
 		focus.setOutlineColor(outline);
 		focus.setOutlineThickness(2.f);

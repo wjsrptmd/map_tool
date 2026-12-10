@@ -71,7 +71,7 @@ namespace
 		const auto configDir = configDirectory();
 		const auto configFile = configDir / "game_config.json";
 		const auto root = loadJson(configFile);
-		requireKeys(root, { "debugMode", "project", "speed", "viewShift", "startMap", "character" });
+		requireKeys(root, { "debugMode", "project", "speed", "cameraZoom", "viewShift", "startMap", "character" });
 		requireKeys(root["viewShift"], { "x", "y" });
 		requireKeys(root["startMap"], { "chapter", "x", "y" });
 		requireKeys(root["character"], { "id", "speed" });
@@ -81,6 +81,8 @@ namespace
 		settings.project = jsonText(root, "project");
 		settings.speed = jsonFloat(root, "speed");
 		if (!(settings.speed > 0.f)) maptool::fail("speed must be a positive number");
+		settings.cameraZoom = jsonFloat(root, "cameraZoom");
+		if (!(settings.cameraZoom > 0.f)) maptool::fail("cameraZoom must be a positive number");
 		settings.viewShift = { jsonInt(root["viewShift"], "x"), jsonInt(root["viewShift"], "y") };
 		settings.chapter = jsonInt(root["startMap"], "chapter");
 		settings.startMap = { jsonInt(root["startMap"], "x"), jsonInt(root["startMap"], "y") };
@@ -118,6 +120,7 @@ int main()
 			+ " character " + settings.characterId
 			+ " speed " + std::to_string(settings.speed)
 			+ " character.speed " + std::to_string(settings.characterSpeed)
+			+ " cameraZoom " + std::to_string(settings.cameraZoom)
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
 		maptool::Log::info("run play");

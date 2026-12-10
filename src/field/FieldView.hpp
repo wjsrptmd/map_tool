@@ -13,6 +13,9 @@ struct FieldViewConfig
 	float marginX = 20.f;
 	float marginY = 20.f;
 	float uiBottom = 0.f;
+	float cameraZoom = 1.f; // >1 zooms in, <1 zooms out
+	// Extra screen-space pixels added to tile draw size at any zoom (visual seam cover only).
+	float tileSeamOverlapPx = 1.f;
 };
 
 struct FieldCameraState
@@ -30,6 +33,13 @@ public:
 	const IsometricProjection& projection() const noexcept { return projection_; }
 	sf::Vector2f designSize() const noexcept { return { config_.designWidth, config_.designHeight }; }
 	sf::FloatRect playArea() const noexcept;
+	void setCameraZoom(float zoom);
+	float cameraZoom() const noexcept { return config_.cameraZoom; }
+
+	// Uniform scale for world drawables (characters, objects, hover). Matches designFromWorld zoom.
+	float worldDrawScale() const noexcept { return config_.cameraZoom; }
+	// Tile sprite scale: world zoom plus a constant screen-pixel seam overlap.
+	sf::Vector2f tileDrawScale() const noexcept;
 
 	static sf::FloatRect fitViewport(sf::Vector2u target, sf::Vector2f design);
 

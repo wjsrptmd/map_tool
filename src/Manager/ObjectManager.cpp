@@ -333,7 +333,10 @@ void ObjectManager::loadDefinitions()
             sf::Image image;
             if (!image.loadFromFile(info.image))
                 maptool::fail(id + " image not found: " + info.image.generic_string());
-            requireImageSize(id, image.getSize().x, image.getSize().y, info.size, tileSize_);
+            // Visual image size is independent of logical footprint; do not force size*tileSize.
+            if (image.getSize().x == 0 || image.getSize().y == 0)
+                maptool::fail(id + " image is empty: " + info.image.generic_string());
+            (void)tileSize_;
         }
         const auto count = objects.size();
         definitions_ = std::move(objects);

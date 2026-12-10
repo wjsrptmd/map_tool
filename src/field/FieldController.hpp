@@ -37,6 +37,8 @@ public:
 		sf::Font& dialogueFont);
 
 	void onChapterOpened();
+	void setCameraZoom(float zoom);
+	float cameraZoom() const noexcept { return view_.cameraZoom(); }
 	void clearPlayerInput();
 	void closeDialogue();
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
@@ -61,10 +63,10 @@ private:
 	class TilePictures
 	{
 	public:
-		const sf::Texture* get(const MapManger& maps, const std::string& id);
+		const sf::Texture* get(const MapManger& maps, const std::string& id) const;
 
 	private:
-		std::map<std::string, sf::Texture> loaded_;
+		mutable std::map<std::string, sf::Texture> loaded_;
 	};
 
 	static sf::Color toSf(Color color);
@@ -138,7 +140,6 @@ private:
 	TilePictures pictures_;
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
-	mutable std::map<std::string, sf::Color> tileColors_;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
 	int fadeChapter_ = -1;
 	int fadeMapX_ = -1;

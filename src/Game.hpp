@@ -32,6 +32,7 @@ struct GameSettings
 	std::string characterId;
 	float speed = 1.f;          // global time scale (anim + battle pacing)
 	float characterSpeed = 0.f; // field move speed from character.speed
+	float cameraZoom = 1.f;     // field camera zoom (>1 in, <1 out)
 	std::vector<std::string> party;
 };
 

@@ -11,6 +11,24 @@ FieldViewTransform::FieldViewTransform(FieldViewConfig config, IsometricMetrics 
 {
 	if (!(config_.designWidth > 0.f) || !(config_.designHeight > 0.f))
 		maptool::failArgument("field design size must be positive");
+	if (!(config_.cameraZoom > 0.f))
+		maptool::failArgument("cameraZoom must be positive");
+}
+
+void FieldViewTransform::setCameraZoom(float zoom)
+{
+	if (!(zoom > 0.f)) maptool::failArgument("cameraZoom must be positive");
+	config_.cameraZoom = zoom;
+}
+
+sf::Vector2f FieldViewTransform::tileDrawScale() const noexcept
+{
+	const auto& metrics = projection_.metrics();
+	const float zoom = config_.cameraZoom;
+	const float overlap = std::max(0.f, config_.tileSeamOverlapPx);
+	const float scaleX = zoom + (metrics.tileWidth > 0.f ? overlap / metrics.tileWidth : 0.f);
+	const float scaleY = zoom + (metrics.tileHeight > 0.f ? overlap / metrics.tileHeight : 0.f);
+	return { scaleX, scaleY };
 }
 
 sf::FloatRect FieldViewTransform::playArea() const noexcept
@@ -37,19 +55,22 @@ sf::FloatRect FieldViewTransform::fitViewport(sf::Vector2u target, sf::Vector2f 
 FieldCameraState FieldViewTransform::clampCamera(const FieldCameraState& desired, const IsoRect& worldBounds) const
 {
 	const auto play = playArea();
+	const float zoom = config_.cameraZoom;
+	const float visibleW = play.size.x / zoom;
+	const float visibleH = play.size.y / zoom;
 	FieldCameraState camera = desired;
-	if (worldBounds.width <= play.size.x)
+	if (worldBounds.width <= visibleW)
 		camera.centerX = worldBounds.left + worldBounds.width * 0.5f;
 	else
 	{
-		const float half = play.size.x * 0.5f;
+		const float half = visibleW * 0.5f;
 		camera.centerX = std::clamp(desired.centerX, worldBounds.left + half, worldBounds.left + worldBounds.width - half);
 	}
-	if (worldBounds.height <= play.size.y)
+	if (worldBounds.height <= visibleH)
 		camera.centerY = worldBounds.top + worldBounds.height * 0.5f;
 	else
 	{
-		const float half = play.size.y * 0.5f;
+		const float half = visibleH * 0.5f;
 		camera.centerY = std::clamp(desired.centerY, worldBounds.top + half, worldBounds.top + worldBounds.height - half);
 	}
 	return camera;
@@ -58,18 +79,20 @@ FieldCameraState FieldViewTransform::clampCamera(const FieldCameraState& desired
 IsoPoint FieldViewTransform::worldFromDesign(sf::Vector2f design, const FieldCameraState& camera) const
 {
 	const auto play = playArea();
+	const float zoom = config_.cameraZoom;
 	return {
-		design.x - (play.position.x + play.size.x * 0.5f) + camera.centerX,
-		design.y - (play.position.y + play.size.y * 0.5f) + camera.centerY
+		camera.centerX + (design.x - (play.position.x + play.size.x * 0.5f)) / zoom,
+		camera.centerY + (design.y - (play.position.y + play.size.y * 0.5f)) / zoom
 	};
 }
 
 sf::Vector2f FieldViewTransform::designFromWorld(IsoPoint world, const FieldCameraState& camera) const
 {
 	const auto play = playArea();
+	const float zoom = config_.cameraZoom;
 	return {
-		(play.position.x + play.size.x * 0.5f) + (world.x - camera.centerX),
-		(play.position.y + play.size.y * 0.5f) + (world.y - camera.centerY)
+		(play.position.x + play.size.x * 0.5f) + (world.x - camera.centerX) * zoom,
+		(play.position.y + play.size.y * 0.5f) + (world.y - camera.centerY) * zoom
 	};
 }
 

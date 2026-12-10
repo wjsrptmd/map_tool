@@ -604,62 +604,66 @@ const TileInfo& MapManger::tile(const std::string& id) const
 }
 void MapManger::loadTileInfo()
 {
-    const auto file = mapDir_ / "map_info.json";
-    try
-    {
-        std::ifstream in(file);
-        if (!in) maptool::fail("failed to open " + file.generic_string());
-        const auto root = nlohmann::json::parse(in);
-        if (!root.is_object()) maptool::fail("needs an object");
-        for (const auto& field : root.items())
-            if (field.key() != "globalConfig" && field.key() != "tiles")
-                maptool::fail("unknown key " + field.key());
-        if (!root.contains("globalConfig") || !root["globalConfig"].is_object())
-            maptool::fail("needs globalConfig");
-        const auto& config = root["globalConfig"];
-        for (const auto& field : config.items())
-            if (field.key() != "viewColumns" && field.key() != "viewRows" && field.key() != "tileSize"
-                && field.key() != "marginX" && field.key() != "marginY" && field.key() != "framerate"
-                && field.key() != "windowTitle" && field.key() != "backgroundColor"
-                && field.key() != "emptyTileColor")
-                maptool::fail("globalConfig has unknown key " + field.key());
-        auto requirePositive = [](const nlohmann::json& object, const char* key)
-        {
-            if (!object.contains(key) || !object[key].is_number_integer())
-                maptool::fail(std::string(key) + " must be an integer");
-            const int size = object[key].get<int>();
-            if (size <= 0) maptool::fail(std::string(key) + " must be positive");
-            return size;
-        };
-        config_.viewColumns = requirePositive(config, "viewColumns");
-        config_.viewRows = requirePositive(config, "viewRows");
-        config_.tileSize = requireNumber(config, "tileSize");
-        config_.margin = {requireNumber(config, "marginX"), requireNumber(config, "marginY")};
-        config_.framerate = requirePositive(config, "framerate");
-        config_.windowTitle = requireText(config, "globalConfig", "windowTitle");
-        config_.background = requireColor(config, "backgroundColor");
-        config_.emptyTile = requireColor(config, "emptyTileColor");
-        if (!root.contains("tiles") || !root["tiles"].is_array()) maptool::fail("needs tiles");
-        for (const auto& value : root["tiles"])
-        {
-            const auto fields = readTile(value);
-            if (currentMap_.contains(fields.id)) maptool::fail("repeats tile " + fields.id);
-            auto imagePath = std::filesystem::path(fields.image);
-            if (imagePath.is_relative()) imagePath = mapDir_ / imagePath;
-            if (!std::filesystem::is_regular_file(imagePath))
-                maptool::fail(fields.id + " image not found: " + imagePath.generic_string());
-            TileInfo info;
-            info.name = fields.name;
-            info.image = std::move(imagePath);
-            info.canEnter = fields.canEnter;
-            currentMap_.emplace(fields.id, std::move(info));
-        }
-        if (currentMap_.empty()) maptool::fail("has no tiles");
-    }
-    catch (const std::exception& error)
-    {
-        maptool::fail(file.generic_string() + ": " + error.what());
-    }
+	const auto file = mapDir_ / "map_info.json";
+	try
+	{
+		std::ifstream in(file);
+		if (!in) maptool::fail("failed to open " + file.generic_string()
+			+ " (diagonal field catalog required)");
+		const auto root = nlohmann::json::parse(in);
+		if (!root.is_object()) maptool::fail("needs an object");
+		for (const auto& field : root.items())
+			if (field.key() != "globalConfig" && field.key() != "tiles")
+				maptool::fail("unknown key " + field.key());
+		if (!root.contains("globalConfig") || !root["globalConfig"].is_object())
+			maptool::fail("needs globalConfig");
+		const auto& config = root["globalConfig"];
+		for (const auto& field : config.items())
+			if (field.key() != "viewColumns" && field.key() != "viewRows" && field.key() != "tileSize"
+				&& field.key() != "marginX" && field.key() != "marginY" && field.key() != "framerate"
+				&& field.key() != "windowTitle" && field.key() != "backgroundColor"
+				&& field.key() != "emptyTileColor")
+				maptool::fail("globalConfig has unknown key " + field.key());
+		auto requirePositive = [](const nlohmann::json& object, const char* key)
+		{
+			if (!object.contains(key) || !object[key].is_number_integer())
+				maptool::fail(std::string(key) + " must be an integer");
+			const int size = object[key].get<int>();
+			if (size <= 0) maptool::fail(std::string(key) + " must be positive");
+			return size;
+		};
+		config_.viewColumns = requirePositive(config, "viewColumns");
+		config_.viewRows = requirePositive(config, "viewRows");
+		config_.tileSize = requireNumber(config, "tileSize");
+		config_.margin = {requireNumber(config, "marginX"), requireNumber(config, "marginY")};
+		config_.framerate = requirePositive(config, "framerate");
+		config_.windowTitle = requireText(config, "globalConfig", "windowTitle");
+		config_.background = requireColor(config, "backgroundColor");
+		config_.emptyTile = requireColor(config, "emptyTileColor");
+		if (!root.contains("tiles") || !root["tiles"].is_array()) maptool::fail("needs tiles");
+		for (const auto& value : root["tiles"])
+		{
+			const auto fields = readTile(value);
+			if (currentMap_.contains(fields.id)) maptool::fail("repeats tile " + fields.id);
+			auto imagePath = std::filesystem::path(fields.image);
+			if (imagePath.is_relative()) imagePath = mapDir_ / imagePath;
+			if (!std::filesystem::is_regular_file(imagePath))
+				maptool::fail(fields.id + " image not found: " + imagePath.generic_string());
+			TileInfo info;
+			info.name = fields.name;
+			info.image = std::move(imagePath);
+			info.canEnter = fields.canEnter;
+			currentMap_.emplace(fields.id, std::move(info));
+		}
+		if (currentMap_.empty()) maptool::fail("has no tiles");
+		Log::info("loaded field tile catalog " + file.generic_string()
+			+ " tiles " + std::to_string(currentMap_.size())
+			+ " tileSize " + std::to_string(config_.tileSize));
+	}
+	catch (const std::exception& error)
+	{
+		maptool::fail(file.generic_string() + ": " + error.what());
+	}
 }
 
 void MapManger::loadSlopeInfo()

@@ -103,6 +103,8 @@ int Game::play(const GameSettings& settings)
 {
 	settings_ = settings;
 	battle_.setSpeed(settings.speed);
+	field_.setCameraZoom(settings.cameraZoom);
+	Log::info("field cameraZoom " + std::to_string(settings.cameraZoom));
 	openChapter(settings);
 	service_.setPlayerSpeed(settings.characterSpeed);
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));

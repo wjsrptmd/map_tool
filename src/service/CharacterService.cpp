@@ -563,8 +563,7 @@ void CharacterService::faceTowardPlayer(int npc)
     if (step == Cell{}) return;
     const auto facing = directionName(step);
     auto& body = characters_.at(npc);
-    const auto idle = body.animations.find("idle");
-    if (idle == body.animations.end() || idle->second.find(facing) == idle->second.end())
+    if (!body.findAnimation("idle", facing))
     {
         Log::warning("npc " + actor.instanceId + " has no idle/" + facing + " to face the player");
         return;

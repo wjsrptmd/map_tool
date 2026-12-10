@@ -35,6 +35,12 @@
 - 전투 렌더링: `BattleRenderer`, `BattlePresentation`
 - 월드 맵: `resources/maps/world/chapter1/*.map`
 - 필드 타일과 오브젝트 메타데이터: 현재 선택 프로젝트의 `map_info.json`, `object_info.json`, `slope_info.json`
+- 활성 대각선 타일 메타데이터: `resources/maps/map_info.json`
+- 활성 대각선 타일: `resources/maps/images/` (`64×32`)
+- 활성 대각선 오브젝트 메타데이터: `resources/objects/object_info.json`
+- 활성 대각선 오브젝트: `resources/objects/images/`
+- 활성 대각선 필드 캐릭터: 각 캐릭터의 `sprites/idle`, `sprites/walk`
+- 리소스 전환 목록: `resources/field_resource_manifest.md`
 
 현재 필드 렌더러는 대략 다음 직교 계산에 의존한다.
 
@@ -290,10 +296,10 @@ stable id = instanceId 또는 원래 삽입 순서
 권장 상태/방향:
 
 ```text
-sprites/field_idle/front.png
-sprites/field_idle/back.png
-sprites/field_walk/front.png
-sprites/field_walk/back.png
+sprites/idle/front.png
+sprites/idle/back.png
+sprites/walk/front.png
+sprites/walk/back.png
 ```
 
 논리 방향 매핑은 프로젝트 전투 구현과 동일한 규약을 단일 helper로 관리한다. 현재 전투에서 사용하는 매핑이 다음과 같다면 필드도 그대로 적용한다.
@@ -336,7 +342,7 @@ struct ObjectVisualAnchor
 {
   "id": "tree_01",
   "size": [2, 2],
-  "image": "objects_iso/tree_01.png",
+  "image": "objects/tree_01.png",
   "anchor": [64, 120],
   "sortFoot": [1.0, 1.75],
   "occlusion": {
