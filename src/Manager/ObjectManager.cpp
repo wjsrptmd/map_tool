@@ -886,7 +886,8 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                 house3 = true;
             if (instance.objectId == "00000009"
                 && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
-                && !blocked(bounds.x, bounds.y, instance.position + Cell{1, 0}))
+                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 0})
+                && !blocked(bounds.x, bounds.y, instance.position + Cell{2, 0}))
                 house4 = true;
             if (instance.objectId == "00000006"
                 && blocked(bounds.x, bounds.y, instance.position + Cell{2, 6})
