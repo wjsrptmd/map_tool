@@ -39,6 +39,8 @@ public:
 	void onChapterOpened();
 	void setCameraZoom(float zoom);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
+	// Mouse-wheel zoom: each notch changes zoom by 0.4. Clamped to [0.4, max].
+	void adjustCameraZoomBySteps(int steps);
 	void clearPlayerInput();
 	void closeDialogue();
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
@@ -52,6 +54,7 @@ public:
 	void onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize);
 	// Tracks the tile under the cursor for the move focus overlay.
 	void onMouseMove(sf::Vector2i pixel, sf::Vector2u windowSize);
+	void onMouseWheel(float delta);
 	void clearHover();
 
 	// Advance field or dialogue. Does nothing useful while maps are loading except that draw still works.

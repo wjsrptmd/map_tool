@@ -51,6 +51,21 @@ namespace maptool
 		view_.setCameraZoom(zoom);
 	}
 
+	void FieldController::adjustCameraZoomBySteps(int steps)
+	{
+		if (steps == 0) return;
+		constexpr float kStep = 0.4f;
+		constexpr float kMinZoom = 0.4f;
+		constexpr float kMaxZoom = 8.f;
+		const float current = view_.cameraZoom();
+		const float raw = current + static_cast<float>(steps) * kStep;
+		const float snapped = std::round(raw / kStep) * kStep;
+		const float next = std::clamp(snapped, kMinZoom, kMaxZoom);
+		if (std::fabs(next - current) < 0.001f) return;
+		view_.setCameraZoom(next);
+		Log::info("field cameraZoom " + std::to_string(next));
+	}
+
 	void FieldController::clearPlayerInput()
 	{
 		clearClickMove();
@@ -915,6 +930,13 @@ namespace maptool
 			return;
 		}
 		hoverCell_ = pixelToCell(pixel, windowSize);
+	}
+
+	void FieldController::onMouseWheel(float delta)
+	{
+		if (maps_.loading() || delta == 0.f) return;
+		// One notch → one integer zoom step. Positive delta zooms in.
+		adjustCameraZoomBySteps(delta > 0.f ? 1 : -1);
 	}
 
 	bool FieldController::hoverInteractableObject(Cell cell) const

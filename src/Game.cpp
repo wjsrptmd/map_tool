@@ -179,6 +179,11 @@ int Game::play(const GameSettings& settings)
 				if (mode_ != GameMode::Battle)
 					field_.onMouseMove(moved->position, window.getSize());
 			}
+			else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>())
+			{
+				if (mode_ != GameMode::Battle && wheel->wheel == sf::Mouse::Wheel::Vertical)
+					field_.onMouseWheel(wheel->delta);
+			}
 			else
 			{
 				keys_.handle(*event);
