@@ -2,6 +2,7 @@
 #include <ctime>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace maptool
 {
@@ -44,11 +45,13 @@ void Log::openFile(const std::string& stamp)
 {
     if (file_.is_open() && stamp == stamp_) return;
     const auto path = directory_ / (stamp + ".log");
+    const bool existed = std::filesystem::is_regular_file(path);
     if (file_.is_open()) file_.close();
     file_.clear();
     file_.open(path, std::ios::app);
     if (!file_) throw std::runtime_error("failed to open " + path.generic_string());
     stamp_ = stamp;
+    created_ = !existed;
 }
 
 void Log::open(const std::filesystem::path& directory)
@@ -61,6 +64,20 @@ void Log::open(const std::filesystem::path& directory)
     log.directory_ = directory;
     log.openFile(formatTime(localTime(), "%y%m%d%H"));
     log.enabled_ = true;
+}
+
+void Log::close()
+{
+    auto& log = instance();
+    std::lock_guard lock(log.mutex_);
+    log.enabled_ = false;
+    const auto path = log.directory_ / (log.stamp_ + ".log");
+    const bool removeFile = log.created_ && !log.wrote_ && !log.stamp_.empty();
+    if (log.file_.is_open()) log.file_.close();
+    log.created_ = false;
+    if (!removeFile) return;
+    std::error_code error;
+    std::filesystem::remove(path, error);
 }
 
 void Log::info(const std::string& message, const std::source_location& location)
@@ -87,6 +104,7 @@ void Log::write(const char* level, const std::string& message, const std::source
     log.openFile(formatTime(local, "%y%m%d%H"));
     log.file_ << '[' << formatTime(local, "%y-%m-%d %H:%M:%S") << "] [" << level << "] [" << locationText(location) << "] " << message << '\n';
     log.file_.flush();
+    log.wrote_ = true;
 }
 
 bool Log::enabled()

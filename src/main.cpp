@@ -46,9 +46,26 @@ namespace
 			if (!object.contains(key)) maptool::fail(std::string(key) + " is required");
 	}
 
-	std::filesystem::path repositoryRoot()
+	std::filesystem::path startupLogDirectory()
 	{
-		return maptool::projectDirectory().parent_path();
+		auto dir = std::filesystem::current_path();
+		const auto start = dir;
+		std::filesystem::path fallback;
+		for (;;)
+		{
+			const auto config = dir / "resources" / "config";
+			if (std::filesystem::is_directory(config))
+			{
+				if (std::filesystem::is_regular_file(config / "game_config.json"))
+					return dir / "logs";
+				if (fallback.empty()) fallback = dir / "logs";
+			}
+			const auto parent = dir.parent_path();
+			if (parent == dir) break;
+			dir = parent;
+		}
+		if (!fallback.empty()) return fallback;
+		return start / "logs";
 	}
 
 	std::filesystem::path configDirectory()
@@ -111,8 +128,9 @@ int main()
 {
 	try
 	{
+		maptool::Log::open(startupLogDirectory());
 		const auto settings = readSettings();
-		if (settings.debugMode) maptool::Log::open(repositoryRoot() / "logs");
+		if (!settings.debugMode) maptool::Log::close();
 		maptool::Log::info("---------- program start ----------");
 		maptool::Log::info("settings project " + settings.project
 			+ " chapter " + std::to_string(settings.chapter)

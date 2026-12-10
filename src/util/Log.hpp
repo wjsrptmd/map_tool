@@ -8,11 +8,12 @@
 
 namespace maptool
 {
-// Hourly log file used while debugMode is on. Calls do nothing until open().
+// Hourly log file. Calls do nothing until open(). close() stops later calls.
 class Log
 {
 public:
     static void open(const std::filesystem::path& directory);
+    static void close();
     static void info(const std::string& message, const std::source_location& location = std::source_location::current());
     static void warning(const std::string& message, const std::source_location& location = std::source_location::current());
     static void error(const std::string& message, const std::source_location& location = std::source_location::current());
@@ -28,6 +29,8 @@ private:
     std::string stamp_;
     std::ofstream file_;
     bool enabled_ = false;
+    bool created_ = false;
+    bool wrote_ = false;
 };
 
 // Swallows the error log while a test expects fail() to throw.
