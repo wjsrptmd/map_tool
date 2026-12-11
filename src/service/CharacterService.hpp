@@ -37,7 +37,7 @@ public:
     // Every dialogueSetId used by the placements, without repeats.
     std::vector<std::string> dialogueSetIds() const;
     bool standable(Cell cell, int ignoredInstance) const;
-    // First step of a same-map path to a cell beside target. Uses MapManger::canStep, so objects block NPCs.
+    // First step of a same-map path to a cell beside target. Uses MapManger::canStep, so objects and slope edges block NPCs.
     Cell chaseStep(Cell from, Cell target, int ignoredInstance) const;
 
     // Chase when character.json has aggro. Battle contact when isEnemy is true.

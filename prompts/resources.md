@@ -106,11 +106,11 @@ projects/sample/maps/
   world/chapter1/y_x.map
 ```
 
-`MapManger` 생성자는 `maps/`가 있는지 확인하고 `map_info.json`만 읽는다. 챕터 맵은 생성자에서 열지 않는다. `Game`이 `loadChapter(n)`을 호출한다.
+`MapManger` 생성자는 `maps/`가 있는지 확인하고 `map_info.json`의 `globalConfig`만 읽는다. 타일 정의는 `resources/tiles/<id>/info.json`에서 읽는다. 챕터 맵은 생성자에서 열지 않는다. `Game`이 `loadChapter(n)`을 호출한다.
 
 ### map_info.json
 
-경로는 `projects/{project}/maps/map_info.json`이다. 최상위 키는 `globalConfig`와 `tiles`뿐이다.
+경로는 `resources/maps/map_info.json`이다. 최상위 키는 `globalConfig`뿐이다. `tiles` 배열은 알 수 없는 필드로 거부한다.
 
 `globalConfig` 필드는 모두 필수다.
 
@@ -122,14 +122,17 @@ projects/sample/maps/
 - `backgroundColor`: 창 배경색. `[r, g, b]`, 각 값은 0 이상 255 이하 정수. 지금은 `[18, 24, 22]`
 - `emptyTileColor`: 맵 밖이거나 이미지가 없는 칸의 색. 같은 RGB 형식. 지금은 `[24, 28, 27]`
 
-`tiles`는 배열이다. 각 원소의 필드는 다음뿐이다.
+타일 정의는 `resources/tiles/<id>/info.json`이다. 허용 필드는 `id`, `name`, `image`, `canEnter`, `movementEdges`뿐이다.
 
-- `id`: 숫자만으로 된 문자열. 예: `"00000001"`. 객체 키가 아니라 필드다. 앞의 0을 유지한다
-- `name`: 타일 이름. 빈 문자열 금지
-- `image`: 이미지 경로. 빈 문자열 금지. 상대 경로면 `maps/` 기준이며 파일이 있어야 한다. 예: `images/grass.png`는 `projects/sample/maps/images/grass.png`
-- `canEnter`: 그 칸으로 이동할 수 있는지. `true` 또는 `false`
+- `id`는 폴더명과 같아야 한다. 숫자만으로 된 문자열이며 앞의 0을 유지한다.
+- `image`는 그 타일 폴더 기준 상대 경로다. 폴더 밖으로 나가면 거부한다.
+- `canEnter`가 참이고 `movementEdges`가 없으면 네 방향이 모두 열린다.
+- `canEnter`가 참이고 `movementEdges`가 있으면 나열된 `north`, `east`, `south`, `west`만 열린다. 빈 배열, 중복, 알 수 없는 방향은 거부한다.
+- `canEnter`가 거짓이면 `movementEdges`를 둘 수 없다.
 
-같은 `id`는 한 번만 있을 수 있다. 이동 가능 여부는 이 `canEnter`로 판단한다. `MapManger`는 이미지를 그리지 않고 경로만 보관한다. 텍스처는 `Game`이 그릴 때 만든다.
+일반 바닥 타일 이미지는 `64×32` 투명 PNG다. 삼각기둥 경사처럼 한 칸 안에서 위로 솟는 타일은 너비를 `64px`로 유지하고 높이만 `32px` 이상으로 늘릴 수 있다. 이때 이미지를 세로로 눌러 맞추지 않으며, 이미지 아래쪽에서 `16px` 위 지점을 해당 칸의 중심에 맞춘다. 따라서 경사의 낮은 끝은 일반 타일의 아래 꼭짓점과 이어진다.
+
+같은 `id`는 한 번만 있을 수 있다. `MapManger`는 이미지를 그리지 않고 경로만 보관한다. 텍스처는 `Game`이 그릴 때 그 경로를 그대로 연다.
 
 캐릭터 반지름 12와 색 `[214, 176, 132]`는 `map_info.json`에 없다. `Game`이 그린다.
 
@@ -142,6 +145,7 @@ projects/sample/maps/
 - `00000005` 물, 이동 불가
 - `00000006` 집, 이동 불가
 - `00000007` 막힘, 이동 불가
+- `00000454` 잔디 삼각기둥 경사, 동서 이동만 가능, `64×59`
 
 ### 챕터와 *.map
 
@@ -156,13 +160,14 @@ projects/sample/maps/
 - 같은 좌표 파일이 둘이면 오류다
 - 그 좌표의 파일이 있을 때만 그 맵이 존재한다
 
-지금 `chapter1`의 맵은 다음이다. 크기는 맵마다 다르다.
+지금 `chapter1`은 테스트용으로 다음 네 맵만 유지한다. 모두 40×24다.
 
-- `0_0.map`: 고요나무 숲, 44 x 26
-- `0_1.map`: 바람길, 52 x 22
-- `0_2.map`: 돌여울 마을, 22 x 14
-- `1_0.map`: 긴들판 시험로, 40 x 12
-- `1_1.map`: 높은골 시험로, 20 x 24
+- `0_0.map`: 논리 맵 좌표 `(x=0, y=0)`
+- `0_1.map`: 논리 맵 좌표 `(x=1, y=0)`
+- `1_0.map`: 논리 맵 좌표 `(x=0, y=1)`
+- `1_1.map`: 논리 맵 좌표 `(x=1, y=1)`
+
+그 밖의 Chapter 1 맵은 경사와 이동을 새로 설계하는 동안 사용하지 않는다.
 
 인코딩은 UTF-8이다. 맨 앞의 BOM은 무시한다. 헤더 줄의 앞뒤 공백과 탭, CR은 제거한다.
 
@@ -440,70 +445,9 @@ resources/backup/object_collision_before_iso_fix_20261210/
 <a id="slope-schema"></a>
 ## 경사 JSON
 
-이동 판정 구현은 [code.md](code.md#slopes)에 있다.
+경사 전용 `slope_info.json`과 `slope_placements.json`은 사용하지 않는다. 이동 변은 타일 `info.json`의 `movementEdges`다. 구현은 [code.md](code.md#slopes)에 있다.
 
-### 현재 리소스 스키마
-
-#### slope_info.json
-
-경로:
-
-`resources/maps/slope_info.json`
-
-형식:
-
-```json
-{
-  "slopes": [
-    {
-      "id": "00000001",
-      "name": "북쪽 상승 숲 경사",
-      "size": { "x": 2, "y": 3 },
-      "lowerEdge": "bottom",
-      "tiles": [
-        ["00000008", "00000009"],
-        ["00000010", "00000011"],
-        ["00000012", "00000013"]
-      ]
-    }
-  ]
-}
-```
-
-허용 필드는 `id`, `name`, `size`, `lowerEdge`, `tiles`뿐이다. `elevationDelta`는 알 수 없는 필드로 거부한다.
-
-- `size`는 현재 정확히 2×3이다.
-- `lowerEdge`는 `top` 또는 `bottom`이다.
-- `lowerEdge`는 이름과 리소스 의미를 보존하기 위한 메타데이터다. 이동 판정에서 높이 숫자를 계산하는 데 사용하지 않는다.
-- `tiles`는 실제 `.map` 경사 영역의 타일 행렬과 일치해야 한다.
-- 모든 경사 타일은 `map_info.json`에 존재하고 `canEnter == true`여야 한다.
-
-#### slope_placements.json
-
-경로:
-
-`resources/maps/world/chapter{n}/slope_placements.json`
-
-형식:
-
-```json
-{
-  "maps": [
-    {
-      "map": { "x": 2, "y": 0 },
-      "slopes": [
-        {
-          "instanceId": "ch1_2_0_slope_0001",
-          "slopeId": "00000001",
-          "position": { "x": 19, "y": 15 }
-        }
-      ]
-    }
-  ]
-}
-```
-
-챕터는 폴더 이름이다. 루트에는 `maps`만 있다. 경사 인스턴스에 허용되는 필드는 `instanceId`, `slopeId`, `position`뿐이다. `lowerElevation`은 알 수 없는 필드로 거부한다.
+북쪽 상승 `00000008`~`00000013`과 남쪽 상승 `00000015`~`00000020`은 왼쪽 칸이 `north, east, south`, 오른쪽 칸이 `north, west, south`다. `00000166` 이후 언덕 조각에는 추정 변을 넣지 않는다.
 
 <a id="character-schema"></a>
 ## character_info.json과 character.json
@@ -2537,7 +2481,7 @@ resources/maps/world/backups/before_npc_dialogues_YYYYMMDD/character_placements.
 4. 순환 대화 요청이면 마지막에서 처음으로 정상 연결되는지 확인하고, 시작 노드와 각 `end` 노드 다음 노드에서 출발해 모두 `end` 노드에 도달하는지 확인한다.
 5. 선택지를 요청하지 않은 경우 `choices` 항목이 생성되지 않았는지 확인한다.
 6. `character_placements.json`의 `dialogueSetId`가 실제 언어별 대화 폴더와 일치하는지 확인한다.
-7. 배치 변경이 있었다면 chapter1 전체 10개 맵이 각각 40×24인지, 타일 ID가 `map_info.json`에 존재하는지, 타일 이미지 경로가 유효한지 확인한다.
+7. 배치 변경이 있었다면 chapter1의 테스트 맵 4개가 각각 40×24인지, 타일 ID가 `map_info.json`에 존재하는지, 타일 이미지 경로가 유효한지 확인한다.
 8. 맵 배치 데이터의 다른 NPC, 좌표와 속성이 요청 범위 밖에서 변하지 않았는지 확인한다.
 
 ### 현재 적용된 예시

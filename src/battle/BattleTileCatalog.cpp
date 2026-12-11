@@ -2,6 +2,7 @@
 #include "../model/MapFile.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
 #include <system_error>
 
@@ -46,34 +47,42 @@ BattleTileCatalog::BattleTileCatalog(const std::string& catalogId)
 {
 	if (catalogId != "field")
 		maptool::fail("unknown battle tileCatalog " + catalogId);
-	const auto mapsRoot = projectDirectory() / "maps";
-	const auto file = mapsRoot / "map_info.json";
-	std::ifstream in(file);
-	if (!in) maptool::fail("failed to open " + file.generic_string());
-	nlohmann::json root;
-	try { root = nlohmann::json::parse(in); }
-	catch (const std::exception& error)
+	const auto tilesRoot = projectDirectory() / "tiles";
+	std::error_code error;
+	if (!std::filesystem::is_directory(tilesRoot, error))
+		maptool::fail("tiles not found: " + tilesRoot.generic_string());
+	std::vector<std::filesystem::path> folders;
+	for (const auto& entry : std::filesystem::directory_iterator(tilesRoot))
 	{
-		maptool::fail(file.generic_string() + ": " + error.what());
+		if (!entry.is_directory())
+			maptool::fail(tilesRoot.generic_string() + " contains " + entry.path().filename().generic_string());
+		const auto id = entry.path().filename().generic_string();
+		if (!isTileId(id)) maptool::fail(id + " is not a numeric tile id");
+		folders.push_back(entry.path());
 	}
-	if (!root.is_object() || !root.contains("tiles") || !root["tiles"].is_array())
-		maptool::fail(file.generic_string() + " needs tiles array");
-	for (std::size_t index = 0; index < root["tiles"].size(); ++index)
+	std::sort(folders.begin(), folders.end());
+	for (const auto& folder : folders)
 	{
-		const auto& value = root["tiles"][index];
-		const auto where = file.generic_string() + " tiles[" + std::to_string(index) + "]";
-		if (!value.is_object()) maptool::fail(where + " needs an object");
-		if (!value.contains("id") || !value["id"].is_string()) maptool::fail(where + " needs id");
-		const auto id = value["id"].get<std::string>();
-		if (!isTileId(id)) maptool::fail(where + " id is not a numeric tile id");
-		if (images_.contains(id)) maptool::fail(where + " repeats tile " + id);
-		if (!value.contains("image") || !value["image"].is_string())
-			maptool::fail(where + " needs image");
-		const auto image = value["image"].get<std::string>();
-		if (image.empty()) maptool::fail(where + " has an empty image");
-		images_.emplace(id, fileInside(mapsRoot, mapsRoot, image, where + " image"));
+		const auto folderId = folder.filename().generic_string();
+		const auto file = folder / "info.json";
+		std::ifstream in(file);
+		if (!in) maptool::fail("failed to open " + file.generic_string());
+		nlohmann::json root;
+		try { root = nlohmann::json::parse(in); }
+		catch (const std::exception& error)
+		{
+			maptool::fail(file.generic_string() + ": " + error.what());
+		}
+		if (!root.is_object() || !root.contains("id") || !root["id"].is_string())
+			maptool::fail(file.generic_string() + " needs id");
+		const auto id = root["id"].get<std::string>();
+		if (id != folderId) maptool::fail(file.generic_string() + " id does not match its folder");
+		if (images_.contains(id)) maptool::fail(file.generic_string() + " repeats tile " + id);
+		if (!root.contains("image") || !root["image"].is_string() || root["image"].get<std::string>().empty())
+			maptool::fail(file.generic_string() + " needs image");
+		images_.emplace(id, fileInside(folder, folder, root["image"].get<std::string>(), file.generic_string() + " image"));
 	}
-	if (images_.empty()) maptool::fail(file.generic_string() + " has no tiles");
+	if (images_.empty()) maptool::fail(tilesRoot.generic_string() + " has no tiles");
 	Log::info("battle tile catalog " + catalogId + " tiles " + std::to_string(images_.size()));
 }
 

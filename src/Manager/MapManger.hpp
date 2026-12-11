@@ -50,12 +50,29 @@ struct GlobalConfig
     Color emptyTile;
 };
 
-// One ground tile from the selected project's map_info.json.
+// Logical map directions. North is decreasing y.
+enum class CellEdge : std::uint8_t
+{
+    None = 0,
+    North = 1 << 0,
+    East = 1 << 1,
+    South = 1 << 2,
+    West = 1 << 3
+};
+
+constexpr std::uint8_t allMovementEdges =
+    static_cast<std::uint8_t>(CellEdge::North)
+    | static_cast<std::uint8_t>(CellEdge::East)
+    | static_cast<std::uint8_t>(CellEdge::South)
+    | static_cast<std::uint8_t>(CellEdge::West);
+
+// One ground tile from resources/tiles/<id>/info.json.
 struct TileInfo
 {
     std::string name;
     std::filesystem::path image;
     bool canEnter = false;
+    std::uint8_t movementEdges = allMovementEdges;
 };
 
 // Size of one chapter map, used when object placements are checked against the ground grid.
@@ -67,39 +84,7 @@ struct MapBounds
     int height = 0;
 };
 
-// The low side of a vertical slope. Left and right slopes are not supported.
-enum class SlopeLowerEdge
-{
-    Top,
-    Bottom
-};
-
-// One slope shape from slope_info.json. size is the cell footprint.
-struct SlopeInfo
-{
-    std::string name;
-    Cell size;
-    SlopeLowerEdge lowerEdge = SlopeLowerEdge::Bottom;
-    std::vector<std::vector<std::string>> tiles;
-};
-
-// One placed slope. position is the top-left cell of the footprint.
-struct SlopeInstance
-{
-    std::string instanceId;
-    std::string slopeId;
-    Cell position;
-};
-
-// Placed slope metadata for one map. Movement is governed by ground and object collision.
-struct TerrainData
-{
-    int width = 0;
-    int height = 0;
-    std::vector<SlopeInstance> slopes;
-};
-
-// The loaded map. Each cell stores a tile id from map_info.json.
+// The loaded map. Each cell stores a tile id.
 struct MapData
 {
     std::string name;
@@ -146,6 +131,9 @@ public:
     bool walkable(Cell cell) const noexcept;
     bool canStep(Cell from, Cell to) const noexcept;
     bool canStepOnMap(int mapX, int mapY, Cell from, Cell to) const noexcept;
+    bool terrainAllowsStep(int mapX, int mapY, Cell from, Cell to) const noexcept;
+    std::uint8_t allowedEdgesAt(int mapX, int mapY, Cell cell) const noexcept;
+    void runSlopeTests() const;
     bool loading() const noexcept;
     bool beginNeighbor(Cell cell);
     std::optional<Cell> pollNeighbor();
@@ -171,16 +159,16 @@ private:
     };
 
     static std::optional<PendingMap> readNeighbor(std::filesystem::path path, std::map<std::string, bool> canEnter,
-        std::vector<std::vector<bool>> blocked, int currentWidth, int currentHeight, Cell cell, int nextX, int nextY);
+        std::map<std::string, std::uint8_t> movementEdges, std::vector<std::vector<bool>> blocked, CellEdge inward,
+        int currentWidth, int currentHeight, Cell cell, int nextX, int nextY);
+    bool crossingAllows(Cell outside, int nextX, int nextY, Cell landing) const noexcept;
     bool worldFileExists(int x, int y) const noexcept;
     std::filesystem::path worldFilePath(int x, int y) const;
     MapData loadWorld(int x, int y) const;
     void preloadNeighbors(int x, int y);
     void loadTileInfo();
-    void loadSlopeInfo();
-    void loadChapterTerrain(const std::vector<WorldMapFile>& files);
+    void loadChapterMaps(const std::vector<WorldMapFile>& files);
     const MapData* findMap(int x, int y) const noexcept;
-    const TerrainData* findTerrain(int x, int y) const noexcept;
     void refreshView();
     void adopt(int x, int y, MapData map);
 
@@ -190,9 +178,7 @@ private:
     ViewMap view_;
     Cell focus_;
     std::map<std::string, TileInfo> currentMap_;
-    std::map<std::string, SlopeInfo> slopeInfo_;
     std::vector<MapBounds> mapBounds_;
-    std::map<MapCoord, TerrainData> terrain_;
     const ObjectManager* objects_ = nullptr;
     GlobalConfig config_;
     int chapter_ = 0;

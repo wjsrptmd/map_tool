@@ -209,12 +209,15 @@ namespace maptool
 		const auto size = texture->getSize();
 		const auto expectW = static_cast<unsigned>(std::lround(metrics.tileWidth));
 		const auto expectH = static_cast<unsigned>(std::lround(metrics.tileHeight));
-		if (size.x != expectW || size.y != expectH)
+		if (size.x != expectW || size.y < expectH)
 			maptool::fail("field iso tile " + tileId + " is " + std::to_string(size.x) + "x" + std::to_string(size.y)
-				+ ", expected " + std::to_string(expectW) + "x" + std::to_string(expectH)
+				+ ", expected width " + std::to_string(expectW) + " and height at least " + std::to_string(expectH)
 				+ " (do not squash orthogonal tiles)");
 		sf::Sprite sprite(*texture);
-		sprite.setOrigin({ metrics.tileWidth * 0.5f, metrics.tileHeight * 0.5f });
+		// Tall one-cell sprites (for example triangular-prism ramps) keep their
+		// ground contact at the diamond's bottom point instead of being squashed.
+		sprite.setOrigin({ metrics.tileWidth * 0.5f,
+			static_cast<float>(size.y) - metrics.tileHeight * 0.5f });
 		sprite.setScale(tileScale);
 		sprite.setPosition(center);
 		out.draw(sprite);

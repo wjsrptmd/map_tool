@@ -267,12 +267,14 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			topSprite.texture = top;
 			topSprite.textureRect = sf::IntRect({ 0, 0 },
 				{ static_cast<int>(top->getSize().x), static_cast<int>(top->getSize().y) });
+			const float topScale = metrics.tileWidth / static_cast<float>(top->getSize().x);
 			topSprite.originX = static_cast<float>(top->getSize().x) * 0.5f;
-			topSprite.originY = static_cast<float>(top->getSize().y) * 0.5f;
+			topSprite.originY = static_cast<float>(top->getSize().y)
+				- metrics.tileHeight / (2.f * topScale);
 			topSprite.x = screenX;
 			topSprite.y = screenY;
-			topSprite.scaleX = (mirrorSlope ? -1.f : 1.f) * (metrics.tileWidth / static_cast<float>(top->getSize().x));
-			topSprite.scaleY = metrics.tileHeight / static_cast<float>(top->getSize().y);
+			topSprite.scaleX = (mirrorSlope ? -1.f : 1.f) * topScale;
+			topSprite.scaleY = topScale;
 			pushSprite(depthY, depthX, BattleDrawLayer::TileTop, baseId, topSprite);
 
 			if (!info.enterable)

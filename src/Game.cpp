@@ -133,6 +133,7 @@ int Game::play(const GameSettings& settings)
 	{
 		ObjectManager::runSelfTests();
 		objects_.runFieldMovementTests(maps_, service_);
+		maps_.runSlopeTests();
 		const auto blockedBefore = objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY());
 		IsometricProjection::runSelfTests();
 		BattleSession::runSelfTests();
