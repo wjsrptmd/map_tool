@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <queue>
 #include <initializer_list>
 #include <sstream>
 #include <stdexcept>
@@ -335,26 +336,83 @@ void CharacterService::defeatHostile(const std::string& instanceId)
 
 Cell CharacterService::chaseStep(Cell from, Cell target, int ignoredInstance) const
 {
+    if (from == target || manhattan(from, target) == 1) return {};
+    const auto& map = maps_.current();
+    const int width = map.width;
+    const int height = map.height;
+    const auto inside = [&](Cell cell)
+    {
+        return cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height;
+    };
+    if (!inside(from) || !inside(target) || width <= 0 || height <= 0) return {};
+
     const Cell delta = target - from;
-    Cell primary{};
-    Cell secondary{};
+    const Cell towardX = delta.x == 0 ? Cell{} : Cell{ delta.x > 0 ? 1 : -1, 0 };
+    const Cell towardY = delta.y == 0 ? Cell{} : Cell{ 0, delta.y > 0 ? 1 : -1 };
+    Cell directions[4]{};
+    int directionCount = 0;
+    const auto addDirection = [&](Cell step)
+    {
+        if (step == Cell{}) return;
+        for (int index = 0; index < directionCount; ++index)
+            if (directions[index] == step) return;
+        directions[directionCount++] = step;
+    };
     if (std::abs(delta.x) >= std::abs(delta.y))
     {
-        if (delta.x != 0) primary = { delta.x > 0 ? 1 : -1, 0 };
-        if (delta.y != 0) secondary = { 0, delta.y > 0 ? 1 : -1 };
+        addDirection(towardX);
+        addDirection(towardY);
     }
     else
     {
-        if (delta.y != 0) primary = { 0, delta.y > 0 ? 1 : -1 };
-        if (delta.x != 0) secondary = { delta.x > 0 ? 1 : -1, 0 };
+        addDirection(towardY);
+        addDirection(towardX);
     }
-    for (const Cell step : { primary, secondary })
+    addDirection({ 0, -1 });
+    addDirection({ 0, 1 });
+    addDirection({ -1, 0 });
+    addDirection({ 1, 0 });
+
+    const auto indexOf = [width](Cell cell) { return cell.y * width + cell.x; };
+    std::vector<int> parent(static_cast<std::size_t>(width * height), -2);
+    std::queue<Cell> frontier;
+    parent[static_cast<std::size_t>(indexOf(from))] = -1;
+    frontier.push(from);
+
+    int goal = -1;
+    while (!frontier.empty() && goal < 0)
     {
-        if (step == Cell{}) continue;
-        const Cell next = from + step;
-        if (maps_.canStep(from, next) && standable(next, ignoredInstance)) return step;
+        const Cell current = frontier.front();
+        frontier.pop();
+        for (int index = 0; index < directionCount; ++index)
+        {
+            const Cell next = current + directions[index];
+            if (!inside(next)) continue;
+            const int nextIndex = indexOf(next);
+            if (parent[static_cast<std::size_t>(nextIndex)] != -2) continue;
+            if (!maps_.canStep(current, next) || !standable(next, ignoredInstance)) continue;
+            parent[static_cast<std::size_t>(nextIndex)] = indexOf(current);
+            if (manhattan(next, target) == 1)
+            {
+                goal = nextIndex;
+                break;
+            }
+            frontier.push(next);
+        }
     }
-    return {};
+    if (goal < 0) return {};
+
+    int cursor = goal;
+    int previous = parent[static_cast<std::size_t>(cursor)];
+    const int start = indexOf(from);
+    while (previous != start && previous >= 0)
+    {
+        cursor = previous;
+        previous = parent[static_cast<std::size_t>(cursor)];
+    }
+    if (previous != start) return {};
+    const Cell nextCell{ cursor % width, cursor / width };
+    return nextCell - from;
 }
 
 bool CharacterService::spotsPlayer(Cell from, Cell player, const AggroDefinition* aggro, const std::string& facing) const

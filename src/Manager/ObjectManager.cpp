@@ -21,17 +21,28 @@ namespace
 {
 constexpr std::uint8_t coveringAlpha = 128;
 
-void markCoveringPixels(ObjectInfo& info, const sf::Image& image)
+void markOpaquePixels(std::vector<std::uint8_t>& opaque, const sf::Image& image, bool needed)
 {
-    info.opaque.clear();
-    if (!info.occlusion) return;
+    opaque.clear();
+    if (!needed) return;
     const auto size = image.getSize();
     const std::size_t count = static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y);
-    info.opaque.assign(count, 0);
+    opaque.assign(count, 0);
     const std::uint8_t* pixels = image.getPixelsPtr();
     for (std::size_t index = 0; index < count; ++index)
         if (pixels[index * 4 + 3] >= coveringAlpha)
-            info.opaque[index] = 1;
+            opaque[index] = 1;
+}
+
+void markCoveringPixels(ObjectInfo& info, const sf::Image& image)
+{
+    markOpaquePixels(info.opaque, image, info.occlusion.has_value());
+}
+
+void requireSameCanvas(const std::string& id, const std::string& part, unsigned expectedW, unsigned expectedH, unsigned actualW, unsigned actualH)
+{
+    if (actualW != expectedW || actualH != expectedH)
+        maptool::fail(id + " " + part + " canvas does not match the object image");
 }
 
 std::string requireText(const nlohmann::json& object, const std::string& id, const char* key)
@@ -82,13 +93,134 @@ struct DefinedObject
     ObjectInfo info;
 };
 
+ObjectOcclusion readOcclusion(const nlohmann::json& occlusion, const std::string& id, int sizeX, int sizeY, bool requireMask)
+{
+    if (!occlusion.is_object()) maptool::fail(id + " occlusion needs an object");
+    for (const auto& field : occlusion.items())
+        if (field.key() != "alpha" && field.key() != "fadeSpeed" && field.key() != "mask" && field.key() != "coverSprite")
+            maptool::fail(id + " occlusion has unknown key " + field.key());
+    if (!occlusion.contains("alpha") || !occlusion["alpha"].is_number_integer())
+        maptool::fail(id + " occlusion alpha must be an integer");
+    const int alpha = occlusion["alpha"].get<int>();
+    if (alpha < 1 || alpha > 254) maptool::fail(id + " occlusion alpha must be from 1 to 254");
+    if (!occlusion.contains("fadeSpeed") || !occlusion["fadeSpeed"].is_number())
+        maptool::fail(id + " occlusion fadeSpeed must be a number");
+    float fadeSpeed = 0.f;
+    try
+    {
+        fadeSpeed = occlusion["fadeSpeed"].get<float>();
+    }
+    catch (const nlohmann::json::out_of_range&)
+    {
+        maptool::fail(id + " occlusion fadeSpeed must be finite");
+    }
+    if (!std::isfinite(fadeSpeed)) maptool::fail(id + " occlusion fadeSpeed must be finite");
+    if (!(fadeSpeed > 0.f)) maptool::fail(id + " occlusion fadeSpeed must be positive");
+    ObjectOcclusion parsed;
+    parsed.alpha = static_cast<std::uint8_t>(alpha);
+    parsed.fadeSpeed = fadeSpeed;
+    if (occlusion.contains("coverSprite"))
+    {
+        if (!occlusion["coverSprite"].is_boolean())
+            maptool::fail(id + " occlusion coverSprite must be a boolean");
+        parsed.coverSprite = occlusion["coverSprite"].get<bool>();
+    }
+    const bool hasMask = occlusion.contains("mask");
+    if (requireMask && !hasMask) maptool::fail(id + " occlusion needs mask");
+    if (!hasMask) return parsed;
+    if (!occlusion["mask"].is_array()) maptool::fail(id + " occlusion needs mask");
+    const auto& mask = occlusion["mask"];
+    if (static_cast<int>(mask.size()) != sizeY)
+        maptool::fail(id + " occlusion mask has " + std::to_string(mask.size()) + " rows, expected " + std::to_string(sizeY));
+    bool covered = false;
+    for (int row = 0; row < sizeY; ++row)
+    {
+        const auto& line = mask[static_cast<std::size_t>(row)];
+        if (!line.is_string()) maptool::fail(id + " occlusion mask row " + std::to_string(row) + " must be a string");
+        const auto text = line.get<std::string>();
+        if (static_cast<int>(text.size()) != sizeX)
+            maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has " + std::to_string(text.size())
+                + " columns, expected " + std::to_string(sizeX));
+        for (const char cell : text)
+        {
+            if (cell != '0' && cell != '1')
+                maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has an invalid cell");
+            if (cell == '1') covered = true;
+        }
+        parsed.mask.push_back(text);
+    }
+    if (!covered) maptool::fail(id + " occlusion mask has no covered cell");
+    return parsed;
+}
+
+void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
+{
+    const auto& id = defined.id;
+    if (!value.contains("renderParts"))
+    {
+        ObjectRenderPart part;
+        part.name = "sprite";
+        part.image = defined.info.image;
+        part.visualAnchor = defined.info.visualAnchor;
+        part.sortAnchor = defined.info.sortAnchor;
+        part.occlusion = defined.info.occlusion;
+        defined.info.authoredParts = false;
+        defined.info.renderParts.push_back(std::move(part));
+        return;
+    }
+    const auto& parts = value["renderParts"];
+    if (!parts.is_array() || parts.empty())
+        maptool::fail(id + " renderParts must be a non-empty array");
+    defined.info.authoredParts = true;
+    std::set<std::string> names;
+    const float maxAnchorX = static_cast<float>(defined.info.size.x - 1);
+    const float maxAnchorY = static_cast<float>(defined.info.size.y - 1);
+    for (const auto& partValue : parts)
+    {
+        if (!partValue.is_object()) maptool::fail(id + " render part needs an object");
+        for (const auto& field : partValue.items())
+            if (field.key() != "name" && field.key() != "image" && field.key() != "anchor"
+                && field.key() != "sortAnchor" && field.key() != "occlusion")
+                maptool::fail(id + " render part has unknown key " + field.key());
+        ObjectRenderPart part;
+        part.name = requireText(partValue, id + " render part", "name");
+        if (!names.insert(part.name).second) maptool::fail(id + " repeats render part " + part.name);
+        part.image = requireText(partValue, id + " " + part.name, "image");
+        if (!partValue.contains("anchor") || !partValue["anchor"].is_array() || partValue["anchor"].size() != 2
+            || !partValue["anchor"][0].is_number() || !partValue["anchor"][1].is_number())
+            maptool::fail(id + " " + part.name + " anchor must be [pixelX, pixelY]");
+        part.visualAnchor.pixelX = partValue["anchor"][0].get<float>();
+        part.visualAnchor.pixelY = partValue["anchor"][1].get<float>();
+        if (!std::isfinite(part.visualAnchor.pixelX) || !std::isfinite(part.visualAnchor.pixelY))
+            maptool::fail(id + " " + part.name + " anchor must be finite");
+        if (part.visualAnchor.pixelX != defined.info.visualAnchor.pixelX
+            || part.visualAnchor.pixelY != defined.info.visualAnchor.pixelY)
+            maptool::fail(id + " " + part.name + " anchor must match the object anchor");
+        if (!partValue.contains("sortAnchor") || !partValue["sortAnchor"].is_object())
+            maptool::fail(id + " " + part.name + " needs sortAnchor");
+        const auto& sortAnchor = partValue["sortAnchor"];
+        for (const auto& field : sortAnchor.items())
+            if (field.key() != "x" && field.key() != "y")
+                maptool::fail(id + " " + part.name + " sortAnchor has unknown key " + field.key());
+        part.sortAnchor = {
+            requireFinite(sortAnchor, id + " " + part.name + " sortAnchor", "x"),
+            requireFinite(sortAnchor, id + " " + part.name + " sortAnchor", "y")};
+        if (part.sortAnchor.x < 0.f || part.sortAnchor.y < 0.f
+            || part.sortAnchor.x > maxAnchorX || part.sortAnchor.y > maxAnchorY)
+            maptool::fail(id + " " + part.name + " sortAnchor is outside the footprint");
+        if (partValue.contains("occlusion"))
+            part.occlusion = readOcclusion(partValue["occlusion"], id + " " + part.name, defined.info.size.x, defined.info.size.y, false);
+        defined.info.renderParts.push_back(std::move(part));
+    }
+}
+
 DefinedObject readObjectDefinition(const nlohmann::json& value)
 {
     if (!value.is_object()) maptool::fail("object needs an object");
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
             && field.key() != "sortAnchor" && field.key() != "anchor" && field.key() != "collision"
-            && field.key() != "occlusion")
+            && field.key() != "occlusion" && field.key() != "renderParts")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
@@ -136,63 +268,8 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
         defined.info.collision.push_back(text);
     }
     if (value.contains("occlusion"))
-    {
-        const auto& occlusion = value["occlusion"];
-        if (!occlusion.is_object()) maptool::fail(id + " occlusion needs an object");
-        for (const auto& field : occlusion.items())
-            if (field.key() != "alpha" && field.key() != "fadeSpeed" && field.key() != "mask" && field.key() != "coverSprite")
-                maptool::fail(id + " occlusion has unknown key " + field.key());
-        if (!occlusion.contains("alpha") || !occlusion["alpha"].is_number_integer())
-            maptool::fail(id + " occlusion alpha must be an integer");
-        const int alpha = occlusion["alpha"].get<int>();
-        if (alpha < 1 || alpha > 254) maptool::fail(id + " occlusion alpha must be from 1 to 254");
-        if (!occlusion.contains("fadeSpeed") || !occlusion["fadeSpeed"].is_number())
-            maptool::fail(id + " occlusion fadeSpeed must be a number");
-        float fadeSpeed = 0.f;
-        try
-        {
-            fadeSpeed = occlusion["fadeSpeed"].get<float>();
-        }
-        catch (const nlohmann::json::out_of_range&)
-        {
-            maptool::fail(id + " occlusion fadeSpeed must be finite");
-        }
-        if (!std::isfinite(fadeSpeed)) maptool::fail(id + " occlusion fadeSpeed must be finite");
-        if (!(fadeSpeed > 0.f)) maptool::fail(id + " occlusion fadeSpeed must be positive");
-        if (!occlusion.contains("mask") || !occlusion["mask"].is_array())
-            maptool::fail(id + " occlusion needs mask");
-        const auto& mask = occlusion["mask"];
-        if (static_cast<int>(mask.size()) != defined.info.size.y)
-            maptool::fail(id + " occlusion mask has " + std::to_string(mask.size()) + " rows, expected " + std::to_string(defined.info.size.y));
-        ObjectOcclusion parsed;
-        parsed.alpha = static_cast<std::uint8_t>(alpha);
-        parsed.fadeSpeed = fadeSpeed;
-        if (occlusion.contains("coverSprite"))
-        {
-            if (!occlusion["coverSprite"].is_boolean())
-                maptool::fail(id + " occlusion coverSprite must be a boolean");
-            parsed.coverSprite = occlusion["coverSprite"].get<bool>();
-        }
-        bool covered = false;
-        for (int row = 0; row < defined.info.size.y; ++row)
-        {
-            const auto& line = mask[static_cast<std::size_t>(row)];
-            if (!line.is_string()) maptool::fail(id + " occlusion mask row " + std::to_string(row) + " must be a string");
-            const auto text = line.get<std::string>();
-            if (static_cast<int>(text.size()) != defined.info.size.x)
-                maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has " + std::to_string(text.size())
-                    + " columns, expected " + std::to_string(defined.info.size.x));
-            for (const char cell : text)
-            {
-                if (cell != '0' && cell != '1')
-                    maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has an invalid cell");
-                if (cell == '1') covered = true;
-            }
-            parsed.mask.push_back(text);
-        }
-        if (!covered) maptool::fail(id + " occlusion mask has no covered cell");
-        defined.info.occlusion = std::move(parsed);
-    }
+        defined.info.occlusion = readOcclusion(value["occlusion"], id, defined.info.size.x, defined.info.size.y, true);
+    readRenderParts(value, defined);
     return defined;
 }
 
@@ -366,6 +443,31 @@ void ObjectManager::loadDefinitions()
             info.imageWidth = imageSize.x;
             info.imageHeight = imageSize.y;
             markCoveringPixels(info, image);
+            if (info.renderParts.empty()) maptool::fail(id + " has no render part");
+            for (auto& part : info.renderParts)
+            {
+                if (!info.authoredParts)
+                {
+                    part.image = info.image;
+                    part.imageWidth = info.imageWidth;
+                    part.imageHeight = info.imageHeight;
+                    part.visualAnchor = info.visualAnchor;
+                    part.opaque = info.opaque;
+                    continue;
+                }
+                part.image = imageInside(objectsDir_, part.image.generic_string());
+                sf::Image partImage;
+                if (!partImage.loadFromFile(part.image))
+                    maptool::fail(id + " " + part.name + " image not found: " + part.image.generic_string());
+                const auto partSize = partImage.getSize();
+                if (partSize.x == 0 || partSize.y == 0)
+                    maptool::fail(id + " " + part.name + " image is empty: " + part.image.generic_string());
+                requireSameCanvas(id, part.name, info.imageWidth, info.imageHeight, partSize.x, partSize.y);
+                requireAnchorPixels(id + " " + part.name, part.visualAnchor.pixelX, part.visualAnchor.pixelY, partSize.x, partSize.y);
+                part.imageWidth = partSize.x;
+                part.imageHeight = partSize.y;
+                markOpaquePixels(part.opaque, partImage, part.occlusion.has_value());
+            }
             (void)tileSize_;
         }
         const auto count = objects.size();
@@ -493,14 +595,27 @@ float objectSortDepth(const ObjectInstance& instance, const ObjectInfo& info, co
     return objectFrontSample(instance, info, projection).sortY;
 }
 
-bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
-    float playerFootY, float objectFootY, const IsometricProjection& projection)
+IsoPoint objectPartSortPoint(const ObjectInfo& info, const ObjectInstance& instance, int partIndex, const IsometricProjection& projection)
 {
-    if (!info.occlusion || !(objectFootY > playerFootY)) return false;
-    if (info.opaque.empty() || info.imageWidth == 0 || info.imageHeight == 0) return false;
+    if (info.authoredParts && partIndex >= 0 && partIndex < static_cast<int>(info.renderParts.size()))
+    {
+        const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
+        return projection.project(
+            static_cast<float>(instance.position.x) + part.sortAnchor.x,
+            static_cast<float>(instance.position.y) + part.sortAnchor.y, 0.f);
+    }
+    const ObjectFront front = objectFrontSample(instance, info, projection);
+    return IsoPoint{ front.sortX, front.sortY };
+}
+
+bool spriteCoversBody(const std::vector<std::uint8_t>& opaque, unsigned imageWidth, unsigned imageHeight,
+    const ObjectVisualAnchor& visualAnchor, Vec2 placeAnchor, Cell position, float tileX, float tileY,
+    const IsometricProjection& projection)
+{
+    if (opaque.empty() || imageWidth == 0 || imageHeight == 0) return false;
     const IsoPoint foot = projection.project(
-        static_cast<float>(position.x) + info.sortAnchor.x,
-        static_cast<float>(position.y) + info.sortAnchor.y, 0.f);
+        static_cast<float>(position.x) + placeAnchor.x,
+        static_cast<float>(position.y) + placeAnchor.y, 0.f);
     const IsoPoint player = projection.project(tileX, tileY, 0.f);
     // Protagonist frame is 64x64 with the foot at (32, 60).
     // 30% of this fixed image-pixel box is 576. Camera zoom only scales the draw, so the count stays put.
@@ -513,12 +628,12 @@ bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float
     const float bodyRight = player.x + bodyHalfWidth;
     const float bodyTop = player.y - bodyHeight;
     const float bodyBottom = player.y;
-    const float spriteLeft = bodyLeft - foot.x + info.visualAnchor.pixelX;
-    const float spriteRight = bodyRight - foot.x + info.visualAnchor.pixelX;
-    const float spriteTop = bodyTop - foot.y + info.visualAnchor.pixelY;
-    const float spriteBottom = bodyBottom - foot.y + info.visualAnchor.pixelY;
-    const int width = static_cast<int>(info.imageWidth);
-    const int height = static_cast<int>(info.imageHeight);
+    const float spriteLeft = bodyLeft - foot.x + visualAnchor.pixelX;
+    const float spriteRight = bodyRight - foot.x + visualAnchor.pixelX;
+    const float spriteTop = bodyTop - foot.y + visualAnchor.pixelY;
+    const float spriteBottom = bodyBottom - foot.y + visualAnchor.pixelY;
+    const int width = static_cast<int>(imageWidth);
+    const int height = static_cast<int>(imageHeight);
     const int x0 = std::max(0, static_cast<int>(std::floor(spriteLeft)));
     const int y0 = std::max(0, static_cast<int>(std::floor(spriteTop)));
     const int x1 = std::min(width, static_cast<int>(std::ceil(spriteRight)));
@@ -529,9 +644,27 @@ bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float
     {
         const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
         for (int x = x0; x < x1; ++x)
-            covered += info.opaque[row + static_cast<std::size_t>(x)] != 0 ? 1 : 0;
+            covered += opaque[row + static_cast<std::size_t>(x)] != 0 ? 1 : 0;
     }
     return covered >= neededCoverPixels;
+}
+
+bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
+    float playerFootY, float objectFootY, const IsometricProjection& projection)
+{
+    if (!info.occlusion || !(objectFootY > playerFootY)) return false;
+    return spriteCoversBody(info.opaque, info.imageWidth, info.imageHeight, info.visualAnchor, info.sortAnchor,
+        position, tileX, tileY, projection);
+}
+
+bool objectPartHidesPlayer(const ObjectInfo& info, int partIndex, Cell position, float tileX, float tileY,
+    float playerFootY, float partSortY, const IsometricProjection& projection)
+{
+    if (partIndex < 0 || partIndex >= static_cast<int>(info.renderParts.size())) return false;
+    const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
+    if (!part.occlusion || !(partSortY > playerFootY)) return false;
+    return spriteCoversBody(part.opaque, part.imageWidth, part.imageHeight, part.visualAnchor, info.sortAnchor,
+        position, tileX, tileY, projection);
 }
 
 bool earlierWorldDraw(const WorldSortKey& left, const WorldSortKey& right)
@@ -704,7 +837,63 @@ void ObjectManager::runSelfTests()
     auto badMask = sampleObject();
     badMask["occlusion"] = {{"alpha", 160}, {"fadeSpeed", 8.0}, {"mask", {"11"}}};
     requireRejected("occlusion mask size", badMask);
-    (void)readObjectDefinition(sampleObject());
+    const auto single = readObjectDefinition(sampleObject());
+    if (single.info.authoredParts || single.info.renderParts.size() != 1 || single.info.renderParts[0].name != "sprite")
+        maptool::fail("missing renderParts did not become one sprite");
+
+    auto parts = sampleObject();
+    parts["size"] = {{"x", 3}, {"y", 3}};
+    parts["sortAnchor"] = {{"x", 2.0}, {"y", 2.0}};
+    parts["collision"] = {"111", "111", "111"};
+    const nlohmann::json roof = {
+        {"name", "rear_roof"}, {"image", "images/roof.png"}, {"anchor", {0, 0}},
+        {"sortAnchor", {{"x", 1.0}, {"y", 0.0}}}
+    };
+    const nlohmann::json left = {
+        {"name", "front_left"}, {"image", "images/left.png"}, {"anchor", {0, 0}},
+        {"sortAnchor", {{"x", 0.0}, {"y", 2.0}}},
+        {"occlusion", {{"alpha", 160}, {"fadeSpeed", 8.0}}}
+    };
+    const nlohmann::json right = {
+        {"name", "right_wall"}, {"image", "images/right.png"}, {"anchor", {0, 0}},
+        {"sortAnchor", {{"x", 2.0}, {"y", 2.0}}}
+    };
+    parts["renderParts"] = {roof, left, right};
+    const auto split = readObjectDefinition(parts);
+    if (!split.info.authoredParts || split.info.renderParts.size() != 3) maptool::fail("render parts were dropped");
+    if (!split.info.renderParts[1].occlusion || split.info.renderParts[1].occlusion->mask.size() != 0)
+        maptool::fail("part occlusion kept a mask it did not have");
+    auto emptyParts = parts;
+    emptyParts["renderParts"] = nlohmann::json::array();
+    requireRejected("empty renderParts", emptyParts);
+    auto duplicatePart = parts;
+    duplicatePart["renderParts"] = {roof, roof, right};
+    requireRejected("duplicate render part", duplicatePart);
+    auto missingPartImage = parts;
+    auto noImage = left;
+    noImage.erase("image");
+    missingPartImage["renderParts"] = {roof, noImage, right};
+    requireRejected("render part image", missingPartImage);
+    auto driftedAnchor = parts;
+    auto moved = left;
+    moved["anchor"] = {1, 0};
+    driftedAnchor["renderParts"] = {roof, moved, right};
+    requireRejected("render part anchor", driftedAnchor);
+    auto deepSort = parts;
+    auto tooFar = right;
+    tooFar["sortAnchor"] = {{"x", 2.0}, {"y", 2.5}};
+    deepSort["renderParts"] = {roof, left, tooFar};
+    requireRejected("render part sortAnchor", deepSort);
+    try
+    {
+        SuppressFailLog quiet;
+        requireSameCanvas("house", "rear_roof", 192, 192, 192, 128);
+        (void)quiet;
+        maptool::fail("canvas mismatch was accepted");
+    }
+    catch (const std::exception&)
+    {
+    }
 
     IsometricProjection projection;
     ObjectInstance wide{ "wide", "three", {10, 20} };
@@ -713,6 +902,31 @@ void ObjectManager::runSelfTests()
     const float expectY = projection.project(12.f, 22.f).y;
     if (objectSortDepth(wide, three, projection) != expectY || body.sortY != expectY)
         maptool::fail("objectSortDepth is not the front cell projected Y");
+
+    ObjectInfo splitHouse;
+    splitHouse.size = {3, 3};
+    splitHouse.sortAnchor = {2.f, 2.f};
+    splitHouse.authoredParts = true;
+    splitHouse.collision = {"111", "111", "111"};
+    splitHouse.renderParts.push_back(ObjectRenderPart{"rear_roof", {}, 0, 0, {}, {1.f, 0.f}, {}, {}});
+    splitHouse.renderParts.push_back(ObjectRenderPart{"front_left", {}, 0, 0, {}, {0.f, 2.f}, {}, {}});
+    splitHouse.renderParts.push_back(ObjectRenderPart{"right_wall", {}, 0, 0, {}, {2.f, 2.f}, {}, {}});
+    ObjectInstance placed{"house", "00000005", {0, 0}};
+    const IsoPoint roofSort = objectPartSortPoint(splitHouse, placed, 0, projection);
+    const IsoPoint leftSort = objectPartSortPoint(splitHouse, placed, 1, projection);
+    const IsoPoint actorFoot = projection.project(0.f, 3.f);
+    if (!(roofSort.y < leftSort.y && leftSort.y < actorFoot.y))
+        maptool::fail("front wall does not sort between the roof and a character at the door");
+    if (!earlierWorldDraw(
+            {roofSort.y, roofSort.x, 0, placed.instanceId, 0},
+            {leftSort.y, leftSort.x, 0, placed.instanceId, 1})
+        || !earlierWorldDraw(
+            {leftSort.y, leftSort.x, 0, placed.instanceId, 1},
+            {actorFoot.y, actorFoot.x, 1, "player", 0}))
+        maptool::fail("a character at the door does not draw between roof and front wall");
+    three.authoredParts = false;
+    const IsoPoint singleSort = objectPartSortPoint(three, wide, 0, projection);
+    if (singleSort.y != expectY) maptool::fail("single-image sort left the collision front");
 
     ObjectInfo tied;
     tied.size = {2, 2};
@@ -882,12 +1096,12 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                 cottageBody = true;
             if ((instance.objectId == "00000005" || instance.objectId == "00000008")
                 && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
-                && !blocked(bounds.x, bounds.y, instance.position + Cell{1, 0}))
+                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 0}))
                 house3 = true;
             if (instance.objectId == "00000009"
                 && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
                 && blocked(bounds.x, bounds.y, instance.position + Cell{1, 0})
-                && !blocked(bounds.x, bounds.y, instance.position + Cell{2, 0}))
+                && blocked(bounds.x, bounds.y, instance.position + Cell{2, 0}))
                 house4 = true;
             if (instance.objectId == "00000006"
                 && blocked(bounds.x, bounds.y, instance.position + Cell{2, 6})
@@ -952,8 +1166,8 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
     expectHide("large tree fades on an uncovered mask cell", largeTree, {10, 10}, 11.f, 10.f, false);
     expectHide("large tree fades in front of the trunk", largeTree, {10, 10}, 10.f, 12.f, false);
     const auto& mediumHouse = object("00000005");
-    expectHide("house stays solid where the roof covers the player", mediumHouse, {0, 0}, -1.f, -1.f, true);
-    expectHide("house fades in front of the building", mediumHouse, {0, 0}, 2.f, 3.f, false);
+    expectHide("house stays solid where the roof covers the player", mediumHouse, {-1, 0}, -1.f, -1.f, true);
+    expectHide("house fades in front of the building", mediumHouse, {-1, 0}, 2.f, 3.f, false);
     for (const char* id : {"00000003", "00000004", "00000005", "00000006", "00000007", "00000008", "00000009"})
     {
         const auto& info = object(id);
@@ -965,6 +1179,30 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
         const auto& info = object(id);
         if (info.occlusion || !info.opaque.empty())
             maptool::fail(std::string(id) + " should stay fully opaque");
+    }
+    const auto& cottage = object("00000007");
+    if (cottage.authoredParts || cottage.renderParts.size() != 1)
+        maptool::fail("cottage must stay a single sprite");
+    for (const char* id : {"00000005", "00000008", "00000009"})
+    {
+        const auto& info = object(id);
+        if (!info.authoredParts || info.renderParts.size() < 3)
+            maptool::fail(std::string(id) + " needs a roof and two walls");
+        ObjectInstance probe{"probe", id, {0, 0}};
+        const float rear = objectPartSortPoint(info, probe, 0, hideProjection).y;
+        const float wall = objectPartSortPoint(info, probe, 1, hideProjection).y;
+        if (!(rear < wall)) maptool::fail(std::string(id) + " roof does not sort behind the front wall");
+        for (const auto& part : info.renderParts)
+        {
+            if (part.imageWidth != info.imageWidth || part.imageHeight != info.imageHeight)
+                maptool::fail(std::string(id) + " " + part.name + " canvas does not match");
+            if (part.visualAnchor.pixelX != info.visualAnchor.pixelX || part.visualAnchor.pixelY != info.visualAnchor.pixelY)
+                maptool::fail(std::string(id) + " " + part.name + " anchor does not match");
+            if (part.sortAnchor.x < 0.f || part.sortAnchor.y < 0.f
+                || part.sortAnchor.x > static_cast<float>(info.size.x - 1)
+                || part.sortAnchor.y > static_cast<float>(info.size.y - 1))
+                maptool::fail(std::string(id) + " " + part.name + " sortAnchor is outside the footprint");
+        }
     }
     Log::info("field object movement tests passed"
         + std::string(" blockedSteps ") + std::to_string(blockedSteps)

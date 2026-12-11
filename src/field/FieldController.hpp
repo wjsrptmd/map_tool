@@ -8,6 +8,7 @@
 #include "../service/CharacterService.hpp"
 #include <SFML/Graphics.hpp>
 #include <cstdint>
+#include <filesystem>
 #include <deque>
 #include <map>
 #include <optional>
@@ -79,9 +80,9 @@ private:
 	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera);
-	const sf::Texture& objectTexture(const ObjectInfo& info);
+	const sf::Texture& objectTexture(const std::filesystem::path& image);
 	bool ensureOcclusionShader();
-	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera,
+	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int partIndex, const FieldCameraState& camera,
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot);
 	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);

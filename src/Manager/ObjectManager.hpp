@@ -29,6 +29,21 @@ struct ObjectVisualAnchor
 	float pixelY = 0.f;
 };
 
+// One full-canvas slice of an object image. Every part shares the object's pixel anchor.
+// sortAnchor here is this slice's draw-order point, not the shared placement foot.
+struct ObjectRenderPart
+{
+    std::string name;
+    std::filesystem::path image;
+    unsigned imageWidth = 0;
+    unsigned imageHeight = 0;
+    ObjectVisualAnchor visualAnchor;
+    Vec2 sortAnchor;
+    std::optional<ObjectOcclusion> occlusion;
+    // Row-major. 1 where this part's pixel is opaque enough to hide the player.
+    std::vector<std::uint8_t> opaque;
+};
+
 // One object definition from resources/objects/object_info.json.
 struct ObjectInfo
 {
@@ -37,14 +52,17 @@ struct ObjectInfo
     unsigned imageWidth = 0;
     unsigned imageHeight = 0;
     Cell size;
-    // Logical image placement point inside the footprint, in cell units.
-    // The JSON name stays sortAnchor. Draw order uses objectSortDepth(), not this point.
+    // Shared placement foot inside the footprint, in cell units.
+    // The JSON name stays sortAnchor. A single-image object still sorts with objectSortDepth().
     Vec2 sortAnchor;
     ObjectVisualAnchor visualAnchor;
     std::vector<std::string> collision;
     std::optional<ObjectOcclusion> occlusion;
     // Row-major. 1 where a pixel is opaque enough to hide the player. Filled only for occlusion objects.
     std::vector<std::uint8_t> opaque;
+    // False when renderParts was omitted and the loader made one part from the fields above.
+    bool authoredParts = false;
+    std::vector<ObjectRenderPart> renderParts;
 };
 
 // One placed object. position is the top-left cell of the footprint, not the image's screen corner.
@@ -76,10 +94,15 @@ struct WorldSortKey
 
 ObjectFront objectFrontSample(const ObjectInstance& instance, const ObjectInfo& info, const IsometricProjection& projection);
 float objectSortDepth(const ObjectInstance& instance, const ObjectInfo& info, const IsometricProjection& projection);
+// Draw-order point for one part. Single-image objects use the collision front. Authored parts use that part's sortAnchor.
+IsoPoint objectPartSortPoint(const ObjectInfo& info, const ObjectInstance& instance, int partIndex, const IsometricProjection& projection);
 bool earlierWorldDraw(const WorldSortKey& left, const WorldSortKey& right);
 // True when this occlusion object is drawn over the player and opaque pixels cover at least 30% of the body.
 bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
     float playerFootY, float objectFootY, const IsometricProjection& projection);
+// Same 30% test for one part. Placement stays on the shared foot. partSortY is that part's draw depth.
+bool objectPartHidesPlayer(const ObjectInfo& info, int partIndex, Cell position, float tileX, float tileY,
+    float playerFootY, float partSortY, const IsometricProjection& projection);
 
 class CharacterService;
 

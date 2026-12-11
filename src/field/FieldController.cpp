@@ -292,7 +292,13 @@ namespace maptool
 			float tileY = 0.f;
 			int actorIndex = -1;
 			int objectIndex = -1;
+			int partIndex = 0;
 		};
+
+		std::string objectFadeKey(const std::string& instanceId, int partIndex)
+		{
+			return instanceId + "#" + std::to_string(partIndex);
+		}
 
 		bool earlier(const WorldDraw& left, const WorldDraw& right)
 		{
@@ -360,15 +366,15 @@ namespace maptool
 		}
 	}
 
-	const sf::Texture& FieldController::objectTexture(const ObjectInfo& info)
+	const sf::Texture& FieldController::objectTexture(const std::filesystem::path& image)
 	{
-		const auto key = info.image.generic_string();
+		const auto key = image.generic_string();
 		if (const auto found = objectTextures_.find(key); found != objectTextures_.end()) return found->second;
-		sf::Texture texture(info.image);
+		sf::Texture texture(image);
 		texture.setSmooth(false);
 		const auto size = texture.getSize();
 		if (size.x == 0 || size.y == 0)
-			maptool::fail(info.image.generic_string() + " is empty");
+			maptool::fail(key + " is empty");
 		Log::info("loaded object " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
@@ -413,19 +419,22 @@ void main()
 		return true;
 	}
 
-	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const FieldCameraState& camera,
+	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int partIndex, const FieldCameraState& camera,
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot)
 	{
 		const auto& info = objects_.object(instance.objectId);
-		// sortAnchor is only the image's logical foot. Draw order comes from objectSortDepth().
+		if (partIndex < 0 || partIndex >= static_cast<int>(info.renderParts.size()))
+			maptool::fail(instance.objectId + " is missing render part " + std::to_string(partIndex));
+		const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
+		// Every part is placed on the shared foot. Draw order uses that part's own sort point.
 		const float footCellX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
 		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
 		const IsoPoint foot = view_.projection().project(footCellX, footCellY, 0.f);
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
-		const sf::Texture& texture = objectTexture(info);
+		const sf::Texture& texture = objectTexture(part.image);
 		sf::Sprite sprite(texture);
 		const float zoom = view_.worldDrawScale();
-		sprite.setOrigin({ info.visualAnchor.pixelX, info.visualAnchor.pixelY });
+		sprite.setOrigin({ part.visualAnchor.pixelX, part.visualAnchor.pixelY });
 		sprite.setScale({ zoom, zoom });
 		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
@@ -440,8 +449,8 @@ void main()
 			return;
 		}
 		const sf::Vector2f playerPixel{
-			info.visualAnchor.pixelX + (playerFoot->x - foot.x),
-			info.visualAnchor.pixelY + (playerFoot->y - foot.y)
+			part.visualAnchor.pixelX + (playerFoot->x - foot.x),
+			part.visualAnchor.pixelY + (playerFoot->y - foot.y)
 		};
 		sf::Shader& shader = *occlusionShader_;
 		shader.setUniform("textureSize", sf::Vector2f(texture.getSize()));
@@ -525,6 +534,34 @@ void main()
 			dot(footX, footY, sf::Color(255, 220, 40), 4.f);
 			if (front.fromCollision)
 				dot(static_cast<float>(front.cell.x), static_cast<float>(front.cell.y), sf::Color(255, 140, 0), 3.5f);
+			if (info.authoredParts)
+			{
+				const sf::Color partColors[] = {
+					sf::Color(80, 210, 255),
+					sf::Color(255, 90, 190),
+					sf::Color(90, 230, 120),
+					sf::Color(255, 160, 60)
+				};
+				for (int partIndex = 0; partIndex < static_cast<int>(info.renderParts.size()); ++partIndex)
+				{
+					const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
+					const float sortX = static_cast<float>(instance.position.x) + part.sortAnchor.x;
+					const float sortY = static_cast<float>(instance.position.y) + part.sortAnchor.y;
+					const sf::Color color = partColors[partIndex % 4];
+					dot(sortX, sortY, color, 5.f);
+					const sf::Vector2f at = cellCenter(sortX, sortY);
+					sf::Text partLabel(dialogueFont_, instance.objectId + " " + part.name, 10);
+					partLabel.setFillColor(color);
+					partLabel.setOutlineColor(sf::Color(0, 0, 0, 220));
+					partLabel.setOutlineThickness(1.f);
+					partLabel.setScale({ zoom, zoom });
+					partLabel.setPosition({
+						std::round(at.x + 8.f * zoom),
+						std::round(at.y + static_cast<float>(partIndex) * 12.f * zoom)
+					});
+					out.draw(partLabel);
+				}
+			}
 			sf::Text label(dialogueFont_, instance.objectId + " " + instance.instanceId, 11);
 			label.setFillColor(sf::Color(255, 255, 255, 230));
 			label.setOutlineColor(sf::Color(0, 0, 0, 210));
@@ -560,13 +597,17 @@ void main()
 		for (const auto& instance : objects_.objects(mapX, mapY))
 		{
 			const auto& info = objects_.object(instance.objectId);
-			if (!info.occlusion) continue;
-			const float objectFrontY = objectSortDepth(instance, info, view_.projection());
-			const bool fade = player != nullptr && objectHidesPlayer(
-				info, instance.position, tileX, tileY, playerFootY, objectFrontY, view_.projection());
-			auto& state = objectRenderStates_[instance.instanceId];
-			const float target = fade ? static_cast<float>(info.occlusion->alpha) : 255.f;
-			state.alpha = approachOcclusionAlpha(state.alpha, target, info.occlusion->fadeSpeed, deltaSeconds);
+			for (int partIndex = 0; partIndex < static_cast<int>(info.renderParts.size()); ++partIndex)
+			{
+				const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
+				if (!part.occlusion) continue;
+				const float partSortY = objectPartSortPoint(info, instance, partIndex, view_.projection()).y;
+				const bool fade = player != nullptr && objectPartHidesPlayer(
+					info, partIndex, instance.position, tileX, tileY, playerFootY, partSortY, view_.projection());
+				auto& state = objectRenderStates_[objectFadeKey(instance.instanceId, partIndex)];
+				const float target = fade ? static_cast<float>(part.occlusion->alpha) : 255.f;
+				state.alpha = approachOcclusionAlpha(state.alpha, target, part.occlusion->fadeSpeed, deltaSeconds);
+			}
 		}
 	}
 
@@ -609,15 +650,20 @@ void main()
 		{
 			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
 			const auto& info = objects_.object(instance.objectId);
-			const ObjectFront front = objectFrontSample(instance, info, view_.projection());
-			WorldDraw item;
-			item.sortY = front.sortY;
-			item.sortX = front.sortX;
-			item.kind = 0;
-			item.id = instance.instanceId;
-			item.objectIndex = index;
-			item.order = index;
-			items.push_back(item);
+			const int partCount = static_cast<int>(info.renderParts.size());
+			for (int partIndex = 0; partIndex < partCount; ++partIndex)
+			{
+				const IsoPoint sort = objectPartSortPoint(info, instance, partIndex, view_.projection());
+				WorldDraw item;
+				item.sortY = sort.y;
+				item.sortX = sort.x;
+				item.kind = 0;
+				item.id = instance.instanceId;
+				item.objectIndex = index;
+				item.partIndex = partIndex;
+				item.order = partIndex;
+				items.push_back(item);
+			}
 		}
 		for (int index = 0; index < static_cast<int>(actors.size()); ++index)
 		{
@@ -649,9 +695,10 @@ void main()
 			{
 				const auto& instance = mapObjects[static_cast<std::size_t>(item.objectIndex)];
 				std::uint8_t alpha = 255;
-				if (const auto found = objectRenderStates_.find(instance.instanceId); found != objectRenderStates_.end())
-					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(found->second.alpha, 0.f, 255.f)));
-				drawObject(out, instance, camera, alpha, playerFoot);
+				const auto fade = objectRenderStates_.find(objectFadeKey(instance.instanceId, item.partIndex));
+				if (fade != objectRenderStates_.end())
+					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(fade->second.alpha, 0.f, 255.f)));
+				drawObject(out, instance, item.partIndex, camera, alpha, playerFoot);
 				continue;
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
