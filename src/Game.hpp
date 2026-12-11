@@ -33,9 +33,10 @@ struct GameSettings
 	std::string characterId;
 	float speed = 1.f;          // global time scale (anim + battle pacing)
 	float characterSpeed = 0.f; // field move speed from character.speed
-	float cameraZoom = 1.f;     // field camera zoom (>1 in, <1 out)
+	float cameraZoom = 1.f;     // field and battle camera zoom (>1 in, <1 out)
 	std::uint8_t occlusionAlpha = 160;
 	float occlusionFadeSpeed = 8.f;
+	int battleRadius = 4;
 	std::vector<std::string> party;
 };
 
@@ -50,7 +51,8 @@ private:
 	static sf::Color toSf(Color color);
 	void loadDialogueFont();
 	void openChapter(const GameSettings& settings);
-	void startContactBattle(int enemyInstance);
+	void startContactBattle(const CharacterService::FieldBattleContact& contact);
+	void applyFieldBattlePositions();
 	void returnFromBattle();
 	int play(const GameSettings& settings);
 

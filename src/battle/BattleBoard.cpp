@@ -63,11 +63,16 @@ void BattleBoard::setEnterable(Cell cell, bool enterable, int moveCost)
 	slot.moveCost = moveCost < 1 ? 1 : moveCost;
 }
 
-void BattleBoard::setElevation(Cell cell, int elevation)
+void BattleBoard::setElevation(Cell cell, int elevation, int limit)
 {
-	if (elevation < 0 || elevation > kMaxElevation)
-		maptool::failArgument("battle elevation must be between 0 and " + std::to_string(kMaxElevation));
+	if (elevation < 0 || elevation > limit)
+		maptool::failArgument("battle elevation must be between 0 and " + std::to_string(limit));
 	at(cell).elevation = elevation;
+}
+
+void BattleBoard::setMovementEdges(Cell cell, std::uint8_t edges)
+{
+	at(cell).movementEdges = edges;
 }
 
 void BattleBoard::setSlope(Cell cell, const std::string& direction)
@@ -139,6 +144,25 @@ bool BattleBoard::canTraverse(Cell from, Cell to) const
 	const int fromElev = at(from).elevation;
 	const int toElev = dest.elevation;
 	const int delta = toElev - fromElev;
+	if (fieldMovement_)
+	{
+		if (std::abs(delta) > 1) return false;
+		CellEdge direction = CellEdge::None;
+		if (to.x == from.x + 1) direction = CellEdge::East;
+		else if (to.x == from.x - 1) direction = CellEdge::West;
+		else if (to.y == from.y + 1) direction = CellEdge::South;
+		else if (to.y == from.y - 1) direction = CellEdge::North;
+		else return false;
+		const auto open = [](std::uint8_t edges, CellEdge edge) {
+			return (edges & static_cast<std::uint8_t>(edge)) != 0;
+		};
+		CellEdge incoming = CellEdge::None;
+		if (direction == CellEdge::East) incoming = CellEdge::West;
+		else if (direction == CellEdge::West) incoming = CellEdge::East;
+		else if (direction == CellEdge::South) incoming = CellEdge::North;
+		else if (direction == CellEdge::North) incoming = CellEdge::South;
+		return open(at(from).movementEdges, direction) && open(dest.movementEdges, incoming);
+	}
 	if (delta == 0) return true;
 	if (std::abs(delta) != 1) return false;
 	return slopeConnects(from, to);

@@ -137,7 +137,7 @@ namespace maptool
 		hoverCell_.reset();
 	}
 
-	std::optional<int> FieldController::pollBattleContact()
+	std::optional<CharacterService::FieldBattleContact> FieldController::pollBattleContact()
 	{
 		return service_.pollBattleContact();
 	}

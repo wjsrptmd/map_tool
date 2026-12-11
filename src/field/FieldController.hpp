@@ -48,7 +48,7 @@ public:
 	void closeDialogue();
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
 	// Hostile instance that touched the player during the last update, if any.
-	std::optional<int> pollBattleContact();
+	std::optional<CharacterService::FieldBattleContact> pollBattleContact();
 	void defeatHostile(const std::string& instanceId);
 	void grantContactGrace(const std::string& instanceId);
 	void grantContactGrace(const std::vector<std::string>& instanceIds);

@@ -148,7 +148,7 @@ void CharacterService::enterMap()
         state.alertRemaining = 0.f;
         Log::info("clear aggro on map change " + instanceId);
     }
-    pendingBattleEnemy_.reset();
+    pendingContact_.reset();
     contactGraceInstanceIds_.clear();
     const int chapter = maps_.currentChapter();
     const int mapX = maps_.currentMapX();
@@ -242,12 +242,35 @@ int CharacterService::manhattan(Cell a, Cell b) noexcept
     return dx + dy;
 }
 
-void CharacterService::noteBattleContact(int enemyInstance)
+void CharacterService::noteBattleContact(int enemyInstance, Cell contact, Cell ally, Cell enemy)
 {
     if (enemyInstance < 0) return;
-    if (!pendingBattleEnemy_)
-        Log::info("battle contact with instance " + std::to_string(enemyInstance));
-    pendingBattleEnemy_ = enemyInstance;
+    if (!pendingContact_)
+        Log::info("battle contact with instance " + std::to_string(enemyInstance)
+            + " at " + std::to_string(contact.x) + "," + std::to_string(contact.y));
+    pendingContact_ = FieldBattleContact{ enemyInstance, contact, ally, enemy };
+}
+
+void CharacterService::relocate(int instance, Cell cell)
+{
+    if (instance < 0) return;
+    characters_.move(instance, cell.x, cell.y);
+    const auto& actor = characters_.actor(instance);
+    const auto motion = motions_.find(actor.instanceId);
+    if (motion != motions_.end())
+    {
+        motion->second.position = cell;
+        motion->second.departed = cell;
+        motion->second.walkRemaining = 0.f;
+        motion->second.elapsed = 0.f;
+    }
+    if (instance == player_)
+    {
+        glide_.active = false;
+        pendingSet_ = false;
+        rejectedSet_ = false;
+    }
+    Log::info("relocate " + actor.instanceId + " to " + std::to_string(cell.x) + "," + std::to_string(cell.y));
 }
 
 void CharacterService::scanHostileContact()
@@ -282,7 +305,7 @@ void CharacterService::grantContactGrace(const std::string& instanceId)
 {
     if (instanceId.empty()) return;
     contactGraceInstanceIds_.insert(instanceId);
-    pendingBattleEnemy_.reset();
+    pendingContact_.reset();
 }
 
 void CharacterService::grantContactGrace(const std::vector<std::string>& instanceIds)
@@ -290,11 +313,11 @@ void CharacterService::grantContactGrace(const std::vector<std::string>& instanc
     for (const auto& id : instanceIds) grantContactGrace(id);
 }
 
-std::optional<int> CharacterService::pollBattleContact()
+std::optional<CharacterService::FieldBattleContact> CharacterService::pollBattleContact()
 {
     scanHostileContact();
-    const auto value = pendingBattleEnemy_;
-    pendingBattleEnemy_.reset();
+    const auto value = pendingContact_;
+    pendingContact_.reset();
     return value;
 }
 
@@ -303,16 +326,16 @@ void CharacterService::defeatHostile(const std::string& instanceId)
     if (instanceId.empty()) return;
     defeatedHostiles_.insert(instanceId);
     motions_.erase(instanceId);
-    if (pendingBattleEnemy_)
+    if (pendingContact_)
     {
         bool clear = true;
         for (const auto& actor : characters_.actors())
         {
-            if (actor.instance != *pendingBattleEnemy_) continue;
+            if (actor.instance != pendingContact_->enemyInstance) continue;
             clear = actor.instanceId == instanceId;
             break;
         }
-        if (clear) pendingBattleEnemy_.reset();
+        if (clear) pendingContact_.reset();
     }
     characters_.dismissByInstanceId(instanceId);
     Log::info("hostile defeated on field " + instanceId);
@@ -454,7 +477,7 @@ bool CharacterService::beginPlayerStep(Cell step)
             if (actor.x == next.x && actor.y == next.y && isEnemy(actor))
             {
                 if (!contactGraceInstanceIds_.contains(actor.instanceId))
-                    noteBattleContact(actor.instance);
+                    noteBattleContact(actor.instance, next, before, next);
                 characters_.at(player_).idle(facing);
                 return false;
             }
@@ -914,7 +937,7 @@ void CharacterService::advanceNpcs(float seconds)
             if (dist == 0)
             {
                 if (isEnemy(actor) && !contactGraceInstanceIds_.contains(actor.instanceId))
-                    noteBattleContact(actor.instance);
+                    noteBattleContact(actor.instance, player, player, here);
                 state.walkRemaining = 0.f;
                 state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
@@ -929,7 +952,7 @@ void CharacterService::advanceNpcs(float seconds)
                 if (isEnemy(actor) && !contactGraceInstanceIds_.contains(actor.instanceId)
                     && manhattan(here, player) == 1
                     && std::abs(delta.x) + std::abs(delta.y) == 1)
-                    noteBattleContact(actor.instance);
+                    noteBattleContact(actor.instance, player, player, here);
                 state.walkRemaining = 0.f;
                 state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
@@ -941,7 +964,7 @@ void CharacterService::advanceNpcs(float seconds)
             if (destination == player)
             {
                 if (isEnemy(actor) && !contactGraceInstanceIds_.contains(actor.instanceId))
-                    noteBattleContact(actor.instance);
+                    noteBattleContact(actor.instance, player, player, here);
                 state.walkRemaining = 0.f;
                 state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
@@ -1053,7 +1076,7 @@ void CharacterService::advanceNpcs(float seconds)
             state.pause = aggroStepPause(characters_.aggro(characters_.actor(step.instance).body.id));
             const auto& chased = characters_.actor(step.instance);
             if (isEnemy(chased) && player_ >= 0 && state.position == playerCell())
-                noteBattleContact(step.instance);
+                noteBattleContact(step.instance, playerCell(), playerCell(), state.departed);
             continue;
         }
         if (!step.followRoute) continue;

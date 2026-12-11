@@ -2,6 +2,7 @@
 #include "BattleAI.hpp"
 #include "BattleMapPool.hpp"
 #include "BattlePresentation.hpp"
+#include "FieldBattle.hpp"
 #include "BattleSession.hpp"
 #include "BattleTypes.hpp"
 #include "../manager/KeyManager.hpp"
@@ -35,12 +36,22 @@ public:
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,
 		std::uint64_t encounterSeed);
+	void startFieldEncounter(
+		const std::vector<BattleParticipant>& allies,
+		const std::vector<BattleParticipant>& enemies,
+		BattleMapDefinition definition,
+		Cell fieldOrigin,
+		Cell allyCell,
+		Cell enemyCell);
+	const std::optional<Cell>& fieldOrigin() const noexcept { return fieldOrigin_; }
 	bool active() const noexcept { return active_; }
 	Outcome outcome() const noexcept { return outcome_; }
 	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept { return encounterEnemyInstanceIds_; }
 	void leave();
 
 	void update(float deltaSeconds, KeyManager& keys);
+	void hoverCell(std::optional<Cell> cell);
+	void clickCell(std::optional<Cell> cell, bool primary);
 	BattleInputState inputState() const noexcept { return inputState_; }
 	BattleSession& session() noexcept { return session_; }
 	const BattleSession& session() const noexcept { return session_; }
@@ -48,6 +59,7 @@ public:
 	const BattlePresentation& presentation() const noexcept { return presentation_; }
 
 	Cell cursor() const noexcept { return cursor_; }
+	Cell cameraCell() const noexcept { return focus_; }
 	std::optional<BattleUnitId> selected() const noexcept { return selected_; }
 	const MoveReach& moveTiles() const noexcept { return moveTiles_; }
 	const std::vector<BattleUnitId>& attackTargetIds() const noexcept { return attackTargetIds_; }
@@ -72,6 +84,7 @@ private:
 	BattlePresentation presentation_;
 	BattleMapPool mapPool_;
 	std::shared_ptr<const BattleMapDefinition> selectedMap_;
+	std::optional<Cell> fieldOrigin_;
 	std::uint64_t encounterSeed_ = 0;
 	std::uint64_t mapSelectionSeed_ = 0;
 	std::uint64_t battleRandomSeed_ = 0;
@@ -84,6 +97,7 @@ private:
 	BattleSession session_;
 	BattleInputState inputState_ = BattleInputState::FreeCursor;
 	Cell cursor_;
+	Cell focus_;
 	std::optional<BattleUnitId> selected_;
 	std::optional<PendingTurn> pending_;
 	MoveReach moveTiles_;

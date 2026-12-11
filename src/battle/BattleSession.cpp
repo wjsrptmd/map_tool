@@ -80,6 +80,7 @@ BattleSession BattleSession::makeEncounter(
 	session.mapId_ = map.id;
 	session.battleRandomSeed_ = battleRandomSeed;
 	session.board_ = BattleBoard(map.width, map.height, map.defaultMoveCost);
+	session.board_.useFieldMovement(map.fieldMovement);
 	for (const auto& cost : map.moveCosts)
 		session.board_.setEnterable(cost.cell, true, cost.cost);
 	for (const Cell cell : map.blocked)
@@ -92,7 +93,20 @@ BattleSession BattleSession::makeEncounter(
 		if (static_cast<int>(map.elevations[static_cast<std::size_t>(y)].size()) != map.width)
 			maptool::fail("battle map " + map.id + " elevations width mismatch");
 		for (int x = 0; x < map.width; ++x)
-			session.board_.setElevation({ x, y }, map.elevations[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)]);
+			session.board_.setElevation({ x, y }, map.elevations[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)],
+				map.fieldMovement ? 255 : BattleBoard::kMaxElevation);
+	}
+	if (map.fieldMovement)
+	{
+		if (static_cast<int>(map.movementEdges.size()) != map.height)
+			maptool::fail("battle map " + map.id + " movement edge height mismatch");
+		for (int y = 0; y < map.height; ++y)
+		{
+			if (static_cast<int>(map.movementEdges[static_cast<std::size_t>(y)].size()) != map.width)
+				maptool::fail("battle map " + map.id + " movement edge width mismatch");
+			for (int x = 0; x < map.width; ++x)
+				session.board_.setMovementEdges({ x, y }, map.movementEdges[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)]);
+		}
 	}
 	for (const auto& slope : map.slopes)
 		session.board_.setSlope(slope.cell, slope.direction);

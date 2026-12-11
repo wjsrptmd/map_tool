@@ -21,6 +21,19 @@ struct BattleSlope
 	std::string direction; // up, down, left, right: logical board direction toward the connected neighbor
 };
 
+// One field-object slice, in battle-local cell space. Foot is the shared placement point.
+struct BattleProp
+{
+	std::filesystem::path image;
+	float originX = 0.f;
+	float originY = 0.f;
+	float footX = 0.f;
+	float footY = 0.f;
+	float elevation = 0.f;
+	float sortX = 0.f;
+	float sortY = 0.f;
+};
+
 struct BattleMapDefinition
 {
 	int version = 1;
@@ -31,6 +44,9 @@ struct BattleMapDefinition
 	int defaultMoveCost = 1;
 	std::vector<std::vector<std::string>> tiles;
 	std::vector<std::vector<int>> elevations;
+	// When true, traversal uses these edge masks and a height step of at most 1.
+	bool fieldMovement = false;
+	std::vector<std::vector<std::uint8_t>> movementEdges;
 	std::vector<BattleSlope> slopes;
 	std::vector<Cell> blocked;
 	std::vector<BattleMoveCost> moveCosts;
@@ -38,7 +54,13 @@ struct BattleMapDefinition
 	std::vector<Cell> enemySpawns;
 	bool requireSpawnConnectivity = true;
 	bool drawOuterCliffs = true;
+	// Field battle only. Halo is the battle rect plus one cell, so cliff faces use the real
+	// neighbor height instead of treating everything outside the rect as elevation 0.
+	Cell cliffSampleOrigin{};
+	int cliffSampleHeight = 0;
+	std::vector<std::vector<int>> elevationHalo;
 	std::map<std::string, std::filesystem::path> tileImages;
+	std::vector<BattleProp> props;
 };
 
 struct BattleMapSelection

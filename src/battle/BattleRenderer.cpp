@@ -25,8 +25,10 @@ enum class BattleDrawLayer
 {
 	CliffFace,
 	TileTop,
+	TileTint,
 	GroundOverlay,
 	GroundMarker,
+	Object,
 	Unit,
 	Effect,
 	Ui
@@ -63,13 +65,20 @@ struct TextPayload
 	sf::Color color = sf::Color::White;
 };
 
+// Four vertices of a triangle strip. Texture is empty for flat tints.
+struct QuadPayload
+{
+	const sf::Texture* texture = nullptr;
+	sf::Vertex verts[4]{};
+};
+
 struct BattleDrawItem
 {
 	float depthY = 0.f;
 	float depthX = 0.f;
 	BattleDrawLayer layer = BattleDrawLayer::TileTop;
 	int stableId = 0;
-	std::variant<DiamondPayload, SpritePayload, TextPayload> payload;
+	std::variant<DiamondPayload, SpritePayload, TextPayload, QuadPayload> payload;
 };
 
 bool drawOrder(const BattleDrawItem& a, const BattleDrawItem& b)
@@ -152,7 +161,7 @@ BattleViewRect BattleRenderer::viewBounds(const BattleMapDefinition& map, const 
 	return projection.boardBounds(map);
 }
 
-void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
+void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	const BattleProjection& projection, sf::Vector2f origin)
 {
 	const BattleSession& session = battle.session();
@@ -164,8 +173,21 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	if (static_cast<int>(map.tiles.size()) != map.height)
 		maptool::fail("battle map tiles height mismatch");
 
-	const sf::Texture& cliffLeft = auxTexture("cliff_front_left.png");
-	const sf::Texture& cliffRight = auxTexture("cliff_front_right.png");
+	const bool fieldMap = map.fieldMovement;
+	const sf::Texture* fieldCliff = nullptr;
+	int fieldCliffPanel = 0;
+	int fieldCliffPanels = 1;
+	if (fieldMap)
+	{
+		fieldCliff = &tileTexture(projectDirectory() / "maps" / "terrain" / "cliff_strip.png");
+		const auto strip = fieldCliff->getSize();
+		if (strip.y == 0 || strip.x % strip.y != 0)
+			maptool::fail("cliff strip must contain square material samples");
+		fieldCliffPanel = static_cast<int>(strip.y);
+		fieldCliffPanels = static_cast<int>(strip.x / strip.y);
+	}
+	const sf::Texture& cliffLeft = fieldMap ? *fieldCliff : auxTexture("cliff_front_left.png");
+	const sf::Texture& cliffRight = fieldMap ? *fieldCliff : auxTexture("cliff_front_right.png");
 	const sf::Texture& slopeFront = auxTexture("slope_front_left.png");
 	const sf::Texture& slopeBack = auxTexture("slope_back_left.png");
 
@@ -193,6 +215,26 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		item.payload = payload;
 		items.push_back(std::move(item));
 	};
+	auto pushQuad = [&](float depthY, float depthX, BattleDrawLayer layer, int stableId, QuadPayload payload)
+	{
+		BattleDrawItem item;
+		item.depthY = depthY;
+		item.depthX = depthX;
+		item.layer = layer;
+		item.stableId = stableId;
+		item.payload = payload;
+		items.push_back(std::move(item));
+	};
+	const bool fieldCliffs = fieldMap && static_cast<int>(map.elevationHalo.size()) == board.height() + 2;
+	auto haloAt = [&](int hx, int hy) -> int
+	{
+		const int row = hy + 1;
+		const int col = hx + 1;
+		if (row < 0 || col < 0 || row >= static_cast<int>(map.elevationHalo.size())) return 0;
+		const auto& line = map.elevationHalo[static_cast<std::size_t>(row)];
+		if (col >= static_cast<int>(line.size())) return 0;
+		return line[static_cast<std::size_t>(col)];
+	};
 
 	int stable = 0;
 	for (int y = 0; y < board.height(); ++y)
@@ -207,50 +249,82 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const ProjectedPoint center = projection.project(static_cast<float>(x), static_cast<float>(y), elev);
 			const float screenX = origin.x + center.x;
 			const float screenY = origin.y + center.y;
-			const float depthY = screenY;
-			const float depthX = screenX;
+			// Flat ground is a backdrop, as on the field. Raised cells sort with objects.
+			const ProjectedPoint ground = projection.project(static_cast<float>(x), static_cast<float>(y), 0.f);
+			const float depthY = info.elevation <= 0
+				? -1000000.f + static_cast<float>(y * board.width() + x)
+				: origin.y + ground.y - metrics.tileHeight * 0.25f;
+			const float depthX = info.elevation <= 0 ? 0.f : origin.x + ground.x;
 			const int baseId = stable++;
 
-			const int elevRight = neighborElevation(board, cell, 1, 0, map.drawOuterCliffs);
-			const int elevDown = neighborElevation(board, cell, 0, 1, map.drawOuterCliffs);
+			const int elevRight = fieldCliffs ? haloAt(x + 1, y) : neighborElevation(board, cell, 1, 0, map.drawOuterCliffs);
+			const int elevDown = fieldCliffs ? haloAt(x, y + 1) : neighborElevation(board, cell, 0, 1, map.drawOuterCliffs);
 			const int dropRight = info.elevation - elevRight;
 			const int dropDown = info.elevation - elevDown;
+			const float halfW = metrics.tileWidth * 0.5f;
+			const float halfH = metrics.tileHeight * 0.5f;
+			const sf::Vector2f topCenter{ screenX, screenY };
+			const sf::Vector2f front{ topCenter.x, topCenter.y + halfH };
 
-			for (int step = 0; step < dropRight; ++step)
+			if (fieldCliffs)
 			{
-				SpritePayload cliff;
-				cliff.texture = &cliffRight;
-				cliff.textureRect = sf::IntRect({ 0, 0 },
-					{ static_cast<int>(cliffRight.getSize().x), static_cast<int>(cliffRight.getSize().y) });
-				cliff.originX = 0.f;
-				cliff.originY = 0.f;
-				cliff.x = screenX;
-				cliff.y = screenY + metrics.tileHeight * 0.5f + static_cast<float>(step) * metrics.elevationStep;
-				cliff.scaleX = metrics.tileWidth * 0.5f / static_cast<float>(cliffRight.getSize().x);
-				cliff.scaleY = metrics.elevationStep / static_cast<float>(cliffRight.getSize().y);
-				pushSprite(depthY + 0.01f * static_cast<float>(step), depthX + 0.1f,
-					BattleDrawLayer::CliffFace, baseId * 10 + step, cliff);
+				const auto pushCliff = [&](sf::Vector2f a, sf::Vector2f b, int drop, int sample, sf::Color shade, int stableOffset)
+				{
+					if (drop <= 0 || fieldCliff == nullptr || fieldCliffPanels <= 0) return;
+					const int panelIndex = sample % fieldCliffPanels;
+					const float u = static_cast<float>(panelIndex * fieldCliffPanel);
+					const float span = static_cast<float>(fieldCliffPanel);
+					const sf::Vector2f down{ 0.f, static_cast<float>(drop) * metrics.elevationStep };
+					QuadPayload quad;
+					quad.texture = fieldCliff;
+					quad.verts[0] = { a, shade, { u, 0.f } };
+					quad.verts[1] = { b, shade, { u + span, 0.f } };
+					quad.verts[2] = { a + down, shade, { u, span } };
+					quad.verts[3] = { b + down, shade, { u + span, span } };
+					pushQuad(depthY, depthX, BattleDrawLayer::CliffFace, baseId * 10 + stableOffset, std::move(quad));
+				};
+				const int fieldX = map.cliffSampleOrigin.x + x;
+				const int fieldY = map.cliffSampleOrigin.y + y;
+				const int rightSample = map.cliffSampleHeight - fieldY;
+				pushCliff({ topCenter.x - halfW, topCenter.y }, front, dropDown, fieldX, sf::Color(181, 182, 161), 100);
+				pushCliff(front, { topCenter.x + halfW, topCenter.y }, dropRight,
+					rightSample < 0 ? 0 : rightSample, sf::Color(227, 221, 198), 0);
 			}
-			for (int step = 0; step < dropDown; ++step)
+			else
 			{
-				SpritePayload cliff;
-				cliff.texture = &cliffLeft;
-				cliff.textureRect = sf::IntRect({ 0, 0 },
-					{ static_cast<int>(cliffLeft.getSize().x), static_cast<int>(cliffLeft.getSize().y) });
-				cliff.originX = static_cast<float>(cliffLeft.getSize().x);
-				cliff.originY = 0.f;
-				cliff.x = screenX;
-				cliff.y = screenY + metrics.tileHeight * 0.5f + static_cast<float>(step) * metrics.elevationStep;
-				cliff.scaleX = metrics.tileWidth * 0.5f / static_cast<float>(cliffLeft.getSize().x);
-				cliff.scaleY = metrics.elevationStep / static_cast<float>(cliffLeft.getSize().y);
-				pushSprite(depthY + 0.01f * static_cast<float>(step), depthX - 0.1f,
-					BattleDrawLayer::CliffFace, baseId * 10 + 100 + step, cliff);
+				const auto cliffFace = [&](const sf::Texture& texture, bool leftFace, sf::Color shade, int step, int stableOffset)
+				{
+					SpritePayload cliff;
+					cliff.texture = &texture;
+					const int panel = static_cast<int>(texture.getSize().y);
+					const int sourceW = static_cast<int>(texture.getSize().x);
+					cliff.textureRect = sf::IntRect({ 0, 0 }, { sourceW, panel });
+					cliff.originX = leftFace ? static_cast<float>(sourceW) : 0.f;
+					cliff.originY = 0.f;
+					cliff.x = screenX;
+					cliff.y = screenY + metrics.tileHeight * 0.5f + static_cast<float>(step) * metrics.elevationStep;
+					cliff.scaleX = metrics.tileWidth * 0.5f / static_cast<float>(sourceW);
+					cliff.scaleY = metrics.elevationStep / static_cast<float>(panel);
+					cliff.color = shade;
+					pushSprite(depthY, depthX, BattleDrawLayer::CliffFace, baseId * 10 + stableOffset + step, cliff);
+				};
+				for (int step = 0; step < dropRight; ++step)
+					cliffFace(cliffRight, false, sf::Color::White, step, 0);
+				for (int step = 0; step < dropDown; ++step)
+					cliffFace(cliffLeft, true, sf::Color::White, step, 100);
 			}
 
 			const auto& tileId = map.tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
 			const sf::Texture* top = nullptr;
 			bool mirrorSlope = false;
-			if (!info.slopeDirection.empty())
+			if (fieldMap)
+			{
+				const auto image = map.tileImages.find(tileId);
+				if (image == map.tileImages.end())
+					maptool::fail("field battle tile image missing for " + tileId);
+				top = &tileTexture(image->second);
+			}
+			else if (!info.slopeDirection.empty())
 			{
 				if (info.slopeDirection == "up" || info.slopeDirection == "left")
 					top = &slopeBack;
@@ -277,30 +351,57 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			topSprite.scaleY = topScale;
 			pushSprite(depthY, depthX, BattleDrawLayer::TileTop, baseId, topSprite);
 
-			if (!info.enterable)
+			if (!fieldCliffs) continue;
+			if (info.elevation > 0)
 			{
-				DiamondPayload blocked;
-				blocked.x = screenX;
-				blocked.y = screenY;
-				blocked.fill = overlay(sf::Color(0, 0, 0), 110);
-				blocked.outline = sf::Color(90, 90, 90);
-				blocked.outlineThickness = 1.f;
-				pushDiamond(depthY, depthX, BattleDrawLayer::GroundOverlay, baseId + 100000, blocked);
+				const sf::Color light{ 249, 232, 142, static_cast<std::uint8_t>(std::min(36, 12 * info.elevation)) };
+				QuadPayload turf;
+				turf.verts[0] = { { topCenter.x, topCenter.y - halfH }, light };
+				turf.verts[1] = { { topCenter.x - halfW, topCenter.y }, light };
+				turf.verts[2] = { { topCenter.x + halfW, topCenter.y }, light };
+				turf.verts[3] = { front, light };
+				pushQuad(depthY, depthX, BattleDrawLayer::TileTint, baseId + 1, std::move(turf));
 			}
+			const auto shadow = [&](sf::Vector2f end, int neighborHeight, float direction, int stableOffset)
+			{
+				if (neighborHeight <= info.elevation) return;
+				const float width = 0.16f + 0.05f * static_cast<float>(std::min(3, neighborHeight - info.elevation));
+				const sf::Vector2f inset{ direction * width * halfW, width * halfH };
+				const sf::Vector2f back{ topCenter.x, topCenter.y - halfH };
+				const sf::Color dark{ 42, 51, 24, 78 };
+				const sf::Color clear{ 42, 51, 24, 0 };
+				QuadPayload band;
+				band.verts[0] = { back, dark };
+				band.verts[1] = { end, dark };
+				band.verts[2] = { back + inset, clear };
+				band.verts[3] = { end + inset, clear };
+				pushQuad(depthY, depthX, BattleDrawLayer::TileTint, baseId + stableOffset, std::move(band));
+			};
+			shadow({ topCenter.x - halfW, topCenter.y }, haloAt(x - 1, y), 1.f, 2);
+			shadow({ topCenter.x + halfW, topCenter.y }, haloAt(x, y - 1), -1.f, 3);
 		}
 	}
 
+	auto markerDepth = [&](float cellX, float cellY)
+	{
+		const ProjectedPoint ground = projection.project(cellX, cellY, 0.f);
+		return ProjectedPoint{
+			origin.x + ground.x,
+			origin.y + ground.y - metrics.tileHeight * 0.25f
+		};
+	};
 	for (const Cell cell : battle.moveTiles().reachable)
 	{
 		const float elev = static_cast<float>(board.at(cell).elevation);
 		const ProjectedPoint center = projection.project(static_cast<float>(cell.x), static_cast<float>(cell.y), elev);
+		const ProjectedPoint depth = markerDepth(static_cast<float>(cell.x), static_cast<float>(cell.y));
 		DiamondPayload move;
 		move.x = origin.x + center.x;
 		move.y = origin.y + center.y;
 		move.fill = overlay(sf::Color(60, 120, 220), 90);
 		move.outline = sf::Color(120, 180, 255);
 		move.outlineThickness = 1.f;
-		pushDiamond(move.y, move.x, BattleDrawLayer::GroundOverlay, 200000 + cell.y * 100 + cell.x, move);
+		pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundOverlay, 200000 + cell.y * 100 + cell.x, move);
 	}
 
 	if (battle.inputState() == BattleInputState::ChoosingTarget
@@ -313,13 +414,14 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const float elev = static_cast<float>(board.at(unit->cell).elevation);
 			const ProjectedPoint center = projection.project(
 				static_cast<float>(unit->cell.x), static_cast<float>(unit->cell.y), elev);
+			const ProjectedPoint depth = markerDepth(static_cast<float>(unit->cell.x), static_cast<float>(unit->cell.y));
 			DiamondPayload attack;
 			attack.x = origin.x + center.x;
 			attack.y = origin.y + center.y;
 			attack.fill = overlay(sf::Color(200, 60, 60), 100);
 			attack.outline = sf::Color(255, 120, 120);
 			attack.outlineThickness = 1.f;
-			pushDiamond(attack.y, attack.x, BattleDrawLayer::GroundOverlay,
+			pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundOverlay,
 				300000 + static_cast<int>(id), attack);
 		}
 	}
@@ -329,13 +431,34 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		const float elev = board.inBounds(cursor) ? static_cast<float>(board.at(cursor).elevation) : 0.f;
 		const ProjectedPoint center = projection.project(
 			static_cast<float>(cursor.x), static_cast<float>(cursor.y), elev);
+		const ProjectedPoint depth = markerDepth(static_cast<float>(cursor.x), static_cast<float>(cursor.y));
 		DiamondPayload cursorDiamond;
 		cursorDiamond.x = origin.x + center.x;
 		cursorDiamond.y = origin.y + center.y;
-		cursorDiamond.fill = sf::Color::Transparent;
-		cursorDiamond.outline = sf::Color(255, 230, 80);
+		const bool blocked = board.inBounds(cursor) && !board.at(cursor).enterable;
+		cursorDiamond.fill = blocked ? sf::Color(128, 128, 128, 72) : sf::Color(255, 220, 64, 72);
+		cursorDiamond.outline = blocked ? sf::Color(168, 168, 168) : sf::Color(255, 230, 80);
 		cursorDiamond.outlineThickness = 2.f;
-		pushDiamond(cursorDiamond.y, cursorDiamond.x, BattleDrawLayer::GroundMarker, 400000, cursorDiamond);
+		pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundMarker, 400000, cursorDiamond);
+	}
+
+	for (const BattleProp& prop : map.props)
+	{
+		const sf::Texture& texture = tileTexture(prop.image);
+		const ProjectedPoint foot = projection.project(prop.footX, prop.footY, prop.elevation);
+		const ProjectedPoint sort = projection.project(prop.sortX, prop.sortY, 0.f);
+		const float propScale = metrics.tileWidth / 64.f;
+		SpritePayload sprite;
+		sprite.texture = &texture;
+		sprite.textureRect = sf::IntRect({ 0, 0 },
+			{ static_cast<int>(texture.getSize().x), static_cast<int>(texture.getSize().y) });
+		sprite.originX = prop.originX;
+		sprite.originY = prop.originY;
+		sprite.x = origin.x + foot.x;
+		sprite.y = origin.y + foot.y;
+		sprite.scaleX = propScale;
+		sprite.scaleY = propScale;
+		pushSprite(origin.y + sort.y, origin.x + sort.x, BattleDrawLayer::Object, stable++, sprite);
 	}
 
 	const auto& sheet = assets_.sheet();
@@ -351,6 +474,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			elev = static_cast<float>(board.at({ cellX, cellY }).elevation);
 
 		const ProjectedPoint foot = projection.project(visual->visualX, visual->visualY, elev);
+		const ProjectedPoint sortFoot = projection.project(visual->visualX, visual->visualY, 0.f);
 		const float screenX = origin.x + foot.x;
 		const float screenY = origin.y + foot.y;
 
@@ -383,49 +507,58 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			static_cast<std::uint8_t>(255.f * dim),
 			static_cast<std::uint8_t>(255.f * dim),
 			alpha);
-		pushSprite(screenY, screenX, BattleDrawLayer::Unit, static_cast<int>(unit.id), sprite);
+		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, static_cast<int>(unit.id), sprite);
 	}
 
 	std::sort(items.begin(), items.end(), drawOrder);
 
+	auto drawSprite = [&](const SpritePayload& spritePayload)
+	{
+		sf::Sprite sprite(*spritePayload.texture, spritePayload.textureRect);
+		sprite.setOrigin({ spritePayload.originX, spritePayload.originY });
+		sprite.setScale({ spritePayload.scaleX, spritePayload.scaleY });
+		sprite.setPosition({ spritePayload.x, spritePayload.y });
+		sprite.setColor(spritePayload.color);
+		out.draw(sprite);
+	};
 	sf::ConvexShape diamond = makeDiamond(metrics.tileWidth, metrics.tileHeight);
+	auto drawDiamond = [&](const DiamondPayload& diamondPayload)
+	{
+		diamond.setPosition({ diamondPayload.x, diamondPayload.y });
+		diamond.setFillColor(diamondPayload.fill);
+		diamond.setOutlineColor(diamondPayload.outline);
+		diamond.setOutlineThickness(diamondPayload.outlineThickness);
+		out.draw(diamond);
+	};
+
 	for (const BattleDrawItem& item : items)
 	{
 		if (const auto* diamondPayload = std::get_if<DiamondPayload>(&item.payload))
-		{
-			diamond.setPosition({ diamondPayload->x, diamondPayload->y });
-			diamond.setFillColor(diamondPayload->fill);
-			diamond.setOutlineColor(diamondPayload->outline);
-			diamond.setOutlineThickness(diamondPayload->outlineThickness);
-			out.draw(diamond);
-		}
+			drawDiamond(*diamondPayload);
 		else if (const auto* spritePayload = std::get_if<SpritePayload>(&item.payload))
+			drawSprite(*spritePayload);
+		else if (const auto* quad = std::get_if<QuadPayload>(&item.payload))
 		{
-			sf::Sprite sprite(*spritePayload->texture, spritePayload->textureRect);
-			sprite.setOrigin({ spritePayload->originX, spritePayload->originY });
-			sprite.setScale({ spritePayload->scaleX, spritePayload->scaleY });
-			sprite.setPosition({ spritePayload->x, spritePayload->y });
-			sprite.setColor(spritePayload->color);
-			out.draw(sprite);
+			sf::RenderStates states;
+			states.texture = quad->texture;
+			out.draw(quad->verts, 4, sf::PrimitiveType::TriangleStrip, states);
 		}
 	}
+}
 
-	if (font)
-	{
-		const BattleViewRect bounds = projection.boardBounds(map);
-		const float uiY = origin.y + bounds.top + bounds.height - metrics.statusUiHeight + 8.f;
-		const float uiX = origin.x + bounds.left;
+void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
+	sf::Vector2f position) const
+{
+	if (!font) return;
+	sf::Text status(*font, sf::String::fromUtf8(battle.statusLine().begin(), battle.statusLine().end()), 16);
+	status.setFillColor(sf::Color(240, 240, 240));
+	status.setPosition(position);
+	out.draw(status);
 
-		sf::Text status(*font, sf::String::fromUtf8(battle.statusLine().begin(), battle.statusLine().end()), 16);
-		status.setFillColor(sf::Color(240, 240, 240));
-		status.setPosition({ uiX, uiY });
-		out.draw(status);
-
-		const std::string helpUtf8 = "Space: select/confirm  |  Esc: cancel";
-		sf::Text help(*font, sf::String::fromUtf8(helpUtf8.begin(), helpUtf8.end()), 14);
-		help.setFillColor(sf::Color(180, 180, 180));
-		help.setPosition({ uiX, uiY + 22.f });
-		out.draw(help);
-	}
+	const std::string helpUtf8 = "Click: select/confirm  |  Right click: cancel  |  Wheel: zoom";
+	sf::Text help(*font, sf::String::fromUtf8(helpUtf8.begin(), helpUtf8.end()), 14);
+	help.setFillColor(sf::Color(180, 180, 180));
+	help.setPosition({ position.x, position.y + 22.f });
+	out.draw(help);
 }
 }

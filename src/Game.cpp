@@ -1,6 +1,7 @@
 #include "Game.hpp"
 #include "battle/BattleCharacterAssets.hpp"
 #include "battle/BattleMapPool.hpp"
+#include "battle/FieldBattle.hpp"
 #include "battle/BattleProjection.hpp"
 #include "battle/BattleSession.hpp"
 #include "field/FieldView.hpp"
@@ -12,6 +13,26 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+
+namespace
+{
+sf::View battleZoomView(sf::Vector2u windowSize, const maptool::FieldViewConfig& fieldView, float zoom)
+{
+	const sf::Vector2f design{ fieldView.designWidth, fieldView.designHeight };
+	const float safeZoom = zoom > 0.f ? zoom : 1.f;
+	sf::View view({ design.x * 0.5f, design.y * 0.5f }, { design.x / safeZoom, design.y / safeZoom });
+	view.setViewport(maptool::FieldViewTransform::fitViewport(windowSize, design));
+	return view;
+}
+
+sf::View battleHudView(sf::Vector2u windowSize, const maptool::FieldViewConfig& fieldView)
+{
+	const sf::Vector2f design{ fieldView.designWidth, fieldView.designHeight };
+	sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
+	view.setViewport(maptool::FieldViewTransform::fitViewport(windowSize, design));
+	return view;
+}
+}
 
 namespace maptool
 {
@@ -61,30 +82,80 @@ void Game::openChapter(const GameSettings& settings)
 	field_.onChapterOpened();
 }
 
-void Game::startContactBattle(int enemyInstance)
+void Game::startContactBattle(const CharacterService::FieldBattleContact& contact)
 {
 	field_.closeDialogue();
 	keys_.reset();
 	field_.clearPlayerInput();
 
+	const int chapter = maps_.currentChapter();
+	const int mapX = maps_.currentMapX();
+	const int mapY = maps_.currentMapY();
+	const auto enterable = [&](Cell cell)
+	{
+		if (!maps_.walkable(cell)) return false;
+		for (const auto& actor : characters_.actors())
+		{
+			if (actor.x != cell.x || actor.y != cell.y) continue;
+			if (actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
+			if (!actor.player && !actor.collision) continue;
+			if (actor.instance == service_.player() || actor.instance == contact.enemyInstance) continue;
+			return false;
+		}
+		return true;
+	};
+
+	FieldBattleRequest request;
+	request.mapWidth = maps_.current().width;
+	request.mapHeight = maps_.current().height;
+	request.radius = settings_.battleRadius;
+	request.contact = contact.contact;
+	request.ally = contact.ally;
+	request.enemy = contact.enemy;
+	request.allyCount = static_cast<int>(settings_.party.size());
+	request.enemyCount = 1;
+	request.standable = enterable;
+	const auto layout = planFieldBattle(request);
+	if (!layout)
+	{
+		Log::error("field battle refused at " + std::to_string(contact.contact.x) + "," + std::to_string(contact.contact.y));
+		return;
+	}
+
 	std::vector<BattleParticipant> allies;
 	allies.reserve(settings_.party.size());
 	for (const auto& id : settings_.party)
 		allies.push_back({ id, id == settings_.characterId ? characters_.actor(service_.player()).instanceId : std::string{} });
-
-	// Contact battles currently include only the enemy that touched the player.
-	const auto& enemy = characters_.actor(enemyInstance);
+	const auto& enemy = characters_.actor(contact.enemyInstance);
 	std::vector<BattleParticipant> enemies{ { enemy.body.id, enemy.instanceId } };
-
-	battle_.startEncounter(allies, enemies);
+	auto definition = bakeFieldBattle(*layout, maps_, objects_, enterable);
+	battle_.startFieldEncounter(allies, enemies, std::move(definition), layout->origin, contact.ally, contact.enemy);
 	mode_ = GameMode::Battle;
-	Log::info("contact battle allies " + std::to_string(allies.size())
+	Log::info("contact battle radius " + std::to_string(layout->radius)
+		+ " allies " + std::to_string(allies.size())
 		+ " enemies " + std::to_string(enemies.size())
 		+ " lead " + enemy.instanceId);
 }
 
+void Game::applyFieldBattlePositions()
+{
+	const auto origin = battle_.fieldOrigin();
+	if (!origin) return;
+	for (const auto& unit : battle_.session().units())
+	{
+		if (unit.turnState == UnitTurnState::Defeated || unit.instanceId.empty()) continue;
+		for (const auto& actor : characters_.actors())
+		{
+			if (actor.instanceId != unit.instanceId) continue;
+			service_.relocate(actor.instance, *origin + unit.cell);
+			break;
+		}
+	}
+}
+
 void Game::returnFromBattle()
 {
+	applyFieldBattlePositions();
 	const auto& enemyIds = battle_.encounterEnemyInstanceIds();
 	if (battle_.outcome() == BattleController::Outcome::Victory)
 	{
@@ -134,6 +205,7 @@ int Game::play(const GameSettings& settings)
 		ObjectManager::runSelfTests();
 		objects_.runFieldMovementTests(maps_, service_);
 		maps_.runSlopeTests();
+		runFieldBattleTests();
 		const auto blockedBefore = objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY());
 		IsometricProjection::runSelfTests();
 		BattleSession::runSelfTests();
@@ -180,17 +252,37 @@ int Game::play(const GameSettings& settings)
 			}
 			else if (const auto* mouse = event->getIf<sf::Event::MouseButtonPressed>())
 			{
-				if (mode_ != GameMode::Battle)
+				if (mode_ == GameMode::Battle)
+				{
+					const BattleViewMetrics metrics;
+					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
+					const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+					const sf::View view = battleZoomView(window.getSize(), fieldView, field_.cameraZoom());
+					const sf::Vector2f world = window.mapPixelToCoords(mouse->position, view);
+					const bool primary = mouse->button == sf::Mouse::Button::Left;
+					if (primary || mouse->button == sf::Mouse::Button::Right)
+						battle_.clickCell(battle_.cellAt(world, origin, metrics), primary);
+				}
+				else
 					field_.onMousePress(mouse->button, mouse->position, window.getSize());
 			}
 			else if (const auto* moved = event->getIf<sf::Event::MouseMoved>())
 			{
-				if (mode_ != GameMode::Battle)
+				if (mode_ == GameMode::Battle)
+				{
+					const BattleViewMetrics metrics;
+					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
+					const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+					const sf::View view = battleZoomView(window.getSize(), fieldView, field_.cameraZoom());
+					const sf::Vector2f world = window.mapPixelToCoords(moved->position, view);
+					battle_.hoverCell(battle_.cellAt(world, origin, metrics));
+				}
+				else
 					field_.onMouseMove(moved->position, window.getSize());
 			}
 			else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>())
 			{
-				if (mode_ != GameMode::Battle && wheel->wheel == sf::Mouse::Wheel::Vertical)
+				if (wheel->wheel == sf::Mouse::Wheel::Vertical)
 					field_.onMouseWheel(wheel->delta);
 			}
 			else
@@ -213,12 +305,15 @@ int Game::play(const GameSettings& settings)
 		if (mode_ == GameMode::Battle)
 		{
 			const BattleViewMetrics metrics;
-			const BattleViewRect bounds = battle_.viewBounds(metrics);
-			const float fieldW = fieldView.designWidth - fieldView.marginX * 2.f;
-			const float fieldH = fieldView.designHeight - fieldView.marginY * 2.f;
-			const float originX = fieldView.marginX + (fieldW - bounds.width) * 0.5f - bounds.left;
-			const float originY = fieldView.marginY + (fieldH - bounds.height) * 0.5f - bounds.top;
-			battle_.draw(window, &dialogueFont_, { originX, originY }, metrics);
+			const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
+			const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+			const sf::View previousView = window.getView();
+			window.setView(battleZoomView(window.getSize(), fieldView, field_.cameraZoom()));
+			battle_.draw(window, origin, metrics);
+			window.setView(battleHudView(window.getSize(), fieldView));
+			battle_.drawHud(window, &dialogueFont_,
+				{ fieldView.marginX, fieldView.designHeight - fieldView.marginY - 44.f });
+			window.setView(previousView);
 		}
 		else
 		{
@@ -226,8 +321,8 @@ int Game::play(const GameSettings& settings)
 			mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
 			if (mode_ == GameMode::Field)
 			{
-				if (const auto enemy = field_.pollBattleContact())
-					startContactBattle(*enemy);
+				if (const auto contact = field_.pollBattleContact())
+					startContactBattle(*contact);
 			}
 			if (mode_ != GameMode::Battle)
 				field_.draw(window);

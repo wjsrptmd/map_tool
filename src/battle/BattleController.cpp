@@ -26,6 +26,7 @@ void BattleController::beginSession(BattleSession session)
 	animating_ = {};
 	animTimer_ = 0.f;
 	cursor_ = session_.unit(1) ? session_.unit(1)->cell : Cell{};
+	focus_ = cursor_;
 	presentation_.begin(session_);
 	refreshStatus();
 }
@@ -51,6 +52,7 @@ void BattleController::startEncounterWithSeed(
 {
 	if (allies.empty()) maptool::fail("battle encounter needs at least one ally");
 	if (enemies.empty()) maptool::fail("battle encounter needs at least one enemy");
+	fieldOrigin_.reset();
 
 	const BattleMapSelection selection = mapPool_.pickDefault(encounterSeed);
 	selectedMap_ = selection.definition;
@@ -74,6 +76,49 @@ void BattleController::startEncounterWithSeed(
 		+ " allies " + std::to_string(allies.size())
 		+ " enemies " + std::to_string(cappedEnemies.size()));
 	beginSession(BattleSession::makeEncounter(allies, cappedEnemies, *selectedMap_, battleRandomSeed_));
+}
+
+void BattleController::startFieldEncounter(
+	const std::vector<BattleParticipant>& allies,
+	const std::vector<BattleParticipant>& enemies,
+	BattleMapDefinition definition,
+	Cell fieldOrigin,
+	Cell allyCell,
+	Cell enemyCell)
+{
+	if (allies.empty()) maptool::fail("battle encounter needs at least one ally");
+	if (enemies.empty()) maptool::fail("battle encounter needs at least one enemy");
+	if (static_cast<int>(allies.size()) != static_cast<int>(definition.playerSpawns.size())
+		|| static_cast<int>(enemies.size()) != static_cast<int>(definition.enemySpawns.size()))
+		maptool::fail("field battle spawns do not match the participants");
+
+	selectedMap_ = std::make_shared<const BattleMapDefinition>(std::move(definition));
+	fieldOrigin_ = fieldOrigin;
+	encounterEnemyInstanceIds_.clear();
+	for (const auto& enemy : enemies)
+		if (!enemy.instanceId.empty())
+			encounterEnemyInstanceIds_.push_back(enemy.instanceId);
+	encounterSeed_ = nextEncounterSeed();
+	mapSelectionSeed_ = 0;
+	battleRandomSeed_ = encounterSeed_;
+	Log::info("field battle origin " + std::to_string(fieldOrigin.x) + "," + std::to_string(fieldOrigin.y)
+		+ " board " + std::to_string(selectedMap_->width) + "x" + std::to_string(selectedMap_->height)
+		+ " allies " + std::to_string(allies.size())
+		+ " enemies " + std::to_string(enemies.size()));
+	BattleSession session = BattleSession::makeEncounter(allies, enemies, *selectedMap_, battleRandomSeed_);
+	const bool horizontal = allyCell.y == enemyCell.y;
+	const std::string allyFacing = horizontal
+		? (allyCell.x < enemyCell.x ? "right" : "left")
+		: (allyCell.y < enemyCell.y ? "down" : "up");
+	const std::string enemyFacing = horizontal
+		? (allyCell.x < enemyCell.x ? "left" : "right")
+		: (allyCell.y < enemyCell.y ? "up" : "down");
+	for (const auto& unit : session.units())
+	{
+		if (BattleUnit* body = session.unit(unit.id))
+			body->direction = unit.team == Team::Player ? allyFacing : enemyFacing;
+	}
+	beginSession(std::move(session));
 }
 
 const BattleMapDefinition& BattleController::mapDefinition() const
@@ -157,6 +202,7 @@ void BattleController::moveCursor(Cell step)
 		else index = (index + attackTargetIds_.size() - 1) % attackTargetIds_.size();
 		if (const BattleUnit* target = session_.unit(attackTargetIds_[index]))
 			cursor_ = target->cell;
+		focus_ = cursor_;
 		return;
 	}
 
@@ -167,6 +213,7 @@ void BattleController::moveCursor(Cell step)
 	}
 
 	cursor_ = next;
+	focus_ = cursor_;
 }
 
 namespace
@@ -360,6 +407,71 @@ void BattleController::onInteract()
 		CommandResult attacked = session_.execute(AttackCommand{ *selected_, *occ });
 		if (attacked.ok) beginAnimating(std::move(attacked));
 	}
+}
+
+void BattleController::hoverCell(std::optional<Cell> cell)
+{
+	if (!active_ || !cell) return;
+	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking
+		|| inputState_ == BattleInputState::BattleEnded || inputState_ == BattleInputState::UnitCommand)
+		return;
+	if (!session_.board().inBounds(*cell)) return;
+	if (inputState_ == BattleInputState::ChoosingTarget)
+	{
+		const auto occ = session_.board().occupant(*cell);
+		if (!occ || std::find(attackTargetIds_.begin(), attackTargetIds_.end(), *occ) == attackTargetIds_.end())
+			return;
+		if (const BattleUnit* unit = session_.unit(*occ))
+			cursor_ = unit->cell;
+		return;
+	}
+	cursor_ = *cell;
+}
+
+void BattleController::clickCell(std::optional<Cell> cell, bool primary)
+{
+	if (!active_) return;
+	if (!primary)
+	{
+		onCancel();
+		return;
+	}
+	if (inputState_ == BattleInputState::BattleEnded)
+	{
+		onInteract();
+		return;
+	}
+	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
+		return;
+	if (!cell || !session_.board().inBounds(*cell)) return;
+
+	if (inputState_ == BattleInputState::UnitCommand && selected_)
+	{
+		const auto occ = session_.board().occupant(*cell);
+		if (occ && std::find(attackTargetIds_.begin(), attackTargetIds_.end(), *occ) != attackTargetIds_.end())
+		{
+			if (const BattleUnit* target = session_.unit(*occ))
+			{
+				cursor_ = target->cell;
+				focus_ = cursor_;
+			}
+			CommandResult attacked = session_.execute(AttackCommand{ *selected_, *occ });
+			if (attacked.ok) beginAnimating(std::move(attacked));
+			return;
+		}
+		if (const BattleUnit* unit = session_.unit(*selected_); unit && *cell == unit->cell)
+		{
+			cursor_ = *cell;
+			focus_ = cursor_;
+			commandIndex_ = 1;
+			onInteract();
+		}
+		return;
+	}
+
+	hoverCell(cell);
+	focus_ = cursor_;
+	onInteract();
 }
 
 void BattleController::update(float deltaSeconds, KeyManager& keys)

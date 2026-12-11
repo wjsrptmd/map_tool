@@ -207,7 +207,9 @@
     <ClCompile Include="src\battle\BattleTileCatalog.cpp" />
     <ClInclude Include="src\battle\BattleTileCatalog.hpp" />
     <ClCompile Include="src\battle\BattleMapPool.cpp" />
+    <ClCompile Include="src\battle\FieldBattle.cpp" />
     <ClInclude Include="src\battle\BattleMapPool.hpp" />
+    <ClInclude Include="src\battle\FieldBattle.hpp" />
     <ClCompile Include="src\battle\BattleProjection.cpp" />
     <ClInclude Include="src\battle\BattleProjection.hpp" />
   </ItemGroup>

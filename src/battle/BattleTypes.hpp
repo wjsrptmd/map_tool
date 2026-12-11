@@ -99,6 +99,7 @@ struct BattleCell
 	int moveCost = 1;
 	int elevation = 0;
 	int avoidBonus = 0;
+	std::uint8_t movementEdges = allMovementEdges;
 	// Empty when the cell is not a slope. Otherwise logical direction toward the connected neighbor.
 	std::string slopeDirection;
 	std::optional<BattleUnitId> occupant;

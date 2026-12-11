@@ -89,7 +89,7 @@ namespace
 		const auto configDir = configDirectory();
 		const auto configFile = configDir / "game_config.json";
 		const auto root = loadJson(configFile);
-		requireKeys(root, { "debugMode", "project", "speed", "cameraZoom", "viewShift", "startMap", "character", "occlusion" });
+		requireKeys(root, { "debugMode", "project", "speed", "cameraZoom", "viewShift", "startMap", "character", "occlusion", "battleRadius" });
 		requireKeys(root["occlusion"], { "alpha", "fadeSpeed" });
 		requireKeys(root["viewShift"], { "x", "y" });
 		requireKeys(root["startMap"], { "chapter", "x", "y" });
@@ -114,6 +114,8 @@ namespace
 		settings.characterId = jsonText(root["character"], "id");
 		settings.characterSpeed = jsonFloat(root["character"], "speed");
 		if (!(settings.characterSpeed > 0.f)) maptool::fail("character.speed must be a positive number");
+		settings.battleRadius = jsonInt(root, "battleRadius");
+		if (settings.battleRadius < 1) maptool::fail("battleRadius must be a positive integer");
 
 		const auto partyFile = configDir / "party.json";
 		const auto partyRoot = loadJson(partyFile);
@@ -149,6 +151,7 @@ int main()
 			+ " cameraZoom " + std::to_string(settings.cameraZoom)
 			+ " occlusion.alpha " + std::to_string(settings.occlusionAlpha)
 			+ " occlusion.fadeSpeed " + std::to_string(settings.occlusionFadeSpeed)
+			+ " battleRadius " + std::to_string(settings.battleRadius)
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
 		maptool::Log::info("run play");

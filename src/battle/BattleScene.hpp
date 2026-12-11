@@ -8,6 +8,7 @@
 #include "../manager/KeyManager.hpp"
 #include <SFML/Graphics.hpp>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,9 +30,22 @@ public:
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,
 		std::uint64_t encounterSeed);
+	void startFieldEncounter(
+		const std::vector<BattleParticipant>& allies,
+		const std::vector<BattleParticipant>& enemies,
+		BattleMapDefinition definition,
+		Cell fieldOrigin,
+		Cell allyCell,
+		Cell enemyCell);
+	const std::optional<Cell>& fieldOrigin() const noexcept;
 	void update(float deltaSeconds, KeyManager& keys);
-	void draw(sf::RenderTarget& target, const sf::Font* font, sf::Vector2f origin,
-		const BattleViewMetrics& metrics = {});
+	void hoverCell(std::optional<Cell> cell);
+	void clickCell(std::optional<Cell> cell, bool primary);
+	std::optional<Cell> cellAt(sf::Vector2f design, sf::Vector2f origin,
+		const BattleViewMetrics& metrics = {}) const;
+	sf::Vector2f frameOrigin(sf::Vector2f viewCenter, const BattleViewMetrics& metrics = {}) const;
+	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics = {});
+	void drawHud(sf::RenderTarget& target, const sf::Font* font, sf::Vector2f position) const;
 	void leave();
 
 	bool active() const noexcept;

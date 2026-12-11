@@ -46,7 +46,15 @@ public:
     // Seconds left for the discovery "!" above an NPC, or 0.
     float alertMarkRemaining(const std::string& instanceId) const noexcept;
     // After field movement: adjacent hostile, if any. Clears the pending trigger.
-    std::optional<int> pollBattleContact();
+    struct FieldBattleContact
+    {
+        int enemyInstance = -1;
+        Cell contact{};
+        Cell ally{};
+        Cell enemy{};
+    };
+
+    std::optional<FieldBattleContact> pollBattleContact();
     // Removes a defeated field enemy so it does not respawn on this chapter session.
     void defeatHostile(const std::string& instanceId);
     // Prevents immediate re-trigger against these enemies until the player separates.
@@ -54,6 +62,7 @@ public:
     void grantContactGrace(const std::vector<std::string>& instanceIds);
 
     int player() const noexcept { return player_; }
+    void relocate(int instance, Cell cell);
 
 private:
     struct PlacedActor
@@ -103,7 +112,7 @@ private:
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
     bool beginPlayerStep(Cell step);
-    void noteBattleContact(int enemyInstance);
+    void noteBattleContact(int enemyInstance, Cell contact, Cell ally, Cell enemy);
     void scanHostileContact();
     static int manhattan(Cell a, Cell b) noexcept;
     // radius: omnidirectional range. sight: facing line within distance. Default radius if neither.
@@ -125,7 +134,7 @@ private:
     std::map<int, PlacedChapter> chapters_;
     std::map<std::string, NpcMovementState> motions_;
     std::unordered_set<std::string> defeatedHostiles_;
-    std::optional<int> pendingBattleEnemy_;
+    std::optional<FieldBattleContact> pendingContact_;
     // After leaving a contact battle, ignore these enemies until the player separates (manhattan > 1).
     std::unordered_set<std::string> contactGraceInstanceIds_;
     PlayerGlide glide_;

@@ -15,8 +15,10 @@ class BattleRenderer
 public:
 	explicit BattleRenderer(BattleCharacterAssets& assets);
 
-	void draw(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
+	void draw(sf::RenderTarget& out, const BattleController& battle,
 		const BattleProjection& projection, sf::Vector2f origin);
+	void drawHud(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
+		sf::Vector2f position) const;
 
 	BattleViewRect viewBounds(const BattleMapDefinition& map, const BattleViewMetrics& metrics) const;
 

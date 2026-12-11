@@ -20,7 +20,10 @@ public:
 	const BattleCell& at(Cell cell) const;
 
 	void setEnterable(Cell cell, bool enterable, int moveCost = 1);
-	void setElevation(Cell cell, int elevation);
+	void setElevation(Cell cell, int elevation, int limit = kMaxElevation);
+	void setMovementEdges(Cell cell, std::uint8_t edges);
+	void useFieldMovement(bool enabled) noexcept { fieldMovement_ = enabled; }
+	bool fieldMovement() const noexcept { return fieldMovement_; }
 	void setSlope(Cell cell, const std::string& direction);
 	void clearOccupants();
 	void place(BattleUnitId id, Cell cell);
@@ -40,6 +43,7 @@ private:
 
 	int width_ = 0;
 	int height_ = 0;
+	bool fieldMovement_ = false;
 	std::vector<BattleCell> cells_;
 };
 }
