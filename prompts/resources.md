@@ -14,7 +14,7 @@
 - [오브젝트 occlusion 필드](#occlusion-format)
 - [오브젝트 렌더 파트 이미지](#render-parts)
 - [대각선 오브젝트 충돌 리소스 계약](#object-collision-contract)
-- [경사 JSON](#slope-schema)
+- [타일 폴더와 이동 변](#slope-schema)
 - [character_info.json과 character.json](#character-schema)
 - [캐릭터 배치 JSON](#character-placement-format)
 - [주인공 보행 스프라이트](#walk-sprites)
@@ -97,14 +97,19 @@
 
 `config/start_config.json`의 `project`로 프로젝트 폴더를 고른다. 값은 폴더 이름 한 단계다. 영문, 숫자, `_`, `-`만 허용한다. 지금은 `"project": "sample"`이라 `projects/sample/`이다.
 
-맵 데이터는 그 아래 `maps/`에 있다.
+맵과 타일 경로는 다음과 같다. 타일 필드와 이동 변 표는 [타일 폴더와 이동 변](#slope-schema)에 있다.
 
 ```
-projects/sample/maps/
+resources/maps/
   map_info.json
-  images/
   world/chapter1/y_x.map
+  terrain/cliff_strip.png
+resources/tiles/<id>/
+  info.json
+  <image>
 ```
+
+`resources/maps/images`는 없다. 타일 이미지는 각 타일 폴더에만 둔다.
 
 `MapManger` 생성자는 `maps/`가 있는지 확인하고 `map_info.json`의 `globalConfig`만 읽는다. 타일 정의는 `resources/tiles/<id>/info.json`에서 읽는다. 챕터 맵은 생성자에서 열지 않는다. `Game`이 `loadChapter(n)`을 호출한다.
 
@@ -213,12 +218,13 @@ height-26
 - 행이 하나도 없거나 칸이 없는 행은 오류다
 - 타일 영역의 빈 줄은 건너뛴다
 - 줄 끝의 CR은 제거한다
-- 각 id는 그 프로젝트 `map_info.json`의 `tiles`에 있어야 한다. 없는 id가 있으면 그 맵은 열리지 않는다
+- 각 id는 `resources/tiles/<id>/info.json`에 있어야 한다. 없는 id가 있으면 그 맵은 열리지 않는다
 
 `width`는 한 행의 id 개수와 같고, `height`는 타일 줄 수와 같다. 헤더 숫자와 실제 칸 수가 다르면 오류다.
 
 좌표는 왼쪽 위가 `(0, 0)`이다. x는 오른쪽, y는 아래다.
 
+<a id="elevation"></a>
 #### 계단식 언덕
 
 필드의 높이는 선택 파일 `elevation/{mapY}_{mapX}.elevation`에 둔다. 헤더는 `kind-elevation`이고 크기와 행 순서는 대응하는 `.map`과 같다. 각 칸의 값은 0~255의 정수다. 파일이 없는 맵의 높이는 모두 0이다.
@@ -252,10 +258,7 @@ height-26
 
 #### 바닥 타일 정의
 
-- `resources/maps/map_info.json`
-- `tiles`에는 바닥 타일만 존재한다.
-- 각 항목 필드는 `id`, `name`, `image`, `canEnter`다.
-- 이전 `renderLayer` 필드는 제거되었다.
+아래 네 ID는 초기 바닥 예시다. 현재 정의와 이미지는 `resources/tiles/<id>/`에 있고, `map_info.json`에는 `tiles` 배열이 없다. 폴더 계약과 이동 변은 [타일 폴더와 이동 변](#slope-schema)에 있다. `renderLayer` 필드는 쓰지 않는다.
 
 현재 바닥 ID:
 
@@ -449,11 +452,92 @@ resources/backup/object_collision_before_iso_fix_20261210/
 `position`은 논리 footprint 바운딩 박스의 좌상단 셀이다. 이미지 화면 좌상단이 아니다.
 
 <a id="slope-schema"></a>
-## 경사 JSON
+## 타일 폴더와 이동 변
 
-경사 전용 `slope_info.json`과 `slope_placements.json`은 사용하지 않는다. 이동 변은 타일 `info.json`의 `movementEdges`다. 구현은 [code.md](code.md#slopes)에 있다.
+로딩과 이동 판정은 [code.md](code.md#slopes)에 있다. 칸 높이는 [계단식 언덕](#elevation)의 `elevation` 파일이고, 이 절의 이동 변과 별도다.
 
-북쪽 상승 `00000008`~`00000013`과 남쪽 상승 `00000015`~`00000020`은 왼쪽 칸이 `north, east, south`, 오른쪽 칸이 `north, west, south`다. `00000166` 이후 언덕 조각에는 추정 변을 넣지 않는다.
+경사 배치 파일로 변을 만들던 설계는 폐기했다. `lowerEdge`, `slope_info.json`, `slope_placements.json`은 읽지 않는다. 경사와 절벽은 오브젝트가 아니라 `.map`의 타일 ID다. 나무, 집, 바위처럼 지형 위에 따로 두고 충돌·가림·정렬이 필요한 것만 오브젝트다.
+
+### 폴더
+
+타일 루트는 `resources/tiles/`다. 바로 아래 폴더 하나가 타일 하나다.
+
+```text
+resources/tiles/<tileId>/
+├─ info.json
+└─ <image>
+```
+
+- 폴더명은 숫자로만 된 타일 ID다. ID는 연속일 필요가 없고, 개수를 고정하지 않는다.
+- `resources/tiles/shared` 같은 예외 폴더는 두지 않는다. 타일 루트 바로 아래에는 ID 폴더만 있다.
+- `info.json`의 `image`는 그 폴더 기준 상대 경로다. 폴더 밖으로 나가면 안 된다.
+- 이전 `resources/maps/images`의 백업은 `resources/backup/tiles_before_folder_migration_20261211/`에 있다. 그 안의 `map_info.json`과 `images/`는 현재 로더가 읽지 않는다.
+
+### info.json
+
+허용 필드는 `id`, `name`, `image`, `canEnter`, `movementEdges`뿐이다.
+
+```json
+{
+  "id": "00000001",
+  "name": "풀",
+  "image": "grass.png",
+  "canEnter": true
+}
+```
+
+방향이 제한된 타일만 `movementEdges`를 둔다.
+
+```json
+{
+  "id": "00000010",
+  "name": "북쪽 상승 경사 왼쪽 가운데",
+  "image": "vertical_north_10.png",
+  "canEnter": true,
+  "movementEdges": ["north", "east", "south"]
+}
+```
+
+방향 이름은 논리 맵 좌표다. 화면의 대각선 방향과 섞지 않는다.
+
+- `north`: `(0, -1)`
+- `east`: `(1, 0)`
+- `south`: `(0, 1)`
+- `west`: `(-1, 0)`
+
+- `id`는 폴더명과 같고, 앞의 0을 유지한다.
+- `name`은 비어 있으면 안 된다.
+- `canEnter`가 참이고 `movementEdges`가 없으면 네 방향이 모두 열린다.
+- `canEnter`가 참이고 `movementEdges`가 있으면 나열된 변만 열린다. 빈 배열, 중복, 알 수 없는 방향, 문자열이 아닌 원소는 거부한다.
+- `canEnter`가 거짓이면 `movementEdges`를 둘 수 없다. 그 타일의 변은 모두 닫혀 있다.
+
+### 2칸 폭 경사
+
+진행축은 남북이고, 맞닿은 좌우 변만 경사 안쪽으로 열려 있다. 바깥 옆면은 닫혀 있다.
+
+북쪽 상승 `00000008`~`00000013`:
+
+| ID | 위치 | movementEdges |
+|---|---|---|
+| `00000008` | 왼쪽 위 | `north, east, south` |
+| `00000009` | 오른쪽 위 | `north, west, south` |
+| `00000010` | 왼쪽 가운데 | `north, east, south` |
+| `00000011` | 오른쪽 가운데 | `north, west, south` |
+| `00000012` | 왼쪽 아래 | `north, east, south` |
+| `00000013` | 오른쪽 아래 | `north, west, south` |
+
+남쪽 상승 `00000015`~`00000020`도 같은 좌우 규칙이다.
+
+| ID | 위치 | movementEdges |
+|---|---|---|
+| `00000015` | 왼쪽 위 | `north, east, south` |
+| `00000016` | 오른쪽 위 | `north, west, south` |
+| `00000017` | 왼쪽 가운데 | `north, east, south` |
+| `00000018` | 오른쪽 가운데 | `north, west, south` |
+| `00000019` | 왼쪽 아래 | `north, east, south` |
+| `00000020` | 오른쪽 아래 | `north, west, south` |
+
+`00000454` 잔디 삼각기둥 경사는 `east, west`만 연다. `00000166` 이후 대형 언덕 조각은 이름만 보고 변을 넣지 않는다. 배치와 그림의 연결을 확인한 뒤 별도 표로 정한다.
 
 <a id="character-schema"></a>
 ## character_info.json과 character.json
