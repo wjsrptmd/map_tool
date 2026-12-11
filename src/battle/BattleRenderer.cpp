@@ -435,9 +435,34 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		DiamondPayload cursorDiamond;
 		cursorDiamond.x = origin.x + center.x;
 		cursorDiamond.y = origin.y + center.y;
-		const bool blocked = board.inBounds(cursor) && !board.at(cursor).enterable;
-		cursorDiamond.fill = blocked ? sf::Color(128, 128, 128, 72) : sf::Color(255, 220, 64, 72);
-		cursorDiamond.outline = blocked ? sf::Color(168, 168, 168) : sf::Color(255, 230, 80);
+		sf::Color focusFill{ 255, 220, 64, 72 };
+		sf::Color focusOutline{ 255, 230, 80 };
+		if (board.inBounds(cursor))
+		{
+			if (const auto occupant = board.occupant(cursor))
+			{
+				if (const BattleUnit* unit = session.unit(*occupant))
+				{
+					if (unit->team == Team::Player)
+					{
+						focusFill = sf::Color(72, 200, 96, 72);
+						focusOutline = sf::Color(64, 220, 96);
+					}
+					else
+					{
+						focusFill = sf::Color(220, 64, 64, 72);
+						focusOutline = sf::Color(230, 72, 72);
+					}
+				}
+			}
+			else if (!board.at(cursor).enterable)
+			{
+				focusFill = sf::Color(128, 128, 128, 72);
+				focusOutline = sf::Color(168, 168, 168);
+			}
+		}
+		cursorDiamond.fill = focusFill;
+		cursorDiamond.outline = focusOutline;
 		cursorDiamond.outlineThickness = 2.f;
 		pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundMarker, 400000, cursorDiamond);
 	}

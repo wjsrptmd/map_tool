@@ -142,8 +142,6 @@ void appendFieldProps(BattleMapDefinition& definition, const FieldBattleLayout& 
 {
 	const auto& map = maps.current();
 	const float tile = maps.config().tileSize > 0.f ? maps.config().tileSize : 64.f;
-	const int tileW = std::max(1, static_cast<int>(std::lround(tile)));
-	const int tileH = std::max(1, tileW / 2);
 	const int rectLeft = layout.origin.x;
 	const int rectTop = layout.origin.y;
 	const int rectRight = layout.origin.x + layout.width;
@@ -153,18 +151,11 @@ void appendFieldProps(BattleMapDefinition& definition, const FieldBattleLayout& 
 	for (const ObjectInstance& instance : objects.objects(maps.currentMapX(), maps.currentMapY()))
 	{
 		const ObjectInfo& info = objects.object(instance.objectId);
-		int padX = 1;
-		int padY = 1;
-		for (const ObjectRenderPart& part : info.renderParts)
-		{
-			padX = std::max(padX, static_cast<int>((part.imageWidth + static_cast<unsigned>(tileW) - 1) / static_cast<unsigned>(tileW)));
-			padY = std::max(padY, static_cast<int>((part.imageHeight + static_cast<unsigned>(tileH) - 1) / static_cast<unsigned>(tileH)));
-		}
-		const int left = instance.position.x - padX;
-		const int top = instance.position.y - padY;
-		const int right = instance.position.x + std::max(info.size.x, 1) + padX;
-		const int bottom = instance.position.y + std::max(info.size.y, 1) + padY;
-		if (left >= rectRight || right <= rectLeft || top >= rectBottom || bottom <= rectTop) continue;
+		const int left = instance.position.x;
+		const int top = instance.position.y;
+		const int right = instance.position.x + std::max(info.size.x, 1);
+		const int bottom = instance.position.y + std::max(info.size.y, 1);
+		if (left < rectLeft || top < rectTop || right > rectRight || bottom > rectBottom) continue;
 
 		const float footFieldX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
 		const float footFieldY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
