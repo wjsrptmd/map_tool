@@ -8,6 +8,7 @@
 #include "manager/MapManger.hpp"
 #include "manager/ObjectManager.hpp"
 #include <SFML/Graphics.hpp>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,8 @@ struct GameSettings
 	float speed = 1.f;          // global time scale (anim + battle pacing)
 	float characterSpeed = 0.f; // field move speed from character.speed
 	float cameraZoom = 1.f;     // field camera zoom (>1 in, <1 out)
+	std::uint8_t occlusionAlpha = 160;
+	float occlusionFadeSpeed = 8.f;
 	std::vector<std::string> party;
 };
 

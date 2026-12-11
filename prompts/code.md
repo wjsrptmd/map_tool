@@ -402,7 +402,7 @@ screenY = std::round(screenY);
 
 ### 목표
 
-`resources/maps/world/character_placements.json`을 읽어 주인공 시작 위치와 현재 맵의 NPC를 배치한다. 리소스 파일과 이미지에는 손대지 말고 C++ 소스코드와 필요한 테스트만 수정한다.
+`resources/maps/world/chapter{n}/character_placements.json`을 읽어 주인공 시작 위치와 현재 맵의 NPC를 배치한다. 리소스 파일과 이미지에는 손대지 말고 C++ 소스코드와 필요한 테스트만 수정한다.
 
 ### 구현 요구사항
 
@@ -460,7 +460,7 @@ screenY = std::round(screenY);
 - 캐릭터 정의와 런타임 액터: `src/manager/CharacterManager.*`
 - 캐릭터 상태와 애니메이션: `src/model/Character.*`
 - 캐릭터 및 선택적 이동 정의: `resources/characters/{characterId}/character.json`
-- 배치 정의: `resources/maps/world/character_placements.json`
+- 배치 정의: `resources/maps/world/chapter{n}/character_placements.json`
 - 필드 문서: `src/character_move_fields.txt`
 
 `Game`은 입력과 프레임 시간을 조정하고, 실제 위치 변경과 충돌 판단은 서비스/매니저 계층에 위임하는 현재 방향을 유지한다. NPC AI와 JSON 파싱을 `Game` 클래스에 직접 구현하지 않는다.
@@ -589,7 +589,7 @@ bool occupied(Cell position, int ignoredInstance = -1) const;
 
 1. `.map` 파일은 풀·길·물 같은 바닥 타일 그리드만 보관한다.
 2. `resources/objects/object_info.json`은 오브젝트의 이미지, 크기, 정렬 기준점과 충돌 마스크를 정의한다.
-3. `world/object_placements.json`은 chapter와 map별 오브젝트 인스턴스 위치를 보관한다.
+3. `world/chapter{n}/object_placements.json`은 그 챕터의 map별 오브젝트 인스턴스 위치를 보관한다.
 4. 렌더링할 때 바닥 전체를 먼저 그린다.
 5. 그 후 단일 이미지 오브젝트와 캐릭터를 발 위치 기준으로 함께 Y 정렬하여 그린다.
 6. 이동 가능 여부는 바닥 타일과 오브젝트 충돌 마스크를 모두 검사한다.
@@ -654,10 +654,10 @@ Game            → 세 매니저를 조합하여 렌더링
 - 충돌 검사에서 매번 전체 chapter의 모든 오브젝트를 순회하지 않는다.
 - 정의와 배치의 소유권과 수명이 렌더 항목보다 길어야 한다.
 - `objectsDir_`는 선택한 프로젝트의 `objects` 폴더다.
-- 정의 파일은 `objectsDir_ / "object_info.json"`에서 읽는다.
-- 상대 이미지 경로는 `objectsDir_`를 기준으로 안전하게 해석한다.
+- 정의 파일은 `objectsDir_ / <id> / "info.json"`이다. 폴더 이름과 `id`가 같아야 한다. `images`, `backups`, `shared`는 정의 폴더가 아니다.
+- 상대 이미지 경로는 그 오브젝트 폴더를 기준으로 해석하고, 결과는 `objectsDir_` 안에 있어야 한다.
 - `..` 또는 심볼릭 링크 등을 통해 `objectsDir_` 밖으로 나가는 이미지 경로를 거부한다. 기존 `CharacterManager`의 내부 경로 검사 방식을 재사용할 수 있다.
-- 배치는 월드 구성 정보이므로 `project / "maps" / "world" / "object_placements.json"`에서 읽는다.
+- 배치는 월드 구성 정보이므로 `project / "maps" / "world" / "chapter{n}" / "object_placements.json"`에서 읽는다.
 - `ObjectManager`는 현재 맵 좌표 상태를 중복 소유하지 말고 `(mapX, mapY)`로 오브젝트 목록과 충돌 그리드를 조회할 수 있게 한다.
 
 권장 공개 API 예시:
@@ -700,7 +700,7 @@ public:
 다음을 검증한다.
 
 1. 최상위에는 `objects`만 허용한다.
-2. 각 오브젝트에는 `id`, `name`, `image`, `size`, `sortAnchor`, `collision`과 선택 필드 `occlusion`만 허용한다.
+2. 각 오브젝트에는 `id`, `name`, `image`, `size`, `sortAnchor`, `collision`, `isOcclusion`을 허용한다. `anchor`와 `renderParts`도 허용한다.
 3. ID와 이름과 이미지 경로는 비어 있으면 안 된다.
 4. ID는 중복될 수 없다.
 5. `size.x`, `size.y`는 양의 정수다.
@@ -712,7 +712,7 @@ public:
 11. 이미지 파일이 `resources/objects` 내부에 존재해야 한다.
 12. 텍스처 로드 후 이미지 크기가 `size * tileSize`와 정확히 일치해야 한다.
 
-`occlusion`이 존재하는 경우의 파싱, 인스턴스별 렌더 상태와 반투명 처리 요구사항은 [가림 오브젝트 반투명](#occlusion)을 함께 적용한다. 이 필드를 알 수 없는 필드로 거부하면 안 된다.
+`isOcclusion`은 불리언이다. 목표 알파와 속도는 [resources.md](resources.md#occlusion-format)의 `game_config.json` `occlusion`에서 읽는다.
 
 오류에는 파일 경로, 오브젝트 ID와 잘못된 필드 또는 행 번호를 포함한다.
 
@@ -720,8 +720,8 @@ public:
 
 다음을 검증한다.
 
-1. 요청한 `chapter{n}`이 존재해야 한다.
-2. chapter 객체에는 `maps`만 허용한다.
+1. 파일은 열린 챕터 폴더의 `object_placements.json`이다. 루트에는 `maps`만 허용한다.
+2. `maps`는 배열이다.
 3. map 항목에는 `map`, `objects`만 허용한다.
 4. map 좌표는 중복될 수 없다.
 5. 인스턴스에는 `instanceId`, `objectId`, `position`만 허용한다.
@@ -865,7 +865,7 @@ localY = cell.y - instance.position.y;
 2. `resources/objects/object_info.json` 로드 및 정의 검증
 3. chapter 선택
 4. chapter의 `.map` 파일 로드 및 바닥 ID 검증
-5. `object_placements.json`에서 해당 chapter 배치 로드
+5. `chapter{n}/object_placements.json`에서 그 챕터 배치 로드
 6. 배치가 참조하는 map 및 object ID 검증
 7. `ObjectManager`가 맵별 오브젝트 목록과 오브젝트 충돌 그리드 생성
 8. 현재 맵과 인접 맵 프리로드
@@ -1218,284 +1218,20 @@ void Game::drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor
 <a id="occlusion"></a>
 ## 가림 오브젝트 반투명
 
-`occlusion` 필드는 [resources.md](resources.md#occlusion-format)에 있다.
+필드 형식은 [resources.md](resources.md#occlusion-format)에 있다. 파트별 판정은 [렌더 파트](#render-parts)와 같다.
 
-### 목표
+투명도는 오브젝트의 성질이 아니라, 주인공이 가려졌을 때 화면을 어떻게 보여줄지의 규칙이다. 오브젝트와 렌더 파트에 남는 것은 `isOcclusion` 불리언뿐이다. `true`면 가림이 성립할 때 흐릴 수 있고, `false`면 항상 불투명하다. 목표 알파와 속도는 `GameSettings`가 `game_config.json`의 `occlusion`에서 읽고, `FieldController::setOcclusionFade`가 파트 페이드에 쓴다.
 
-주인공이 큰 나무 같은 오브젝트 뒤로 들어가 실제로 가려질 때 해당 오브젝트를 부드럽게 반투명하게 만든다. 주인공이 오브젝트 영역을 벗어나거나 오브젝트보다 앞에 표시되는 위치로 이동하면 다시 완전 불투명하게 복원한다.
+`isOcclusion`이 없거나 불리언이 아니면 로드가 실패한다. 한 장짜리 오브젝트는 로더가 그 불리언을 파트 하나에 복사한다. `mask`와 `coverSprite`는 쓰지 않는다. F3의 보라 덮개 칸도 없다.
 
-이번 작업에서는 C++ 코드와 관련 테스트만 수정한다. 다음 리소스에는 이미 `occlusion` 데이터가 적용되어 있으므로 JSON이나 이미지 파일을 다시 수정하지 않는다.
+가림은 다음일 때 성립한다.
 
-- `resources/objects/object_info.json`
-- `resources/objects/images/*.png`
-- `resources/maps/world/object_placements.json`
+1. 그 파트의 정렬 Y가 주인공 발보다 앞이다.
+2. 그 파트에서 알파가 128 이상인 픽셀이 주인공 몸통 32×60의 30% 이상을 덮는다.
 
-현재 적용된 바닥·오브젝트 분리, `ObjectManager`, 오브젝트 단일 스프라이트 렌더링, 캐릭터와 오브젝트의 Y 정렬, 부드러운 이동과 공통 카메라 오프셋을 유지한다.
+그때 주인공 몸 주변의 원만 흐려진다. 원은 발보다 30픽셀 위, 반지름 48픽셀이고, 가장자리 12픽셀은 부드럽게 돌아온다. 원 밖은 불투명하다. `occlusion.alpha`는 원 안이 도달할 투명도다. 판정을 통과한 파트만 이 원을 쓴다. 페이드 키는 `instanceId`와 파트 인덱스다.
 
-### 현재 관련 코드
-
-- 오브젝트 정의·배치: `src/manager/ObjectManager.hpp`, `src/manager/ObjectManager.cpp`
-- 오브젝트 텍스처와 렌더링: `src/Game.hpp`, `src/Game.cpp`
-- `Game::objectTexture()`
-- `Game::drawObject()`
-- `Game::drawGame()`의 `WorldDraw` 수집과 정렬
-- 플레이어 보간 좌표: `CharacterService::slide()`
-- 프레임 delta: `Game::run()`의 `deltaSeconds`
-
-현재 `Game::drawObject()`는 새 `sf::Sprite`를 만들고 위치만 설정한 뒤 그린다. 여기에 인스턴스별 알파를 적용하되 텍스처 자체를 수정하면 안 된다.
-
-### 데이터 구조
-
-정적 정의는 `ObjectInfo`에 저장한다.
-
-```cpp
-struct ObjectOcclusion
-{
-    std::uint8_t alpha = 255;
-    float fadeSpeed = 0.f;
-    std::vector<std::string> mask;
-};
-
-struct ObjectInfo
-{
-    std::string name;
-    std::filesystem::path image;
-    Cell size;
-    Vec2 sortAnchor;
-    std::vector<std::string> collision;
-    std::optional<ObjectOcclusion> occlusion;
-};
-```
-
-실제 현재 알파는 공유 정의인 `ObjectInfo`나 정적 배치 데이터인 `ObjectInstance`에 넣지 않는다. 같은 정의를 사용하는 여러 나무가 독립적으로 페이드해야 한다.
-
-렌더 상태 예시:
-
-```cpp
-struct ObjectRenderState
-{
-    float alpha = 255.f;
-};
-
-std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
-```
-
-키는 반드시 `ObjectInstance::instanceId`를 사용한다. `objectId`나 이미지 경로를 키로 사용하면 같은 종류의 모든 나무가 동시에 투명해지는 문제가 생긴다.
-
-이 상태는 렌더링 전용이므로 `Game`이 소유하는 것을 권장한다. `ObjectManager`는 정적 정의와 배치 및 충돌 데이터만 소유한다.
-
-### JSON 파싱과 검증
-
-기존 엄격한 필드 검사를 유지한다.
-
-오브젝트 항목에 허용되는 필드에 선택적 `occlusion`을 추가한다.
-
-`occlusion`이 존재하면 다음을 검증한다.
-
-1. 객체여야 한다.
-2. `alpha`, `fadeSpeed`, `mask` 세 필드만 허용하며 모두 필수다.
-3. `alpha`는 정수이며 `1 <= alpha <= 254`다.
-4. `fadeSpeed`는 유한한 숫자이며 `fadeSpeed > 0`이다.
-5. `mask`는 문자열 배열이다.
-6. mask 행 개수는 정확히 `size.y`다.
-7. 각 mask 문자열 길이는 정확히 `size.x`다.
-8. mask에는 `0`, `1`만 허용한다.
-9. mask에는 최소 하나 이상의 `1`이 있어야 한다.
-
-오류에는 `object_info.json` 경로, 오브젝트 ID와 잘못된 필드 또는 mask 행 번호를 포함한다.
-
-기존 `ObjectManager::checkObject()`와 관련 자체 테스트도 새 선택 필드를 처리하도록 갱신한다.
-
-### 가림 판정에 사용할 플레이어
-
-NPC가 아니라 주인공만 오브젝트 페이드를 발생시킨다.
-
-현재 맵과 chapter에 속하고 `actor.player == true`인 액터를 찾는다. 플레이어가 없으면 모든 오브젝트의 목표 알파는 `255`다.
-
-플레이어의 정수 논리 위치만 사용하지 말고 `CharacterService::slide()`가 반환하는 보간된 `tileX`, `tileY`를 사용한다. 이동 중에도 페이드 전환이 자연스러워야 한다.
-
-마스크 셀 판정에는 보간 좌표에서 가장 가까운 현재 셀을 일관된 방식으로 계산한다. 예:
-
-```cpp
-const int playerCellX = static_cast<int>(std::floor(tileX + 0.5f));
-const int playerCellY = static_cast<int>(std::floor(tileY + 0.5f));
-```
-
-프로젝트의 캐릭터 좌표 정의와 맞는 동일한 변환을 테스트에서 고정한다. X와 Y에 서로 다른 반올림 방식을 사용하지 않는다.
-
-### 페이드 조건
-
-다음 조건을 모두 만족할 때만 목표 알파를 `occlusion.alpha`로 설정한다.
-
-1. 오브젝트에 `occlusion` 정의가 있다.
-2. 오브젝트와 플레이어가 같은 chapter와 map에 있다.
-3. 플레이어의 로컬 셀이 `occlusion.mask` 범위 안이다.
-4. 해당 mask 문자가 `1`이다.
-5. 기존 Y 정렬 계산상 오브젝트가 플레이어보다 앞에 그려진다.
-6. 플레이어의 시각적 사각형과 오브젝트의 시각적 사각형이 겹친다.
-
-로컬 셀:
-
-```cpp
-localX = playerCellX - instance.position.x;
-localY = playerCellY - instance.position.y;
-```
-
-Y 정렬 기준은 `drawGame()`에서 사용하는 값과 동일한 계산을 재사용한다.
-
-```cpp
-objectSortY =
-    (instance.position.y + info.sortAnchor.y) * tileSize;
-
-playerSortY = actorSortY(
-    playerVisualTileY,
-    tileSize,
-    frameHeight,
-    player.body.anchor.y);
-```
-
-별도의 유사 공식을 중복 작성해 두 계산이 달라지게 만들지 않는다. 공통 helper를 사용한다.
-
-오브젝트가 플레이어보다 먼저 그려져 플레이어가 앞에 보이는 상황에서는 mask 안에 있어도 페이드하지 않는다.
-
-시각적 교차 검사는 월드 또는 화면 좌표 중 한 좌표계로 통일한다. 카메라 오프셋을 한쪽에만 적용하면 안 된다. 단순한 첫 구현에서는 오브젝트 전체 이미지 사각형과 캐릭터 프레임 사각형의 교차로 충분하다. 픽셀 알파 단위 충돌 검사는 요구하지 않는다.
-
-### 알파 보간
-
-알파를 즉시 변경하지 말고 프레임 delta를 이용해 지수 보간한다.
-
-```cpp
-const float targetAlpha = shouldFade
-    ? static_cast<float>(info.occlusion->alpha)
-    : 255.f;
-
-const float factor =
-    1.f - std::exp(-info.occlusion->fadeSpeed * deltaSeconds);
-
-state.alpha += (targetAlpha - state.alpha) * factor;
-state.alpha = std::clamp(state.alpha, 0.f, 255.f);
-```
-
-요구사항:
-
-- 현재 `Game::run()`이 사용하는 clamp된 `deltaSeconds`를 재사용한다.
-- 렌더 함수 내부에서 고정 delta를 만들지 않는다.
-- 선형 `alpha += speed`처럼 프레임 수에 의존하는 구현을 사용하지 않는다.
-- 목표값과 충분히 가까우면 정확한 목표값으로 고정해 미세한 무한 접근을 끝내도 된다.
-- `occlusion`이 없는 인스턴스는 상태 맵을 만들 필요 없이 항상 `255`로 그릴 수 있다.
-
-권장 흐름:
-
-```text
-입력 처리
-캐릭터 이동 및 보간 상태 갱신
-오브젝트 가림 상태 갱신(deltaSeconds)
-렌더링
-```
-
-캐릭터의 이번 프레임 보간 위치가 정해진 뒤 가림 상태를 갱신한다.
-
-### 렌더링 적용
-
-`drawObject()`가 최종 알파를 받거나 `instanceId`로 상태를 조회하도록 수정한다. 명시적인 인자로 전달하는 방식을 권장한다.
-
-```cpp
-void Game::drawObject(
-    sf::RenderTarget& out,
-    const ObjectInstance& instance,
-    int camX,
-    int camY,
-    std::uint8_t alpha);
-```
-
-스프라이트 위치와 텍스처는 기존 방식을 유지하고 색상 알파만 설정한다.
-
-```cpp
-sprite.setColor(sf::Color(255, 255, 255, alpha));
-out.draw(sprite);
-```
-
-금지 사항:
-
-- `sf::Texture` 픽셀이나 공용 텍스처의 알파를 수정하지 않는다.
-- 바닥 타일이나 캐릭터를 투명하게 만들지 않는다.
-- 페이드 때문에 Y 정렬 순서를 변경하지 않는다.
-- 오브젝트를 두 번 그리지 않는다.
-- 한 나무의 상태를 같은 `objectId`의 다른 나무에 공유하지 않는다.
-
-### 상태 수명
-
-- chapter를 새로 로드하거나 프로젝트를 바꾸면 존재하지 않는 instance 상태를 제거한다.
-- map을 벗어났다가 다시 돌아올 때 이전의 반투명 상태가 계속 남아 보이지 않게 한다.
-- 현재 맵이 바뀌면 새 맵 인스턴스는 기본 `255`에서 시작하고, 첫 업데이트부터 현재 플레이어 위치에 맞는 목표값으로 접근한다.
-- 보이지 않는 다른 맵의 모든 인스턴스를 매 프레임 업데이트하지 않는다.
-- 현재 맵에 존재하지 않는 오래된 `instanceId` 상태를 무한히 누적하지 않는다.
-
-간단한 방식은 맵 또는 chapter 전환을 감지해 `objectRenderStates_`를 비우는 것이다.
-
-### 테스트 요구사항
-
-#### JSON 검증
-
-- `occlusion`이 없는 기존 오브젝트 정상 로드
-- 정상 `occlusion` 로드
-- 알 수 없는 occlusion 필드 거부
-- 누락된 `alpha`, `fadeSpeed`, `mask` 거부
-- 문자열 또는 실수형 alpha 거부
-- alpha `0`, `255`, 범위 밖 값 거부
-- 0 이하, NaN, infinity fadeSpeed 거부
-- mask 행 개수 불일치 거부
-- mask 열 개수 불일치 거부
-- `0`, `1` 이외 문자 거부
-- 모두 `0`인 mask 거부
-
-#### 가림 판정
-
-- 주인공이 mask `1` 셀에 있고 오브젝트가 앞에 있음: 페이드
-- 주인공이 mask `0` 셀에 있음: 불투명
-- 주인공이 오브젝트 범위 밖: 불투명
-- 같은 종류의 나무 두 개 중 하나만 가림: 해당 instance만 페이드
-- NPC만 뒤에 있음: 페이드하지 않음
-- 플레이어가 오브젝트보다 앞에 정렬됨: 페이드하지 않음
-- 시각 사각형이 겹치지 않음: 페이드하지 않음
-- 다른 map 또는 chapter의 오브젝트: 상태 변경 없음
-
-#### 보간과 수명
-
-- 같은 총 시간이라면 30 FPS와 60 FPS에서 거의 같은 알파값
-- 가림 시작 시 `255`에서 `160` 방향으로 감소
-- 가림 해제 시 `255` 방향으로 증가
-- 알파가 범위를 벗어나지 않음
-- 맵 전환 후 이전 반투명 상태가 남지 않음
-
-가능하면 순수 helper로 가림 판정과 알파 보간을 분리해 렌더 창 없이 테스트한다.
-
-### 유지해야 할 동작
-
-- 바닥을 먼저 그리고 오브젝트·캐릭터를 함께 Y 정렬하는 순서
-- 큰 오브젝트를 단일 스프라이트로 한 번만 그리는 구조
-- 플레이어와 NPC의 부드러운 이동
-- 공통 카메라 오프셋과 한 번의 픽셀 반올림
-- texture smoothing 비활성화
-- 오브젝트 충돌 마스크
-- 인접 맵 이동과 비동기 프리로드
-- `ObjectManager`, `MapManger`, `CharacterManager` 책임 분리
-- 48×48 타일 크기
-
-### 완료 조건
-
-1. 프로젝트가 빌드되고 기존 테스트와 새 테스트가 모두 통과한다.
-2. 6×7 고목의 상단 6행으로 주인공이 들어가면 해당 고목만 부드럽게 alpha `160`으로 변한다.
-3. 고목의 마지막 충돌 행에서는 이동이 계속 차단된다.
-4. 주인공이 고목 영역을 벗어나면 alpha `255`로 부드럽게 복원된다.
-5. 2×2 큰 나무도 같은 규칙으로 동작한다.
-6. 집, 바위와 작은 나무는 항상 불투명하다.
-7. NPC는 투명화를 발생시키지 않는다.
-8. 같은 object ID를 사용하는 다른 인스턴스는 영향을 받지 않는다.
-9. 기존 Y 정렬과 카메라 움직임에 흔들림이나 깜빡임이 생기지 않는다.
-10. 맵 전환 후 반투명 상태가 잘못 유지되지 않는다.
-
-작업 완료 후 변경한 파일, 가림 판정 방식, 알파 보간식, 실행한 빌드·테스트와 남은 제한 사항을 보고한다.
+그리는 순서는 주인공, NPC, 적이 같다. 반투명 검사는 주인공만 한다. `collision`은 이동만 결정하고 가림과 무관하다.
 
 <a id="slopes"></a>
 ## 경사와 절벽 이동
@@ -1582,7 +1318,7 @@ Chapter 로드 시 다음 순서를 사용한다.
 1. `map_info.json` 로드
 2. `slope_info.json` 로드
 3. Chapter의 `.map` 파일 로드
-4. `slope_placements.json`에서 현재 `chapter{n}`의 배치 로드
+4. `chapter{n}/slope_placements.json`에서 그 챕터의 배치 로드
 5. 배치 경계, 중복, 실제 경사 타일 행렬 검증
 6. 오브젝트 배치와 충돌 그리드 로드
 
@@ -4775,13 +4511,17 @@ projectedFootY
 ### 로드
 
 - 빈 배열, 이름 중복, 이미지 누락, 오브젝트 앵커와 다른 파트 앵커, 발자국 밖의 파트 `sortAnchor`, 원본과 다른 캔버스는 실패다.
-- 파트 `occlusion`의 `mask`는 없어도 된다. 있으면 발자국 크기를 검사한다.
+- 오브젝트와 각 파트의 `isOcclusion`은 불리언이어야 한다. 목표 알파와 속도는 게임 설정의 `occlusion`이다.
 - 알 수 없는 키는 실패다.
 
 ### 가림
 
-페이드 상태는 `(instanceId, partIndex)`다. 그 파트의 정렬 Y가 주인공 발보다 앞이고, 그 파트에서 알파가 128 이상인 픽셀이 32x60 몸통의 30%(576픽셀) 이상일 때만 그 파트를 흐린다. 배치 발은 공유 발이다. 다른 파트는 그대로 둔다. 30% 기준은 바꾸지 않는다.
+페이드 상태는 `(instanceId, partIndex)`다. `isOcclusion`이 참인 파트만 대상이다. 그 파트의 정렬 Y가 주인공 발보다 앞이고, 그 파트에서 알파가 128 이상인 픽셀이 32x60 몸통의 30%(576픽셀) 이상일 때만 그 파트를 흐린다. 투명도는 `game_config.json`의 `occlusion.alpha`와 `occlusion.fadeSpeed`다. 배치 발은 공유 발이다. 다른 파트는 그대로 둔다. 30% 기준은 바꾸지 않는다.
+
+### 겹침 칸으로 깊이를 다시 구하지 않는다
+
+캐릭터 몸과 겹친 충돌 칸만 골라, 그 캐릭터에 대해서만 집의 깊이를 다시 계산하는 방안은 쓰지 않는다. 집 뒤에 선 캐릭터와 문 앞에 선 캐릭터가 동시에 있을 수 있고, 이미지 한 장은 앞과 뒤를 동시에 맞출 수 없다. 논리 오브젝트와 충돌은 그대로 두고 렌더 파트의 정렬점을 나눈다. `objectFrontSample`은 한 장짜리 정렬과 F3용으로 남는다. 파트가 있는 오브젝트의 그리기 순서에는 쓰지 않는다.
 
 ### 유지
 
-전투 렌더, 한 장짜리 오브젝트, 나무와 바위, 카메라, 투영, 막힌 칸은 그대로다. 집 충돌을 렌더 때문에 줄이지 않는다. 디버그 표시는 충돌 칸과 함께, 파트가 있는 오브젝트의 파트 정렬점을 파트마다 다른 색으로 그린다.
+전투 렌더, 한 장짜리 오브젝트, 나무와 바위, 카메라, 투영, 막힌 칸은 그대로다. 집 충돌을 렌더 때문에 넓히거나 줄이지 않는다. 집 ID를 코드에 넣지 않는다. 같은 완성 이미지를 여러 깊이에 겹쳐 그리지 않는다. 전체 집의 `sortAnchor`만 옮기거나, 알파와 30% 기준만 바꿔서 끝내지 않는다. 디버그 표시는 충돌 칸과 함께, 파트가 있는 오브젝트의 파트 정렬점을 파트마다 다른 색으로 그리고 옆에 `objectId`와 파트 이름을 붙인다.

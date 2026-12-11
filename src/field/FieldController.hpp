@@ -39,6 +39,7 @@ public:
 
 	void onChapterOpened();
 	void setCameraZoom(float zoom);
+	void setOcclusionFade(std::uint8_t alpha, float fadeSpeed);
 	void setDebugTools(bool enabled);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
 	// Mouse-wheel zoom: each notch changes zoom by 0.4. Clamped to [0.4, max].
@@ -150,6 +151,8 @@ private:
 	std::map<std::string, sf::Texture> objectTextures_;
 	std::optional<sf::Shader> occlusionShader_;
 	bool occlusionShaderFailed_ = false;
+	std::uint8_t occlusionAlpha_ = 160;
+	float occlusionFadeSpeed_ = 8.f;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
 	bool debugTools_ = false;
 	bool objectDebug_ = false;

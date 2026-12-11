@@ -49,22 +49,6 @@ bool isDirection(const std::string& value)
     return value == "up" || value == "down" || value == "left" || value == "right";
 }
 
-int chapterIndex(const std::string& key)
-{
-    constexpr std::string_view prefix = "chapter";
-    if (!key.starts_with(prefix)) return 0;
-    const auto number = key.substr(prefix.size());
-    if (number.empty() || number.front() == '0') return 0;
-    int value = 0;
-    for (const char c : number)
-    {
-        if (c < '0' || c > '9') return 0;
-        if (value > 1000000) return 0;
-        value = value * 10 + (c - '0');
-    }
-    return value;
-}
-
 void requireFields(const nlohmann::json& object, std::initializer_list<const char*> keys,
     std::initializer_list<const char*> optionalKeys, const std::string& where)
 {
@@ -134,7 +118,7 @@ CharacterService::CharacterService(MapManger& maps, CharacterManager& characters
 
 void CharacterService::placePlayer(const std::string& characterId, int chapter, Cell startMap)
 {
-    const auto file = projectDirectory() / "maps" / "world" / "character_placements.json";
+    const auto file = projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(chapter)) / "character_placements.json";
     std::ifstream in(file);
     if (!in) maptool::fail("failed to open " + file.generic_string());
     std::ostringstream buffer;
@@ -658,7 +642,7 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::readPlacements(
 {
     try
     {
-        auto chapters = parseText(text);
+        auto chapters = parseText(text, chapter);
         validate(chapters, chapter, startMap, characterId);
         return chapters;
     }
@@ -671,60 +655,56 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::readPlacements(
     }
 }
 
-std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const std::string& text)
+std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const std::string& text, int chapter)
 {
     const auto root = nlohmann::json::parse(text);
     if (!root.is_object()) maptool::fail("needs an object");
-    std::map<int, PlacedChapter> chapters;
+    const auto where = "chapter" + std::to_string(chapter);
+    requireFields(root, {"playerStart", "maps"}, where);
+    PlacedChapter placed;
+    const auto& start = requireObject(root, "playerStart", where);
+    requireFields(start, {"position", "direction"}, where + ".playerStart");
+    placed.player = requireCell(requireObject(start, "position", where + ".playerStart"), where + ".playerStart.position");
+    placed.direction = requireText(start, "direction", where + ".playerStart");
+    if (!root["maps"].is_array()) maptool::fail(where + ".maps must be an array");
     std::map<std::string, std::string> instances;
-    for (const auto& item : root.items())
+    std::size_t mapIndex = 0;
+    for (const auto& mapValue : root["maps"])
     {
-        const int number = chapterIndex(item.key());
-        if (number <= 0) maptool::fail(item.key() + " is not a chapter");
-        requireFields(item.value(), {"playerStart", "maps"}, item.key());
-        PlacedChapter chapter;
-        const auto& start = requireObject(item.value(), "playerStart", item.key());
-        requireFields(start, {"position", "direction"}, item.key() + ".playerStart");
-        chapter.player = requireCell(requireObject(start, "position", item.key() + ".playerStart"), item.key() + ".playerStart.position");
-        chapter.direction = requireText(start, "direction", item.key() + ".playerStart");
-        if (!item.value()["maps"].is_array()) maptool::fail(item.key() + ".maps must be an array");
-        std::size_t mapIndex = 0;
-        for (const auto& mapValue : item.value()["maps"])
+        const auto mapWhere = where + ".maps[" + std::to_string(mapIndex++) + "]";
+        requireFields(mapValue, {"map", "actors"}, mapWhere);
+        const auto& coordinates = requireObject(mapValue, "map", mapWhere);
+        requireFields(coordinates, {"x", "y"}, mapWhere + ".map");
+        PlacedMap map;
+        map.x = requireInt(coordinates, "x", mapWhere + ".map");
+        map.y = requireInt(coordinates, "y", mapWhere + ".map");
+        if (map.x < 0 || map.y < 0) maptool::fail(mapWhere + ".map is outside the map");
+        if (!mapValue["actors"].is_array()) maptool::fail(mapWhere + ".actors must be an array");
+        std::size_t actorIndex = 0;
+        for (const auto& actorValue : mapValue["actors"])
         {
-            const auto mapWhere = item.key() + ".maps[" + std::to_string(mapIndex++) + "]";
-            requireFields(mapValue, {"map", "actors"}, mapWhere);
-            const auto& coordinates = requireObject(mapValue, "map", mapWhere);
-            requireFields(coordinates, {"x", "y"}, mapWhere + ".map");
-            PlacedMap map;
-            map.x = requireInt(coordinates, "x", mapWhere + ".map");
-            map.y = requireInt(coordinates, "y", mapWhere + ".map");
-            if (map.x < 0 || map.y < 0) maptool::fail(mapWhere + ".map is outside the map");
-            if (!mapValue["actors"].is_array()) maptool::fail(mapWhere + ".actors must be an array");
-            std::size_t actorIndex = 0;
-            for (const auto& actorValue : mapValue["actors"])
-            {
-                const auto actorWhere = mapWhere + ".actors[" + std::to_string(actorIndex++) + "]";
-                requireFields(actorValue, {"instanceId", "characterId", "position", "direction", "state", "collision", "enabled", "interactionId"},
-                    {"dialogueSetId"}, actorWhere);
-                PlacedActor actor;
-                actor.instanceId = requireText(actorValue, "instanceId", actorWhere);
-                if (instances.contains(actor.instanceId))
-                    maptool::fail(actorWhere + ".instanceId repeats " + actor.instanceId);
-                instances.emplace(actor.instanceId, actorWhere);
-                actor.characterId = requireText(actorValue, "characterId", actorWhere);
-                actor.position = requireCell(requireObject(actorValue, "position", actorWhere), actorWhere + ".position");
-                actor.direction = requireText(actorValue, "direction", actorWhere);
-                actor.state = requireText(actorValue, "state", actorWhere);
-                actor.collision = requireBool(actorValue, "collision", actorWhere);
-                actor.enabled = requireBool(actorValue, "enabled", actorWhere);
-                actor.interactionId = requireText(actorValue, "interactionId", actorWhere);
-                if (actorValue.contains("dialogueSetId")) actor.dialogueSetId = requireText(actorValue, "dialogueSetId", actorWhere);
-                map.actors.push_back(std::move(actor));
-            }
-            chapter.maps.push_back(std::move(map));
+            const auto actorWhere = mapWhere + ".actors[" + std::to_string(actorIndex++) + "]";
+            requireFields(actorValue, {"instanceId", "characterId", "position", "direction", "state", "collision", "enabled", "interactionId"},
+                {"dialogueSetId"}, actorWhere);
+            PlacedActor actor;
+            actor.instanceId = requireText(actorValue, "instanceId", actorWhere);
+            if (instances.contains(actor.instanceId))
+                maptool::fail(actorWhere + ".instanceId repeats " + actor.instanceId);
+            instances.emplace(actor.instanceId, actorWhere);
+            actor.characterId = requireText(actorValue, "characterId", actorWhere);
+            actor.position = requireCell(requireObject(actorValue, "position", actorWhere), actorWhere + ".position");
+            actor.direction = requireText(actorValue, "direction", actorWhere);
+            actor.state = requireText(actorValue, "state", actorWhere);
+            actor.collision = requireBool(actorValue, "collision", actorWhere);
+            actor.enabled = requireBool(actorValue, "enabled", actorWhere);
+            actor.interactionId = requireText(actorValue, "interactionId", actorWhere);
+            if (actorValue.contains("dialogueSetId")) actor.dialogueSetId = requireText(actorValue, "dialogueSetId", actorWhere);
+            map.actors.push_back(std::move(actor));
         }
-        chapters.emplace(number, std::move(chapter));
+        placed.maps.push_back(std::move(map));
     }
+    std::map<int, PlacedChapter> chapters;
+    chapters.emplace(chapter, std::move(placed));
     return chapters;
 }
 

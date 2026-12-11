@@ -4,24 +4,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
 namespace maptool
 {
-// Optional fade used when this object's sprite hides the player.
-// mask and coverSprite remain in the file for debug drawing and older data.
-// The fade itself follows opaque sprite pixels, and every occlusion object uses that same test.
-// It turns on when those pixels cover at least 30% of the 32x60 body, which is 576 image pixels.
-struct ObjectOcclusion
-{
-    std::uint8_t alpha = 255;
-    float fadeSpeed = 0.f;
-    bool coverSprite = false;
-    std::vector<std::string> mask;
-};
-
 // Required pixel point inside the object image. y == imageHeight is the bottom edge.
 struct ObjectVisualAnchor
 {
@@ -39,12 +26,13 @@ struct ObjectRenderPart
     unsigned imageHeight = 0;
     ObjectVisualAnchor visualAnchor;
     Vec2 sortAnchor;
-    std::optional<ObjectOcclusion> occlusion;
+    // When true, this part may fade. Alpha and speed come from game_config.json.
+    bool isOcclusion = false;
     // Row-major. 1 where this part's pixel is opaque enough to hide the player.
     std::vector<std::uint8_t> opaque;
 };
 
-// One object definition from resources/objects/object_info.json.
+// One object definition from resources/objects/<id>/info.json.
 struct ObjectInfo
 {
     std::string name;
@@ -57,8 +45,9 @@ struct ObjectInfo
     Vec2 sortAnchor;
     ObjectVisualAnchor visualAnchor;
     std::vector<std::string> collision;
-    std::optional<ObjectOcclusion> occlusion;
-    // Row-major. 1 where a pixel is opaque enough to hide the player. Filled only for occlusion objects.
+    // When true, this object may fade. Alpha and speed come from game_config.json.
+    bool isOcclusion = false;
+    // Row-major. 1 where a pixel is opaque enough to hide the player. Filled only when isOcclusion is true.
     std::vector<std::uint8_t> opaque;
     // False when renderParts was omitted and the loader made one part from the fields above.
     bool authoredParts = false;

@@ -82,7 +82,7 @@ private:
     };
 
     std::map<int, PlacedChapter> readPlacements(const std::string& text, const std::filesystem::path& file, int chapter, Cell startMap, const std::string& characterId);
-    static std::map<int, PlacedChapter> parseText(const std::string& text);
+    static std::map<int, PlacedChapter> parseText(const std::string& text, int chapter);
     struct NpcMovementState
     {
         Cell origin;

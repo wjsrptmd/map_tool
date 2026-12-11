@@ -54,6 +54,12 @@ namespace maptool
 		view_.setCameraZoom(zoom);
 	}
 
+	void FieldController::setOcclusionFade(std::uint8_t alpha, float fadeSpeed)
+	{
+		occlusionAlpha_ = alpha;
+		occlusionFadeSpeed_ = fadeSpeed;
+	}
+
 	void FieldController::setDebugTools(bool enabled)
 	{
 		debugTools_ = enabled;
@@ -517,14 +523,10 @@ void main()
 					const Cell world{ instance.position.x + localX, instance.position.y + localY };
 					const sf::Vector2f at = cellCenter(static_cast<float>(world.x), static_cast<float>(world.y));
 					const bool solid = info.collision[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
-					const bool cover = info.occlusion
-						&& info.occlusion->mask[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
 					if (solid)
 						diamond(at, sf::Color(220, 40, 40, 90), sf::Color(220, 40, 40, 210), 1.5f, 1.f);
 					else
 						diamond(at, sf::Color(0, 0, 0, 0), sf::Color(80, 220, 90, 170), 1.f, 1.f);
-					if (cover)
-						diamond(at, sf::Color(120, 70, 220, 80), sf::Color(170, 130, 255, 190), 1.f, 0.62f);
 					diamond(at, sf::Color(0, 0, 0, 0), sf::Color(255, 255, 255, 220), 1.f, 1.f);
 					if (front.fromCollision && front.cell == world)
 						diamond(at, sf::Color(0, 0, 0, 0), sf::Color(255, 140, 0, 230), 2.5f, 1.f);
@@ -600,13 +602,13 @@ void main()
 			for (int partIndex = 0; partIndex < static_cast<int>(info.renderParts.size()); ++partIndex)
 			{
 				const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
-				if (!part.occlusion) continue;
+				if (!part.isOcclusion) continue;
 				const float partSortY = objectPartSortPoint(info, instance, partIndex, view_.projection()).y;
 				const bool fade = player != nullptr && objectPartHidesPlayer(
 					info, partIndex, instance.position, tileX, tileY, playerFootY, partSortY, view_.projection());
 				auto& state = objectRenderStates_[objectFadeKey(instance.instanceId, partIndex)];
-				const float target = fade ? static_cast<float>(part.occlusion->alpha) : 255.f;
-				state.alpha = approachOcclusionAlpha(state.alpha, target, part.occlusion->fadeSpeed, deltaSeconds);
+				const float target = fade ? static_cast<float>(occlusionAlpha_) : 255.f;
+				state.alpha = approachOcclusionAlpha(state.alpha, target, occlusionFadeSpeed_, deltaSeconds);
 			}
 		}
 	}

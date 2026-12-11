@@ -263,24 +263,12 @@ std::vector<PlacedSlopeGroup> readSlopePlacements(const nlohmann::json& root, in
     if (!root.is_object()) maptool::fail("needs an object");
     const auto chapterKey = "chapter" + std::to_string(chapter);
     for (const auto& field : root.items())
-    {
-        const auto& key = field.key();
-        if (key.rfind("chapter", 0) != 0) maptool::fail("unknown key " + key);
-        const auto number = key.substr(7);
-        if (number.empty()) maptool::fail("unknown key " + key);
-        for (const unsigned char c : number)
-            if (c < '0' || c > '9') maptool::fail("unknown key " + key);
-    }
-    if (!root.contains(chapterKey)) maptool::fail(chapterKey + " is required");
-    const auto& chapterNode = root[chapterKey];
-    if (!chapterNode.is_object()) maptool::fail(chapterKey + " needs an object");
-    for (const auto& field : chapterNode.items())
         if (field.key() != "maps") maptool::fail(chapterKey + " has unknown key " + field.key());
-    if (!chapterNode.contains("maps") || !chapterNode["maps"].is_array()) maptool::fail(chapterKey + " needs maps");
+    if (!root.contains("maps") || !root["maps"].is_array()) maptool::fail(chapterKey + " needs maps");
     std::set<std::string> instanceIds;
     std::set<std::pair<int, int>> maps;
     std::vector<PlacedSlopeGroup> groups;
-    for (const auto& mapNode : chapterNode["maps"])
+    for (const auto& mapNode : root["maps"])
     {
         if (!mapNode.is_object()) maptool::fail(chapterKey + " map needs an object");
         for (const auto& field : mapNode.items())
@@ -298,7 +286,7 @@ std::vector<PlacedSlopeGroup> readSlopePlacements(const nlohmann::json& root, in
         const GroundView* ground = findGround(grounds, mapX, mapY);
         if (ground == nullptr || ground->tiles == nullptr)
             maptool::fail(file.generic_string() + " " + chapterKey + " map " + std::to_string(mapX) + "," + std::to_string(mapY) + " is not in the chapter");
-        if (!mapNode.contains("slopes") || !mapNode["slopes"].is_array()) maptool::fail(chapterKey + " needs slopes");
+        if (!mapNode.contains("slopes") || !mapNode["slopes"].is_array()) maptool::fail(chapterKey + " map needs slopes");
         PlacedSlopeGroup group;
         group.x = mapX;
         group.y = mapY;
@@ -700,7 +688,7 @@ void MapManger::loadChapterTerrain(const std::vector<WorldMapFile>& files)
     mapBounds_ = std::move(bounds);
     Log::info("loaded " + std::to_string(mapBounds_.size()) + " maps for chapter " + std::to_string(chapter_));
 
-    const auto placementFile = mapDir_ / "world" / "slope_placements.json";
+    const auto placementFile = mapDir_ / "world" / ("chapter" + std::to_string(chapter_)) / "slope_placements.json";
     try
     {
         std::ifstream in(placementFile);

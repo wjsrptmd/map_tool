@@ -2,6 +2,7 @@
 #include "util/Log.hpp"
 #include "model/MapFile.hpp"
 #include <nlohmann/json.hpp>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -88,7 +89,8 @@ namespace
 		const auto configDir = configDirectory();
 		const auto configFile = configDir / "game_config.json";
 		const auto root = loadJson(configFile);
-		requireKeys(root, { "debugMode", "project", "speed", "cameraZoom", "viewShift", "startMap", "character" });
+		requireKeys(root, { "debugMode", "project", "speed", "cameraZoom", "viewShift", "startMap", "character", "occlusion" });
+		requireKeys(root["occlusion"], { "alpha", "fadeSpeed" });
 		requireKeys(root["viewShift"], { "x", "y" });
 		requireKeys(root["startMap"], { "chapter", "x", "y" });
 		requireKeys(root["character"], { "id", "speed" });
@@ -100,6 +102,12 @@ namespace
 		if (!(settings.speed > 0.f)) maptool::fail("speed must be a positive number");
 		settings.cameraZoom = jsonFloat(root, "cameraZoom");
 		if (!(settings.cameraZoom > 0.f)) maptool::fail("cameraZoom must be a positive number");
+		if (!root["occlusion"]["alpha"].is_number_integer()) maptool::fail("occlusion.alpha must be an integer");
+		const int occlusionAlpha = root["occlusion"]["alpha"].get<int>();
+		if (occlusionAlpha < 1 || occlusionAlpha > 254) maptool::fail("occlusion.alpha must be from 1 to 254");
+		settings.occlusionAlpha = static_cast<std::uint8_t>(occlusionAlpha);
+		settings.occlusionFadeSpeed = jsonFloat(root["occlusion"], "fadeSpeed");
+		if (!(settings.occlusionFadeSpeed > 0.f)) maptool::fail("occlusion.fadeSpeed must be a positive number");
 		settings.viewShift = { jsonInt(root["viewShift"], "x"), jsonInt(root["viewShift"], "y") };
 		settings.chapter = jsonInt(root["startMap"], "chapter");
 		settings.startMap = { jsonInt(root["startMap"], "x"), jsonInt(root["startMap"], "y") };
@@ -139,6 +147,8 @@ int main()
 			+ " speed " + std::to_string(settings.speed)
 			+ " character.speed " + std::to_string(settings.characterSpeed)
 			+ " cameraZoom " + std::to_string(settings.cameraZoom)
+			+ " occlusion.alpha " + std::to_string(settings.occlusionAlpha)
+			+ " occlusion.fadeSpeed " + std::to_string(settings.occlusionFadeSpeed)
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
 		maptool::Log::info("run play");

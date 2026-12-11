@@ -255,82 +255,74 @@ height-26
 
 #### 오브젝트 정의와 이미지
 
-- `resources/objects/object_info.json`
-- `resources/objects/images/*.png`
+- `resources/objects/<id>/info.json`
+- 그 오브젝트만 쓰는 이미지는 같은 폴더에 둔다.
+- `00000005`와 `00000008`이 같이 쓰는 집 이미지는 `resources/objects/shared/medium_house/`에 둔다.
 - 오브젝트 정의와 이미지는 `maps` 폴더에 두지 않는다.
+
+한 폴더가 오브젝트 하나다. `info.json` 루트에 `objects` 배열은 없다. 폴더 이름과 `id`가 같아야 한다.
+
+```json
+{
+  "id": "00000006",
+  "name": "6x7 고목",
+  "image": "ancient_guardian_tree.png",
+  "anchor": [144, 336],
+  "size": { "x": 6, "y": 7 },
+  "sortAnchor": { "x": 3.5, "y": 6.0 },
+  "collision": [
+    "000000",
+    "000000",
+    "000000",
+    "111100",
+    "111100",
+    "111100",
+    "111100"
+  ],
+  "isOcclusion": true
+}
+```
+
+필드 의미:
+
+- `id`: 오브젝트 정의 ID. 바닥 타일 ID와는 별도 네임스페이스다. 폴더 이름과 같아야 한다.
+- `name`: 로그와 오류 메시지에 사용할 이름이다.
+- `image`: `info.json`이 있는 오브젝트 폴더 기준 상대 경로다. 해석 결과는 `resources/objects` 안에 있어야 한다. 이미지에는 바닥이 포함되지 않으며 투명 배경이다.
+- `anchor`: 이미지를 배치 발에 붙이는 픽셀이다. 이미지 안에 있어야 한다.
+- `size.x`, `size.y`: 오브젝트가 차지하는 가로·세로 셀 수다.
+- `sortAnchor`: 발자국 안의 배치 발이다. 한 장짜리 오브젝트의 그리기 순서는 이 점이 아니라 충돌 칸의 맨 앞이다. 파트별 정렬점은 [렌더 파트](#render-parts)에 있다.
+- `collision`: `size.y`개의 문자열로 구성된 충돌 마스크다. 이동만 결정한다.
+- `0`: 해당 로컬 셀을 통과할 수 있다.
+- `1`: 해당 로컬 셀을 통과할 수 없다.
+- `isOcclusion`: [occlusion 필드](#occlusion-format)다. 없으면 로드가 실패한다.
+
+#### 오브젝트 배치
+
+- `resources/maps/world/chapter{n}/object_placements.json`
 
 형식:
 
 ```json
 {
-  "objects": [
+  "maps": [
     {
-      "id": "00000006",
-      "name": "6x7 고목",
-      "image": "images/ancient_tree.png",
-      "size": { "x": 6, "y": 7 },
-      "sortAnchor": { "x": 3.0, "y": 7.0 },
-      "collision": [
-        "000000",
-        "000000",
-        "000000",
-        "000000",
-        "000000",
-        "000000",
-        "111111"
+      "map": { "x": 0, "y": 0 },
+      "objects": [
+        {
+          "instanceId": "ch1_0_0_ancient_tree_0045",
+          "objectId": "00000006",
+          "position": { "x": 17, "y": 9 }
+        }
       ]
     }
   ]
 }
 ```
 
-필드 의미:
-
-- `id`: 오브젝트 정의 ID. 바닥 타일 ID와는 별도 네임스페이스다.
-- `name`: 로그와 오류 메시지에 사용할 이름이다.
-- `image`: `object_info.json`이 있는 `resources/objects` 기준 상대 경로다. 이미지에는 바닥이 포함되지 않으며 투명 배경이다.
-- `size.x`, `size.y`: 오브젝트가 차지하는 가로·세로 셀 수다.
-- `sortAnchor`: 오브젝트 왼쪽 위 위치를 기준으로 한 타일 단위 정렬 기준점이다.
-- `collision`: `size.y`개의 문자열로 구성된 충돌 마스크다.
-- `0`: 해당 로컬 셀을 통과할 수 있다.
-- `1`: 해당 로컬 셀을 통과할 수 없다.
-
-이미지 픽셀 크기는 반드시 다음과 일치해야 한다.
-
-```text
-width  = size.x * globalConfig.tileSize
-height = size.y * globalConfig.tileSize
-```
-
-#### 오브젝트 배치
-
-- `resources/maps/world/object_placements.json`
-
-형식:
-
-```json
-{
-  "chapter1": {
-    "maps": [
-      {
-        "map": { "x": 0, "y": 0 },
-        "objects": [
-          {
-            "instanceId": "ch1_0_0_ancient_tree_0045",
-            "objectId": "00000006",
-            "position": { "x": 17, "y": 9 }
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-- 최상위 `chapters` 래퍼는 없다.
+- 챕터는 폴더 이름이다. 파일 안에 `chapter{n}` 키나 `chapters` 래퍼는 없다.
 - `position`은 오브젝트 이미지와 충돌 마스크의 왼쪽 위 셀이다.
-- `instanceId`는 전체 파일에서 고유해야 한다.
-- `objectId`는 `object_info.json`에 존재해야 한다.
+- `instanceId`는 그 챕터 파일에서 고유해야 한다.
+- `objectId`는 `resources/objects/<id>/info.json`에 존재해야 한다.
 - `map.x`, `map.y`는 `.map` 파일명의 좌표 규칙과 같아야 한다. 현재 파일명은 `{mapY}_{mapX}.map`이다.
 
 <a id="map-info-objects"></a>
@@ -385,56 +377,27 @@ height = size.y * globalConfig.tileSize
 
 ### 리소스 형식
 
-`occlusion`은 오브젝트의 선택 필드다. 필드가 없으면 해당 오브젝트는 항상 완전 불투명하다.
+오브젝트의 `isOcclusion`은 불리언이다. `true`면 주인공을 가릴 때 투명화가 허용되고, `false`면 항상 불투명하다. 목표 알파와 속도는 오브젝트에 두지 않고 `resources/config/game_config.json`의 `occlusion`에 둔다.
 
 ```json
 {
   "id": "00000006",
   "name": "6x7 고목",
-  "image": "images/ancient_tree.png",
-  "size": { "x": 6, "y": 7 },
-  "sortAnchor": { "x": 3.0, "y": 7.0 },
-  "collision": [
-    "000000",
-    "000000",
-    "000000",
-    "000000",
-    "000000",
-    "000000",
-    "111111"
-  ],
-  "occlusion": {
-    "alpha": 160,
-    "fadeSpeed": 8.0,
-    "mask": [
-      "111111",
-      "111111",
-      "111111",
-      "111111",
-      "111111",
-      "111111",
-      "000000"
-    ]
-  }
+  "isOcclusion": true
 }
 ```
 
-필드 의미:
+```json
+"occlusion": { "alpha": 160, "fadeSpeed": 8.0 }
+```
 
-- `alpha`: 오브젝트가 주인공을 가릴 때 도달할 목표 알파값이다. `0`은 완전 투명, `255`는 완전 불투명이다.
-- `fadeSpeed`: 현재 알파가 목표 알파에 접근하는 지수 보간 속도다. 초 단위 delta를 사용한다.
-- `mask`: 오브젝트 왼쪽 위 셀 기준 투명화 감지 영역이다.
-- mask의 `1`과 `0`은 디버그 표시와 이전 데이터 호환을 위해 유지한다.
-- 실제 페이드 판정은 오브젝트가 주인공보다 앞에 정렬되고, 이미지의 불투명 픽셀이 주인공의 32×60 몸체 영역을 30% 이상 덮을 때 성립한다.
-- 판정이 성립하면 주인공 주변의 로컬 원형 영역만 셰이더로 투명화한다.
+- `isOcclusion`: 이 오브젝트, 또는 렌더 파트를 투명화 대상에 넣을지다. 없으면 로드가 실패한다.
+- `occlusion.alpha`: 가림이 성립했을 때 원 안이 도달할 알파다. 1부터 254까지인 정수다.
+- `occlusion.fadeSpeed`: 그 알파까지 가는 속도다. 0보다 커야 한다.
 
-`collision`과 `occlusion.mask`는 독립적이다.
+`mask`와 `coverSprite`는 두지 않는다. 흐려지는 범위와 30% 판정은 파일이 아니라 [code.md](code.md#occlusion)의 공통 규칙이다. `collision`은 이동만 결정한다.
 
-- `collision`은 이동 가능 여부만 결정한다.
-- `occlusion.mask`는 렌더 알파만 결정한다.
-- `collision == 0`이라고 자동으로 페이드 영역으로 추론하지 않는다.
-
-현재 데이터에서는 `00000003`~`00000009` 중 바위를 제외한 집과 나무에 `occlusion`이 있다. 바위는 항상 알파 `255`다.
+`00000001` 풀과 `00000002` 바위는 `false`다. `00000003`부터 `00000009`까지는 `true`다. 집 세 종류의 지붕과 벽 파트도 `true`다.
 
 <a id="object-collision-contract"></a>
 ## 대각선 오브젝트 충돌 리소스 계약
@@ -446,9 +409,9 @@ height = size.y * globalConfig.tileSize
 활성 파일:
 
 ```text
-resources/objects/object_info.json
-resources/objects/images/
-resources/maps/world/object_placements.json
+resources/objects/<id>/info.json
+resources/objects/shared/medium_house/
+resources/maps/world/chapter{n}/object_placements.json
 ```
 
 수정 전 JSON 백업:
@@ -519,30 +482,28 @@ resources/backup/object_collision_before_iso_fix_20261210/
 
 경로:
 
-`resources/maps/world/slope_placements.json`
+`resources/maps/world/chapter{n}/slope_placements.json`
 
 형식:
 
 ```json
 {
-  "chapter1": {
-    "maps": [
-      {
-        "map": { "x": 2, "y": 0 },
-        "slopes": [
-          {
-            "instanceId": "ch1_2_0_slope_0001",
-            "slopeId": "00000001",
-            "position": { "x": 19, "y": 15 }
-          }
-        ]
-      }
-    ]
-  }
+  "maps": [
+    {
+      "map": { "x": 2, "y": 0 },
+      "slopes": [
+        {
+          "instanceId": "ch1_2_0_slope_0001",
+          "slopeId": "00000001",
+          "position": { "x": 19, "y": 15 }
+        }
+      ]
+    }
+  ]
 }
 ```
 
-경사 인스턴스에 허용되는 필드는 `instanceId`, `slopeId`, `position`뿐이다. `lowerElevation`은 알 수 없는 필드로 거부한다.
+챕터는 폴더 이름이다. 루트에는 `maps`만 있다. 경사 인스턴스에 허용되는 필드는 `instanceId`, `slopeId`, `position`뿐이다. `lowerElevation`은 알 수 없는 필드로 거부한다.
 
 <a id="character-schema"></a>
 ## character_info.json과 character.json
@@ -599,7 +560,7 @@ resources/backup/object_collision_before_iso_fix_20261210/
 ### 현재 리소스 구조
 
 - 프로젝트 리소스 루트: `resources/`
-- 배치 파일: `resources/maps/world/character_placements.json`
+- 배치 파일: `resources/maps/world/chapter{n}/character_placements.json`
 - 캐릭터 인덱스: `resources/characters/character_info.json`
 - 캐릭터 정의: `resources/characters/{characterId}/character.json`
 - 게임 시작 설정: `src/game_config.json`
@@ -607,9 +568,9 @@ resources/backup/object_collision_before_iso_fix_20261210/
 
 ### 배치 JSON 형식
 
-- 최상위 키는 `chapter1`, `chapter2` 같은 `chapter{n}` 형식이다.
+- 파일은 `resources/maps/world/chapter{n}/character_placements.json`이다. 챕터는 폴더 이름이고, 루트에 `chapter{n}` 키는 없다.
 - `chapters` 래퍼와 `schemaVersion`은 사용하지 않는다.
-- 선택할 키는 `src/game_config.json`의 `startMap.chapter` 값으로 `"chapter" + n`을 만들어 결정한다.
+- 열 챕터는 `game_config.json`의 `startMap.chapter`다.
 - `playerStart`에는 `position`과 `direction`만 있다.
 - 주인공 `characterId`는 배치 파일에서 읽지 않고 `src/game_config.json`의 `character.id`를 사용한다.
 - 시작 맵 좌표는 `src/game_config.json`의 `startMap.x`, `startMap.y`를 사용한다.
@@ -1034,7 +995,7 @@ taskkill //PID $PID //F
 1. 남성 주민 재생성 (부정 프롬프트에 장면 요소 추가, 시드 추가)
 2. 뒷모습·옆모습 프레임 확보 (현재 파이프라인으로 불가. 수작업 보완이나 다른 방식 필요)
 3. 걷기 품질 개선
-4. 맵 배치 (`resources/maps/world/character_placements.json`)와 대사 연결 (`dialogueSetId`)
+4. 맵 배치 (`resources/maps/world/chapter{n}/character_placements.json`)와 대사 연결 (`dialogueSetId`)
 5. 게임 실행으로 로딩 확인 (아직 C++ 빌드·실행으로 확인하지 않음)
 
 ---
@@ -1769,6 +1730,20 @@ resources/characters/00000005/character.json
   - 백업: `resources/backup/houses_before_collision_footprint_fix_20261211/object_info.json`
   - 이미지와 C++ 코드는 변경하지 않았다.
 
+- 작업 대상: 6×7 고목 중앙 줄기·뿌리 통과 방지
+- 상태: **고목 이미지·충돌 격자 정렬 및 뿌리 마스크 보강 완료 (2026-12-11)**
+- 수정 내용:
+  - 충돌 격자가 이미지보다 화면 우하단으로 한 칸 어긋나 있었으므로 `sortAnchor.x`를 `2.5`에서 `3.5`로 변경하고 `ch1_0_0_ancient_tree_0027`의 `position.x`를 `17`에서 `16`으로 줄였다. 두 값이 상쇄되어 이미지 화면 위치는 유지되고 충돌 격자만 화면 좌상단으로 한 칸 이동한다.
+  - 실행 로그에서 고목 배치 `(16,9)`에 대해 주인공이 실제로 들어간 월드 셀 `(17,11)`, `(18,11)`을 확인했다. 이는 로컬 `(1,2)`, `(2,2)`이므로 세 번째 행을 `011000`으로 막았다.
+  - 이미지 추정으로 잘못 추가했던 `(4,4)`, `(4,5)`은 다시 열었다.
+  - 최종 마스크는 `000000/000000/011000/111100/111100/111100/111100`이다.
+  - 이미지와 렌더 코드는 변경하지 않았다.
+  - 이전 구조 백업: `resources/backup/before_ancient_tree_collision_expand_20261211/object_info.json`
+  - 현재 구조 백업: `resources/objects/backups/before_ancient_tree_lower_left_collision_20261211/info.json`
+  - 격자 정렬 전 백업: `resources/objects/backups/before_ancient_tree_grid_alignment_20261211/`
+  - 오른쪽 두 칸 보강 전 백업: `resources/objects/backups/before_ancient_tree_right_two_cells_20261211/info.json`
+  - 로그 좌표 확인 전 백업: `resources/objects/backups/before_ancient_tree_log_verified_cells_20261211/info.json`
+
 - 작업 대상: 최종 단일 진입 경사·절벽 언덕만 유지
 - 상태: **단일 정상·2칸 절벽 높이·긴 경사로의 상하·좌우 008 후보 생성, 사용자 승인 대기 (2026-12-04)**
 - 높이 2 단일 언덕 008 후보:
@@ -1970,7 +1945,7 @@ resources/characters/00000005/character.json
 - 리소스 폴더: `resources/dialogues/korean/ch1_west_gate_keeper/`
 - 대화 파일: `00001.txt`~`00003.txt` (상호작용할 때 순환)
 - 흐름 정의: `flow.json`의 `start`와 `nodes.*.next`로 순서를 지정하고 마지막에서 처음으로 돌아가도록 연결
-- 맵 배치: `resources/maps/world/character_placements.json`에 `dialogueSetId`를 등록
+- 맵 배치: `resources/maps/world/chapter{n}/character_placements.json`에 `dialogueSetId`를 등록
 - 선택지: 아직 추가하지 않음. 향후 노드별 `choices` 항목을 확장할 수 있도록 `flow.json`을 사용
 - 작업 프롬프트: [NPC 대화 리소스](#npc-dialogue)
 - 백업: `resources/maps/world/backups/before_npc_dialogues_20261207/character_placements.json`
@@ -2533,7 +2508,7 @@ resources/dialogues/
 
 ### 맵의 NPC와 대화 세트 연결
 
-- 현재 맵 NPC 배치는 `resources/maps/world/character_placements.json`에서 확인한다.
+- 현재 맵 NPC 배치는 `resources/maps/world/chapter{n}/character_placements.json`에서 확인한다.
 - 사용자가 지정한 NPC 배치 항목에 `dialogueSetId`를 등록해 해당 대화 폴더와 연결한다.
 - `dialogueSetId` 값과 `resources/dialogues/korean/{dialogueSetId}/` 폴더명이 일치해야 한다.
 - 기존 NPC ID, `instanceId`, `interactionId`, 위치, 방향, 상태, 충돌 설정을 임의로 바꾸지 않는다.
@@ -2590,7 +2565,21 @@ resources/maps/world/backups/before_npc_dialogues_YYYYMMDD/character_placements.
 
 그리는 규칙은 [code.md](code.md#render-parts)에 있다.
 
-`renderParts`가 없는 오브젝트는 한 장이다. `00000007` 오두막은 한 장으로 둔다. 원본 PNG는 지우거나 덮어쓰지 않는다. 파일 이름에 `_iso`를 붙이지 않는다.
+`renderParts`가 없으면 한 장이다. `00000007` 오두막은 한 장으로 둔다. 원본 PNG는 지우거나 덮어쓰지 않는다. 파일 이름에 `_iso`를 붙이지 않는다.
+
+파트 필드는 `name`, `image`, `anchor`, `sortAnchor`, `isOcclusion`뿐이다. `name`은 그 오브젝트 안에서 고유하다. `image`는 `info.json` 폴더 기준이다. `anchor`는 오브젝트 `anchor`와 같다. `collision`은 오브젝트에만 있다.
+
+```json
+{
+  "name": "rear_roof",
+  "image": "../shared/medium_house/medium_house_rear_roof.png",
+  "anchor": [96, 192],
+  "sortAnchor": { "x": 1.0, "y": 0.0 },
+  "isOcclusion": true
+}
+```
+
+겹친 충돌 칸으로 깊이를 다시 계산하기 위해 충돌 마스크나 배치를 바꾸지 않는다.
 
 파트로 나눈 오브젝트는 `00000005`, `00000008`, `00000009`다. `00000005`와 `00000008`은 `medium_house.png`를 공유하므로 파트 이미지도 공유한다.
 
@@ -2605,4 +2594,4 @@ resources/maps/world/backups/before_npc_dialogues_YYYYMMDD/character_placements.
 - 정면 왼쪽 벽: 앞줄. 3x3은 `{ "x": 0.0, "y": 2.0 }`, 4x3은 `{ "x": 0.5, "y": 2.0 }`
 - 오른쪽 벽: 앞줄 오른쪽. 3x3은 `{ "x": 2.0, "y": 2.0 }`, 4x3은 `{ "x": 3.0, "y": 2.0 }`
 
-배치에 쓰는 오브젝트 `sortAnchor`와 충돌 마스크는 그대로다. 집 충돌은 발자국 전체다. 파트 `occlusion`은 `alpha` 160, `fadeSpeed` 8이고 `mask`는 없다. 가림은 그 파트의 픽셀로 판단한다.
+배치에 쓰는 오브젝트 `sortAnchor`와 충돌 마스크는 그대로다. 집 충돌은 발자국 전체다. 오브젝트와 각 파트의 `isOcclusion`은 `true`다. 투명도와 속도는 `game_config.json`의 `occlusion`이다. 가림은 그 파트의 픽셀로 판단한다.

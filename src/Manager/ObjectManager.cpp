@@ -36,7 +36,7 @@ void markOpaquePixels(std::vector<std::uint8_t>& opaque, const sf::Image& image,
 
 void markCoveringPixels(ObjectInfo& info, const sf::Image& image)
 {
-    markOpaquePixels(info.opaque, image, info.occlusion.has_value());
+    markOpaquePixels(info.opaque, image, info.isOcclusion);
 }
 
 void requireSameCanvas(const std::string& id, const std::string& part, unsigned expectedW, unsigned expectedH, unsigned actualW, unsigned actualH)
@@ -93,64 +93,11 @@ struct DefinedObject
     ObjectInfo info;
 };
 
-ObjectOcclusion readOcclusion(const nlohmann::json& occlusion, const std::string& id, int sizeX, int sizeY, bool requireMask)
+bool requireBool(const nlohmann::json& object, const std::string& id, const char* key)
 {
-    if (!occlusion.is_object()) maptool::fail(id + " occlusion needs an object");
-    for (const auto& field : occlusion.items())
-        if (field.key() != "alpha" && field.key() != "fadeSpeed" && field.key() != "mask" && field.key() != "coverSprite")
-            maptool::fail(id + " occlusion has unknown key " + field.key());
-    if (!occlusion.contains("alpha") || !occlusion["alpha"].is_number_integer())
-        maptool::fail(id + " occlusion alpha must be an integer");
-    const int alpha = occlusion["alpha"].get<int>();
-    if (alpha < 1 || alpha > 254) maptool::fail(id + " occlusion alpha must be from 1 to 254");
-    if (!occlusion.contains("fadeSpeed") || !occlusion["fadeSpeed"].is_number())
-        maptool::fail(id + " occlusion fadeSpeed must be a number");
-    float fadeSpeed = 0.f;
-    try
-    {
-        fadeSpeed = occlusion["fadeSpeed"].get<float>();
-    }
-    catch (const nlohmann::json::out_of_range&)
-    {
-        maptool::fail(id + " occlusion fadeSpeed must be finite");
-    }
-    if (!std::isfinite(fadeSpeed)) maptool::fail(id + " occlusion fadeSpeed must be finite");
-    if (!(fadeSpeed > 0.f)) maptool::fail(id + " occlusion fadeSpeed must be positive");
-    ObjectOcclusion parsed;
-    parsed.alpha = static_cast<std::uint8_t>(alpha);
-    parsed.fadeSpeed = fadeSpeed;
-    if (occlusion.contains("coverSprite"))
-    {
-        if (!occlusion["coverSprite"].is_boolean())
-            maptool::fail(id + " occlusion coverSprite must be a boolean");
-        parsed.coverSprite = occlusion["coverSprite"].get<bool>();
-    }
-    const bool hasMask = occlusion.contains("mask");
-    if (requireMask && !hasMask) maptool::fail(id + " occlusion needs mask");
-    if (!hasMask) return parsed;
-    if (!occlusion["mask"].is_array()) maptool::fail(id + " occlusion needs mask");
-    const auto& mask = occlusion["mask"];
-    if (static_cast<int>(mask.size()) != sizeY)
-        maptool::fail(id + " occlusion mask has " + std::to_string(mask.size()) + " rows, expected " + std::to_string(sizeY));
-    bool covered = false;
-    for (int row = 0; row < sizeY; ++row)
-    {
-        const auto& line = mask[static_cast<std::size_t>(row)];
-        if (!line.is_string()) maptool::fail(id + " occlusion mask row " + std::to_string(row) + " must be a string");
-        const auto text = line.get<std::string>();
-        if (static_cast<int>(text.size()) != sizeX)
-            maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has " + std::to_string(text.size())
-                + " columns, expected " + std::to_string(sizeX));
-        for (const char cell : text)
-        {
-            if (cell != '0' && cell != '1')
-                maptool::fail(id + " occlusion mask row " + std::to_string(row) + " has an invalid cell");
-            if (cell == '1') covered = true;
-        }
-        parsed.mask.push_back(text);
-    }
-    if (!covered) maptool::fail(id + " occlusion mask has no covered cell");
-    return parsed;
+    if (!object.contains(key) || !object[key].is_boolean())
+        maptool::fail(id + " " + key + " must be a boolean");
+    return object[key].get<bool>();
 }
 
 void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
@@ -163,7 +110,7 @@ void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
         part.image = defined.info.image;
         part.visualAnchor = defined.info.visualAnchor;
         part.sortAnchor = defined.info.sortAnchor;
-        part.occlusion = defined.info.occlusion;
+        part.isOcclusion = defined.info.isOcclusion;
         defined.info.authoredParts = false;
         defined.info.renderParts.push_back(std::move(part));
         return;
@@ -180,7 +127,7 @@ void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
         if (!partValue.is_object()) maptool::fail(id + " render part needs an object");
         for (const auto& field : partValue.items())
             if (field.key() != "name" && field.key() != "image" && field.key() != "anchor"
-                && field.key() != "sortAnchor" && field.key() != "occlusion")
+                && field.key() != "sortAnchor" && field.key() != "isOcclusion")
                 maptool::fail(id + " render part has unknown key " + field.key());
         ObjectRenderPart part;
         part.name = requireText(partValue, id + " render part", "name");
@@ -208,8 +155,7 @@ void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
         if (part.sortAnchor.x < 0.f || part.sortAnchor.y < 0.f
             || part.sortAnchor.x > maxAnchorX || part.sortAnchor.y > maxAnchorY)
             maptool::fail(id + " " + part.name + " sortAnchor is outside the footprint");
-        if (partValue.contains("occlusion"))
-            part.occlusion = readOcclusion(partValue["occlusion"], id + " " + part.name, defined.info.size.x, defined.info.size.y, false);
+        part.isOcclusion = requireBool(partValue, id + " " + part.name, "isOcclusion");
         defined.info.renderParts.push_back(std::move(part));
     }
 }
@@ -220,7 +166,7 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
             && field.key() != "sortAnchor" && field.key() != "anchor" && field.key() != "collision"
-            && field.key() != "occlusion" && field.key() != "renderParts")
+            && field.key() != "isOcclusion" && field.key() != "renderParts")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
@@ -267,8 +213,7 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
                 maptool::fail(id + " collision row " + std::to_string(row) + " has an invalid cell");
         defined.info.collision.push_back(text);
     }
-    if (value.contains("occlusion"))
-        defined.info.occlusion = readOcclusion(value["occlusion"], id, defined.info.size.x, defined.info.size.y, true);
+    defined.info.isOcclusion = requireBool(value, id, "isOcclusion");
     readRenderParts(value, defined);
     return defined;
 }
@@ -290,109 +235,71 @@ std::map<std::string, ObjectInfo> readObjectDocument(const nlohmann::json& root)
     return objects;
 }
 
-bool readChapterNumber(const std::string& key, int& number)
-{
-    constexpr std::string_view prefix = "chapter";
-    if (!key.starts_with(prefix) || key.size() == prefix.size()) return false;
-    int value = 0;
-    for (const char c : key.substr(prefix.size()))
-    {
-        if (c < '0' || c > '9') return false;
-        value = value * 10 + (c - '0');
-    }
-    if (value <= 0) return false;
-    number = value;
-    return true;
-}
-
-std::map<std::pair<int, int>, std::vector<ObjectInstance>> readPlacementDocument(const nlohmann::json& root, int chapter,
+std::map<std::pair<int, int>, std::vector<ObjectInstance>> readPlacementDocument(const nlohmann::json& root,
     const std::vector<MapBounds>& maps, const std::map<std::string, ObjectInfo>& objects)
 {
     if (!root.is_object()) maptool::fail("needs an object");
-    const auto chapterName = "chapter" + std::to_string(chapter);
-    bool foundChapter = false;
     for (const auto& field : root.items())
-    {
-        int number = 0;
-        if (!readChapterNumber(field.key(), number)) maptool::fail("unknown key " + field.key());
-        if (field.key() == chapterName) foundChapter = true;
-    }
-    if (!foundChapter) maptool::fail("missing " + chapterName);
+        if (field.key() != "maps") maptool::fail("unknown key " + field.key());
+    if (!root.contains("maps") || !root["maps"].is_array()) maptool::fail("needs maps");
     std::set<std::string> instanceIds;
+    std::set<std::pair<int, int>> seenMaps;
     std::map<std::pair<int, int>, std::vector<ObjectInstance>> placed;
-    for (const auto& field : root.items())
+    for (const auto& mapValue : root["maps"])
     {
-        int number = 0;
-        readChapterNumber(field.key(), number);
-        const auto& chapterValue = field.value();
-        if (!chapterValue.is_object()) maptool::fail(field.key() + " needs an object");
-        for (const auto& chapterField : chapterValue.items())
-            if (chapterField.key() != "maps") maptool::fail(field.key() + " has unknown key " + chapterField.key());
-        if (!chapterValue.contains("maps") || !chapterValue["maps"].is_array()) maptool::fail(field.key() + " needs maps");
-        std::set<std::pair<int, int>> seenMaps;
-        for (const auto& mapValue : chapterValue["maps"])
+        if (!mapValue.is_object()) maptool::fail("map needs an object");
+        for (const auto& mapField : mapValue.items())
+            if (mapField.key() != "map" && mapField.key() != "objects")
+                maptool::fail("map has unknown key " + mapField.key());
+        if (!mapValue.contains("map") || !mapValue["map"].is_object()) maptool::fail("map needs map");
+        const auto& coordinate = mapValue["map"];
+        for (const auto& coordinateField : coordinate.items())
+            if (coordinateField.key() != "x" && coordinateField.key() != "y")
+                maptool::fail("map has unknown key " + coordinateField.key());
+        const int mapX = requireInteger(coordinate, "map", "x");
+        const int mapY = requireInteger(coordinate, "map", "y");
+        const std::pair<int, int> key{mapX, mapY};
+        if (!seenMaps.insert(key).second) maptool::fail("repeats map " + std::to_string(mapX) + "," + std::to_string(mapY));
+        const MapBounds* bounds = nullptr;
+        for (const auto& candidate : maps)
+            if (candidate.x == mapX && candidate.y == mapY) bounds = &candidate;
+        if (bounds == nullptr)
+            maptool::fail("map " + std::to_string(mapX) + "," + std::to_string(mapY) + " file not found");
+        if (!mapValue.contains("objects") || !mapValue["objects"].is_array()) maptool::fail("map needs objects");
+        for (const auto& instanceValue : mapValue["objects"])
         {
-            if (!mapValue.is_object()) maptool::fail(field.key() + " map needs an object");
-            for (const auto& mapField : mapValue.items())
-                if (mapField.key() != "map" && mapField.key() != "objects")
-                    maptool::fail(field.key() + " map has unknown key " + mapField.key());
-            if (!mapValue.contains("map") || !mapValue["map"].is_object()) maptool::fail(field.key() + " map needs map");
-            const auto& coordinate = mapValue["map"];
-            for (const auto& coordinateField : coordinate.items())
-                if (coordinateField.key() != "x" && coordinateField.key() != "y")
-                    maptool::fail(field.key() + " map has unknown key " + coordinateField.key());
-            const int mapX = requireInteger(coordinate, field.key() + " map", "x");
-            const int mapY = requireInteger(coordinate, field.key() + " map", "y");
-            const std::pair<int, int> key{mapX, mapY};
-            if (!seenMaps.insert(key).second) maptool::fail(field.key() + " repeats map " + std::to_string(mapX) + "," + std::to_string(mapY));
-            const MapBounds* bounds = nullptr;
-            if (number == chapter)
-            {
-                for (const auto& candidate : maps)
-                    if (candidate.x == mapX && candidate.y == mapY) bounds = &candidate;
-                if (bounds == nullptr)
-                    maptool::fail(field.key() + " map " + std::to_string(mapX) + "," + std::to_string(mapY) + " file not found");
-            }
-            if (!mapValue.contains("objects") || !mapValue["objects"].is_array()) maptool::fail(field.key() + " map needs objects");
-            for (const auto& instanceValue : mapValue["objects"])
-            {
-                if (!instanceValue.is_object()) maptool::fail(field.key() + " object needs an object");
-                for (const auto& instanceField : instanceValue.items())
-                    if (instanceField.key() != "instanceId" && instanceField.key() != "objectId" && instanceField.key() != "position")
-                        maptool::fail("object has unknown key " + instanceField.key());
-                const auto instanceId = requireText(instanceValue, field.key(), "instanceId");
-                if (!instanceIds.insert(instanceId).second) maptool::fail("repeats instance " + instanceId);
-                const auto objectId = requireText(instanceValue, instanceId, "objectId");
-                const auto definition = objects.find(objectId);
-                if (definition == objects.end()) maptool::fail(instanceId + " has unknown object " + objectId);
-                if (!instanceValue.contains("position") || !instanceValue["position"].is_object())
-                    maptool::fail(instanceId + " needs position");
-                const auto& position = instanceValue["position"];
-                for (const auto& positionField : position.items())
-                    if (positionField.key() != "x" && positionField.key() != "y")
-                        maptool::fail(instanceId + " position has unknown key " + positionField.key());
-                const int x = requireInteger(position, instanceId + " position", "x");
-                const int y = requireInteger(position, instanceId + " position", "y");
-                if (bounds != nullptr)
-                {
-                    const auto& info = definition->second;
-                    if (x < 0 || y < 0 || x + info.size.x > bounds->width || y + info.size.y > bounds->height)
-                        maptool::fail(instanceId + " is outside map " + std::to_string(mapX) + "," + std::to_string(mapY));
-                }
-                if (number == chapter)
-                    placed[key].push_back(ObjectInstance{instanceId, objectId, Cell{x, y}});
-            }
+            if (!instanceValue.is_object()) maptool::fail("object needs an object");
+            for (const auto& instanceField : instanceValue.items())
+                if (instanceField.key() != "instanceId" && instanceField.key() != "objectId" && instanceField.key() != "position")
+                    maptool::fail("object has unknown key " + instanceField.key());
+            const auto instanceId = requireText(instanceValue, "object", "instanceId");
+            if (!instanceIds.insert(instanceId).second) maptool::fail("repeats instance " + instanceId);
+            const auto objectId = requireText(instanceValue, instanceId, "objectId");
+            const auto definition = objects.find(objectId);
+            if (definition == objects.end()) maptool::fail(instanceId + " has unknown object " + objectId);
+            if (!instanceValue.contains("position") || !instanceValue["position"].is_object())
+                maptool::fail(instanceId + " needs position");
+            const auto& position = instanceValue["position"];
+            for (const auto& positionField : position.items())
+                if (positionField.key() != "x" && positionField.key() != "y")
+                    maptool::fail(instanceId + " position has unknown key " + positionField.key());
+            const int x = requireInteger(position, instanceId + " position", "x");
+            const int y = requireInteger(position, instanceId + " position", "y");
+            const auto& info = definition->second;
+            if (x < 0 || y < 0 || x + info.size.x > bounds->width || y + info.size.y > bounds->height)
+                maptool::fail(instanceId + " is outside map " + std::to_string(mapX) + "," + std::to_string(mapY));
+            placed[key].push_back(ObjectInstance{instanceId, objectId, Cell{x, y}});
         }
     }
     return placed;
 }
 
-std::filesystem::path imageInside(const std::filesystem::path& root, const std::string& text)
+std::filesystem::path imageInside(const std::filesystem::path& objectsRoot, const std::filesystem::path& base, const std::string& text)
 {
     const std::filesystem::path relative(text);
     if (relative.empty() || relative.is_absolute())
         maptool::fail("path must stay inside objects");
-    const auto combined = root / relative;
+    const auto combined = base / relative;
     std::error_code error;
     if (!std::filesystem::is_regular_file(combined, error))
         maptool::fail("file not found: " + combined.generic_string());
@@ -400,7 +307,7 @@ std::filesystem::path imageInside(const std::filesystem::path& root, const std::
     const auto full = std::filesystem::weakly_canonical(combined, error);
     if (error) maptool::fail("file not found: " + combined.generic_string());
     error.clear();
-    const auto rootPath = std::filesystem::weakly_canonical(root, error);
+    const auto rootPath = std::filesystem::weakly_canonical(objectsRoot, error);
     if (error) maptool::fail("objects not found");
     error.clear();
     const auto inner = std::filesystem::relative(full, rootPath, error);
@@ -415,7 +322,6 @@ ObjectManager::ObjectManager(float tileSize) : tileSize_(tileSize)
     if (!(tileSize_ > 0.f)) maptool::failArgument("tile size must be positive");
     const auto project = projectDirectory();
     objectsDir_ = project / "objects";
-    placementsFile_ = project / "maps" / "world" / "object_placements.json";
     std::error_code error;
     if (!std::filesystem::is_directory(objectsDir_, error))
         maptool::fail("objects not found: " + objectsDir_.generic_string());
@@ -424,15 +330,26 @@ ObjectManager::ObjectManager(float tileSize) : tileSize_(tileSize)
 
 void ObjectManager::loadDefinitions()
 {
-    const auto file = objectsDir_ / "object_info.json";
     try
     {
-        std::ifstream in(file);
-        if (!in) maptool::fail("failed to open " + file.generic_string());
-        auto objects = readObjectDocument(nlohmann::json::parse(in));
-        for (auto& [id, info] : objects)
+        std::map<std::string, ObjectInfo> objects;
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(objectsDir_, error))
         {
-            info.image = imageInside(objectsDir_, info.image.generic_string());
+            if (error) maptool::fail("objects not found: " + objectsDir_.generic_string());
+            if (!entry.is_directory()) continue;
+            const auto folder = entry.path().filename().generic_string();
+            if (folder == "images" || folder == "backups" || folder == "shared") continue;
+            const auto file = entry.path() / "info.json";
+            std::ifstream in(file);
+            if (!in) maptool::fail(folder + " needs info.json");
+            auto defined = readObjectDefinition(nlohmann::json::parse(in));
+            if (defined.id != folder)
+                maptool::fail(file.generic_string() + " id must match the folder");
+            if (objects.contains(defined.id)) maptool::fail("repeats object " + defined.id);
+            auto& info = defined.info;
+            const auto& id = defined.id;
+            info.image = imageInside(objectsDir_, entry.path(), info.image.generic_string());
             sf::Image image;
             if (!image.loadFromFile(info.image))
                 maptool::fail(id + " image not found: " + info.image.generic_string());
@@ -455,7 +372,7 @@ void ObjectManager::loadDefinitions()
                     part.opaque = info.opaque;
                     continue;
                 }
-                part.image = imageInside(objectsDir_, part.image.generic_string());
+                part.image = imageInside(objectsDir_, entry.path(), part.image.generic_string());
                 sf::Image partImage;
                 if (!partImage.loadFromFile(part.image))
                     maptool::fail(id + " " + part.name + " image not found: " + part.image.generic_string());
@@ -466,17 +383,20 @@ void ObjectManager::loadDefinitions()
                 requireAnchorPixels(id + " " + part.name, part.visualAnchor.pixelX, part.visualAnchor.pixelY, partSize.x, partSize.y);
                 part.imageWidth = partSize.x;
                 part.imageHeight = partSize.y;
-                markOpaquePixels(part.opaque, partImage, part.occlusion.has_value());
+                markOpaquePixels(part.opaque, partImage, part.isOcclusion);
             }
             (void)tileSize_;
+            objects.emplace(defined.id, std::move(info));
         }
+        if (error) maptool::fail("objects not found: " + objectsDir_.generic_string());
+        if (objects.empty()) maptool::fail("no objects in " + objectsDir_.generic_string());
         const auto count = objects.size();
         definitions_ = std::move(objects);
-        Log::info("loaded " + std::to_string(count) + " objects from " + file.generic_string());
+        Log::info("loaded " + std::to_string(count) + " objects from " + objectsDir_.generic_string());
     }
     catch (const std::exception& error)
     {
-        maptool::fail(file.generic_string() + ": " + error.what());
+        maptool::fail(objectsDir_.generic_string() + ": " + error.what());
     }
 }
 
@@ -484,9 +404,10 @@ void ObjectManager::loadChapter(int chapter, const std::vector<MapBounds>& maps)
 {
     try
     {
+        placementsFile_ = objectsDir_.parent_path() / "maps" / "world" / ("chapter" + std::to_string(chapter)) / "object_placements.json";
         std::ifstream in(placementsFile_);
         if (!in) maptool::fail("failed to open " + placementsFile_.generic_string());
-        const auto grouped = readPlacementDocument(nlohmann::json::parse(in), chapter, maps, definitions_);
+        const auto grouped = readPlacementDocument(nlohmann::json::parse(in), maps, definitions_);
         mapBounds_ = maps;
         placed_.clear();
         int count = 0;
@@ -652,7 +573,7 @@ bool spriteCoversBody(const std::vector<std::uint8_t>& opaque, unsigned imageWid
 bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
     float playerFootY, float objectFootY, const IsometricProjection& projection)
 {
-    if (!info.occlusion || !(objectFootY > playerFootY)) return false;
+    if (!info.isOcclusion || !(objectFootY > playerFootY)) return false;
     return spriteCoversBody(info.opaque, info.imageWidth, info.imageHeight, info.visualAnchor, info.sortAnchor,
         position, tileX, tileY, projection);
 }
@@ -662,7 +583,7 @@ bool objectPartHidesPlayer(const ObjectInfo& info, int partIndex, Cell position,
 {
     if (partIndex < 0 || partIndex >= static_cast<int>(info.renderParts.size())) return false;
     const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
-    if (!part.occlusion || !(partSortY > playerFootY)) return false;
+    if (!part.isOcclusion || !(partSortY > playerFootY)) return false;
     return spriteCoversBody(part.opaque, part.imageWidth, part.imageHeight, part.visualAnchor, info.sortAnchor,
         position, tileX, tileY, projection);
 }
@@ -695,7 +616,8 @@ nlohmann::json sampleObject()
         {"size", {{"x", 1}, {"y", 1}}},
         {"sortAnchor", {{"x", 0.0}, {"y", 0.0}}},
         {"anchor", {0, 0}},
-        {"collision", {"0"}}
+        {"collision", {"0"}},
+        {"isOcclusion", false}
     };
 }
 
@@ -834,9 +756,12 @@ void ObjectManager::runSelfTests()
     auto badColumns = sampleObject();
     badColumns["collision"] = {"11"};
     requireRejected("collision columns", badColumns);
-    auto badMask = sampleObject();
-    badMask["occlusion"] = {{"alpha", 160}, {"fadeSpeed", 8.0}, {"mask", {"11"}}};
-    requireRejected("occlusion mask size", badMask);
+    auto badFlag = sampleObject();
+    badFlag["isOcclusion"] = "yes";
+    requireRejected("isOcclusion type", badFlag);
+    auto missingFlag = sampleObject();
+    missingFlag.erase("isOcclusion");
+    requireRejected("missing isOcclusion", missingFlag);
     const auto single = readObjectDefinition(sampleObject());
     if (single.info.authoredParts || single.info.renderParts.size() != 1 || single.info.renderParts[0].name != "sprite")
         maptool::fail("missing renderParts did not become one sprite");
@@ -847,22 +772,24 @@ void ObjectManager::runSelfTests()
     parts["collision"] = {"111", "111", "111"};
     const nlohmann::json roof = {
         {"name", "rear_roof"}, {"image", "images/roof.png"}, {"anchor", {0, 0}},
-        {"sortAnchor", {{"x", 1.0}, {"y", 0.0}}}
+        {"sortAnchor", {{"x", 1.0}, {"y", 0.0}}},
+        {"isOcclusion", false}
     };
     const nlohmann::json left = {
         {"name", "front_left"}, {"image", "images/left.png"}, {"anchor", {0, 0}},
         {"sortAnchor", {{"x", 0.0}, {"y", 2.0}}},
-        {"occlusion", {{"alpha", 160}, {"fadeSpeed", 8.0}}}
+        {"isOcclusion", true}
     };
     const nlohmann::json right = {
         {"name", "right_wall"}, {"image", "images/right.png"}, {"anchor", {0, 0}},
-        {"sortAnchor", {{"x", 2.0}, {"y", 2.0}}}
+        {"sortAnchor", {{"x", 2.0}, {"y", 2.0}}},
+        {"isOcclusion", false}
     };
     parts["renderParts"] = {roof, left, right};
     const auto split = readObjectDefinition(parts);
     if (!split.info.authoredParts || split.info.renderParts.size() != 3) maptool::fail("render parts were dropped");
-    if (!split.info.renderParts[1].occlusion || split.info.renderParts[1].occlusion->mask.size() != 0)
-        maptool::fail("part occlusion kept a mask it did not have");
+    if (split.info.isOcclusion || !split.info.renderParts[1].isOcclusion || split.info.renderParts[0].isOcclusion)
+        maptool::fail("render part isOcclusion was copied from the wrong part");
     auto emptyParts = parts;
     emptyParts["renderParts"] = nlohmann::json::array();
     requireRejected("empty renderParts", emptyParts);
@@ -988,7 +915,7 @@ void ObjectManager::runSelfTests()
     canopy.imageWidth = 80;
     canopy.imageHeight = 80;
     canopy.collision = {"0"};
-    canopy.occlusion = ObjectOcclusion{};
+    canopy.isOcclusion = true;
     canopy.opaque.assign(80u * 80u, 0);
     for (unsigned y = 0; y < 80; ++y)
         for (unsigned x = 0; x < 10; ++x)
@@ -1008,7 +935,7 @@ void ObjectManager::runSelfTests()
         maptool::fail("transparent sprite region hid the player");
     if (hidesAt(inFront.x, inFront.y))
         maptool::fail("sprite hid a player drawn in front of it");
-    canopy.occlusion.reset();
+    canopy.isOcclusion = false;
     if (hidesAt(behindCover.x, behindCover.y))
         maptool::fail("object without occlusion hid the player");
     Log::info("object collision self-tests passed");
@@ -1171,13 +1098,13 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
     for (const char* id : {"00000003", "00000004", "00000005", "00000006", "00000007", "00000008", "00000009"})
     {
         const auto& info = object(id);
-        if (!info.occlusion || info.opaque.empty())
+        if (!info.isOcclusion || info.opaque.empty())
             maptool::fail(std::string(id) + " is missing sprite coverage");
     }
     for (const char* id : {"00000001", "00000002"})
     {
         const auto& info = object(id);
-        if (info.occlusion || !info.opaque.empty())
+        if (info.isOcclusion || !info.opaque.empty())
             maptool::fail(std::string(id) + " should stay fully opaque");
     }
     const auto& cottage = object("00000007");
@@ -1198,6 +1125,8 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                 maptool::fail(std::string(id) + " " + part.name + " canvas does not match");
             if (part.visualAnchor.pixelX != info.visualAnchor.pixelX || part.visualAnchor.pixelY != info.visualAnchor.pixelY)
                 maptool::fail(std::string(id) + " " + part.name + " anchor does not match");
+            if (info.isOcclusion && !part.isOcclusion)
+                maptool::fail(std::string(id) + " " + part.name + " is missing isOcclusion");
             if (part.sortAnchor.x < 0.f || part.sortAnchor.y < 0.f
                 || part.sortAnchor.x > static_cast<float>(info.size.x - 1)
                 || part.sortAnchor.y > static_cast<float>(info.size.y - 1))
