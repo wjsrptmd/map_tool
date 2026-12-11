@@ -90,6 +90,11 @@ struct MapData
     std::string name;
     int width = 0, height = 0;
     std::vector<std::vector<std::string>> tiles;
+    std::vector<std::vector<std::uint8_t>> elevations;
+    int maxElevation = 0;
+
+    int elevationAt(int x, int y) const noexcept;
+    float surfaceHeight(float x, float y) const noexcept;
 };
 
 // The fixed grid shown to the player. origin is the map cell at the view's top-left.
@@ -158,7 +163,7 @@ private:
         }
     };
 
-    static std::optional<PendingMap> readNeighbor(std::filesystem::path path, std::map<std::string, bool> canEnter,
+    static std::optional<PendingMap> readNeighbor(std::filesystem::path path, int sourceElevation, std::map<std::string, bool> canEnter,
         std::map<std::string, std::uint8_t> movementEdges, std::vector<std::vector<bool>> blocked, CellEdge inward,
         int currentWidth, int currentHeight, Cell cell, int nextX, int nextY);
     bool crossingAllows(Cell outside, int nextX, int nextY, Cell landing) const noexcept;

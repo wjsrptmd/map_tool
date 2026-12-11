@@ -531,13 +531,14 @@ IsoPoint objectPartSortPoint(const ObjectInfo& info, const ObjectInstance& insta
 
 bool spriteCoversBody(const std::vector<std::uint8_t>& opaque, unsigned imageWidth, unsigned imageHeight,
     const ObjectVisualAnchor& visualAnchor, Vec2 placeAnchor, Cell position, float tileX, float tileY,
-    const IsometricProjection& projection)
+    const IsometricProjection& projection, float relativeFootOffsetY = 0.f)
 {
     if (opaque.empty() || imageWidth == 0 || imageHeight == 0) return false;
     const IsoPoint foot = projection.project(
         static_cast<float>(position.x) + placeAnchor.x,
         static_cast<float>(position.y) + placeAnchor.y, 0.f);
-    const IsoPoint player = projection.project(tileX, tileY, 0.f);
+    IsoPoint player = projection.project(tileX, tileY);
+    player.y += relativeFootOffsetY;
     // Protagonist frame is 64x64 with the foot at (32, 60).
     // 30% of this fixed image-pixel box is 576. Camera zoom only scales the draw, so the count stays put.
     constexpr float bodyHalfWidth = 16.f;
@@ -579,13 +580,13 @@ bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float
 }
 
 bool objectPartHidesPlayer(const ObjectInfo& info, int partIndex, Cell position, float tileX, float tileY,
-    float playerFootY, float partSortY, const IsometricProjection& projection)
+    float playerFootY, float partSortY, const IsometricProjection& projection, float relativeFootOffsetY)
 {
     if (partIndex < 0 || partIndex >= static_cast<int>(info.renderParts.size())) return false;
     const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
     if (!part.isOcclusion || !(partSortY > playerFootY)) return false;
     return spriteCoversBody(part.opaque, part.imageWidth, part.imageHeight, part.visualAnchor, info.sortAnchor,
-        position, tileX, tileY, projection);
+        position, tileX, tileY, projection, relativeFootOffsetY);
 }
 
 bool earlierWorldDraw(const WorldSortKey& left, const WorldSortKey& right)
@@ -987,7 +988,8 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                         for (const Cell dir : dirs)
                         {
                             const Cell from = cell + dir;
-                            if (!insideMap(bounds, from) || !maps.walkable(from)) continue;
+                            if (!insideMap(bounds, from) || !maps.walkable(from)
+                                || !maps.terrainAllowsStep(bounds.x, bounds.y, from, cell)) continue;
                             if (!maps.canStep(from, cell))
                                 maptool::fail("walkable open object cell rejected at "
                                     + std::to_string(cell.x) + "," + std::to_string(cell.y));

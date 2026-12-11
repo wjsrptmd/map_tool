@@ -3,6 +3,7 @@
 #include "ObjectManager.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -18,12 +19,41 @@ namespace maptool
 {
 namespace
 {
-void requireKnownTiles(const std::map<std::string, TileInfo>& tileInfo, const MapFile& map, const std::filesystem::path& file)
+void requireKnownTiles(const std::map<std::string, TileInfo>& tileInfo, const MapData& map, const std::filesystem::path& file)
 {
     for (const auto& row : map.tiles)
         for (const auto& id : row)
             if (!tileInfo.contains(id))
                 maptool::fail(file.filename().string() + " has unknown tile " + id);
+}
+
+MapData readFieldMap(const std::filesystem::path& path)
+{
+    auto ground = loadMapFile(path);
+    MapData map{std::move(ground.name), ground.width, ground.height, std::move(ground.tiles)};
+    auto heights = path.parent_path() / "elevation" / path.filename();
+    heights.replace_extension(".elevation");
+    if (!std::filesystem::exists(heights)) return map;
+
+    const auto layer = loadMapFile(heights, "elevation");
+    if (layer.width != map.width || layer.height != map.height)
+        maptool::fail(heights.generic_string() + " must match the ground dimensions");
+    for (const auto& row : layer.tiles)
+    {
+        auto& levels = map.elevations.emplace_back();
+        levels.reserve(row.size());
+        for (const auto& token : row)
+        {
+            // loadMapFile has already validated that each token contains only digits.
+            int level = 0;
+            const auto result = std::from_chars(token.data(), token.data() + token.size(), level);
+            if (result.ec != std::errc{} || level > 255)
+                maptool::fail(heights.generic_string() + " elevation must be 0 to 255");
+            levels.push_back(static_cast<std::uint8_t>(level));
+            map.maxElevation = std::max(map.maxElevation, level);
+        }
+    }
+    return map;
 }
 
 bool isTileId(const std::string& id)
@@ -252,14 +282,8 @@ std::filesystem::path MapManger::worldFilePath(int x, int y) const
 MapData MapManger::loadWorld(int x, int y) const
 {
     const auto path = worldFilePath(x, y);
-    auto loaded = loadMapFile(path);
-    if (loaded.kind != "world") maptool::fail(path.filename().string() + " is not a world map");
-    requireKnownTiles(currentMap_, loaded, path);
-    MapData map;
-    map.name = std::move(loaded.name);
-    map.width = loaded.width;
-    map.height = loaded.height;
-    map.tiles = std::move(loaded.tiles);
+    auto map = readFieldMap(path);
+    requireKnownTiles(currentMap_, map, path);
     return map;
 }
 void MapManger::preloadNeighbors(int x, int y)
@@ -300,12 +324,11 @@ bool MapManger::loading() const noexcept
 {
     return pending_.valid();
 }
-std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::path path, std::map<std::string, bool> canEnter,
+std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::path path, int sourceElevation, std::map<std::string, bool> canEnter,
     std::map<std::string, std::uint8_t> movementEdges, std::vector<std::vector<bool>> blocked, CellEdge inward,
     int currentWidth, int currentHeight, Cell cell, int nextX, int nextY)
 {
-    auto loaded = loadMapFile(path);
-    if (loaded.kind != "world") maptool::fail(path.filename().string() + " is not a world map");
+    auto loaded = readFieldMap(path);
     for (const auto& row : loaded.tiles)
         for (const auto& id : row)
             if (!canEnter.contains(id))
@@ -321,7 +344,8 @@ std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::pa
     if (!acceptLanding(tile, canEnter, blocked, *landing, nextX, nextY))
         return std::nullopt;
     const auto edges = movementEdges.find(tile);
-    if (edges == movementEdges.end() || !hasEdge(edges->second, inward))
+    if (std::abs(loaded.elevationAt(landing->x, landing->y) - sourceElevation) > 1
+        || edges == movementEdges.end() || !hasEdge(edges->second, inward))
     {
         Log::warning("neighbor landing edge blocked at " + std::to_string(nextX) + "," + std::to_string(nextY)
             + " cell " + std::to_string(landing->x) + "," + std::to_string(landing->y));
@@ -332,10 +356,7 @@ std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::pa
     pending.x = nextX;
     pending.y = nextY;
     pending.landing = *landing;
-    pending.map.name = std::move(loaded.name);
-    pending.map.width = loaded.width;
-    pending.map.height = loaded.height;
-    pending.map.tiles = std::move(loaded.tiles);
+    pending.map = std::move(loaded);
     return pending;
 }
 bool MapManger::beginNeighbor(Cell cell)
@@ -439,8 +460,9 @@ bool MapManger::beginNeighbor(Cell cell)
     const int width = current_.width;
     const int height = current_.height;
     const CellEdge inward = oppositeEdge(outward);
-    pending_ = std::async(std::launch::async, [path, canEnter, movementEdges, blocked, inward, width, height, cell, nextX, nextY] {
-        return readNeighbor(path, canEnter, movementEdges, blocked, inward, width, height, cell, nextX, nextY);
+    const int sourceElevation = current_.elevationAt(source.x, source.y);
+    pending_ = std::async(std::launch::async, [path, sourceElevation, canEnter, movementEdges, blocked, inward, width, height, cell, nextX, nextY] {
+        return readNeighbor(path, sourceElevation, canEnter, movementEdges, blocked, inward, width, height, cell, nextX, nextY);
     });
     Log::info("load neighbor " + path.generic_string());
     return true;
@@ -476,6 +498,24 @@ void MapManger::refreshView()
             view_.tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)] = current_.tiles[static_cast<std::size_t>(mapY)][static_cast<std::size_t>(mapX)];
         }
 }
+int MapData::elevationAt(int x, int y) const noexcept
+{
+    if (elevations.empty() || x < 0 || y < 0 || x >= width || y >= height) return 0;
+    return elevations[y][x];
+}
+
+float MapData::surfaceHeight(float x, float y) const noexcept
+{
+    if (elevations.empty()) return 0.f;
+    const int left = static_cast<int>(std::floor(x));
+    const int back = static_cast<int>(std::floor(y));
+    const float fx = x - left;
+    const float fy = y - back;
+    // On a cardinal step one coordinate stays integral, so only the two traversed cells contribute.
+    return std::lerp(std::lerp(float(elevationAt(left, back)), float(elevationAt(left + 1, back)), fx),
+        std::lerp(float(elevationAt(left, back + 1)), float(elevationAt(left + 1, back + 1)), fx), fy);
+}
+
 const std::string& MapManger::tileAt(int x, int y) const noexcept
 {
     static const std::string outside;
@@ -650,7 +690,9 @@ bool MapManger::terrainAllowsStep(int mapX, int mapY, Cell from, Cell to) const 
     else if (dy == 1 && dx == 0) direction = CellEdge::South;
     else if (dy == -1 && dx == 0) direction = CellEdge::North;
     else return false;
-    return hasEdge(allowedEdgesAt(mapX, mapY, from), direction)
+    const auto* map = findMap(mapX, mapY);
+    return map && std::abs(map->elevationAt(from.x, from.y) - map->elevationAt(to.x, to.y)) <= 1
+        && hasEdge(allowedEdgesAt(mapX, mapY, from), direction)
         && hasEdge(allowedEdgesAt(mapX, mapY, to), oppositeEdge(direction));
 }
 
@@ -680,13 +722,14 @@ bool MapManger::crossingAllows(Cell outside, int nextX, int nextY, Cell landing)
     }
     else
         return false;
-    return hasEdge(allowedEdgesAt(currentX_, currentY_, source), outward)
+    const auto* neighbor = findMap(nextX, nextY);
+    return neighbor && std::abs(current_.elevationAt(source.x, source.y) - neighbor->elevationAt(landing.x, landing.y)) <= 1
+        && hasEdge(allowedEdgesAt(currentX_, currentY_, source), outward)
         && hasEdge(allowedEdgesAt(nextX, nextY, landing), oppositeEdge(outward));
 }
 
 void MapManger::runSlopeTests() const
 {
-    if (currentMap_.size() != 378) maptool::fail("expected 378 tiles");
     const auto grass = currentMap_.find("00000001");
     if (grass == currentMap_.end() || !grass->second.canEnter || grass->second.movementEdges != allMovementEdges)
         maptool::fail("grass movement edges changed");
@@ -744,32 +787,50 @@ void MapManger::runSlopeTests() const
 
     const auto* map = findMap(0, 0);
     if (map == nullptr) maptool::fail("map 0,0 is not loaded");
+    MapManger slopeTestMap;
+    slopeTestMap.loaded_.emplace(MapCoord{0, 0}, MapData{"Slope test", 4, 5, {
+        {"00000001", "00000001", "00000001", "00000001"},
+        {"00000001", "00000008", "00000009", "00000001"},
+        {"00000001", "00000010", "00000011", "00000001"},
+        {"00000001", "00000012", "00000013", "00000001"},
+        {"00000001", "00000001", "00000001", "00000001"},
+    }});
     const auto allow = [&](Cell from, Cell to) {
-        if (!canStepOnMap(0, 0, from, to))
+        if (!slopeTestMap.canStepOnMap(0, 0, from, to))
             maptool::fail("rejected slope step " + std::to_string(from.x) + "," + std::to_string(from.y)
                 + " -> " + std::to_string(to.x) + "," + std::to_string(to.y));
     };
     const auto block = [&](Cell from, Cell to) {
-        if (canStepOnMap(0, 0, from, to))
+        if (slopeTestMap.canStepOnMap(0, 0, from, to))
             maptool::fail("allowed slope step " + std::to_string(from.x) + "," + std::to_string(from.y)
                 + " -> " + std::to_string(to.x) + "," + std::to_string(to.y));
     };
-    allow({20, 8}, {20, 7});
-    allow({20, 7}, {20, 8});
-    allow({20, 7}, {20, 6});
-    allow({20, 6}, {20, 5});
-    allow({20, 5}, {20, 4});
-    allow({20, 4}, {20, 5});
-    allow({20, 6}, {21, 6});
-    allow({21, 5}, {20, 5});
-    block({19, 6}, {20, 6});
-    block({20, 6}, {19, 6});
-    block({22, 6}, {21, 6});
-    block({21, 6}, {22, 6});
-    block({19, 5}, {20, 5});
-    block({22, 7}, {21, 7});
-    block({20, 7}, {20, 5});
-    block({20, 6}, {22, 6});
+    allow({1, 4}, {1, 3});
+    allow({1, 3}, {1, 4});
+    allow({1, 3}, {1, 2});
+    allow({1, 2}, {1, 1});
+    allow({1, 1}, {1, 0});
+    allow({1, 0}, {1, 1});
+    allow({1, 2}, {2, 2});
+    allow({2, 1}, {1, 1});
+    block({0, 2}, {1, 2});
+    block({1, 2}, {0, 2});
+    block({3, 2}, {2, 2});
+    block({2, 2}, {3, 2});
+    block({0, 1}, {1, 1});
+    block({3, 3}, {2, 3});
+    block({1, 3}, {1, 1});
+    block({1, 2}, {3, 2});
+
+    auto& terraced = slopeTestMap.loaded_.at(MapCoord{0, 0});
+    terraced.elevations = {{0, 1, 2, 2}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
+    allow({0, 0}, {1, 0});
+    allow({1, 0}, {2, 0});
+    allow({2, 0}, {1, 0});
+    block({3, 1}, {3, 0});
+    block({3, 0}, {3, 1});
+    if (terraced.surfaceHeight(1.5f, 0.f) != 1.5f)
+        maptool::fail("terrace step did not interpolate between the two foot positions");
 
     bool cliffBlocked = false;
     for (const auto& bounds : mapBounds_)

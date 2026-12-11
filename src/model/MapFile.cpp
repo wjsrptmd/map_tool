@@ -59,7 +59,7 @@ namespace maptool
 		return dir;
 	}
 
-	MapFile loadMapFile(const std::filesystem::path& file)
+	MapFile loadMapFile(const std::filesystem::path& file, const std::string& expectedKind)
 	{
 		std::ifstream in(file);
 		if (!in) maptool::fail("failed to open " + file.string());
@@ -99,7 +99,7 @@ namespace maptool
 			if (key == "kind")
 			{
 				if (seenKind) maptool::fail(where + " repeats kind");
-				if (value != "world") maptool::fail(where + " has unknown kind " + value);
+				if (value != expectedKind) maptool::fail(where + " has unknown kind " + value);
 				map.kind = value; seenKind = true;
 			}
 			else if (key == "name")

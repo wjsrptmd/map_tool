@@ -79,6 +79,7 @@ private:
 	static Cell directionStep(KeyAction action);
 	const sf::Texture& spriteTexture(const Animation& animation);
 	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
+	void drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera);
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera);
 	const sf::Texture& objectTexture(const std::filesystem::path& image);
@@ -147,6 +148,7 @@ private:
 	int dialogueSpeaker_ = -1;
 	FieldViewTransform view_;
 	TilePictures pictures_;
+	std::optional<sf::Texture> cliffStrip_;
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
 	std::optional<sf::Shader> occlusionShader_;

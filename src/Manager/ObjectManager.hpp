@@ -91,7 +91,7 @@ bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float
     float playerFootY, float objectFootY, const IsometricProjection& projection);
 // Same 30% test for one part. Placement stays on the shared foot. partSortY is that part's draw depth.
 bool objectPartHidesPlayer(const ObjectInfo& info, int partIndex, Cell position, float tileX, float tileY,
-    float playerFootY, float partSortY, const IsometricProjection& projection);
+    float playerFootY, float partSortY, const IsometricProjection& projection, float relativeFootOffsetY = 0.f);
 
 class CharacterService;
 

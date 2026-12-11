@@ -19,7 +19,7 @@ struct WorldMapFile
     int y = 0;
 };
 
-MapFile loadMapFile(const std::filesystem::path& file);
+MapFile loadMapFile(const std::filesystem::path& file, const std::string& expectedKind = "world");
 std::filesystem::path projectDirectory();
 std::vector<WorldMapFile> worldMapFiles(const std::filesystem::path& dir);
 }

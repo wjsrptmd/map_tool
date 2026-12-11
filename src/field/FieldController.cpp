@@ -223,6 +223,74 @@ namespace maptool
 		out.draw(sprite);
 	}
 
+	void FieldController::drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera)
+	{
+		const auto& map = maps_.current();
+		const auto& projection = view_.projection();
+		const auto& metrics = projection.metrics();
+		const int level = map.elevationAt(cell.x, cell.y);
+		const auto center = view_.designFromWorld(projection.project(float(cell.x), float(cell.y), float(level)), camera);
+		const int leftDrop = level - map.elevationAt(cell.x, cell.y + 1);
+		const int rightDrop = level - map.elevationAt(cell.x + 1, cell.y);
+		if (leftDrop > 0 || rightDrop > 0)
+		{
+			if (!cliffStrip_)
+				cliffStrip_.emplace(projectDirectory() / "maps" / "terrain" / "cliff_strip.png");
+			const auto size = cliffStrip_->getSize();
+			const auto panels = size.y ? size.x / size.y : 0;
+			if (!panels || size.x % size.y != 0) maptool::fail("cliff strip must contain square material samples");
+			const float zoom = view_.worldDrawScale();
+			const float halfW = metrics.tileWidth * 0.5f * zoom;
+			const float halfH = metrics.tileHeight * 0.5f * zoom;
+			const sf::Vector2f front{center.x, center.y + halfH};
+			const auto face = [&](sf::Vector2f a, sf::Vector2f b, int drop, int sample, sf::Color shade)
+			{
+				if (drop <= 0) return;
+				const float u = float((sample % panels) * size.y);
+				const float span = float(size.y);
+				const sf::Vector2f down{0.f, drop * metrics.elevationStep * zoom};
+				const sf::Vertex strip[] = {
+					{a, shade, {u, 0.f}}, {b, shade, {u + span, 0.f}},
+					{a + down, shade, {u, span}}, {b + down, shade, {u + span, span}}
+				};
+				sf::RenderStates states;
+				states.texture = &*cliffStrip_;
+				out.draw(strip, 4, sf::PrimitiveType::TriangleStrip, states);
+			};
+			face({center.x - halfW, center.y}, front, leftDrop, cell.x, {181, 182, 161});
+			face(front, {center.x + halfW, center.y}, rightDrop, map.height - cell.y, {227, 221, 198});
+		}
+		drawDiamondTile(out, maps_.tileAt(cell.x, cell.y), {std::round(center.x), std::round(center.y)});
+		if (map.maxElevation == 0) return;
+
+		const float zoom = view_.worldDrawScale();
+		const float halfW = metrics.tileWidth * 0.5f * zoom;
+		const float halfH = metrics.tileHeight * 0.5f * zoom;
+		const sf::Vector2f back{center.x, center.y - halfH};
+		const sf::Vector2f left{center.x - halfW, center.y};
+		const sf::Vector2f right{center.x + halfW, center.y};
+		if (level > 0)
+		{
+			const sf::Color light{249, 232, 142, static_cast<std::uint8_t>(std::min(36, 12 * level))};
+			const sf::Vertex turf[] = {{back, light}, {left, light}, {right, light}, {{center.x, center.y + halfH}, light}};
+			out.draw(turf, 4, sf::PrimitiveType::TriangleStrip);
+		}
+
+		// A short contact shadow lies on the lower terrace along the foot of each visible bank.
+		const auto shadow = [&](sf::Vector2f end, int neighborHeight, float direction)
+		{
+			if (neighborHeight <= level) return;
+			const float width = 0.16f + 0.05f * std::min(3, neighborHeight - level);
+			const sf::Vector2f inset{direction * width * halfW, width * halfH};
+			const sf::Color dark{42, 51, 24, 78};
+			const sf::Color clear{42, 51, 24, 0};
+			const sf::Vertex band[] = {{back, dark}, {end, dark}, {back + inset, clear}, {end + inset, clear}};
+			out.draw(band, 4, sf::PrimitiveType::TriangleStrip);
+		};
+		shadow(left, map.elevationAt(cell.x - 1, cell.y), 1.f);
+		shadow(right, map.elevationAt(cell.x, cell.y - 1), -1.f);
+	}
+
 	FieldCameraState FieldController::currentCamera() const
 	{
 		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
@@ -236,7 +304,7 @@ namespace maptool
 			service_.slide(actor.instance, focusX, focusY, along);
 			break;
 		}
-		return camera_.viewCamera(view_, maps_, focusX, focusY, 0.f);
+		return camera_.viewCamera(view_, maps_, focusX, focusY, maps_.current().surfaceHeight(focusX, focusY));
 	}
 
 	const sf::Texture& FieldController::spriteTexture(const Animation& animation)
@@ -344,7 +412,7 @@ namespace maptool
 			if (frame >= animation.frames) frame = animation.frames - 1;
 			if (frame < 0) frame = 0;
 		}
-		const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
+		const IsoPoint foot = view_.projection().project(tileX, tileY, maps_.current().surfaceHeight(tileX, tileY));
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		const float screenX = std::round(screen.x);
 		const float screenY = std::round(screen.y);
@@ -438,7 +506,7 @@ void main()
 		// Every part is placed on the shared foot. Draw order uses that part's own sort point.
 		const float footCellX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
 		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
-		const IsoPoint foot = view_.projection().project(footCellX, footCellY, 0.f);
+		const IsoPoint foot = view_.projection().project(footCellX, footCellY, maps_.current().surfaceHeight(footCellX, footCellY));
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		const sf::Texture& texture = objectTexture(part.image);
 		sf::Sprite sprite(texture);
@@ -480,7 +548,7 @@ void main()
 		const auto& instances = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
 		const auto cellCenter = [&](float cellX, float cellY)
 		{
-			const IsoPoint world = view_.projection().project(cellX, cellY, 0.f);
+			const IsoPoint world = view_.projection().project(cellX, cellY, maps_.current().surfaceHeight(cellX, cellY));
 			const sf::Vector2f screen = view_.designFromWorld(world, camera);
 			return sf::Vector2f{ std::round(screen.x), std::round(screen.y) };
 		};
@@ -607,8 +675,11 @@ void main()
 				const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
 				if (!part.isOcclusion) continue;
 				const float partSortY = objectPartSortPoint(info, instance, partIndex, view_.projection()).y;
+				const float objectLevel = maps_.current().surfaceHeight(instance.position.x + info.sortAnchor.x,
+					instance.position.y + info.sortAnchor.y);
+				const float relativeY = (objectLevel - maps_.current().surfaceHeight(tileX, tileY)) * view_.projection().metrics().elevationStep;
 				const bool fade = player != nullptr && objectPartHidesPlayer(
-					info, partIndex, instance.position, tileX, tileY, playerFootY, partSortY, view_.projection());
+					info, partIndex, instance.position, tileX, tileY, playerFootY, partSortY, view_.projection(), relativeY);
 				auto& state = objectRenderStates_[objectFadeKey(instance.instanceId, partIndex)];
 				const float target = fade ? static_cast<float>(occlusionAlpha_) : 255.f;
 				state.alpha = approachOcclusionAlpha(state.alpha, target, occlusionFadeSpeed_, deltaSeconds);
@@ -636,18 +707,27 @@ void main()
 		std::vector<WorldDraw> items;
 		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
 
-		// Initial pass: draw all loaded map tiles (correct first; cull later).
+		// Flat ground is the backdrop. Raised cells participate in world depth ordering.
 		for (int mapY = 0; mapY < map.height; ++mapY)
 		{
 			for (int mapX = 0; mapX < map.width; ++mapX)
 			{
-				const auto& id = maps_.tileAt(mapX, mapY);
-				const IsoPoint center = view_.projection().project(static_cast<float>(mapX), static_cast<float>(mapY), 0.f);
-				const sf::Vector2f screen = view_.designFromWorld(center, camera);
-				drawDiamondTile(out, id, { std::round(screen.x), std::round(screen.y) });
+				if (map.elevationAt(mapX, mapY) > 0)
+				{
+					WorldDraw tile;
+					tile.kind = -1;
+					tile.mapX = mapX;
+					tile.mapY = mapY;
+					const auto base = view_.projection().project(float(mapX), float(mapY));
+					tile.sortX = base.x;
+					tile.sortY = base.y - view_.projection().metrics().tileHeight * 0.25f;
+					items.push_back(tile);
+					continue;
+				}
+				drawTerrainCell(out, {mapX, mapY}, camera);
 			}
 		}
-		drawHoverTile(out, camera);
+		if (hoverCell_ && map.elevationAt(hoverCell_->x, hoverCell_->y) == 0) drawHoverTile(out, camera);
 
 		std::optional<IsoPoint> playerFoot;
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
@@ -681,7 +761,7 @@ void main()
 			service_.slide(actor.instance, tileX, tileY, along);
 			const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
 			if (actor.player)
-				playerFoot = foot;
+				playerFoot = view_.projection().project(tileX, tileY, map.surfaceHeight(tileX, tileY));
 			WorldDraw item;
 			item.sortY = foot.y;
 			item.sortX = foot.x;
@@ -696,6 +776,13 @@ void main()
 		std::stable_sort(items.begin(), items.end(), [](const WorldDraw& left, const WorldDraw& right) { return earlier(left, right); });
 		for (const auto& item : items)
 		{
+			if (item.kind == -1)
+			{
+				const Cell cell{item.mapX, item.mapY};
+				drawTerrainCell(out, cell, camera);
+				if (hoverCell_ == cell) drawHoverTile(out, camera);
+				continue;
+			}
 			if (item.kind == 0)
 			{
 				const auto& instance = mapObjects[static_cast<std::size_t>(item.objectIndex)];
@@ -814,19 +901,21 @@ void main()
 
 		std::optional<Cell> best;
 		float bestDepth = -std::numeric_limits<float>::infinity();
-		const int baseX = static_cast<int>(std::floor(approx.x));
-		const int baseY = static_cast<int>(std::floor(approx.y));
-		for (int dy = -2; dy <= 2; ++dy)
+		const auto& projection = view_.projection();
+		const auto high = projection.unproject(world.x, world.y, float(map.maxElevation));
+		const int firstX = std::max(0, int(std::ceil(approx.x - 0.5f)));
+		const int firstY = std::max(0, int(std::ceil(approx.y - 0.5f)));
+		const int lastX = std::min(map.width - 1, int(std::floor(high.x + 0.5f)));
+		const int lastY = std::min(map.height - 1, int(std::floor(high.y + 0.5f)));
+		for (int y = firstY; y <= lastY; ++y)
 		{
-			for (int dx = -2; dx <= 2; ++dx)
+			for (int x = firstX; x <= lastX; ++x)
 			{
-				const Cell cell{ baseX + dx, baseY + dy };
-				if (cell.x < 0 || cell.y < 0 || cell.x >= map.width || cell.y >= map.height) continue;
-				if (!view_.projection().containsDiamond(world.x, world.y,
-					static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f))
-					continue;
-				const float depth = view_.projection().project(
-					static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f).y;
+				const Cell cell{x, y};
+				const float depth = projection.project(float(x), float(y)).y;
+				const float level = std::clamp((depth - world.y) / projection.metrics().elevationStep,
+					0.f, float(map.elevationAt(x, y)));
+				if (!projection.containsDiamond(world.x, world.y, float(x), float(y), level)) continue;
 				if (!best || depth >= bestDepth)
 				{
 					best = cell;
@@ -1213,7 +1302,7 @@ void main()
 
 		const auto& metrics = view_.projection().metrics();
 		const float zoom = view_.worldDrawScale();
-		const IsoPoint center = view_.projection().project(static_cast<float>(cell.x), static_cast<float>(cell.y), 0.f);
+		const IsoPoint center = view_.projection().project(static_cast<float>(cell.x), static_cast<float>(cell.y), float(map.elevationAt(cell.x, cell.y)));
 		const sf::Vector2f screen = view_.designFromWorld(center, camera);
 		sf::ConvexShape focus(4);
 		focus.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
