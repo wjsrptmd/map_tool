@@ -41,6 +41,11 @@ public:
 	void update(float deltaSeconds, KeyManager& keys);
 	void hoverCell(std::optional<Cell> cell);
 	void clickCell(std::optional<Cell> cell, bool primary);
+	void pressPrimary(sf::Vector2f design, std::optional<Cell> cell);
+	void dragPrimary(sf::Vector2f design);
+	void releasePrimary();
+	void cancelPrimary();
+	bool panning() const noexcept { return pressing_; }
 	std::optional<Cell> cellAt(sf::Vector2f design, sf::Vector2f origin,
 		const BattleViewMetrics& metrics = {}) const;
 	sf::Vector2f frameOrigin(sf::Vector2f viewCenter, const BattleViewMetrics& metrics = {}) const;
@@ -60,5 +65,11 @@ private:
 	BattleController controller_;
 	BattleRenderer renderer_;
 	float speed_ = 1.f;
+	bool pressing_ = false;
+	bool dragged_ = false;
+	sf::Vector2f pressDesign_{};
+	sf::Vector2f lastDesign_{};
+	sf::Vector2f cameraPan_{};
+	std::optional<Cell> pressCell_;
 };
 }

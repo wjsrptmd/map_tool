@@ -47,8 +47,11 @@ void BattleScene::startEncounterWithSeed(
 
 void BattleScene::update(float deltaSeconds, KeyManager& keys)
 {
+	const Cell cameraBefore = controller_.cameraCell();
 	// Global speed scales idle frames, action holds, enemy think, and future move/attack tweens.
 	controller_.update(deltaSeconds * speed_, keys);
+	if (!pressing_ && controller_.cameraCell() != cameraBefore)
+		cameraPan_ = {};
 }
 
 void BattleScene::hoverCell(std::optional<Cell> cell)
@@ -59,6 +62,47 @@ void BattleScene::hoverCell(std::optional<Cell> cell)
 void BattleScene::clickCell(std::optional<Cell> cell, bool primary)
 {
 	controller_.clickCell(cell, primary);
+}
+
+void BattleScene::pressPrimary(sf::Vector2f design, std::optional<Cell> cell)
+{
+	pressing_ = true;
+	dragged_ = false;
+	pressDesign_ = design;
+	lastDesign_ = design;
+	pressCell_ = cell;
+}
+
+void BattleScene::dragPrimary(sf::Vector2f design)
+{
+	if (!pressing_) return;
+	const sf::Vector2f step = design - lastDesign_;
+	lastDesign_ = design;
+	const sf::Vector2f total = design - pressDesign_;
+	constexpr float kClickSlop = 6.f;
+	if (total.x * total.x + total.y * total.y > kClickSlop * kClickSlop)
+		dragged_ = true;
+	if (dragged_)
+		cameraPan_ += step;
+}
+
+void BattleScene::releasePrimary()
+{
+	if (!pressing_) return;
+	pressing_ = false;
+	const bool click = !dragged_;
+	dragged_ = false;
+	if (!click) return;
+	const Cell cameraBefore = controller_.cameraCell();
+	controller_.clickCell(pressCell_, true);
+	if (controller_.cameraCell() != cameraBefore)
+		cameraPan_ = {};
+}
+
+void BattleScene::cancelPrimary()
+{
+	pressing_ = false;
+	dragged_ = false;
 }
 
 std::optional<Cell> BattleScene::cellAt(sf::Vector2f design, sf::Vector2f origin,
@@ -114,7 +158,7 @@ sf::Vector2f BattleScene::frameOrigin(sf::Vector2f viewCenter, const BattleViewM
 	if (board.inBounds(cursor))
 		elevation = static_cast<float>(board.at(cursor).elevation);
 	const auto foot = projection.project(static_cast<float>(cursor.x), static_cast<float>(cursor.y), elevation);
-	return { viewCenter.x - foot.x, viewCenter.y - foot.y };
+	return { viewCenter.x - foot.x + cameraPan_.x, viewCenter.y - foot.y + cameraPan_.y };
 }
 
 void BattleScene::draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics)
@@ -130,6 +174,8 @@ void BattleScene::drawHud(sf::RenderTarget& target, const sf::Font* font, sf::Ve
 
 void BattleScene::leave()
 {
+	cancelPrimary();
+	cameraPan_ = {};
 	controller_.leave();
 }
 

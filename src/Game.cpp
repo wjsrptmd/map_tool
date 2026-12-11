@@ -245,9 +245,13 @@ int Game::play(const GameSettings& settings)
 				keys_.handle(*event);
 				field_.clearPlayerInput();
 				field_.clearHover();
+				if (mode_ == GameMode::Battle)
+					battle_.cancelPrimary();
 			}
 			else if (event->is<sf::Event::MouseLeft>())
 			{
+				if (mode_ == GameMode::Battle)
+					battle_.cancelPrimary();
 				field_.clearHover();
 			}
 			else if (const auto* mouse = event->getIf<sf::Event::MouseButtonPressed>())
@@ -259,12 +263,18 @@ int Game::play(const GameSettings& settings)
 					const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
 					const sf::View view = battleZoomView(window.getSize(), fieldView, field_.cameraZoom());
 					const sf::Vector2f world = window.mapPixelToCoords(mouse->position, view);
-					const bool primary = mouse->button == sf::Mouse::Button::Left;
-					if (primary || mouse->button == sf::Mouse::Button::Right)
-						battle_.clickCell(battle_.cellAt(world, origin, metrics), primary);
+					if (mouse->button == sf::Mouse::Button::Left)
+						battle_.pressPrimary(world, battle_.cellAt(world, origin, metrics));
+					else if (mouse->button == sf::Mouse::Button::Right)
+						battle_.clickCell(battle_.cellAt(world, origin, metrics), false);
 				}
 				else
 					field_.onMousePress(mouse->button, mouse->position, window.getSize());
+			}
+			else if (const auto* mouse = event->getIf<sf::Event::MouseButtonReleased>())
+			{
+				if (mode_ == GameMode::Battle && mouse->button == sf::Mouse::Button::Left)
+					battle_.releasePrimary();
 			}
 			else if (const auto* moved = event->getIf<sf::Event::MouseMoved>())
 			{
@@ -272,10 +282,15 @@ int Game::play(const GameSettings& settings)
 				{
 					const BattleViewMetrics metrics;
 					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
-					const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
 					const sf::View view = battleZoomView(window.getSize(), fieldView, field_.cameraZoom());
 					const sf::Vector2f world = window.mapPixelToCoords(moved->position, view);
-					battle_.hoverCell(battle_.cellAt(world, origin, metrics));
+					if (battle_.panning())
+						battle_.dragPrimary(world);
+					else
+					{
+						const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+						battle_.hoverCell(battle_.cellAt(world, origin, metrics));
+					}
 				}
 				else
 					field_.onMouseMove(moved->position, window.getSize());
