@@ -842,6 +842,22 @@ void CharacterService::advanceNpcs(float seconds)
         const MovementDefinition* move = characters_.movement(actor.body.id);
         if (!move) continue;
         const MovementDefinition definition = *move;
+        if (state.walkRemaining > 0.f)
+        {
+            state.walkRemaining -= seconds;
+            if (state.walkRemaining > 0.f) continue;
+            const float overshoot = -state.walkRemaining;
+            state.walkRemaining = 0.f;
+            characters_.at(actor.instance).idle(state.direction);
+            const AggroDefinition* aggroAfterWalk = characters_.aggro(actor.body.id);
+            state.pause = state.aggro ? aggroStepPause(aggroAfterWalk) : standing(definition);
+            state.elapsed = overshoot;
+        }
+        else
+        {
+            state.elapsed += seconds;
+        }
+
         const bool chaser = canChase(actor);
         if (chaser && player_ >= 0)
         {
@@ -884,25 +900,7 @@ void CharacterService::advanceNpcs(float seconds)
                 continue;
             }
         }
-        if (state.walkRemaining > 0.f)
-        {
-            state.walkRemaining -= seconds;
-            if (state.walkRemaining > 0.f) continue;
-            const float overshoot = -state.walkRemaining;
-            state.walkRemaining = 0.f;
-            characters_.at(actor.instance).idle(state.direction);
-            if (state.finished) continue;
-            const AggroDefinition* aggroAfterWalk = characters_.aggro(actor.body.id);
-            state.pause = state.aggro ? aggroStepPause(aggroAfterWalk) : standing(definition);
-            state.elapsed = overshoot;
-            if (state.elapsed < state.pause) continue;
-        }
-        else
-        {
-            if (state.finished) continue;
-            state.elapsed += seconds;
-            if (state.elapsed < state.pause) continue;
-        }
+        if (state.finished || state.elapsed < state.pause) continue;
 
         Cell destination{};
         std::size_t routeIndex = state.routeIndex;
@@ -935,9 +933,8 @@ void CharacterService::advanceNpcs(float seconds)
                 state.walkRemaining = 0.f;
                 state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
-                const Cell face = delta;
-                if (face != Cell{}) characters_.at(actor.instance).idle(directionName(face));
-                else characters_.at(actor.instance).idle(state.direction);
+                state.direction = directionName(delta);
+                characters_.at(actor.instance).idle(state.direction);
                 continue;
             }
             destination = here + step;
@@ -948,7 +945,8 @@ void CharacterService::advanceNpcs(float seconds)
                 state.walkRemaining = 0.f;
                 state.pause = aggroStepPause(aggro);
                 state.elapsed = 0.f;
-                characters_.at(actor.instance).idle(directionName(step));
+                state.direction = directionName(step);
+                characters_.at(actor.instance).idle(state.direction);
                 continue;
             }
         }

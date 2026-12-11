@@ -418,7 +418,8 @@ namespace maptool
 		const float screenY = std::round(screen.y);
 		const float zoom = view_.worldDrawScale();
 		sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
-		sprite.setOrigin({ body.anchor.x, body.anchor.y });
+		const auto anchor = animation.anchorForFrame(frame, body.anchor);
+		sprite.setOrigin({ anchor.x, anchor.y });
 		sprite.setScale({ (facing.mirrored ? -zoom : zoom), zoom });
 		sprite.setPosition({ screenX, screenY });
 		out.draw(sprite);

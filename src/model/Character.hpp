@@ -19,6 +19,12 @@ struct Animation
     int frames = 0;
     float fps = 0.f;
     bool loop = false;
+    std::vector<CharacterAnchor> frameAnchors;
+
+    CharacterAnchor anchorForFrame(int frame, CharacterAnchor fallback) const
+    {
+        return frameAnchors.empty() ? fallback : frameAnchors.at(frame);
+    }
 };
 
 int animationFrame(const Animation& animation, float elapsed);

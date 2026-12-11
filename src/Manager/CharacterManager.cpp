@@ -2,6 +2,7 @@
 #include "../model/MapFile.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <initializer_list>
@@ -13,15 +14,15 @@ namespace maptool
 {
 namespace
 {
-void requireFields(const nlohmann::json& object, std::initializer_list<const char*> keys)
+void requireFields(const nlohmann::json& object, std::initializer_list<const char*> keys,
+    std::initializer_list<const char*> optional = {})
 {
     if (!object.is_object()) maptool::fail("needs an object");
     for (const auto& item : object.items())
     {
-        bool known = false;
-        for (const char* key : keys)
-            if (item.key() == key) known = true;
-        if (!known) maptool::fail("unknown key " + item.key());
+        if (std::find(keys.begin(), keys.end(), item.key()) == keys.end()
+            && std::find(optional.begin(), optional.end(), item.key()) == optional.end())
+            maptool::fail("unknown key " + item.key());
     }
     for (const char* key : keys)
         if (!object.contains(key)) maptool::fail(std::string(key) + " is required");
@@ -32,6 +33,16 @@ std::string requireText(const nlohmann::json& object, const char* key)
     if (!object.contains(key) || !object[key].is_string() || object[key].get<std::string>().empty())
         maptool::fail(std::string(key) + " must be text");
     return object[key].get<std::string>();
+}
+
+CharacterAnchor readAnchor(const nlohmann::json& value, const std::string& where)
+{
+    if (!value.is_array() || value.size() != 2 || !value[0].is_number() || !value[1].is_number())
+        maptool::fail(where + " must be [x, y]");
+    const CharacterAnchor anchor{value[0].get<float>(), value[1].get<float>()};
+    if (!std::isfinite(anchor.x) || !std::isfinite(anchor.y))
+        maptool::fail(where + " must contain finite coordinates");
+    return anchor;
 }
 
 bool numericId(const std::string& id)
@@ -415,10 +426,7 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
         character.name = requireText(root, "name");
         if (character.id != id) maptool::fail("character id does not match the index");
         if (character.name != entry.name) maptool::fail("character name does not match the index");
-        const auto& anchor = root["anchor"];
-        if (!anchor.is_array() || anchor.size() != 2 || !anchor[0].is_number() || !anchor[1].is_number())
-            maptool::fail("anchor must be [x, y]");
-        character.anchor = {anchor[0].get<float>(), anchor[1].get<float>()};
+        character.anchor = readAnchor(root["anchor"], "anchor");
         character.collisionRadius = requireNumber(root, "collisionRadius", 0.f);
         if (character.collisionRadius <= 0.f) maptool::fail("collisionRadius must be positive");
         character.defaultState = requireText(root, "defaultState");
@@ -433,12 +441,20 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             for (const auto& direction : state.value().items())
             {
                 if (direction.key().empty()) maptool::fail("animation direction is empty");
-                requireFields(direction.value(), {"image", "frames", "fps", "loop"});
+                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors"});
                 Animation animation;
                 animation.image = fileInside(charactersDir_, folder, requireText(direction.value(), "image"));
                 animation.frames = requireInt(direction.value(), "frames", 1);
                 animation.fps = requireNumber(direction.value(), "fps", 0.f);
                 animation.loop = requireBool(direction.value(), "loop");
+                if (const auto anchors = direction.value().find("frameAnchors"); anchors != direction.value().end())
+                {
+                    const std::string where = state.key() + "/" + direction.key() + ".frameAnchors";
+                    if (!anchors->is_array() || anchors->size() != static_cast<std::size_t>(animation.frames))
+                        maptool::fail(where + " must contain one anchor per frame");
+                    for (const auto& anchor : *anchors)
+                        animation.frameAnchors.push_back(readAnchor(anchor, where));
+                }
                 character.animations[state.key()].emplace(direction.key(), std::move(animation));
             }
         }

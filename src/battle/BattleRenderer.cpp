@@ -368,8 +368,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			{ sheet.frameWidth, sheet.frameHeight });
 		// Negative scale flips around the origin, so keep the foot anchor as origin.
 		// Non-centered anchors still stay planted because the flip is around that point.
-		sprite.originX = body.anchor.x;
-		sprite.originY = body.anchor.y;
+		const auto anchor = animation.anchorForFrame(frame, body.anchor);
+		sprite.originX = anchor.x;
+		sprite.originY = anchor.y;
 		sprite.x = screenX;
 		sprite.y = screenY;
 		sprite.scaleX = resolved.mirrored ? -1.f : 1.f;
