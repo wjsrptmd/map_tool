@@ -111,7 +111,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(ProjectDir)external\SFML\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sfml-graphics-d.lib;sfml-window-d.lib;sfml-system-d.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sfml-graphics-d.lib;sfml-window-d.lib;sfml-audio-d.lib;sfml-system-d.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>xcopy /D /Y "$(ProjectDir)external\SFML\bin\*.dll" "$(OutDir)"</Command>
@@ -134,7 +134,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(ProjectDir)external\SFML\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sfml-graphics.lib;sfml-window.lib;sfml-system.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sfml-graphics.lib;sfml-window.lib;sfml-audio.lib;sfml-system.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>xcopy /D /Y "$(ProjectDir)external\SFML\bin\*.dll" "$(OutDir)"</Command>
@@ -212,5 +212,10 @@
     <ClInclude Include="src\battle\FieldBattle.hpp" />
     <ClCompile Include="src\battle\BattleProjection.cpp" />
     <ClInclude Include="src\battle\BattleProjection.hpp" />
+    <ClCompile Include="src\ui\UiResources.cpp" />
+    <ClInclude Include="src\ui\UiResources.hpp" />
+    <ClCompile Include="src\ui\FieldMenu.cpp" />
+    <ClInclude Include="src\ui\FieldMenu.hpp" />
+    <ClCompile Include="src\ui\UiRenderer.cpp" />
   </ItemGroup>
 </Project>

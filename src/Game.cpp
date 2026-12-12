@@ -197,6 +197,8 @@ int Game::play(const GameSettings& settings)
 	loadDialogueFont();
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
+	menu_.load(dialogueFont_);
+	menu_.runPreviewSelfTest();
 	field_.closeDialogue();
 	field_.setDebugTools(settings.debugMode);
 	mode_ = GameMode::Field;
@@ -227,6 +229,7 @@ int Game::play(const GameSettings& settings)
 	while (window.isOpen())
 	{
 		keys_.beginFrame();
+		const bool menuOpenAtStart = menu_.isOpen();
 		while (const auto event = window.pollEvent())
 		{
 			if (event->is<sf::Event::Closed>())
@@ -243,6 +246,7 @@ int Game::play(const GameSettings& settings)
 			{
 				Log::info("focus lost");
 				keys_.handle(*event);
+				menu_.onFocusLost();
 				field_.clearPlayerInput();
 				field_.clearHover();
 				if (mode_ == GameMode::Battle)
@@ -250,13 +254,31 @@ int Game::play(const GameSettings& settings)
 			}
 			else if (event->is<sf::Event::MouseLeft>())
 			{
+				menu_.onFocusLost();
 				if (mode_ == GameMode::Battle)
 					battle_.cancelPrimary();
 				field_.clearHover();
 			}
+			else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
+			{
+				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
+				if (fieldIdle)
+				{
+					menu_.onShortcut(key->code, keys_);
+					if (menu_.isOpen())
+					{
+						field_.clearPlayerInput();
+						field_.clearHover();
+					}
+				}
+				keys_.handle(*event);
+			}
 			else if (const auto* mouse = event->getIf<sf::Event::MouseButtonPressed>())
 			{
-				if (mode_ == GameMode::Battle)
+				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
+				if (fieldIdle && menu_.isOpen())
+					menu_.handleMouse(*event, window.getSize());
+				else if (mode_ == GameMode::Battle)
 				{
 					const BattleViewMetrics metrics;
 					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
@@ -273,12 +295,18 @@ int Game::play(const GameSettings& settings)
 			}
 			else if (const auto* mouse = event->getIf<sf::Event::MouseButtonReleased>())
 			{
-				if (mode_ == GameMode::Battle && mouse->button == sf::Mouse::Button::Left)
+				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
+				if (fieldIdle && menu_.isOpen())
+					menu_.handleMouse(*event, window.getSize());
+				else if (mode_ == GameMode::Battle && mouse->button == sf::Mouse::Button::Left)
 					battle_.releasePrimary();
 			}
 			else if (const auto* moved = event->getIf<sf::Event::MouseMoved>())
 			{
-				if (mode_ == GameMode::Battle)
+				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
+				if (fieldIdle && menu_.isOpen())
+					menu_.handleMouse(*event, window.getSize());
+				else if (mode_ == GameMode::Battle)
 				{
 					const BattleViewMetrics metrics;
 					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
@@ -297,7 +325,10 @@ int Game::play(const GameSettings& settings)
 			}
 			else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>())
 			{
-				if (wheel->wheel == sf::Mouse::Wheel::Vertical)
+				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
+				if (fieldIdle && menu_.isOpen())
+					menu_.handleMouse(*event, window.getSize());
+				else if (wheel->wheel == sf::Mouse::Wheel::Vertical)
 					field_.onMouseWheel(wheel->delta);
 			}
 			else
@@ -332,15 +363,38 @@ int Game::play(const GameSettings& settings)
 		}
 		else
 		{
-			field_.update(deltaSeconds, keys_);
-			mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
-			if (mode_ == GameMode::Field)
+			const bool fieldIdle = !field_.dialogueOpen() && !maps_.loading();
+			menu_.noteKeys(keys_);
+			const bool menuWasOpen = menu_.isOpen();
+			if (fieldIdle && menu_.isOpen())
+				menu_.updateOpen(keys_);
+			else if (fieldIdle && menu_.tryOpenFromKeys(keys_))
 			{
-				if (const auto contact = field_.pollBattleContact())
-					startContactBattle(*contact);
+				field_.clearPlayerInput();
+				field_.clearHover();
+			}
+			if ((menuOpenAtStart || menuWasOpen) && !menu_.isOpen())
+			{
+				if (keys_.held(KeyAction::MoveUp) || keys_.held(KeyAction::MoveDown)
+					|| keys_.held(KeyAction::MoveLeft) || keys_.held(KeyAction::MoveRight))
+					keys_.reset();
+			}
+			if (!(fieldIdle && menu_.isOpen()))
+			{
+				field_.update(deltaSeconds, keys_);
+				mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
+				if (mode_ == GameMode::Field)
+				{
+					if (const auto contact = field_.pollBattleContact())
+						startContactBattle(*contact);
+				}
 			}
 			if (mode_ != GameMode::Battle)
+			{
 				field_.draw(window);
+				if (fieldIdle && menu_.isOpen())
+					menu_.draw(window, maps_, characters_, settings_.characterId);
+			}
 		}
 
 		window.display();

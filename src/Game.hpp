@@ -2,6 +2,7 @@
 #include "Camera.hpp"
 #include "battle/BattleScene.hpp"
 #include "field/FieldController.hpp"
+#include "ui/FieldMenu.hpp"
 #include "service/CharacterService.hpp"
 #include "manager/DialogueManager.hpp"
 #include "manager/KeyManager.hpp"
@@ -65,6 +66,7 @@ private:
 	Camera camera_;
 	sf::Font dialogueFont_;
 	FieldController field_;
+	FieldMenu menu_;
 	BattleScene battle_;
 	GameMode mode_ = GameMode::Field;
 	GameSettings settings_;

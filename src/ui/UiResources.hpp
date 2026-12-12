@@ -1,0 +1,169 @@
+#pragma once
+#include <SFML/Audio.hpp>
+#include <SFML/Graphics.hpp>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace maptool
+{
+struct UiColor
+{
+	std::uint8_t r = 255;
+	std::uint8_t g = 255;
+	std::uint8_t b = 255;
+	std::uint8_t a = 255;
+	sf::Color sf() const { return { r, g, b, a }; }
+};
+
+struct UiPanel
+{
+	std::string file;
+	int slice = 8;
+	std::string top;
+	std::string bottom;
+	bool pattern = false;
+};
+
+struct UiMenuItem
+{
+	std::string id;
+	std::string label;
+	bool enabled = true;
+	std::string group;
+	std::optional<std::string> shortcut;
+	std::string icon;
+	std::string file;
+	std::optional<sf::Keyboard::Key> key;
+};
+
+struct UiInventory
+{
+	sf::Vector2f window{ 1344.f, 748.f };
+	struct Tab { std::string id; std::string label; };
+	std::vector<Tab> tabs;
+	float listWidth = 628.f;
+	int rowsPerPage = 4;
+	float detailIconSize = 76.f;
+	std::unordered_map<std::string, std::string> labels;
+};
+
+struct UiStatus
+{
+	sf::Vector2f window{ 808.f, 596.f };
+	float portraitSize = 180.f;
+	std::string animation = "idle";
+	std::string direction = "front";
+	int frame = 0;
+	sf::IntRect crop{ { 0, 0 }, { 0, 0 } };
+	std::string levelLabel = "Lv. {value}";
+	struct Gauge { std::string id; std::string label; std::string max; std::string color; };
+	std::vector<Gauge> gauges;
+	float gaugeHeight = 12.f;
+	int columns = 2;
+	struct Stat { std::string id; std::string label; };
+	std::vector<Stat> stats;
+};
+
+struct UiSimplePage
+{
+	sf::Vector2f window{ 808.f, 568.f };
+	int rowsPerPage = 3;
+	std::unordered_map<std::string, std::string> labels;
+};
+
+struct UiShadeChoice
+{
+	std::string id;
+	std::string label;
+	float menu = 0.24f;
+	float detail = 0.38f;
+};
+
+struct UiResources
+{
+	bool load(const sf::Font& fallback);
+	bool available() const noexcept { return ok_; }
+
+	sf::Vector2f canvas{ 1768.f, 1000.f };
+	std::unordered_map<std::string, UiColor> colors;
+	std::unordered_map<std::string, UiPanel> panels;
+	std::unordered_map<std::string, sf::IntRect> icons;
+	std::vector<std::string> tintable;
+	int fontTitle = 38;
+	int fontHeading = 34;
+	int fontBody = 30;
+	int fontSmall = 24;
+	int fontHint = 22;
+	float lineHeight = 1.45f;
+	float padding = 34.f;
+	float titleHeight = 60.f;
+	float titleGap = 20.f;
+	float iconSize = 36.f;
+	float iconGap = 18.f;
+	float rowInset = 20.f;
+	float rowHeight = 88.f;
+	float rowGap = 4.f;
+	sf::Vector2f keySize{ 46.f, 40.f };
+	sf::Vector2f backSize{ 74.f, 52.f };
+	float buttonHeight = 70.f;
+	float buttonPadding = 24.f;
+	float buttonGap = 12.f;
+	float sectionGap = 24.f;
+	float footerHeight = 76.f;
+	sf::Vector2f shadowOffset{ 0.f, 6.f };
+	float ruleWidth = 2.f;
+	float patternOpacity = 0.022f;
+	std::string menuTitle = "메뉴";
+	std::string anchor = "leftCenter";
+	float menuLeft = 110.f;
+	float menuWidth = 440.f;
+	float groupGap = 24.f;
+	bool showLocation = true;
+	bool showShortcuts = true;
+	std::string marker = "diamond";
+	std::vector<UiMenuItem> menuItems;
+	UiInventory inventory;
+	UiStatus status;
+	UiSimplePage equipment;
+	UiSimplePage journal;
+	UiSimplePage saveLoad;
+	UiSimplePage settings;
+	std::string shadeLabel = "배경 어둡기";
+	std::string shadeDefault = "medium";
+	std::vector<UiShadeChoice> shades;
+	std::string keyHintLabel = "단축키 표시";
+	std::string keyHintOn = "켬";
+	std::string keyHintOff = "끔";
+	std::unordered_map<std::string, std::string> labels;
+	std::unordered_map<std::string, std::string> keyLabels;
+	std::string toggleAction = "cancel";
+	std::string confirmAction = "interact";
+	bool rightClickBack = true;
+	bool audio = false;
+	float volume = 32.f;
+	bool previewEnabled = false;
+	std::string previewFile;
+
+	const sf::Font& font() const { return *font_; }
+	UiColor color(const std::string& name) const;
+	const sf::Texture* panelTexture(const std::string& id) const;
+	const sf::Texture* iconTexture() const { return iconSheet_ ? &*iconSheet_ : nullptr; }
+	const sf::Texture* grain() const { return grain_ ? &*grain_ : nullptr; }
+	void play(const std::string& cue);
+
+private:
+	bool ok_ = false;
+	const sf::Font* font_ = nullptr;
+	sf::Font ownedFont_;
+	std::unordered_map<std::string, sf::Texture> frames_;
+	std::optional<sf::Texture> iconSheet_;
+	std::optional<sf::Texture> grain_;
+	std::unordered_map<std::string, sf::SoundBuffer> buffers_;
+	std::optional<sf::Sound> voice_;
+	std::string voiceCue_;
+};
+}

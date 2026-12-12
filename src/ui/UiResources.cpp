@@ -1,0 +1,380 @@
+#include "UiResources.hpp"
+#include "../manager/KeyManager.hpp"
+#include "../model/MapFile.hpp"
+#include "../util/Log.hpp"
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <fstream>
+#include <unordered_set>
+
+namespace maptool
+{
+namespace
+{
+using json = nlohmann::json;
+
+std::optional<std::filesystem::path> childPath(const std::filesystem::path& root, const std::string& relative)
+{
+	if (relative.empty()) return std::nullopt;
+	const std::filesystem::path rel(relative);
+	if (rel.is_absolute()) return std::nullopt;
+	for (const auto& part : rel)
+		if (part == "..") return std::nullopt;
+	auto full = (root / rel).lexically_normal();
+	const auto rootText = root.lexically_normal().generic_string();
+	const auto fullText = full.generic_string();
+	if (fullText != rootText && !fullText.starts_with(rootText + "/")) return std::nullopt;
+	return full;
+}
+
+sf::Vector2f size2(const json& value, const char* field)
+{
+	if (value.is_array() && value.size() == 2) return { value[0].get<float>(), value[1].get<float>() };
+	if (value.is_object() && value.contains("width") && value.contains("height"))
+		return { value.at("width").get<float>(), value.at("height").get<float>() };
+	throw std::runtime_error(std::string(field) + " needs a size");
+}
+
+json readJson(const std::filesystem::path& file)
+{
+	std::ifstream in(file);
+	if (!in) throw std::runtime_error("missing " + file.generic_string());
+	return json::parse(in);
+}
+
+UiColor parseColor(const std::string& text)
+{
+	if (text.size() != 7 && text.size() != 9) throw std::runtime_error("bad color " + text);
+	if (text[0] != '#') throw std::runtime_error("bad color " + text);
+	auto hex = [](char c) {
+		if (c >= '0' && c <= '9') return c - '0';
+		if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+		if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+		throw std::runtime_error("bad color digit");
+	};
+	auto byte = [&](int i) { return static_cast<std::uint8_t>(hex(text[i]) * 16 + hex(text[i + 1])); };
+	UiColor color;
+	color.r = byte(1);
+	color.g = byte(3);
+	color.b = byte(5);
+	color.a = text.size() == 9 ? byte(7) : 255;
+	return color;
+}
+
+sf::IntRect rect4(const json& value)
+{
+	if (!value.is_array() || value.size() != 4) throw std::runtime_error("expected [x, y, w, h]");
+	return { { value[0].get<int>(), value[1].get<int>() }, { value[2].get<int>(), value[3].get<int>() } };
+}
+
+std::unordered_map<std::string, std::string> stringMap(const json& object)
+{
+	std::unordered_map<std::string, std::string> out;
+	if (!object.is_object()) return out;
+	for (auto it = object.begin(); it != object.end(); ++it)
+		if (it.value().is_string()) out.emplace(it.key(), it.value().get<std::string>());
+	return out;
+}
+
+bool loadTexture(sf::Texture& texture, const std::filesystem::path& file, bool smooth)
+{
+	if (!texture.loadFromFile(file)) return false;
+	texture.setSmooth(smooth);
+	return true;
+}
+}
+
+UiColor UiResources::color(const std::string& name) const
+{
+	const auto found = colors.find(name);
+	return found == colors.end() ? UiColor{} : found->second;
+}
+
+const sf::Texture* UiResources::panelTexture(const std::string& id) const
+{
+	const auto found = frames_.find(id);
+	return found == frames_.end() ? nullptr : &found->second;
+}
+
+void UiResources::play(const std::string& cue)
+{
+	if (!audio) return;
+	const auto found = buffers_.find(cue);
+	if (found == buffers_.end()) return;
+	try
+	{
+		voice_.emplace(found->second);
+		voice_->setVolume(std::clamp(volume, 0.f, 100.f));
+		voice_->play();
+		voiceCue_ = cue;
+	}
+	catch (const std::exception& error)
+	{
+		audio = false;
+		Log::warning(std::string("ui audio playback failed: ") + error.what());
+	}
+}
+
+bool UiResources::load(const sf::Font& fallback)
+{
+	ok_ = false;
+	font_ = &fallback;
+	const auto root = projectDirectory() / "ui";
+	const auto configFile = root / "ui_config.json";
+	if (!std::filesystem::exists(configFile))
+	{
+		Log::warning("field menu disabled, missing " + configFile.generic_string());
+		return false;
+	}
+	try
+	{
+		const json config = readJson(configFile);
+		if (config.value("version", 0) != 1) throw std::runtime_error("ui_config version");
+		const auto canvasSize = size2(config.at("canvas"), "canvas");
+		if (!(canvasSize.x > 0.f) || !(canvasSize.y > 0.f)) throw std::runtime_error("canvas size");
+		canvas = canvasSize;
+		for (auto it = config.at("colors").begin(); it != config.at("colors").end(); ++it)
+			colors.emplace(it.key(), parseColor(it.value().get<std::string>()));
+		if (!colors.contains("text") || !colors.contains("gold") || !colors.contains("dimmer"))
+			throw std::runtime_error("colors missing text, gold, or dimmer");
+		if (!colors.contains("ink")) colors.emplace("ink", colors.at("text"));
+		if (colors.contains("secondary") && !colors.contains("muted")) colors.emplace("muted", colors.at("secondary"));
+		if (colors.contains("track") && !colors.contains("gaugeBack")) colors.emplace("gaugeBack", colors.at("track"));
+		for (auto it = config.at("panels").begin(); it != config.at("panels").end(); ++it)
+		{
+			const auto& value = it.value();
+			UiPanel panel;
+			panel.file = value.at("file").get<std::string>();
+			panel.slice = value.at("slice").get<int>();
+			panel.top = value.at("top").get<std::string>();
+			panel.bottom = value.at("bottom").get<std::string>();
+			panel.pattern = value.value("pattern", false);
+			if (!colors.contains(panel.top) || !colors.contains(panel.bottom))
+				throw std::runtime_error("panel color " + it.key());
+			if (panel.slice <= 0) throw std::runtime_error("panel slice " + it.key());
+			panels.emplace(it.key(), std::move(panel));
+			if (!childPath(root, panels.at(it.key()).file)) throw std::runtime_error("panel path " + it.key());
+		}
+		const auto& icon = config.at("icons");
+		const auto iconFile = childPath(root, icon.at("file").get<std::string>());
+		if (!iconFile) throw std::runtime_error("icon path");
+		for (auto it = icon.at("regions").begin(); it != icon.at("regions").end(); ++it)
+			icons.emplace(it.key(), rect4(it.value()));
+		for (const auto& name : icon.at("tintable")) tintable.push_back(name.get<std::string>());
+		const auto& grainValue = config.at("pattern");
+		patternOpacity = grainValue.at("opacity").get<float>();
+		const auto grainFile = childPath(root, grainValue.at("file").get<std::string>());
+		if (!grainFile) throw std::runtime_error("pattern path");
+		const auto& fontValue = config.at("font");
+		const auto& type = fontValue.at("sizes");
+		fontTitle = type.at("title").get<int>();
+		fontHeading = type.at("heading").get<int>();
+		fontBody = type.at("body").get<int>();
+		fontSmall = type.at("small").get<int>();
+		fontHint = type.at("hint").get<int>();
+		lineHeight = fontValue.at("lineHeight").get<float>();
+		const auto& metrics = config.at("metrics");
+		padding = metrics.at("padding").get<float>();
+		titleHeight = metrics.at("titleHeight").get<float>();
+		titleGap = metrics.at("titleGap").get<float>();
+		iconSize = metrics.at("iconSize").get<float>();
+		iconGap = metrics.at("iconGap").get<float>();
+		rowInset = metrics.at("rowInset").get<float>();
+		rowHeight = metrics.at("rowHeight").get<float>();
+		rowGap = metrics.at("rowGap").get<float>();
+		keySize = size2(metrics.at("keySize"), "keySize");
+		backSize = size2(metrics.at("backSize"), "backSize");
+		buttonHeight = metrics.at("buttonHeight").get<float>();
+		buttonPadding = metrics.at("buttonPadding").get<float>();
+		buttonGap = metrics.at("buttonGap").get<float>();
+		sectionGap = metrics.at("sectionGap").get<float>();
+		footerHeight = metrics.at("footerHeight").get<float>();
+		shadowOffset = size2(metrics.at("shadowOffset"), "shadowOffset");
+		ruleWidth = metrics.at("ruleWidth").get<float>();
+		if (padding <= 0.f || rowHeight <= 0.f || menuWidth < 0.f) throw std::runtime_error("metrics");
+		if (fontValue.at("files").is_array() && !fontValue.at("files").empty())
+		{
+			const auto fontFile = childPath(root, fontValue.at("files").at(0).get<std::string>());
+			if (!fontFile || !ownedFont_.openFromFile(*fontFile))
+				Log::warning("ui font missing, using dialogue font");
+			else
+				font_ = &ownedFont_;
+		}
+		const auto menuFile = childPath(root, config.at("fieldMenu").get<std::string>());
+		if (!menuFile) throw std::runtime_error("menu path");
+		const json menu = readJson(*menuFile);
+		if (menu.value("version", 0) != 1) throw std::runtime_error("field_menu version");
+		menuTitle = menu.at("title").get<std::string>();
+		anchor = menu.at("anchor").get<std::string>();
+		menuLeft = menu.at("left").get<float>();
+		menuWidth = menu.at("width").get<float>();
+		groupGap = menu.at("groupGap").get<float>();
+		showLocation = menu.at("showLocation").get<bool>();
+		showShortcuts = menu.at("showShortcuts").get<bool>();
+		marker = menu.at("marker").get<std::string>();
+		std::unordered_set<std::string> seen;
+		for (const auto& item : menu.at("items"))
+		{
+			UiMenuItem row;
+			row.id = item.at("id").get<std::string>();
+			if (!seen.insert(row.id).second) throw std::runtime_error("duplicate menu id " + row.id);
+			row.label = item.at("label").get<std::string>();
+			row.enabled = item.at("enabled").get<bool>();
+			row.group = item.at("group").get<std::string>();
+			if (!item.at("shortcut").is_null()) row.shortcut = item.at("shortcut").get<std::string>();
+			row.icon = item.at("icon").get<std::string>();
+			row.file = item.at("file").get<std::string>();
+			if (!childPath(root, row.file)) throw std::runtime_error("menu item path " + row.file);
+			if (row.shortcut)
+			{
+				row.key = KeyManager::keyFromName(*row.shortcut);
+				if (!row.key) Log::warning("unknown menu shortcut " + *row.shortcut);
+			}
+			menuItems.push_back(std::move(row));
+		}
+		auto loadPage = [&](const std::string& id) {
+			const auto found = std::find_if(menuItems.begin(), menuItems.end(), [&](const UiMenuItem& item) { return item.id == id; });
+			if (found == menuItems.end()) throw std::runtime_error("missing menu item " + id);
+			const auto file = childPath(root, found->file);
+			if (!file) throw std::runtime_error("page path");
+			json page = readJson(*file);
+			if (page.value("version", 0) != 1) throw std::runtime_error(id + " version");
+			return page;
+		};
+		const json inventoryJson = loadPage("inventory");
+		inventory.window = size2(inventoryJson.at("window"), "inventory.window");
+		for (const auto& tab : inventoryJson.at("tabs"))
+		{
+			const auto id = tab.at("id").get<std::string>();
+			if (std::any_of(inventory.tabs.begin(), inventory.tabs.end(), [&](const UiInventory::Tab& other) { return other.id == id; }))
+				throw std::runtime_error("duplicate inventory tab " + id);
+			inventory.tabs.push_back({ id, tab.at("label").get<std::string>() });
+		}
+		inventory.listWidth = inventoryJson.at("listWidth").get<float>();
+		inventory.rowsPerPage = inventoryJson.at("rowsPerPage").get<int>();
+		inventory.detailIconSize = inventoryJson.at("detailIconSize").get<float>();
+		inventory.labels = stringMap(inventoryJson.at("labels"));
+		const json statusJson = loadPage("status");
+		status.window = size2(statusJson.at("window"), "status.window");
+		status.portraitSize = statusJson.at("portraitSize").get<float>();
+		status.animation = statusJson.at("portrait").at("animation").get<std::string>();
+		status.direction = statusJson.at("portrait").at("direction").get<std::string>();
+		status.frame = statusJson.at("portrait").at("frame").get<int>();
+		status.crop = rect4(statusJson.at("portrait").at("crop"));
+		status.levelLabel = statusJson.at("levelLabel").get<std::string>();
+		for (const auto& gauge : statusJson.at("gauges"))
+			status.gauges.push_back({ gauge.at("id").get<std::string>(), gauge.at("label").get<std::string>(), gauge.at("max").get<std::string>(), gauge.at("color").get<std::string>() });
+		status.gaugeHeight = statusJson.at("gaugeHeight").get<float>();
+		status.columns = statusJson.at("columns").get<int>();
+		for (const auto& stat : statusJson.at("stats"))
+			status.stats.push_back({ stat.at("id").get<std::string>(), stat.at("label").get<std::string>() });
+		auto simple = [&](const json& page, UiSimplePage& out) {
+			out.window = size2(page.at("window"), "window");
+			if (page.contains("rowsPerPage")) out.rowsPerPage = page.at("rowsPerPage").get<int>();
+			if (page.contains("labels")) out.labels = stringMap(page.at("labels"));
+		};
+		simple(loadPage("equipment"), equipment);
+		simple(loadPage("journal"), journal);
+		simple(loadPage("saveLoad"), saveLoad);
+		const json settingsJson = loadPage("settings");
+		simple(settingsJson, settings);
+		shadeLabel = settingsJson.at("shade").at("label").get<std::string>();
+		shadeDefault = settingsJson.at("shade").at("default").get<std::string>();
+		for (const auto& choice : settingsJson.at("shade").at("choices"))
+			shades.push_back({ choice.at("id").get<std::string>(), choice.at("label").get<std::string>(), choice.at("menu").get<float>(), choice.at("detail").get<float>() });
+		keyHintLabel = settingsJson.at("keyHints").at("label").get<std::string>();
+		keyHintOn = settingsJson.at("keyHints").at("on").get<std::string>();
+		keyHintOff = settingsJson.at("keyHints").at("off").get<std::string>();
+		labels = stringMap(config.at("labels"));
+		keyLabels = stringMap(config.at("input").at("keyLabels"));
+		toggleAction = config.at("input").at("toggle").get<std::string>();
+		confirmAction = config.at("input").at("confirm").get<std::string>();
+		rightClickBack = config.at("input").value("rightClickBack", true);
+		audio = config.at("audio").value("enabled", false);
+		volume = std::clamp(config.at("audio").value("volume", 32.f), 0.f, 100.f);
+		previewEnabled = config.at("preview").value("enabled", false);
+		previewFile = config.at("preview").value("file", "");
+		if (previewEnabled && !childPath(root, previewFile)) throw std::runtime_error("preview path");
+
+		for (const auto& [id, panel] : panels)
+		{
+			const auto file = childPath(root, panel.file);
+			sf::Texture texture;
+			if (!file || !loadTexture(texture, *file, false))
+				Log::warning("ui panel missing " + panel.file);
+			else
+				frames_.emplace(id, std::move(texture));
+		}
+		iconSheet_.emplace();
+		if (!loadTexture(*iconSheet_, *iconFile, false))
+		{
+			Log::warning("ui icons missing");
+			iconSheet_.reset();
+		}
+		grain_.emplace();
+		if (!loadTexture(*grain_, *grainFile, false))
+		{
+			Log::warning("ui grain missing");
+			grain_.reset();
+		}
+		else
+			grain_->setRepeated(true);
+		if (audio)
+		{
+			try
+			{
+				for (const char* cue : { "open", "move", "confirm", "back" })
+				{
+					if (!config.at("audio").contains(cue)) continue;
+					const auto file = childPath(root, config.at("audio").at(cue).get<std::string>());
+					sf::SoundBuffer buffer;
+					if (!file || !buffer.loadFromFile(*file))
+						Log::warning(std::string("ui sound missing ") + cue);
+					else
+						buffers_.emplace(cue, std::move(buffer));
+				}
+			}
+			catch (const std::exception& error)
+			{
+				audio = false;
+				Log::warning(std::string("ui audio disabled: ") + error.what());
+			}
+		}
+		if (iconSheet_)
+		{
+			const auto size = iconSheet_->getSize();
+			for (auto it = icons.begin(); it != icons.end();)
+			{
+				const auto& rect = it->second;
+				const bool inside = rect.position.x >= 0 && rect.position.y >= 0 && rect.size.x > 0 && rect.size.y > 0
+					&& rect.position.x + rect.size.x <= static_cast<int>(size.x)
+					&& rect.position.y + rect.size.y <= static_cast<int>(size.y);
+				if (!inside)
+				{
+					Log::warning("ui icon rect out of range " + it->first);
+					it = icons.erase(it);
+				}
+				else
+					++it;
+			}
+		}
+		for (const auto& [id, panel] : panels)
+		{
+			const auto texture = frames_.find(id);
+			if (texture == frames_.end()) continue;
+			const auto size = texture->second.getSize();
+			if (panel.slice * 2 > static_cast<int>(size.x) || panel.slice * 2 > static_cast<int>(size.y))
+				Log::warning("ui panel slice exceeds " + id);
+		}
+		ok_ = true;
+		Log::info("field menu loaded");
+		return true;
+	}
+	catch (const std::exception& error)
+	{
+		Log::error(std::string("field menu rejected: ") + error.what());
+		ok_ = false;
+		return false;
+	}
+}
+}
