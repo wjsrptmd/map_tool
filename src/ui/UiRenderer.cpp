@@ -195,7 +195,7 @@ UiScreen pageOf(const std::string& id)
 }
 }
 
-void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId) const
+void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus) const
 {
 	if (!available() || !isOpen()) return;
 	const auto previous = target.getView();
@@ -222,6 +222,13 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	const auto gold = resources_.color("gold").sf();
 	const auto muted = resources_.color("muted").sf();
 	const auto onSelect = resources_.color("onSelect").sf();
+	auto wash = [&](const std::string& id, sf::FloatRect rect) {
+		if (hoverId_ != id) return;
+		sf::RectangleShape mark({ snap(rect.size.x), snap(rect.size.y) });
+		mark.setPosition(snap(rect.position));
+		mark.setFillColor(resources_.color("hover").sf());
+		target.draw(mark);
+	};
 	float shade = 0.24f;
 	for (const auto& choice : resources_.shades)
 		if (choice.id == shadeId_) shade = screen_ == UiScreen::Menu ? choice.menu : choice.detail;
@@ -239,6 +246,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	auto drawBack = [&](sf::FloatRect panel) {
 		const sf::FloatRect button{ { panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x, panel.position.y + resources_.padding }, resources_.backSize };
 		drawPanel(target, resources_, "key", button);
+		wash("back", button);
 		const auto label = keyHints_ ? cancelLabel_ : labelOf(resources_.labels, "close");
 		const auto width = textWidth(resources_.font(), label, static_cast<unsigned>(resources_.fontHint));
 		drawText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontHint),
@@ -264,48 +272,11 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				line.setFillColor(resources_.color("rule").sf());
 				target.draw(line);
 			}
-			const bool selected = row.id == selectedId_;
-			if (selected) drawPanel(target, resources_, "selected", row.rect);
 			const UiMenuItem* item = nullptr;
 			for (const auto& candidate : resources_.menuItems)
 				if (candidate.id == row.id) item = &candidate;
 			if (!item) continue;
-			const auto tint = selected ? onSelect : gold;
-			float textX = row.rect.position.x + resources_.rowInset;
-			if (resources_.marker == "diamond")
-			{
-				drawIcon(target, resources_, "diamond", { { textX, row.rect.position.y + (row.rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
-				textX += resources_.iconSize + resources_.iconGap;
-			}
-			else if (resources_.marker == "icon")
-			{
-				drawIcon(target, resources_, item->icon, { { textX, row.rect.position.y + (row.rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
-				textX += resources_.iconSize + resources_.iconGap;
-			}
-			if (!item->icon.empty() && resources_.marker != "icon")
-			{
-				drawIcon(target, resources_, item->icon, { { textX, row.rect.position.y + (row.rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
-				textX += resources_.iconSize + resources_.iconGap;
-			}
-			float reserve = resources_.rowInset;
-			std::string shortcut;
-			if (keyHints_ && item->shortcut)
-			{
-				const auto named = resources_.keyLabels.find(*item->shortcut);
-				shortcut = named == resources_.keyLabels.end() ? *item->shortcut : named->second;
-				reserve += resources_.keySize.x + resources_.iconGap;
-			}
-			const float labelWidth = row.rect.position.x + row.rect.size.x - reserve - textX;
-			drawText(target, resources_.font(), ellipsis(resources_.font(), item->label, static_cast<unsigned>(resources_.fontBody), labelWidth),
-				static_cast<unsigned>(resources_.fontBody), { textX, row.rect.position.y + 26.f }, selected ? onSelect : ink);
-			if (!shortcut.empty())
-			{
-				const sf::FloatRect key{ { row.rect.position.x + row.rect.size.x - resources_.rowInset - resources_.keySize.x, row.rect.position.y + (row.rect.size.y - resources_.keySize.y) * 0.5f }, resources_.keySize };
-				drawPanel(target, resources_, "key", key);
-				const auto width = textWidth(resources_.font(), shortcut, static_cast<unsigned>(resources_.fontHint));
-				drawText(target, resources_.font(), shortcut, static_cast<unsigned>(resources_.fontHint),
-					{ key.position.x + (key.size.x - width) * 0.5f, key.position.y + 8.f }, gold);
-			}
+			paintMenuRow(target, row.rect, *item, paintMenuFocus && row.id == selectedId_);
 		}
 		if (geom.hasFooter)
 		{
@@ -338,6 +309,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			{
 				const sf::FloatRect tab{ { x, body }, { 180.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, i == tabIndex_ ? "selected" : "button", tab);
+				if (i != tabIndex_) wash("tab:" + std::to_string(i), tab);
 				drawText(target, resources_.font(), resources_.inventory.tabs[static_cast<std::size_t>(i)].label, static_cast<unsigned>(resources_.fontSmall),
 					{ tab.position.x + 24.f, tab.position.y + 20.f }, i == tabIndex_ ? onSelect : ink);
 				x += 180.f + resources_.buttonGap;
@@ -401,6 +373,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				}
 				const sf::FloatRect action{ { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, "button", action);
+				wash("action", action);
 				std::string actionLabel = labelOf(resources_.inventory.labels, "use");
 				if (item->key) actionLabel = labelOf(resources_.inventory.labels, "keyItem");
 				else if (item->effect.empty() && item->category == "equipment")
@@ -523,6 +496,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const auto* item = gear[static_cast<std::size_t>(listIndex_)];
 				const sf::FloatRect action{ { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, "button", action);
+				wash("action", action);
 				const auto actionLabel = item->equipped ? labelOf(labels, "unequip") : (item->useLabel.empty() ? labelOf(labels, "equip") : item->useLabel);
 				drawText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), { action.position.x + 28.f, action.position.y + 20.f }, ink);
 			}
@@ -564,11 +538,13 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "temporary"), static_cast<unsigned>(resources_.fontHint), { panel.position.x + resources_.padding, body + 96.f }, muted);
 				const sf::FloatRect save{ { panel.position.x + resources_.padding, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, "button", save);
+				wash("save", save);
 				drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "save"), static_cast<unsigned>(resources_.fontSmall), { save.position.x + 28.f, save.position.y + 20.f }, ink);
 				if (live.slot.used)
 				{
 					const sf::FloatRect load{ { save.position.x + 232.f, save.position.y }, { 220.f, resources_.buttonHeight } };
 					drawPanel(target, resources_, "button", load);
+					wash("load", load);
 					drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "load"), static_cast<unsigned>(resources_.fontSmall), { load.position.x + 28.f, load.position.y + 20.f }, ink);
 				}
 			}
@@ -582,11 +558,13 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			{
 				const sf::FloatRect button{ { x, buttons }, { 180.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, choice.id == shadeId_ ? "selected" : "button", button);
+				if (choice.id != shadeId_) wash("shade:" + choice.id, button);
 				drawText(target, resources_.font(), choice.label, static_cast<unsigned>(resources_.fontSmall), { button.position.x + 28.f, button.position.y + 20.f }, choice.id == shadeId_ ? onSelect : ink);
 				x += 192.f;
 			}
 			const sf::FloatRect hints{ { panel.position.x + resources_.padding, buttons + resources_.buttonHeight + resources_.sectionGap }, { panel.size.x - resources_.padding * 2.f, resources_.rowHeight } };
 			drawPanel(target, resources_, "button", hints);
+			wash("hints", hints);
 			drawText(target, resources_.font(), resources_.keyHintLabel, static_cast<unsigned>(resources_.fontBody), { hints.position.x + resources_.rowInset, hints.position.y + 26.f }, ink);
 			drawText(target, resources_.font(), keyHints_ ? resources_.keyHintOn : resources_.keyHintOff, static_cast<unsigned>(resources_.fontSmall),
 				{ hints.position.x + hints.size.x - 120.f, hints.position.y + 30.f }, gold);
@@ -604,9 +582,74 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		const sf::FloatRect yes{ { dialog.position.x + dialog.size.x - resources_.padding - 180.f, y }, { 180.f, resources_.buttonHeight } };
 		drawPanel(target, resources_, "button", no);
 		drawPanel(target, resources_, "button", yes);
+		wash("no", no);
+		wash("yes", yes);
 		drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "no"), static_cast<unsigned>(resources_.fontSmall), { no.position.x + 28.f, no.position.y + 20.f }, ink);
 		drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "yes"), static_cast<unsigned>(resources_.fontSmall), { yes.position.x + 28.f, yes.position.y + 20.f }, ink);
 	}
+	target.setView(previous);
+}
+
+void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected) const
+{
+	const auto ink = resources_.color("ink").sf();
+	const auto gold = resources_.color("gold").sf();
+	const auto onSelect = resources_.color("onSelect").sf();
+	if (selected) drawPanel(target, resources_, "selected", rect);
+	const auto tint = selected ? onSelect : gold;
+	float textX = rect.position.x + resources_.rowInset;
+	if (resources_.marker == "diamond")
+	{
+		drawIcon(target, resources_, "diamond", { { textX, rect.position.y + (rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
+		textX += resources_.iconSize + resources_.iconGap;
+	}
+	else if (resources_.marker == "icon")
+	{
+		drawIcon(target, resources_, item.icon, { { textX, rect.position.y + (rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
+		textX += resources_.iconSize + resources_.iconGap;
+	}
+	if (!item.icon.empty() && resources_.marker != "icon")
+	{
+		drawIcon(target, resources_, item.icon, { { textX, rect.position.y + (rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
+		textX += resources_.iconSize + resources_.iconGap;
+	}
+	float reserve = resources_.rowInset;
+	std::string shortcut;
+	if (keyHints_ && item.shortcut)
+	{
+		const auto named = resources_.keyLabels.find(*item.shortcut);
+		shortcut = named == resources_.keyLabels.end() ? *item.shortcut : named->second;
+		reserve += resources_.keySize.x + resources_.iconGap;
+	}
+	const float labelWidth = rect.position.x + rect.size.x - reserve - textX;
+	drawText(target, resources_.font(), ellipsis(resources_.font(), item.label, static_cast<unsigned>(resources_.fontBody), labelWidth),
+		static_cast<unsigned>(resources_.fontBody), { textX, rect.position.y + 26.f }, selected ? onSelect : ink);
+	if (!shortcut.empty())
+	{
+		const sf::FloatRect key{ { rect.position.x + rect.size.x - resources_.rowInset - resources_.keySize.x, rect.position.y + (rect.size.y - resources_.keySize.y) * 0.5f }, resources_.keySize };
+		drawPanel(target, resources_, "key", key);
+		const auto width = textWidth(resources_.font(), shortcut, static_cast<unsigned>(resources_.fontHint));
+		drawText(target, resources_.font(), shortcut, static_cast<unsigned>(resources_.fontHint),
+			{ key.position.x + (key.size.x - width) * 0.5f, key.position.y + 8.f }, gold);
+	}
+}
+
+void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
+{
+	if (!available() || screen_ != UiScreen::Menu || selectedId_.empty()) return;
+	const UiMenuItem* item = nullptr;
+	for (const auto& candidate : resources_.menuItems)
+		if (candidate.id == selectedId_) item = &candidate;
+	if (!item) return;
+	const auto previous = target.getView();
+	sf::View view;
+	view.setSize(resources_.canvas);
+	view.setCenter(resources_.canvas * 0.5f);
+	view.setViewport(FieldViewTransform::fitViewport(target.getSize(), resources_.canvas));
+	target.setView(view);
+	for (const auto& row : menuGeom().rows)
+		if (row.id == selectedId_)
+			paintMenuRow(target, row.rect, *item, true);
 	target.setView(previous);
 }
 }

@@ -342,7 +342,127 @@ void FieldMenu::playMove(const std::string& id)
 {
 	if (id.empty() || id == lastMoveId_) return;
 	lastMoveId_ = id;
+	pendingMove_ = true;
+}
+
+void FieldMenu::flushPointerSound()
+{
+	if (!pendingMove_) return;
+	pendingMove_ = false;
 	resources_.play("move");
+}
+
+std::optional<sf::Vector2f> FieldMenu::designPoint(sf::Vector2i pixel, sf::Vector2u window) const
+{
+	if (window.x == 0 || window.y == 0) return std::nullopt;
+	const auto viewport = FieldViewTransform::fitViewport(window, resources_.canvas);
+	const float nx = static_cast<float>(pixel.x) / static_cast<float>(window.x);
+	const float ny = static_cast<float>(pixel.y) / static_cast<float>(window.y);
+	if (nx < viewport.position.x || ny < viewport.position.y
+		|| nx >= viewport.position.x + viewport.size.x || ny >= viewport.position.y + viewport.size.y)
+		return std::nullopt;
+	return sf::Vector2f{
+		(nx - viewport.position.x) / viewport.size.x * resources_.canvas.x,
+		(ny - viewport.position.y) / viewport.size.y * resources_.canvas.y
+	};
+}
+
+std::string FieldMenu::hitId(sf::Vector2f point) const
+{
+	if (screen_ == UiScreen::Menu)
+	{
+		const auto geom = menuGeom();
+		if (!geom.rows.empty()
+			&& point.x >= geom.panel.position.x
+			&& point.x <= geom.panel.position.x + geom.panel.size.x)
+		{
+			const float top = geom.rows.front().rect.position.y;
+			const auto& last = geom.rows.back().rect;
+			const float bottom = last.position.y + last.size.y;
+			if (point.y >= top && point.y <= bottom)
+			{
+				const MenuRow* best = &geom.rows.front();
+				float bestDist = point.y - (best->rect.position.y + best->rect.size.y * 0.5f);
+				if (bestDist < 0.f) bestDist = -bestDist;
+				for (const auto& row : geom.rows)
+				{
+					float dist = point.y - (row.rect.position.y + row.rect.size.y * 0.5f);
+					if (dist < 0.f) dist = -dist;
+					if (dist < bestDist)
+					{
+						best = &row;
+						bestDist = dist;
+					}
+				}
+				return "item:" + best->id;
+			}
+		}
+	}
+	const Live probe = resources_.previewEnabled && previewLoaded_ ? preview_ : Live{};
+	std::string found;
+	for (const auto& hit : hits(probe))
+		if (hit.rect.contains(point)) found = hit.id;
+	return found;
+}
+
+void FieldMenu::trackPointer(sf::Vector2i pixel, sf::Vector2u window)
+{
+	if (!isOpen() || !available()) return;
+	const auto point = designPoint(pixel, window);
+	const auto id = point ? hitId(*point) : std::string{};
+	focusPointer(id);
+	hoverId_ = id;
+}
+
+int FieldMenu::listCount() const
+{
+	if (screen_ == UiScreen::Inventory) return static_cast<int>(tabItems().size());
+	if (screen_ == UiScreen::Equipment) return static_cast<int>(equipmentItems().size());
+	if (screen_ == UiScreen::Journal && previewLoaded_) return static_cast<int>(preview_.records.size());
+	return 0;
+}
+
+void FieldMenu::focusPointer(const std::string& id)
+{
+	if (id.rfind("item:", 0) == 0)
+	{
+		const auto next = id.substr(5);
+		if (next == selectedId_)
+		{
+			lastMoveId_ = next;
+			return;
+		}
+		selectedId_ = next;
+		playMove(next);
+		return;
+	}
+	if (id.rfind("list:", 0) == 0)
+	{
+		int index = -1;
+		try
+		{
+			index = std::stoi(id.substr(5));
+		}
+		catch (const std::exception&)
+		{
+			return;
+		}
+		if (index < 0 || index >= listCount()) return;
+		if (index == listIndex_)
+		{
+			lastMoveId_ = "list:" + std::to_string(index);
+			return;
+		}
+		listIndex_ = index;
+		refreshSelection();
+		playMove("list:" + std::to_string(listIndex_));
+		return;
+	}
+	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("shade:", 0) == 0
+		|| id == "back" || id == "action" || id == "save" || id == "load"
+		|| id == "hints" || id == "yes" || id == "no";
+	if (pointed) playMove(id);
+	else lastMoveId_.clear();
 }
 
 void FieldMenu::openMenu()
@@ -438,7 +558,7 @@ void FieldMenu::moveSelection(int delta)
 	const int before = listIndex_;
 	listIndex_ += delta;
 	refreshSelection();
-	if (listIndex_ != before) playMove(std::to_string(listIndex_));
+	if (listIndex_ != before) playMove("list:" + std::to_string(listIndex_));
 }
 
 void FieldMenu::changeTab(int delta)
@@ -644,26 +764,6 @@ void FieldMenu::noteKeys(const KeyManager& keys)
 bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 {
 	if (!isOpen() || !available()) return false;
-	auto designOf = [&](sf::Vector2i pixel) -> std::optional<sf::Vector2f> {
-		if (window.x == 0 || window.y == 0) return std::nullopt;
-		const auto viewport = FieldViewTransform::fitViewport(window, resources_.canvas);
-		const float nx = static_cast<float>(pixel.x) / static_cast<float>(window.x);
-		const float ny = static_cast<float>(pixel.y) / static_cast<float>(window.y);
-		if (nx < viewport.position.x || ny < viewport.position.y
-			|| nx >= viewport.position.x + viewport.size.x || ny >= viewport.position.y + viewport.size.y)
-			return std::nullopt;
-		return sf::Vector2f{
-			(nx - viewport.position.x) / viewport.size.x * resources_.canvas.x,
-			(ny - viewport.position.y) / viewport.size.y * resources_.canvas.y
-		};
-	};
-	auto hitAt = [&](sf::Vector2f point) {
-		Live probe = resources_.previewEnabled && previewLoaded_ ? preview_ : Live{};
-		std::string found;
-		for (const auto& hit : hits(probe))
-			if (hit.rect.contains(point)) found = hit.id;
-		return found;
-	};
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
 		if (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
@@ -678,30 +778,21 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 			return true;
 		}
 		if (press->button != sf::Mouse::Button::Left) return true;
-		const auto point = designOf(press->position);
-		armed_ = point ? hitAt(*point) : "";
+		const auto point = designPoint(press->position, window);
+		armed_ = point ? hitId(*point) : "";
 		return true;
 	}
 	if (const auto* release = event.getIf<sf::Event::MouseButtonReleased>())
 	{
 		if (release->button != sf::Mouse::Button::Left) return true;
-		const auto point = designOf(release->position);
-		const auto id = point ? hitAt(*point) : "";
+		const auto point = designPoint(release->position, window);
+		const auto id = point ? hitId(*point) : "";
 		if (!armed_.empty() && id == armed_) activate(armed_);
 		armed_.clear();
 		return true;
 	}
-	if (const auto* move = event.getIf<sf::Event::MouseMoved>())
-	{
-		const auto point = designOf(move->position);
-		const auto id = point ? hitAt(*point) : "";
-		if (id.rfind("item:", 0) == 0 || id.rfind("list:", 0) == 0 || id.rfind("tab:", 0) == 0)
-			playMove(id);
-		else if (id != hoverId_)
-			lastMoveId_.clear();
-		hoverId_ = id;
-		return true;
-	}
+	if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
+		trackPointer(moved->position, window);
 	return true;
 }
 
@@ -735,17 +826,36 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		}
 		const float listY = body + resources_.buttonHeight + resources_.titleGap;
 		const int page = std::max(1, resources_.inventory.rowsPerPage);
+		int inventoryCount = 0;
+		if (!resources_.inventory.tabs.empty())
+		{
+			const auto& tab = resources_.inventory.tabs[static_cast<std::size_t>(std::clamp(tabIndex_, 0, static_cast<int>(resources_.inventory.tabs.size()) - 1))].id;
+			for (const auto& item : live.items)
+				if (item.tab == tab && item.count > 0) ++inventoryCount;
+		}
 		for (int i = 0; i < page; ++i)
-			add("list:" + std::to_string(listScroll_ + i), { { panel.position.x + resources_.padding, listY + i * (resources_.rowHeight + resources_.rowGap) }, { resources_.inventory.listWidth, resources_.rowHeight } });
-		add("action", { { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
+		{
+			const int index = listScroll_ + i;
+			if (index >= inventoryCount) break;
+			add("list:" + std::to_string(index), { { panel.position.x + resources_.padding, listY + i * (resources_.rowHeight + resources_.rowGap) }, { resources_.inventory.listWidth, resources_.rowHeight } });
+		}
+		if (inventoryCount > 0)
+			add("action", { { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
 	}
 	else if (screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
 	{
 		const int page = std::max(1, screen_ == UiScreen::Equipment ? resources_.equipment.rowsPerPage : resources_.journal.rowsPerPage);
 		const float width = screen_ == UiScreen::Equipment ? panel.size.x - resources_.padding * 2.f : 360.f;
+		const int rowCount = screen_ == UiScreen::Equipment
+			? static_cast<int>(std::count_if(live.items.begin(), live.items.end(), [](const UiItem& item) { return item.category == "equipment" && item.count > 0; }))
+			: static_cast<int>(live.records.size());
 		for (int i = 0; i < page; ++i)
-			add("list:" + std::to_string(listScroll_ + i), { { panel.position.x + resources_.padding, body + i * (resources_.rowHeight + resources_.rowGap) }, { width, resources_.rowHeight } });
-		if (screen_ == UiScreen::Equipment)
+		{
+			const int index = listScroll_ + i;
+			if (index >= rowCount) break;
+			add("list:" + std::to_string(index), { { panel.position.x + resources_.padding, body + i * (resources_.rowHeight + resources_.rowGap) }, { width, resources_.rowHeight } });
+		}
+		if (screen_ == UiScreen::Equipment && rowCount > 0)
 			add("action", { { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
 	}
 	else if (screen_ == UiScreen::SaveLoad && resources_.previewEnabled && previewLoaded_)

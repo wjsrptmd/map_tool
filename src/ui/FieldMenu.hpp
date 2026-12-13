@@ -73,7 +73,11 @@ public:
 	bool onShortcut(sf::Keyboard::Key key, const KeyManager& keys);
 	void updateOpen(const KeyManager& keys);
 	bool handleMouse(const sf::Event& event, sf::Vector2u window);
-	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId) const;
+	void trackPointer(sf::Vector2i pixel, sf::Vector2u window);
+	void flushPointerSound();
+	bool rootMenu() const noexcept { return screen_ == UiScreen::Menu; }
+	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus = true) const;
+	void drawMenuFocus(sf::RenderTarget& target) const;
 	void runPreviewSelfTest();
 
 private:
@@ -118,6 +122,11 @@ private:
 	std::string fill(std::string text, const std::unordered_map<std::string, std::string>& tokens) const;
 	std::string labelOf(const std::unordered_map<std::string, std::string>& labels, const std::string& key) const;
 	void playMove(const std::string& id);
+	void focusPointer(const std::string& id);
+	void paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected) const;
+	std::optional<sf::Vector2f> designPoint(sf::Vector2i pixel, sf::Vector2u window) const;
+	std::string hitId(sf::Vector2f point) const;
+	int listCount() const;
 	void activate(const std::string& id);
 	void rememberPage();
 	void restorePage(const std::string& page);
@@ -140,6 +149,7 @@ private:
 	std::string armed_;
 	std::string hoverId_;
 	std::string lastMoveId_;
+	bool pendingMove_ = false;
 	std::unordered_map<std::string, int> pageIndex_;
 	std::unordered_map<std::string, int> pageScroll_;
 	Live preview_;

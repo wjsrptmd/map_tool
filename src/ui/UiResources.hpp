@@ -163,7 +163,6 @@ private:
 	std::optional<sf::Texture> iconSheet_;
 	std::optional<sf::Texture> grain_;
 	std::unordered_map<std::string, sf::SoundBuffer> buffers_;
-	std::optional<sf::Sound> voice_;
-	std::string voiceCue_;
+	std::unordered_map<std::string, sf::Sound> voices_;
 };
 }

@@ -99,14 +99,12 @@ const sf::Texture* UiResources::panelTexture(const std::string& id) const
 void UiResources::play(const std::string& cue)
 {
 	if (!audio) return;
-	const auto found = buffers_.find(cue);
-	if (found == buffers_.end()) return;
+	const auto found = voices_.find(cue);
+	if (found == voices_.end()) return;
 	try
 	{
-		voice_.emplace(found->second);
-		voice_->setVolume(std::clamp(volume, 0.f, 100.f));
-		voice_->play();
-		voiceCue_ = cue;
+		found->second.setVolume(std::clamp(volume, 0.f, 100.f));
+		found->second.play();
 	}
 	catch (const std::exception& error)
 	{
@@ -333,6 +331,9 @@ bool UiResources::load(const sf::Font& fallback)
 					else
 						buffers_.emplace(cue, std::move(buffer));
 				}
+				voices_.reserve(buffers_.size());
+				for (const auto& [cue, buffer] : buffers_)
+					voices_.emplace(std::piecewise_construct, std::forward_as_tuple(cue), std::forward_as_tuple(buffer));
 			}
 			catch (const std::exception& error)
 			{

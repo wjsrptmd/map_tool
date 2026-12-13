@@ -393,11 +393,24 @@ int Game::play(const GameSettings& settings)
 			{
 				field_.draw(window);
 				if (fieldIdle && menu_.isOpen())
-					menu_.draw(window, maps_, characters_, settings_.characterId);
+				{
+					if (menu_.rootMenu())
+					{
+						menu_.draw(window, maps_, characters_, settings_.characterId, false);
+						menu_.trackPointer(sf::Mouse::getPosition(window), window.getSize());
+						menu_.drawMenuFocus(window);
+					}
+					else
+					{
+						menu_.trackPointer(sf::Mouse::getPosition(window), window.getSize());
+						menu_.draw(window, maps_, characters_, settings_.characterId);
+					}
+				}
 			}
 		}
 
 		window.display();
+		menu_.flushPointerSound();
 	}
 	return 0;
 }
