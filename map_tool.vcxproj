@@ -170,6 +170,8 @@
   <ItemGroup>
     <ClCompile Include="src\model\MapFile.cpp" />
     <ClInclude Include="src\model\MapFile.hpp" />
+    <ClCompile Include="src\model\PartyMember.cpp" />
+    <ClInclude Include="src\model\PartyMember.hpp" />
     <ClCompile Include="src\manager\MapManger.cpp" />
     <ClInclude Include="src\manager\MapManger.hpp" />
     <ClCompile Include="src\manager\ObjectManager.cpp" />
@@ -189,6 +191,8 @@
     <ClCompile Include="src\battle\BattleResolver.cpp" />
     <ClInclude Include="src\battle\BattleResolver.hpp" />
     <ClCompile Include="src\battle\BattleSession.cpp" />
+    <ClCompile Include="src\battle\BattleSkills.cpp" />
+    <ClInclude Include="src\battle\BattleSkills.hpp" />
     <ClInclude Include="src\battle\BattleSession.hpp" />
     <ClCompile Include="src\battle\BattleAI.cpp" />
     <ClInclude Include="src\battle\BattleAI.hpp" />

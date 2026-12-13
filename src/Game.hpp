@@ -8,6 +8,7 @@
 #include "manager/KeyManager.hpp"
 #include "manager/MapManger.hpp"
 #include "manager/ObjectManager.hpp"
+#include "model/PartyMember.hpp"
 #include <SFML/Graphics.hpp>
 #include <cstdint>
 #include <string>
@@ -38,7 +39,7 @@ struct GameSettings
 	std::uint8_t occlusionAlpha = 160;
 	float occlusionFadeSpeed = 8.f;
 	int battleRadius = 4;
-	std::vector<std::string> party;
+	std::vector<PartyMember> party;
 };
 
 // Owns shared world services and switches Field / Dialogue / Battle controllers.

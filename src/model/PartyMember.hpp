@@ -1,0 +1,33 @@
+#pragma once
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
+namespace maptool
+{
+// One party.json member. A plain character ID leaves profile false and keeps the battle defaults.
+struct PartyMember
+{
+	std::string id;
+	std::string classId;
+	bool profile = false;
+	int strength = 0;
+	int agility = 0;
+	int vitality = 0;
+	int endurance = 0;
+	int intelligence = 0;
+	int willpower = 0;
+	int hp = 0;
+	int maxHp = 1;
+	int st = 0;
+	int maxSt = 0;
+	int stRegen = 0;
+	int mp = 0;
+	int maxMp = 0;
+	std::vector<std::string> skills;
+};
+
+// Throws via fail() when a required field is missing or a resource is out of range.
+// `source` is included in the message together with the member index or id and the field path.
+std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std::string& source);
+}

@@ -102,7 +102,8 @@ private:
 	std::optional<PendingTurn> pending_;
 	MoveReach moveTiles_;
 	std::vector<BattleUnitId> attackTargetIds_;
-	int commandIndex_ = 0; // 0 attack, 1 wait
+	int commandIndex_ = 0; // attack, owned skills in party order, then wait
+	std::string commandSkill_;
 	CommandResult animating_;
 	float animTimer_ = 0.f;
 	std::string statusLine_;

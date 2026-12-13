@@ -1,6 +1,7 @@
 ﻿#include "Game.hpp"
 #include "util/Log.hpp"
 #include "model/MapFile.hpp"
+#include "model/PartyMember.hpp"
 #include <nlohmann/json.hpp>
 #include <cstdint>
 #include <filesystem>
@@ -118,17 +119,8 @@ namespace
 		if (settings.battleRadius < 1) maptool::fail("battleRadius must be a positive integer");
 
 		const auto partyFile = configDir / "party.json";
-		const auto partyRoot = loadJson(partyFile);
-		requireKeys(partyRoot, { "members" });
-		if (!partyRoot["members"].is_array() || partyRoot["members"].empty())
-			maptool::fail(partyFile.generic_string() + " members must be a non-empty array");
-		for (std::size_t i = 0; i < partyRoot["members"].size(); ++i)
-		{
-			if (!partyRoot["members"][i].is_string() || partyRoot["members"][i].get<std::string>().empty())
-				maptool::fail(partyFile.generic_string() + " members[" + std::to_string(i) + "] must be a non-empty string");
-			settings.party.push_back(partyRoot["members"][i].get<std::string>());
-		}
-		if (settings.party.front() != settings.characterId)
+		settings.party = maptool::readPartyMembers(loadJson(partyFile), partyFile.generic_string());
+		if (settings.party.front().id != settings.characterId)
 			maptool::fail("party members[0] must match character.id");
 		return settings;
 	}

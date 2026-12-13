@@ -77,6 +77,12 @@
     <ClInclude Include="src\model\MapFile.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\model\PartyMember.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\model\PartyMember.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClCompile Include="src\manager\MapManger.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
@@ -135,6 +141,12 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClInclude Include="src\battle\BattleSession.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\battle\BattleSkills.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\BattleSkills.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="src\battle\BattleMapDefinition.hpp">

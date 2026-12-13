@@ -36,6 +36,7 @@ public:
 
 	MoveReach moveReach(BattleUnitId id) const;
 	std::vector<BattleUnitId> attackTargets(BattleUnitId id) const;
+	std::vector<BattleUnitId> skillTargets(BattleUnitId id, const std::string& skillId) const;
 
 	CommandResult execute(const BattleCommand& command);
 
@@ -49,12 +50,15 @@ private:
 	CommandResult executeMove(const MoveCommand& command);
 	CommandResult executeAttack(const AttackCommand& command);
 	CommandResult executeWait(const WaitCommand& command);
+	CommandResult executeSkill(const SkillCommand& command);
+	void openPhase(Team team, CommandResult& result);
 	void afterCommand(CommandResult& result);
 	void checkEnd(CommandResult& result);
 	void maybeAdvancePhase(CommandResult& result);
 	void setPhase(BattlePhase phase, CommandResult& result);
 	void rebuildOccupancy();
 	BattleUnit& requireLiving(BattleUnitId id, Team expected);
+	BattleUnit* interceptCover(BattleUnit& target, const BattleUnit& attacker);
 
 	BattleBoard board_;
 	std::vector<BattleUnit> units_;
@@ -63,5 +67,7 @@ private:
 	BattleUnitId nextId_ = 1;
 	std::string mapId_;
 	std::uint64_t battleRandomSeed_ = 0;
+	bool playerPhaseOpened_ = false;
+	bool enemyPhaseOpened_ = false;
 };
 }

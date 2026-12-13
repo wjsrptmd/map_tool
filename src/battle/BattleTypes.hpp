@@ -69,6 +69,44 @@ struct BattleStats
 	int speed = 1;
 	int move = 3;
 	int jump = 0;
+	int maxSt = 0;
+};
+
+// Kept on the unit for later growth. Resource maxima still come from party.json, not from these values.
+enum class PrimaryStat
+{
+	None,
+	Strength,
+	Agility,
+	Vitality,
+	Endurance,
+	Intelligence,
+	Willpower
+};
+
+struct CombatAttributes
+{
+	int strength = 0;
+	int agility = 0;
+	int vitality = 0;
+	int endurance = 0;
+	int intelligence = 0;
+	int willpower = 0;
+};
+
+// Present when party.json listed this ally as a character object. Absent for a plain character ID.
+struct BattleCombatProfile
+{
+	std::string classId;
+	CombatAttributes attributes;
+	int hp = 1;
+	int maxHp = 1;
+	int st = 0;
+	int maxSt = 0;
+	int stRegen = 0;
+	int mp = 0;
+	int maxMp = 0;
+	std::vector<std::string> skills;
 };
 
 // One ally or enemy entering a battle. Field enemies keep instanceId for return handling.
@@ -76,6 +114,7 @@ struct BattleParticipant
 {
 	std::string actorDefinitionId;
 	std::string instanceId;
+	std::optional<BattleCombatProfile> profile;
 };
 
 struct BattleUnit
@@ -84,12 +123,19 @@ struct BattleUnit
 	std::string instanceId;
 	std::string actorDefinitionId;
 	std::string combatDefinitionId;
+	std::string classId;
 	Team team = Team::Player;
 	Cell cell;
 	std::string direction = "down";
 	BattleStats base;
+	CombatAttributes attributes;
 	int hp = 1;
+	int st = 0;
+	int stRegen = 0;
 	int mp = 0;
+	std::vector<std::string> skills;
+	// Ally protected until this unit's next phase. One incoming attack, no extra ST.
+	std::optional<BattleUnitId> coverAlly;
 	UnitTurnState turnState = UnitTurnState::Ready;
 };
 
@@ -139,7 +185,15 @@ struct WaitCommand
 	BattleUnitId unit = 0;
 };
 
-using BattleCommand = std::variant<MoveCommand, AttackCommand, WaitCommand>;
+// Confirmed skill. Cost and effect come from the shared definition. The caster must own skillId.
+struct SkillCommand
+{
+	BattleUnitId caster = 0;
+	BattleUnitId target = 0;
+	std::string skillId;
+};
+
+using BattleCommand = std::variant<MoveCommand, AttackCommand, WaitCommand, SkillCommand>;
 
 struct CommandResult
 {

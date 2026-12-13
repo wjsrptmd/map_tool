@@ -1,10 +1,15 @@
 #include "BattleSession.hpp"
 #include "BattleProjection.hpp"
 #include "BattleResolver.hpp"
+#include "BattleSkills.hpp"
 #include "BattleTargeting.hpp"
+#include "../model/MapFile.hpp"
+#include "../model/PartyMember.hpp"
 #include "../util/Log.hpp"
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <type_traits>
 #include <variant>
 
@@ -32,9 +37,88 @@ BattleUnit makeUnit(BattleUnitId id, Team team, Cell cell, BattleStats stats, co
 	unit.direction = team == Team::Player ? "right" : "left";
 	unit.base = stats;
 	unit.hp = stats.maxHp;
+	unit.st = 0;
+	unit.stRegen = 0;
 	unit.mp = stats.maxMp;
 	unit.turnState = UnitTurnState::Ready;
 	return unit;
+}
+
+void applyProfile(BattleUnit& unit, const BattleParticipant& participant)
+{
+	if (!participant.profile) return;
+	const BattleCombatProfile& profile = *participant.profile;
+	unit.classId = profile.classId;
+	unit.attributes = profile.attributes;
+	unit.base.maxHp = profile.maxHp;
+	unit.base.maxSt = profile.maxSt;
+	unit.base.maxMp = profile.maxMp;
+	unit.hp = profile.hp;
+	unit.st = profile.st;
+	unit.stRegen = profile.stRegen;
+	unit.mp = profile.mp;
+	unit.skills = profile.skills;
+	std::string skillList;
+	for (const auto& skillId : profile.skills)
+	{
+		if (!skillList.empty()) skillList += ",";
+		skillList += skillId;
+	}
+	Log::info("battle unit " + participant.actorDefinitionId
+		+ " class " + profile.classId
+		+ " hp " + std::to_string(profile.hp) + "/" + std::to_string(profile.maxHp)
+		+ " st " + std::to_string(profile.st) + "/" + std::to_string(profile.maxSt)
+		+ " regen " + std::to_string(profile.stRegen)
+		+ " mp " + std::to_string(profile.mp) + "/" + std::to_string(profile.maxMp)
+		+ " skills " + skillList);
+}
+
+int primaryValue(const BattleUnit& unit, PrimaryStat stat)
+{
+	switch (stat)
+	{
+	case PrimaryStat::Strength: return unit.attributes.strength;
+	case PrimaryStat::Agility: return unit.attributes.agility;
+	case PrimaryStat::Vitality: return unit.attributes.vitality;
+	case PrimaryStat::Endurance: return unit.attributes.endurance;
+	case PrimaryStat::Intelligence: return unit.attributes.intelligence;
+	case PrimaryStat::Willpower: return unit.attributes.willpower;
+	case PrimaryStat::None: break;
+	}
+	return 0;
+}
+
+BattleMapDefinition partyTestMap()
+{
+	BattleMapDefinition map;
+	map.id = "party_resources";
+	map.width = 4;
+	map.height = 4;
+	map.elevations.assign(4, std::vector<int>(4, 0));
+	map.playerSpawns = { { 0, 1 }, { 0, 2 } };
+	map.enemySpawns = { { 3, 1 } };
+	return map;
+}
+
+BattleCombatProfile profileFrom(const PartyMember& member)
+{
+	BattleCombatProfile profile;
+	profile.classId = member.classId;
+	profile.attributes.strength = member.strength;
+	profile.attributes.agility = member.agility;
+	profile.attributes.vitality = member.vitality;
+	profile.attributes.endurance = member.endurance;
+	profile.attributes.intelligence = member.intelligence;
+	profile.attributes.willpower = member.willpower;
+	profile.hp = member.hp;
+	profile.maxHp = member.maxHp;
+	profile.st = member.st;
+	profile.maxSt = member.maxSt;
+	profile.stRegen = member.stRegen;
+	profile.mp = member.mp;
+	profile.maxMp = member.maxMp;
+	profile.skills = member.skills;
+	return profile;
 }
 }
 
@@ -120,8 +204,10 @@ BattleSession BattleSession::makeEncounter(
 		const std::string instance = ally.instanceId.empty()
 			? ("ally_" + std::to_string(i))
 			: ally.instanceId;
-		session.units_.push_back(makeUnit(
-			session.nextId_++, Team::Player, map.playerSpawns[i], hero, instance, ally.actorDefinitionId));
+		BattleUnit spawned = makeUnit(
+			session.nextId_++, Team::Player, map.playerSpawns[i], hero, instance, ally.actorDefinitionId);
+		applyProfile(spawned, ally);
+		session.units_.push_back(std::move(spawned));
 	}
 	for (std::size_t i = 0; i < enemies.size(); ++i)
 	{
@@ -130,8 +216,10 @@ BattleSession BattleSession::makeEncounter(
 		const std::string instance = enemy.instanceId.empty()
 			? ("enemy_" + std::to_string(i))
 			: enemy.instanceId;
-		session.units_.push_back(makeUnit(
-			session.nextId_++, Team::Enemy, map.enemySpawns[i], foe, instance, enemy.actorDefinitionId));
+		BattleUnit spawned = makeUnit(
+			session.nextId_++, Team::Enemy, map.enemySpawns[i], foe, instance, enemy.actorDefinitionId);
+		applyProfile(spawned, enemy);
+		session.units_.push_back(std::move(spawned));
 	}
 	session.rebuildOccupancy();
 	session.phase_ = BattlePhase::Starting;
@@ -164,10 +252,32 @@ void BattleSession::rebuildOccupancy()
 void BattleSession::beginPlayerPhase()
 {
 	CommandResult ignored;
-	setPhase(BattlePhase::PlayerPhase, ignored);
+	openPhase(Team::Player, ignored);
+}
+
+void BattleSession::openPhase(Team team, CommandResult& result)
+{
+	setPhase(team == Team::Player ? BattlePhase::PlayerPhase : BattlePhase::EnemyPhase, result);
 	for (auto& unit : units_)
-		if (unit.team == Team::Player && unit.turnState != UnitTurnState::Defeated)
+		if (unit.team == team && unit.turnState != UnitTurnState::Defeated)
 			unit.turnState = UnitTurnState::Ready;
+
+	// The first phase of each side keeps the recorded current values. Later phases restore ST once.
+	for (auto& unit : units_)
+		if (unit.team == team) unit.coverAlly.reset();
+
+	bool& opened = team == Team::Player ? playerPhaseOpened_ : enemyPhaseOpened_;
+	if (!opened)
+	{
+		opened = true;
+		return;
+	}
+	for (auto& unit : units_)
+	{
+		if (unit.team != team || unit.turnState == UnitTurnState::Defeated) continue;
+		const int cap = std::max(0, unit.base.maxSt);
+		unit.st = std::min(cap, unit.st + std::max(0, unit.stRegen));
+	}
 }
 
 bool BattleSession::teamActed(Team team) const
@@ -199,6 +309,27 @@ std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id) const
 	return BattleTargeting::meleeTargets(board_, units_, id);
 }
 
+std::vector<BattleUnitId> BattleSession::skillTargets(BattleUnitId id, const std::string& skillId) const
+{
+	const BattleUnit* caster = unit(id);
+	const SkillDefinition* skill = findSkillDefinition(skillId);
+	if (!caster || !skill || caster->turnState == UnitTurnState::Defeated) return {};
+	if (std::find(caster->skills.begin(), caster->skills.end(), skillId) == caster->skills.end()) return {};
+
+	std::vector<BattleUnitId> targets;
+	for (const BattleUnit& other : units_)
+	{
+		if (other.id == caster->id || other.turnState == UnitTurnState::Defeated) continue;
+		const bool ally = other.team == caster->team;
+		if (skill->target == SkillTarget::Ally && !ally) continue;
+		if (skill->target == SkillTarget::Enemy && ally) continue;
+		const int distance = manhattan(caster->cell, other.cell);
+		if (distance <= 0 || distance > skill->range) continue;
+		targets.push_back(other.id);
+	}
+	return targets;
+}
+
 BattleUnit& BattleSession::requireLiving(BattleUnitId id, Team expected)
 {
 	BattleUnit* u = unit(id);
@@ -215,6 +346,7 @@ CommandResult BattleSession::execute(const BattleCommand& command)
 		using T = std::decay_t<decltype(cmd)>;
 		if constexpr (std::is_same_v<T, MoveCommand>) return executeMove(cmd);
 		else if constexpr (std::is_same_v<T, AttackCommand>) return executeAttack(cmd);
+		else if constexpr (std::is_same_v<T, SkillCommand>) return executeSkill(cmd);
 		else return executeWait(cmd);
 	}, command);
 	if (result.ok) afterCommand(result);
@@ -316,22 +448,23 @@ CommandResult BattleSession::executeAttack(const AttackCommand& command)
 		return result;
 	}
 
-	const int damage = BattleResolver::physicalDamage(*attacker, *target);
-	target->hp = std::max(0, target->hp - damage);
+	BattleUnit* recipient = interceptCover(*target, *attacker);
+	const int damage = BattleResolver::physicalDamage(*attacker, *recipient);
+	recipient->hp = std::max(0, recipient->hp - damage);
 	result.ok = true;
-	result.events.push_back({ BattleEventType::Damaged, attacker->id, target->id, damage, target->cell });
-	if (target->hp <= 0)
+	result.events.push_back({ BattleEventType::Damaged, attacker->id, recipient->id, damage, recipient->cell });
+	if (recipient->hp <= 0)
 	{
-		target->turnState = UnitTurnState::Defeated;
-		board_.clear(target->cell);
-		result.events.push_back({ BattleEventType::Defeated, attacker->id, target->id, 0, target->cell });
+		recipient->turnState = UnitTurnState::Defeated;
+		board_.clear(recipient->cell);
+		result.events.push_back({ BattleEventType::Defeated, attacker->id, recipient->id, 0, recipient->cell });
 	}
-	else if (manhattan(attacker->cell, target->cell) == 1)
+	else if (manhattan(attacker->cell, recipient->cell) == 1)
 	{
 		// Counter once if the defender still has melee reach (always true at dist 1).
-		const int counter = BattleResolver::physicalDamage(*target, *attacker);
+		const int counter = BattleResolver::physicalDamage(*recipient, *attacker);
 		attacker->hp = std::max(0, attacker->hp - counter);
-		result.events.push_back({ BattleEventType::Damaged, target->id, attacker->id, counter, attacker->cell });
+		result.events.push_back({ BattleEventType::Damaged, recipient->id, attacker->id, counter, attacker->cell });
 		if (attacker->hp <= 0)
 		{
 			attacker->turnState = UnitTurnState::Defeated;
@@ -342,6 +475,113 @@ CommandResult BattleSession::executeAttack(const AttackCommand& command)
 
 	if (attacker->turnState != UnitTurnState::Defeated)
 		attacker->turnState = UnitTurnState::Acted;
+	return result;
+}
+
+BattleUnit* BattleSession::interceptCover(BattleUnit& target, const BattleUnit& attacker)
+{
+	for (BattleUnit& guard : units_)
+	{
+		if (!guard.coverAlly || *guard.coverAlly != target.id) continue;
+		if (guard.id == attacker.id || guard.id == target.id) continue;
+		if (guard.turnState == UnitTurnState::Defeated) continue;
+		if (manhattan(guard.cell, target.cell) != 1) continue;
+		guard.coverAlly.reset();
+		return &guard;
+	}
+	return &target;
+}
+
+CommandResult BattleSession::executeSkill(const SkillCommand& command)
+{
+	CommandResult result;
+	if (phase_ != BattlePhase::PlayerPhase && phase_ != BattlePhase::EnemyPhase)
+	{
+		result.error = "cannot use a skill outside a team phase";
+		return result;
+	}
+	BattleUnit* caster = unit(command.caster);
+	BattleUnit* target = unit(command.target);
+	if (!caster || !target)
+	{
+		result.error = "unknown caster or target";
+		return result;
+	}
+	if ((phase_ == BattlePhase::PlayerPhase && caster->team != Team::Player)
+		|| (phase_ == BattlePhase::EnemyPhase && caster->team != Team::Enemy))
+	{
+		result.error = "caster cannot act in this phase";
+		return result;
+	}
+	if (caster->turnState != UnitTurnState::Ready && caster->turnState != UnitTurnState::Moved)
+	{
+		result.error = "caster cannot act";
+		return result;
+	}
+	if (target->turnState == UnitTurnState::Defeated)
+	{
+		result.error = "target is already defeated";
+		return result;
+	}
+
+	const SkillDefinition* skill = findSkillDefinition(command.skillId);
+	if (!skill)
+	{
+		result.error = "unknown skill";
+		return result;
+	}
+	if (std::find(caster->skills.begin(), caster->skills.end(), skill->id) == caster->skills.end())
+	{
+		result.error = "caster does not have this skill";
+		return result;
+	}
+
+	const auto targets = skillTargets(caster->id, skill->id);
+	if (std::find(targets.begin(), targets.end(), target->id) == targets.end())
+	{
+		result.error = "target is out of skill range";
+		return result;
+	}
+	if (skill->stamina && caster->st < skill->cost)
+	{
+		result.error = "not enough ST";
+		return result;
+	}
+	if (!skill->stamina && caster->mp < skill->cost)
+	{
+		result.error = "not enough MP";
+		return result;
+	}
+
+	// Spend once the command is accepted. A later miss still keeps the cost.
+	if (skill->stamina) caster->st -= skill->cost;
+	else caster->mp -= skill->cost;
+
+	if (skill->effect == SkillEffect::Cover)
+	{
+		caster->coverAlly = target->id;
+		if (caster->turnState != UnitTurnState::Defeated)
+			caster->turnState = UnitTurnState::Acted;
+		result.ok = true;
+		return result;
+	}
+
+	const int power = primaryValue(*caster, skill->primary);
+	BattleUnit* recipient = interceptCover(*target, *caster);
+	const int damage = skill->effect == SkillEffect::Spell
+		? std::max(1, caster->base.magic + power - recipient->base.resistance)
+		: BattleResolver::physicalDamage(*caster, *recipient, power);
+	recipient->hp = std::max(0, recipient->hp - damage);
+	result.ok = true;
+	result.events.push_back({ BattleEventType::Damaged, caster->id, recipient->id, damage, recipient->cell });
+	if (recipient->hp <= 0)
+	{
+		recipient->turnState = UnitTurnState::Defeated;
+		board_.clear(recipient->cell);
+		result.events.push_back({ BattleEventType::Defeated, caster->id, recipient->id, 0, recipient->cell });
+	}
+	if (caster->turnState != UnitTurnState::Defeated)
+		caster->turnState = UnitTurnState::Acted;
 	return result;
 }
 
@@ -401,19 +641,13 @@ void BattleSession::maybeAdvancePhase(CommandResult& result)
 
 	if (phase_ == BattlePhase::PlayerPhase && teamActed(Team::Player))
 	{
-		for (auto& unit : units_)
-			if (unit.team == Team::Enemy && unit.turnState != UnitTurnState::Defeated)
-				unit.turnState = UnitTurnState::Ready;
-		setPhase(BattlePhase::EnemyPhase, result);
+		openPhase(Team::Enemy, result);
 		return;
 	}
 	if (phase_ == BattlePhase::EnemyPhase && teamActed(Team::Enemy))
 	{
 		++round_;
-		for (auto& unit : units_)
-			if (unit.team == Team::Player && unit.turnState != UnitTurnState::Defeated)
-				unit.turnState = UnitTurnState::Ready;
-		setPhase(BattlePhase::PlayerPhase, result);
+		openPhase(Team::Player, result);
 	}
 }
 
@@ -547,6 +781,270 @@ void BattleSession::runSelfTests()
 		map.elevations = { { 0, 0, 1 }, { 0, 0, 1 } };
 		const BattleViewRect bounds = projection.boardBounds(map);
 		expect(bounds.width > 0.f && bounds.height > 0.f, "bounds positive");
+	}
+	{
+		const auto path = projectDirectory() / "config" / "party.json";
+		std::ifstream input(path);
+		expect(static_cast<bool>(input), "party.json readable");
+		const auto members = readPartyMembers(nlohmann::json::parse(input), path.generic_string());
+		expect(members.size() == 1 && members[0].profile, "sample member is an object");
+		expect(members[0].id == "00000001" && members[0].classId == "warrior", "sample identity");
+		expect(members[0].strength == 12 && members[0].agility == 8 && members[0].vitality == 11, "sample body stats");
+		expect(members[0].endurance == 10 && members[0].intelligence == 4 && members[0].willpower == 6, "sample mind stats");
+		expect(members[0].hp == 40 && members[0].maxHp == 40, "sample hp");
+		expect(members[0].st == 12 && members[0].maxSt == 12 && members[0].stRegen == 3, "sample st");
+		expect(members[0].mp == 6 && members[0].maxMp == 6, "sample mp");
+
+		BattleParticipant ally;
+		ally.actorDefinitionId = members[0].id;
+		ally.profile = profileFrom(members[0]);
+		BattleParticipant enemy;
+		enemy.actorDefinitionId = "00000005";
+		BattleSession session = makeEncounter({ ally }, { enemy }, partyTestMap(), 1);
+		session.beginPlayerPhase();
+		const BattleUnit& hero = *session.unit(1);
+		expect(hero.classId == "warrior", "class stored on the unit");
+		expect(hero.attributes.strength == 12 && hero.attributes.vitality == 11 && hero.attributes.endurance == 10, "vit and end stored");
+		expect(hero.attributes.willpower == 6 && hero.attributes.intelligence == 4, "wil and int stored");
+		expect(hero.hp == 40 && hero.base.maxHp == 40, "encounter uses sample hp");
+		expect(hero.st == 12 && hero.base.maxSt == 12 && hero.stRegen == 3, "first turn keeps sample st");
+		expect(hero.mp == 6 && hero.base.maxMp == 6, "first turn keeps sample mp");
+		expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skills stay in order");
+		auto unowned = session.execute(SkillCommand{ hero.id, 2, "fireball" });
+		expect(!unowned.ok && hero.mp == 6 && hero.turnState == UnitTurnState::Ready, "sample warrior cannot cast an unowned spell");
+	}
+	{
+		const auto mixed = readPartyMembers(nlohmann::json::parse(R"({
+			"members": [
+				"00000009",
+				{
+					"id": "00000002",
+					"classId": "wizard",
+					"stats": { "str": 3, "agi": 5, "vit": 4, "end": 4, "int": 12, "wil": 9 },
+					"resources": {
+						"hp": { "current": 10, "max": 40 },
+						"st": { "current": 4, "max": 12, "regenPerTurn": 3 },
+						"mp": { "current": 1, "max": 6 }
+					},
+					"skills": ["fireball"]
+				}
+			]
+		})"), "party-test");
+		expect(mixed.size() == 2 && !mixed[0].profile && mixed[0].id == "00000009", "string member keeps battle defaults");
+		expect(mixed[0].skills.empty(), "string member has no skills");
+		expect(mixed[1].profile && mixed[1].hp == 10 && mixed[1].maxHp == 40, "current below max is kept");
+		expect(mixed[1].st == 4 && mixed[1].mp == 1, "partial st and mp are kept");
+		expect(mixed[1].skills.size() == 1 && mixed[1].skills[0] == "fireball", "spell owner keeps the spell id");
+
+		BattleParticipant plain;
+		plain.actorDefinitionId = mixed[0].id;
+		BattleParticipant loaded;
+		loaded.actorDefinitionId = mixed[1].id;
+		loaded.profile = profileFrom(mixed[1]);
+		BattleParticipant enemy;
+		enemy.actorDefinitionId = "00000005";
+		BattleSession session = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 1);
+		session.beginPlayerPhase();
+		expect(session.unit(1)->hp == 20 && session.unit(1)->st == 0 && session.unit(1)->mp == 0, "string ally uses battle defaults");
+		expect(session.unit(2)->hp == 10 && session.unit(2)->base.maxHp == 40, "object ally uses recorded hp");
+		expect(session.unit(2)->st == 4 && session.unit(2)->mp == 1, "first turn does not regen recorded resources");
+		expect(session.unit(1)->skills.empty() && session.unit(2)->skills.size() == 1, "only the object ally brings skills");
+		session.unit(2)->mp = 6;
+		session.unit(2)->cell = { 1, 1 };
+		session.rebuildOccupancy();
+		session.unit(2)->turnState = UnitTurnState::Ready;
+		auto spell = session.execute(SkillCommand{ 2, 3, "fireball" });
+		expect(spell.ok && session.unit(2)->mp == 3 && session.unit(2)->st == 4, "owned spell spends MP once");
+		auto denied = session.execute(SkillCommand{ 1, 3, "fireball" });
+		expect(!denied.ok && session.unit(1)->mp == 0 && session.unit(1)->turnState == UnitTurnState::Ready, "string ally cannot cast the spell");
+	}
+	{
+		const auto reject = [](const char* body, const char* member, const char* field)
+		{
+			SuppressFailLog quiet;
+			bool threw = false;
+			std::string message;
+			try { readPartyMembers(nlohmann::json::parse(body), "party-test"); }
+			catch (const std::exception& error) { threw = true; message = error.what(); }
+			expect(threw, "invalid party member rejected");
+			expect(message.find(member) != std::string::npos && message.find(field) != std::string::npos,
+				"invalid party member names the member and the field");
+		};
+		reject(R"({
+			"members": [{
+				"id": "00000001", "classId": "warrior",
+				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
+				"resources": { "hp": { "current": 1, "max": 0 }, "st": { "current": 0, "max": 0, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"skills": []
+			}]
+		})", "members[0]", "resources.hp.max");
+		reject(R"({
+			"members": [{
+				"id": "00000003", "classId": "warrior",
+				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
+				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": -1 }, "mp": { "current": 0, "max": 0 } },
+				"skills": []
+			}]
+		})", "id 00000003", "resources.st.regenPerTurn");
+		reject(R"({
+			"members": [{
+				"id": "00000004", "classId": "wizard",
+				"stats": { "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
+				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"skills": []
+			}]
+		})", "members[0]", "stats.str");
+		reject(R"({
+			"members": [{
+				"id": "00000001", "classId": "warrior",
+				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
+				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"skills": ["power_strike", "power_strike"]
+			}]
+		})", "skills[1]", "duplicates power_strike");
+		reject(R"({
+			"members": [{
+				"id": "00000006", "classId": "warrior",
+				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
+				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"skills": ["not_a_skill"]
+			}]
+		})", "id 00000006", "skills[0]");
+		const auto emptySkills = readPartyMembers(nlohmann::json::parse(R"({
+			"members": [{
+				"id": "00000007", "classId": "warrior",
+				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
+				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 0, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"skills": []
+			}]
+		})"), "party-test");
+		expect(emptySkills.size() == 1 && emptySkills[0].skills.empty(), "empty skill list is valid");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.unit(1)->st = 12;
+		session.unit(1)->base.maxSt = 12;
+		session.unit(1)->mp = 6;
+		session.unit(1)->base.maxMp = 6;
+		session.beginPlayerPhase();
+		session.unit(1)->cell = { 5, 3 };
+		session.rebuildOccupancy();
+		session.unit(1)->turnState = UnitTurnState::Ready;
+		const int beforeHp = session.unit(3)->hp;
+		auto attack = session.execute(AttackCommand{ 1, 3 });
+		expect(attack.ok, "basic attack");
+		expect(session.unit(3)->hp < beforeHp, "basic attack deals damage");
+		expect(session.unit(1)->st == 12 && session.unit(1)->mp == 6, "basic attack spends no resources");
+		expect(session.unit(1)->turnState == UnitTurnState::Acted, "basic attack still spends the action");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		session.unit(1)->st = 12;
+		session.unit(1)->mp = 6;
+		session.unit(1)->attributes.strength = 12;
+		session.unit(1)->cell = { 1, 3 };
+		session.rebuildOccupancy();
+		session.unit(1)->turnState = UnitTurnState::Ready;
+		auto unowned = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		expect(!unowned.ok && session.unit(1)->st == 12 && session.unit(1)->turnState == UnitTurnState::Ready, "unowned ST skill is rejected");
+		session.unit(1)->skills = { "power_strike" };
+		auto missed = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		expect(!missed.ok, "skill out of range rejected");
+		expect(session.unit(1)->st == 12 && session.unit(1)->mp == 6, "rejected skill spends nothing");
+		expect(session.unit(1)->turnState == UnitTurnState::Ready, "rejected skill leaves the action");
+
+		session.unit(1)->st = 3;
+		session.unit(1)->cell = { 5, 3 };
+		session.rebuildOccupancy();
+		auto poor = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		expect(!poor.ok, "skill without enough ST rejected");
+		expect(session.unit(1)->st == 3 && session.unit(1)->turnState == UnitTurnState::Ready, "short ST is unchanged");
+
+		session.unit(1)->st = 12;
+		auto strike = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		expect(strike.ok, "ST skill confirmed");
+		expect(session.unit(1)->st == 8 && session.unit(1)->mp == 6, "ST skill spends ST once");
+		expect(session.unit(1)->turnState == UnitTurnState::Acted, "ST skill spends the action");
+		auto again = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		expect(!again.ok && session.unit(1)->st == 8, "second skill does not spend again");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		session.unit(1)->mp = 2;
+		session.unit(1)->st = 12;
+		session.unit(1)->attributes.intelligence = 4;
+		session.unit(1)->skills = { "fireball" };
+		session.unit(1)->cell = { 4, 3 };
+		session.rebuildOccupancy();
+		session.unit(1)->turnState = UnitTurnState::Ready;
+		auto poor = session.execute(SkillCommand{ 1, 3, "fireball" });
+		expect(!poor.ok, "spell without enough MP rejected");
+		expect(session.unit(1)->mp == 2 && session.unit(1)->st == 12, "short MP is unchanged");
+		expect(session.unit(1)->turnState == UnitTurnState::Ready, "rejected spell leaves the action");
+
+		session.unit(1)->mp = 6;
+		const int beforeHp = session.unit(3)->hp;
+		auto spell = session.execute(SkillCommand{ 1, 3, "fireball" });
+		expect(spell.ok, "MP spell confirmed");
+		expect(session.unit(3)->hp < beforeHp, "MP spell deals damage");
+		expect(session.unit(1)->mp == 3 && session.unit(1)->st == 12, "MP spell spends MP once");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.unit(1)->st = 11;
+		session.unit(1)->base.maxSt = 12;
+		session.unit(1)->stRegen = 3;
+		session.unit(1)->mp = 4;
+		session.unit(1)->base.maxMp = 6;
+		session.unit(2)->st = 1;
+		session.unit(2)->base.maxSt = 2;
+		session.unit(2)->stRegen = 3;
+		session.unit(2)->mp = 5;
+		session.unit(3)->st = 2;
+		session.unit(3)->base.maxSt = 6;
+		session.unit(3)->stRegen = 5;
+		session.unit(3)->mp = 1;
+		session.beginPlayerPhase();
+		expect(session.unit(1)->st == 11 && session.unit(1)->mp == 4, "opening phase keeps current ST and MP");
+		expect(session.unit(3)->st == 2 && session.unit(3)->mp == 1, "enemies wait for their own phase");
+		expect(session.execute(WaitCommand{ 1 }).ok && session.execute(WaitCommand{ 2 }).ok, "players finish the opening phase");
+		expect(session.phase() == BattlePhase::EnemyPhase, "enemy phase follows");
+		expect(session.unit(3)->st == 2, "first enemy phase does not regen");
+		expect(session.execute(WaitCommand{ 3 }).ok && session.execute(WaitCommand{ 4 }).ok, "enemies finish their first phase");
+		expect(session.phase() == BattlePhase::PlayerPhase && session.round() == 2, "second player phase");
+		expect(session.unit(1)->st == 12, "ST regen stops at max");
+		expect(session.unit(2)->st == 2, "ST regen of a smaller pool also stops at max");
+		expect(session.unit(1)->mp == 4 && session.unit(2)->mp == 5, "MP does not regen");
+		expect(session.execute(WaitCommand{ 1 }).ok && session.execute(WaitCommand{ 2 }).ok, "players finish the second phase");
+		expect(session.unit(3)->st == 6, "later enemy phase regens ST up to max");
+		expect(session.unit(3)->mp == 1, "enemy MP does not regen");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginPlayerPhase();
+		session.unit(1)->skills = { "cover" };
+		session.unit(1)->st = 12;
+		session.unit(1)->cell = { 5, 3 };
+		session.unit(2)->cell = { 5, 4 };
+		session.unit(3)->cell = { 6, 4 };
+		session.rebuildOccupancy();
+		session.unit(1)->turnState = UnitTurnState::Ready;
+		const int allyHp = session.unit(2)->hp;
+		const int guardHp = session.unit(1)->hp;
+		auto covered = session.execute(SkillCommand{ 1, 2, "cover" });
+		expect(covered.ok && session.unit(1)->st == 9, "cover spends ST once");
+		expect(session.unit(1)->coverAlly && *session.unit(1)->coverAlly == 2, "cover remembers the ally");
+		expect(session.execute(WaitCommand{ 2 }).ok, "other ally waits");
+		expect(session.phase() == BattlePhase::EnemyPhase, "cover lasts into the enemy phase");
+		session.unit(4)->turnState = UnitTurnState::Acted;
+		auto redirected = session.execute(AttackCommand{ 3, 2 });
+		expect(redirected.ok, "covered ally is attacked");
+		expect(session.unit(2)->hp == allyHp, "covered ally keeps HP");
+		expect(session.unit(1)->hp < guardHp, "cover takes the hit");
+		expect(!session.unit(1)->coverAlly, "cover ends after one attack");
+		expect(session.unit(3)->hp == session.unit(3)->base.maxHp, "redirected hit is not a melee counter");
 	}
 }
 }

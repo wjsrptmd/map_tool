@@ -124,8 +124,34 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 
 	std::vector<BattleParticipant> allies;
 	allies.reserve(settings_.party.size());
-	for (const auto& id : settings_.party)
-		allies.push_back({ id, id == settings_.characterId ? characters_.actor(service_.player()).instanceId : std::string{} });
+	for (const auto& member : settings_.party)
+	{
+		BattleParticipant ally;
+		ally.actorDefinitionId = member.id;
+		if (member.id == settings_.characterId)
+			ally.instanceId = characters_.actor(service_.player()).instanceId;
+		if (member.profile)
+		{
+			BattleCombatProfile profile;
+			profile.classId = member.classId;
+			profile.attributes.strength = member.strength;
+			profile.attributes.agility = member.agility;
+			profile.attributes.vitality = member.vitality;
+			profile.attributes.endurance = member.endurance;
+			profile.attributes.intelligence = member.intelligence;
+			profile.attributes.willpower = member.willpower;
+			profile.hp = member.hp;
+			profile.maxHp = member.maxHp;
+			profile.st = member.st;
+			profile.maxSt = member.maxSt;
+			profile.stRegen = member.stRegen;
+			profile.mp = member.mp;
+			profile.maxMp = member.maxMp;
+			profile.skills = member.skills;
+			ally.profile = profile;
+		}
+		allies.push_back(std::move(ally));
+	}
 	const auto& enemy = characters_.actor(contact.enemyInstance);
 	std::vector<BattleParticipant> enemies{ { enemy.body.id, enemy.instanceId } };
 	auto definition = bakeFieldBattle(*layout, maps_, objects_, enterable);

@@ -1,7 +1,31 @@
 #include "BattleController.hpp"
 #include "BattleCharacterAssets.hpp"
+#include "BattleSkills.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
+
+namespace
+{
+struct CommandChoice
+{
+	std::string label;
+	std::string skillId;
+	bool wait = false;
+};
+
+std::vector<CommandChoice> commandChoices(const maptool::BattleUnit& unit)
+{
+	std::vector<CommandChoice> choices;
+	choices.push_back({ "공격", {}, false });
+	for (const std::string& skillId : unit.skills)
+	{
+		const maptool::SkillDefinition* skill = maptool::findSkillDefinition(skillId);
+		choices.push_back({ skill ? skill->label : skillId, skillId, false });
+	}
+	choices.push_back({ "대기", {}, true });
+	return choices;
+}
+}
 
 namespace maptool
 {
@@ -157,12 +181,24 @@ void BattleController::refreshStatus()
 		statusLine_ += "  " + session_.mapId();
 	statusLine_ += "  cursor " + std::to_string(cursor_.x) + "," + std::to_string(cursor_.y);
 
-	if (inputState_ == BattleInputState::UnitCommand)
-		statusLine_ += commandIndex_ == 0 ? "  [공격] 대기" : "  공격 [대기]";
+	if (inputState_ == BattleInputState::UnitCommand && selected_)
+	{
+		if (const BattleUnit* unit = session_.unit(*selected_))
+		{
+			const auto choices = commandChoices(*unit);
+			statusLine_ += "  ";
+			for (std::size_t i = 0; i < choices.size(); ++i)
+			{
+				if (i != 0) statusLine_ += " ";
+				if (static_cast<int>(i) == commandIndex_) statusLine_ += "[" + choices[i].label + "]";
+				else statusLine_ += choices[i].label;
+			}
+		}
+	}
 	else if (inputState_ == BattleInputState::ChoosingMove)
 		statusLine_ += "  이동할 칸 선택 (취소: Esc)";
 	else if (inputState_ == BattleInputState::ChoosingTarget)
-		statusLine_ += "  공격 대상 선택";
+		statusLine_ += commandSkill_.empty() ? "  공격 대상 선택" : "  기술 대상 선택";
 	else if (inputState_ == BattleInputState::Animating)
 		statusLine_ += "  ...";
 	else if (inputState_ == BattleInputState::EnemyThinking)
@@ -180,6 +216,7 @@ void BattleController::clearSelection()
 	moveTiles_ = {};
 	attackTargetIds_.clear();
 	commandIndex_ = 0;
+	commandSkill_.clear();
 	inputState_ = BattleInputState::FreeCursor;
 }
 
@@ -206,9 +243,15 @@ void BattleController::moveCursor(Cell step)
 		return;
 	}
 
-	if (inputState_ == BattleInputState::UnitCommand)
+	if (inputState_ == BattleInputState::UnitCommand && selected_)
 	{
-		if (step.y != 0 || step.x != 0) commandIndex_ = commandIndex_ == 0 ? 1 : 0;
+		const BattleUnit* unit = session_.unit(*selected_);
+		const int count = unit ? static_cast<int>(commandChoices(*unit).size()) : 0;
+		if (count > 0 && (step.y != 0 || step.x != 0))
+		{
+			if (step.x > 0 || step.y > 0) commandIndex_ = (commandIndex_ + 1) % count;
+			else commandIndex_ = (commandIndex_ + count - 1) % count;
+		}
 		return;
 	}
 
@@ -283,6 +326,8 @@ void BattleController::tickEnemy()
 			result = session_.execute(WaitCommand{ move->unit });
 		else if (const auto* attack = std::get_if<AttackCommand>(&*command))
 			result = session_.execute(WaitCommand{ attack->attacker });
+		else if (const auto* skill = std::get_if<SkillCommand>(&*command))
+			result = session_.execute(WaitCommand{ skill->caster });
 	}
 	if (result.ok) beginAnimating(std::move(result));
 	else
@@ -320,6 +365,7 @@ void BattleController::onCancel()
 	}
 	if (inputState_ == BattleInputState::ChoosingTarget)
 	{
+		commandSkill_.clear();
 		inputState_ = BattleInputState::UnitCommand;
 		refreshStatus();
 		return;
@@ -375,7 +421,9 @@ void BattleController::onInteract()
 			if (unit) unit->turnState = UnitTurnState::Moved;
 		}
 		attackTargetIds_ = session_.attackTargets(*selected_);
-		commandIndex_ = attackTargetIds_.empty() ? 1 : 0;
+		commandSkill_.clear();
+		if (const BattleUnit* unit = session_.unit(*selected_))
+			commandIndex_ = attackTargetIds_.empty() ? static_cast<int>(commandChoices(*unit).size()) - 1 : 0;
 		inputState_ = BattleInputState::UnitCommand;
 		refreshStatus();
 		return;
@@ -383,14 +431,26 @@ void BattleController::onInteract()
 
 	if (inputState_ == BattleInputState::UnitCommand && selected_)
 	{
-		if (commandIndex_ == 1)
+		const BattleUnit* unit = session_.unit(*selected_);
+		if (!unit) return;
+		const auto choices = commandChoices(*unit);
+		if (commandIndex_ < 0 || commandIndex_ >= static_cast<int>(choices.size())) return;
+		const CommandChoice& choice = choices[static_cast<std::size_t>(commandIndex_)];
+		if (choice.wait)
 		{
 			CommandResult waited = session_.execute(WaitCommand{ *selected_ });
 			if (waited.ok) beginAnimating(std::move(waited));
 			return;
 		}
-		attackTargetIds_ = session_.attackTargets(*selected_);
-		if (attackTargetIds_.empty()) return;
+		commandSkill_ = choice.skillId;
+		attackTargetIds_ = choice.skillId.empty()
+			? session_.attackTargets(*selected_)
+			: session_.skillTargets(*selected_, choice.skillId);
+		if (attackTargetIds_.empty())
+		{
+			commandSkill_.clear();
+			return;
+		}
 		if (const BattleUnit* target = session_.unit(attackTargetIds_.front()))
 			cursor_ = target->cell;
 		inputState_ = BattleInputState::ChoosingTarget;
@@ -404,8 +464,10 @@ void BattleController::onInteract()
 		if (!occ) return;
 		if (std::find(attackTargetIds_.begin(), attackTargetIds_.end(), *occ) == attackTargetIds_.end())
 			return;
-		CommandResult attacked = session_.execute(AttackCommand{ *selected_, *occ });
-		if (attacked.ok) beginAnimating(std::move(attacked));
+		CommandResult acted = commandSkill_.empty()
+			? session_.execute(AttackCommand{ *selected_, *occ })
+			: session_.execute(SkillCommand{ *selected_, *occ, commandSkill_ });
+		if (acted.ok) beginAnimating(std::move(acted));
 	}
 }
 
@@ -455,15 +517,17 @@ void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 				cursor_ = target->cell;
 				focus_ = cursor_;
 			}
-			CommandResult attacked = session_.execute(AttackCommand{ *selected_, *occ });
-			if (attacked.ok) beginAnimating(std::move(attacked));
+			CommandResult acted = commandSkill_.empty()
+				? session_.execute(AttackCommand{ *selected_, *occ })
+				: session_.execute(SkillCommand{ *selected_, *occ, commandSkill_ });
+			if (acted.ok) beginAnimating(std::move(acted));
 			return;
 		}
 		if (const BattleUnit* unit = session_.unit(*selected_); unit && *cell == unit->cell)
 		{
 			cursor_ = *cell;
 			focus_ = cursor_;
-			commandIndex_ = 1;
+			commandIndex_ = static_cast<int>(commandChoices(*unit).size()) - 1;
 			onInteract();
 		}
 		return;
