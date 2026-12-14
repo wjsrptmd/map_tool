@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <process.h>
 #include <sstream>
 
 namespace maptool
@@ -14,7 +15,8 @@ namespace
 constexpr int configVersion = 1;
 
 constexpr const char* actionNames[] = {
-    "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel", "objectDebug", "battleCommandNext" };
+    "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel", "objectDebug", "battleCommandNext",
+    "inventory", "status", "equipment", "journal" };
 static_assert(sizeof(actionNames) / sizeof(actionNames[0]) == static_cast<std::size_t>(KeyAction::Count),
     "every KeyAction needs a name in key.config");
 
@@ -49,6 +51,10 @@ KeyManager::KeyManager()
     bind(KeyAction::Cancel, sf::Keyboard::Key::Escape);
     bind(KeyAction::ObjectDebug, sf::Keyboard::Key::F3);
     bind(KeyAction::BattleCommandNext, sf::Keyboard::Key::Tab);
+    bind(KeyAction::Inventory, sf::Keyboard::Key::I);
+    bind(KeyAction::Status, sf::Keyboard::Key::C);
+    bind(KeyAction::Equipment, sf::Keyboard::Key::E);
+    bind(KeyAction::Journal, sf::Keyboard::Key::J);
 }
 
 void KeyManager::bind(KeyAction action, sf::Keyboard::Key key)
@@ -95,19 +101,19 @@ std::optional<sf::Keyboard::Key> KeyManager::keyFromName(const std::string& name
 
 void KeyManager::load(const std::filesystem::path& file)
 {
-    if (!std::filesystem::exists(file))
-    {
-        save(file);
-        Log::info("created key config " + file.generic_string());
-        return;
-    }
+    const bool exists = std::filesystem::exists(file);
     std::array<sf::Keyboard::Key, static_cast<std::size_t>(KeyAction::Count)> chosen{};
+    std::array<bool, chosen.size()> configured{};
     for (std::size_t i = 0; i < states_.size(); ++i) chosen[i] = states_[i].key;
     try
     {
-        std::ifstream in(file, std::ios::binary);
-        if (!in) maptool::fail("failed to open " + file.generic_string());
-        const auto root = nlohmann::json::parse(in);
+        auto root = nlohmann::json{ { "version", configVersion }, { "keys", nlohmann::json::object() } };
+        if (exists)
+        {
+            std::ifstream in(file, std::ios::binary);
+            if (!in) maptool::fail("failed to open " + file.generic_string());
+            root = nlohmann::json::parse(in);
+        }
         if (!root.is_object()) maptool::fail("needs an object");
         for (const auto& item : root.items())
             if (item.key() != "version" && item.key() != "keys") maptool::fail("has unknown key " + item.key());
@@ -125,17 +131,35 @@ void KeyManager::load(const std::filesystem::path& file)
             if (!key || *key == sf::Keyboard::Key::Unknown)
                 maptool::fail("keys." + item.key() + " has unknown key " + item.value().get<std::string>());
             chosen[found] = *key;
+            configured[found] = true;
         }
-        if (!root["keys"].contains(actionName(KeyAction::BattleCommandNext))
-            && std::find(chosen.begin(), chosen.end() - 1, chosen.back()) != chosen.end() - 1)
+
+        // Existing bindings take priority over defaults for actions missing from an older config.
+        const auto inUse = [&](std::size_t action, sf::Keyboard::Key key) {
+            for (std::size_t i = 0; i < chosen.size(); ++i)
+                if (i != action && (i < action || configured[i]) && chosen[i] == key) return true;
+            return false;
+        };
+        using Key = sf::Keyboard::Key;
+        const auto battle = index(KeyAction::BattleCommandNext);
+        if (!configured[battle] && inUse(battle, chosen[battle]))
         {
-            // Preserve existing bindings when reading a config written before the battle command shortcut.
-            using Key = sf::Keyboard::Key;
             constexpr std::array alternatives{ Key::PageDown, Key::PageUp, Key::Home, Key::End, Key::F6, Key::F7, Key::F8 };
             for (const auto key : alternatives)
             {
-                if (std::find(chosen.begin(), chosen.end() - 1, key) != chosen.end() - 1) continue;
-                chosen.back() = key;
+                if (inUse(battle, key)) continue;
+                chosen[battle] = key;
+                break;
+            }
+        }
+        for (std::size_t i = index(KeyAction::Inventory); i < chosen.size(); ++i)
+        {
+            if (configured[i] || !inUse(i, chosen[i])) continue;
+            for (int candidate = 0; candidate < sf::Keyboard::KeyCount; ++candidate)
+            {
+                const auto key = static_cast<Key>(candidate);
+                if (std::find(chosen.begin(), chosen.end(), key) != chosen.end()) continue;
+                chosen[i] = key;
                 break;
             }
         }
@@ -153,7 +177,8 @@ void KeyManager::load(const std::filesystem::path& file)
     }
     for (std::size_t i = 0; i < chosen.size(); ++i)
         if (chosen[i] != states_[i].key) bind(static_cast<KeyAction>(i), chosen[i]);
-    Log::info("loaded key config " + file.generic_string());
+    if (!exists) save(file);
+    Log::info(std::string(exists ? "loaded key config " : "created key config ") + file.generic_string());
 }
 
 void KeyManager::save(const std::filesystem::path& file) const
@@ -165,14 +190,21 @@ void KeyManager::save(const std::filesystem::path& file) const
     root["keys"] = keys;
     if (file.has_parent_path()) std::filesystem::create_directories(file.parent_path());
     auto temporary = file;
-    temporary += ".tmp";
+    temporary += "." + std::to_string(_getpid()) + ".tmp";
+    try
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) maptool::fail("failed to write " + temporary.generic_string());
+        out.exceptions(std::ios::badbit | std::ios::failbit);
         out << root.dump(2) << '\n';
-        if (!out) maptool::fail("failed to write " + temporary.generic_string());
+        out.close();
+        std::filesystem::rename(temporary, file);
     }
-    std::filesystem::rename(temporary, file);
+    catch (...)
+    {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw;
+    }
     Log::info("saved key config " + file.generic_string());
 }
 

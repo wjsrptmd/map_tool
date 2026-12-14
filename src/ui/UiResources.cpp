@@ -77,7 +77,6 @@ FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources
 	root.read("gaugeHighlight", style.gaugeHighlight);
 	const auto hud = root.child("hud");
 	hud.read("showLocation", style.hud.showLocation);
-	hud.read("showMenu", style.hud.showMenu);
 	hud.read("margin", style.hud.margin, 0.f, ui.canvas.x * 0.2f);
 	hud.read("height", style.hud.height, 36.f, ui.canvas.y * 0.25f);
 	hud.read("menuWidth", style.hud.menuWidth, 96.f, ui.canvas.x * 0.4f);
@@ -204,9 +203,6 @@ void UiResources::refreshText()
 	translateMap("ui.saveLoad.labels.", saveLoad.labels);
 	translate("ui.settings.shade.label", shadeLabel);
 	translateRows("ui.settings.shade.", shades);
-	translate("ui.settings.keyHints.label", keyHintLabel);
-	translate("ui.settings.keyHints.on", keyHintOn);
-	translate("ui.settings.keyHints.off", keyHintOff);
 	translateMap("ui.common.", labels);
 	translateMap("ui.keys.", keyLabels);
 }
@@ -347,6 +343,16 @@ bool UiResources::load(const sf::Font& fallback)
 			}
 			menuItems.push_back(std::move(row));
 		}
+		if (!seen.contains("keySettings"))
+		{
+			UiMenuItem keySettings;
+			keySettings.id = "keySettings";
+			keySettings.label = "키 설정";
+			keySettings.group = "system";
+			keySettings.icon = "keySettings";
+			const auto settingsRow = std::find_if(menuItems.begin(), menuItems.end(), [](const UiMenuItem& item) { return item.id == "settings"; });
+			menuItems.insert(settingsRow, std::move(keySettings));
+		}
 		if (!seen.contains("quit"))
 		{
 			UiMenuItem quit;
@@ -471,9 +477,6 @@ bool UiResources::load(const sf::Font& fallback)
 			shades.push_back({ id, choice.at("label").get<std::string>(),
 				choice.at("menu").get<float>(), choice.at("detail").get<float>() });
 		}
-		keyHintLabel = settingsJson.at("keyHints").at("label").get<std::string>();
-		keyHintOn = settingsJson.at("keyHints").at("on").get<std::string>();
-		keyHintOff = settingsJson.at("keyHints").at("off").get<std::string>();
 		labels = stringMap(config.at("labels"));
 		keyLabels = stringMap(config.at("input").at("keyLabels"));
 		toggleAction = config.at("input").at("toggle").get<std::string>();

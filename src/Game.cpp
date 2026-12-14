@@ -258,9 +258,10 @@ int Game::play(const GameSettings& settings)
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
 	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
+	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
+	menu_.setMenuKeyDefaults(keys_);
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
-	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
 	menu_.setParty(settings_.party);
 	menu_.runPreviewSelfTest();
 	menu_.runStatusSelfTest();
@@ -330,6 +331,8 @@ int Game::play(const GameSettings& settings)
 				if (event->is<sf::Event::KeyReleased>()) keys_.handle(*event);
 				continue;
 			}
+			else if (mode_ == GameMode::Field && menu_.handleKeyCapture(*event, keys_))
+				continue;
 			else if (mode_ == GameMode::Battle && battle_.handleHudEvent(*event, window, menu_.uiResources()))
 				continue;
 			else if (mode_ == GameMode::Field && !maps_.loading() && !field_.dialogueOpen() && !menu_.isOpen()
@@ -483,14 +486,14 @@ int Game::play(const GameSettings& settings)
 				{
 					if (menu_.rootMenu())
 					{
-						menu_.draw(window, maps_, characters_, settings_.characterId, false);
+						menu_.draw(window, maps_, characters_, settings_.characterId, keys_, false);
 						menu_.trackPointer(sf::Mouse::getPosition(window), window.getSize());
-						menu_.drawMenuFocus(window);
+						menu_.drawMenuFocus(window, keys_);
 					}
 					else
 					{
 						menu_.trackPointer(sf::Mouse::getPosition(window), window.getSize());
-						menu_.draw(window, maps_, characters_, settings_.characterId);
+						menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
 					}
 				}
 			}

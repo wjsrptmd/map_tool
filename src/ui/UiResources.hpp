@@ -167,12 +167,9 @@ struct UiResources
 	UiSimplePage settings;
 	UiBattleHud battleHud;
 	FieldUiStyle fieldStyle;
-	std::string shadeLabel = "배경 어둡기";
+	std::string shadeLabel = "배경 밝기";
 	std::string shadeDefault = "medium";
 	std::vector<UiShadeChoice> shades;
-	std::string keyHintLabel = "단축키 표시";
-	std::string keyHintOn = "켬";
-	std::string keyHintOff = "끔";
 	std::unordered_map<std::string, std::string> labels;
 	std::unordered_map<std::string, std::string> keyLabels;
 	std::string toggleAction = "cancel";

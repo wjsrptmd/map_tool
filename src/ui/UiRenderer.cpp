@@ -309,6 +309,7 @@ UiScreen pageOf(const std::string& id)
 	if (id == "journal") return UiScreen::Journal;
 	if (id == "saveLoad") return UiScreen::SaveLoad;
 	if (id == "settings") return UiScreen::Settings;
+	if (id == "keySettings") return UiScreen::KeySettings;
 	return UiScreen::Closed;
 }
 
@@ -384,7 +385,7 @@ void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vec
 {
 	const auto& style = resources_.fieldStyle;
 	const auto& hud = style.hud;
-	if (!available() || isOpen() || (!hud.showMenu && !hud.showLocation)) return;
+	if (!available() || isOpen()) return;
 	const auto previous = target.getView();
 	sf::View view(resources_.canvas * 0.5f, resources_.canvas);
 	view.setViewport(FieldViewTransform::fitViewport(target.getSize(), resources_.canvas));
@@ -398,44 +399,54 @@ void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vec
 	if (hud.showLocation)
 	{
 		const auto name = mapLabel(maps);
-		const float space = (hud.showMenu ? menu.position.x : resources_.canvas.x) - hud.margin * 2.f;
+		const float locationX = menu.position.x + menu.size.x + hud.padding;
+		const float space = resources_.canvas.x - hud.margin - locationX;
 		const float badge = hud.height;
 		const float width = std::min({ space, hud.maxLocationWidth, badge + textWidth(font, name, size) + hud.padding * 2.f });
 		if (!name.empty() && width > badge + hud.padding)
 		{
-			const sf::FloatRect location{ { hud.margin, hud.margin }, { width, hud.height } };
+			const sf::FloatRect location{ { locationX, hud.margin }, { width, hud.height } };
 			drawUiFrame(target, style.window, location, hud.cut, style.window.trim, style.window.stroke);
-			const sf::Vector2f compass{ hud.margin + badge * 0.5f, middle };
+			const sf::Vector2f compass{ locationX + badge * 0.5f, middle };
 			drawUiGem(target, style.gem, compass, badge * 0.31f, style.key.bottom);
 			drawUiStar(target, compass, std::min(style.starRadius, badge * 0.3f), gold);
 			if (style.gem.showAccent)
 				drawUiGem(target, style.gem, compass, badge * 0.075f, style.gem.accent);
-			drawLeftText(target, font, name, size, { { hud.margin + badge, hud.margin }, { width - badge - hud.padding, hud.height } }, ink);
+			drawLeftText(target, font, name, size, { { locationX + badge, hud.margin }, { width - badge - hud.padding, hud.height } }, ink);
 		}
 	}
-	if (hud.showMenu)
+	const bool hover = overHudMenu(pointer, target.getSize());
+	const auto& panel = hover ? style.selected : style.window;
+	drawUiFrame(target, panel, menu, hud.cut, panel.trim, panel.stroke);
+	const auto tint = hover ? style.selectedText : gold;
+	const float right = menu.position.x + menu.size.x - hud.padding;
+	const float left = menu.position.x + hud.padding;
+	const auto hintSize = static_cast<unsigned>(resources_.fontHint);
+	const float keyWidth = std::min(menu.size.x * 0.45f, std::max(resources_.keySize.x, textWidth(font, cancelLabel_, hintSize) + hud.padding));
+	const float keyHeight = std::min(resources_.keySize.y, hud.height * 0.75f);
+	const bool hint = resources_.showShortcuts && !cancelLabel_.empty() && right - left - keyWidth > resources_.fontSmall;
+	if (hint)
 	{
-		const bool hover = overHudMenu(pointer, target.getSize());
-		const auto& panel = hover ? style.selected : style.window;
-		drawUiFrame(target, panel, menu, hud.cut, panel.trim, panel.stroke);
-		const auto tint = hover ? style.selectedText : gold;
-		const float right = menu.position.x + menu.size.x - hud.padding;
-		const float left = menu.position.x + hud.padding;
-		const auto hintSize = static_cast<unsigned>(resources_.fontHint);
-		const float keyWidth = std::min(menu.size.x * 0.45f, std::max(resources_.keySize.x, textWidth(font, cancelLabel_, hintSize) + hud.padding));
-		const float keyHeight = std::min(resources_.keySize.y, hud.height * 0.75f);
-		const bool hint = keyHints_ && !cancelLabel_.empty() && right - left - keyWidth > resources_.fontSmall;
-		if (hint)
-		{
-			const sf::FloatRect key{ { right - keyWidth, middle - keyHeight * 0.5f }, { keyWidth, keyHeight } };
-			drawPanel(target, resources_, "key", key);
-			drawCenteredText(target, font, ellipsis(font, cancelLabel_, hintSize, keyWidth - style.key.cut * 2.f), hintSize, key, ink);
-		}
-		const float width = right - left - (hint ? keyWidth + hud.padding * 0.5f : 0.f);
-		drawCenteredText(target, font, ellipsis(font, resources_.menuTitle, size, width), size,
-			{ { left, hud.margin }, { width, hud.height } }, tint);
+		const sf::FloatRect key{ { right - keyWidth, middle - keyHeight * 0.5f }, { keyWidth, keyHeight } };
+		drawPanel(target, resources_, "key", key);
+		drawCenteredText(target, font, ellipsis(font, cancelLabel_, hintSize, keyWidth - style.key.cut * 2.f), hintSize, key, ink);
 	}
+	const float width = right - left - (hint ? keyWidth + hud.padding * 0.5f : 0.f);
+	drawCenteredText(target, font, ellipsis(font, resources_.menuTitle, size, width), size,
+		{ { left, hud.margin }, { width, hud.height } }, tint);
 	target.setView(previous);
+}
+
+std::string FieldMenu::headingBackLabel() const
+{
+	return labelOf(resources_.labels, "close");
+}
+
+sf::FloatRect FieldMenu::headingBackRect(sf::FloatRect panel, const std::string& label) const
+{
+	const auto& ui = resources_;
+	const float width = std::max(ui.backSize.x, textWidth(ui.font(), label, static_cast<unsigned>(ui.fontHint)) + ui.iconGap * 2.f);
+	return { { panel.position.x + panel.size.x - ui.padding - width, panel.position.y + ui.padding }, { width, ui.backSize.y } };
 }
 
 void FieldMenu::drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const std::string& title, bool preview) const
@@ -448,10 +459,11 @@ void FieldMenu::drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const
 	const auto gold = ui.color("gold").sf();
 	const float top = panel.position.y + ui.padding;
 	const float middle = top + ui.backSize.y * 0.5f;
-	const sf::FloatRect button{ { panel.position.x + panel.size.x - ui.padding - ui.backSize.x, top }, ui.backSize };
-	const auto label = keyHints_ ? cancelLabel_ : labelOf(ui.labels, "close");
-	drawPanel(target, ui, hoverId_ == "back" ? "button" : "key", button);
-	drawCenteredText(target, font, ellipsis(font, label, hint, button.size.x - theme.key.cut * 2.f), hint, button, gold);
+	const auto label = headingBackLabel();
+	const auto button = headingBackRect(panel, label);
+	drawPanel(target, ui, "button", button);
+	if (hoverId_ == "back") drawButtonHover(target, ui, button);
+	drawCenteredText(target, font, label, hint, button, gold);
 	float end = button.position.x - ui.iconGap;
 	if (preview)
 	{
@@ -468,7 +480,7 @@ void FieldMenu::drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const
 	drawRule(target, ui, mark + theme.starRadius, end, middle);
 }
 
-void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus) const
+void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, const KeyManager& keys, bool paintMenuFocus) const
 {
 	if (!available() || !isOpen()) return;
 	const auto previous = target.getView();
@@ -549,7 +561,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			for (const auto& candidate : resources_.menuItems)
 				if (candidate.id == row.id) item = &candidate;
 			if (!item) continue;
-			paintMenuRow(target, row.rect, *item, (paintMenuFocus || confirmation_ == Confirmation::Quit) && row.id == selectedId_);
+			paintMenuRow(target, row.rect, *item, (paintMenuFocus || confirmation_ == Confirmation::Quit) && row.id == selectedId_, keys);
 		}
 		if (geom.hasFooter)
 		{
@@ -740,6 +752,47 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 					drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "load"), static_cast<unsigned>(resources_.fontSmall), load, ink);
 				}
 			}
+		}
+		else if (screen_ == UiScreen::KeySettings)
+		{
+			const auto layout = keySettingsLayout();
+			const auto& font = resources_.font();
+			const auto size = static_cast<unsigned>(resources_.fontSmall);
+			const char* labels[] = { "위로 이동", "아래로 이동", "왼쪽으로 이동", "오른쪽으로 이동",
+				"선택 · 상호작용", "취소 · 메뉴", "오브젝트 디버그", "전투 명령 전환",
+				"소지품", "상태", "장비", "여행 수첩" };
+			static_assert(std::size(labels) == static_cast<std::size_t>(KeyAction::Count));
+			for (std::size_t i = 0; i < layout.rows.size(); ++i)
+			{
+				const auto& row = layout.rows[i];
+				const auto action = static_cast<KeyAction>(i);
+				const bool selected = static_cast<int>(i) == keySettingsRow_;
+				drawPanel(target, resources_, selected ? "selected" : "button", row.rect);
+				if (!selected) wash(row.id, row.rect);
+				const float inset = resources_.rowInset;
+				const float keyWidth = 172.f;
+				const sf::FloatRect name{ row.rect.position + sf::Vector2f{ inset, 0.f },
+					{ row.rect.size.x - keyWidth - inset * 3.f, row.rect.size.y } };
+				const auto prefix = action >= KeyAction::Inventory ? "ui.menu." : "ui.settings.keys.";
+				const auto label = localizedText(std::string(prefix) + KeyManager::actionName(action), labels[i]);
+				drawLeftText(target, font, label, size, name, selected ? onSelect : ink);
+				const float height = resources_.keySize.y;
+				const sf::FloatRect cap{ row.rect.position + sf::Vector2f{ row.rect.size.x - keyWidth - inset, (row.rect.size.y - height) * 0.5f },
+					{ keyWidth, height } };
+				drawPanel(target, resources_, "key", cap);
+				const auto key = KeyManager::keyName(keys.binding(action));
+				const auto display = labelOf(resources_.keyLabels, key);
+				const auto value = selected && capturingKey_ ? localizedText("ui.settings.keys.press", "키 입력 대기") : display;
+				drawCenteredText(target, font, value, static_cast<unsigned>(resources_.fontHint), cap, gold);
+			}
+			const auto message = !keySettingsMessage_.empty() ? keySettingsMessage_ : capturingKey_
+				? localizedText("ui.settings.keys.capture", "새 키를 누르세요. 취소 키를 누르면 입력을 취소합니다.")
+				: localizedText("ui.settings.keys.help", "변경할 키를 선택하세요.");
+			drawLeftText(target, font, message, static_cast<unsigned>(resources_.fontHint), layout.message, muted);
+			const bool resetSelected = keySettingsRow_ == static_cast<int>(KeyAction::Count);
+			drawPanel(target, resources_, resetSelected ? "selected" : "button", layout.reset);
+			if (!resetSelected) wash("resetKeys", layout.reset);
+			drawCenteredText(target, font, localizedText("ui.settings.keys.reset", "초기화"), size, layout.reset, resetSelected ? onSelect : ink);
 		}
 		else if (screen_ == UiScreen::Settings)
 		{
@@ -1333,7 +1386,7 @@ void FieldMenu::finishLanguageChange(bool applied, const sf::Font* languageFont)
 	resources_.play("confirm");
 }
 
-void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected) const
+void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected, const KeyManager& keys) const
 {
 	const auto& theme = resources_.fieldStyle;
 	const auto ink = resources_.color("ink").sf();
@@ -1359,10 +1412,9 @@ void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const
 		x += icon + resources_.iconGap;
 	}
 	float right = rect.position.x + rect.size.x - resources_.rowInset;
-	if (keyHints_ && item.shortcut)
+	if (const auto binding = shortcutKey(item, keys); resources_.showShortcuts && binding)
 	{
-		const auto named = resources_.keyLabels.find(*item.shortcut);
-		const auto& shortcut = named == resources_.keyLabels.end() ? *item.shortcut : named->second;
+		const auto shortcut = labelOf(resources_.keyLabels, KeyManager::keyName(*binding));
 		const auto size = static_cast<unsigned>(resources_.fontHint);
 		const float width = std::max(resources_.keySize.x, textWidth(resources_.font(), shortcut, size) + resources_.iconGap);
 		const sf::FloatRect key{ { right - width, mid - resources_.keySize.y * 0.5f }, { width, resources_.keySize.y } };
@@ -1374,7 +1426,7 @@ void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const
 		{ { x, rect.position.y }, { right - x, rect.size.y } }, selected ? onSelect : ink);
 }
 
-void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
+void FieldMenu::drawMenuFocus(sf::RenderTarget& target, const KeyManager& keys) const
 {
 	if (!available() || !rootMenu() || confirmation_ != Confirmation::None || selectedId_.empty()) return;
 	const UiMenuItem* item = nullptr;
@@ -1385,7 +1437,7 @@ void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
 	target.setView(menuView(target.getSize()));
 	for (const auto& row : menuGeom().rows)
 		if (row.id == selectedId_)
-			paintMenuRow(target, row.rect, *item, true);
+			paintMenuRow(target, row.rect, *item, true, keys);
 	target.setView(previous);
 }
 

@@ -3,11 +3,13 @@
 #include "../battle/BattleSkills.hpp"
 #include "../model/PartyMember.hpp"
 #include "../model/Localization.hpp"
+#include "../manager/KeyManager.hpp"
 #include <SFML/Graphics.hpp>
 #include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -15,9 +17,7 @@
 namespace maptool
 {
 class CharacterManager;
-class KeyManager;
 class MapManger;
-enum class KeyAction;
 
 enum class UiScreen
 {
@@ -28,7 +28,8 @@ enum class UiScreen
 	Equipment,
 	Journal,
 	SaveLoad,
-	Settings
+	Settings,
+	KeySettings
 };
 
 struct UiItem
@@ -76,17 +77,19 @@ public:
 
 	void onFocusLost();
 	void noteKeys(const KeyManager& keys);
+	void setMenuKeyDefaults(KeyManager& keys) const;
 	bool tryOpenFromKeys(const KeyManager& keys);
 	bool onShortcut(sf::Keyboard::Key key, const KeyManager& keys);
-	void updateOpen(const KeyManager& keys, float seconds);
+	void updateOpen(KeyManager& keys, float seconds);
 	bool handleMouse(const sf::Event& event, sf::Vector2u window);
+	bool handleKeyCapture(const sf::Event& event, KeyManager& keys);
 	void trackPointer(sf::Vector2i pixel, sf::Vector2u window);
 	void flushPointerSound();
 	bool rootMenu() const noexcept { return screen_ == UiScreen::Menu; }
 	bool quitRequested() const noexcept { return quitRequested_; }
 	void drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vector2i pointer) const;
-	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus = true) const;
-	void drawMenuFocus(sf::RenderTarget& target) const;
+	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, const KeyManager& keys, bool paintMenuFocus = true) const;
+	void drawMenuFocus(sf::RenderTarget& target, const KeyManager& keys) const;
 	void drawLanguageLoading(sf::RenderTarget& target) const;
 	const Language* takeLanguageRequest();
 	void finishLanguageChange(bool applied, const sf::Font* languageFont);
@@ -146,10 +149,20 @@ private:
 	struct SettingsLayout
 	{
 		sf::FloatRect panel;
-		std::array<SettingsGroup, 3> groups;
+		std::array<SettingsGroup, 2> groups;
 		sf::Vector2f message;
 	};
+	struct KeySettingsLayout
+	{
+		sf::FloatRect panel;
+		std::array<UiHit, static_cast<std::size_t>(KeyAction::Count)> rows;
+		sf::FloatRect message;
+		sf::FloatRect reset;
+	};
 	SettingsLayout settingsLayout() const;
+	KeySettingsLayout keySettingsLayout() const;
+	void startKeyCapture(int row);
+	bool saveKeyBindings(KeyManager& keys, KeyManager updated);
 	void moveSettingsFocus(int groupDelta, int buttonDelta);
 	const MenuGeom& menuGeom() const { return menuGeom_; }
 	MenuGeom buildMenuGeom() const;
@@ -170,6 +183,8 @@ private:
 	std::string primaryLabel(PrimaryStat stat) const;
 	void drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel) const;
 	void drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const std::string& title, bool preview = false) const;
+	std::string headingBackLabel() const;
+	sf::FloatRect headingBackRect(sf::FloatRect panel, const std::string& label) const;
 	std::string mapLabel(const MapManger& maps) const;
 	sf::FloatRect hudMenuRect() const;
 	bool overHudMenu(sf::Vector2i pixel, sf::Vector2u window) const;
@@ -195,14 +210,16 @@ private:
 	std::string labelOf(const std::unordered_map<std::string, std::string>& labels, const std::string& key) const;
 	void playMove(const std::string& id);
 	void focusPointer(const std::string& id);
-	void paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected) const;
+	void paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected, const KeyManager& keys) const;
+	static std::optional<KeyAction> menuKeyAction(std::string_view id);
+	std::optional<sf::Keyboard::Key> shortcutKey(const UiMenuItem& item, const KeyManager& keys) const;
 	std::optional<sf::Vector2f> designPoint(sf::Vector2i pixel, sf::Vector2u window) const;
 	std::string hitId(sf::Vector2f point) const;
 	int listCount() const;
 	void activate(const std::string& id);
 	void rememberPage();
 	void restorePage(const std::string& page);
-	bool shortcutBlocked(sf::Keyboard::Key key, const KeyManager& keys);
+	bool shortcutBlocked(sf::Keyboard::Key key, const KeyManager& keys, std::optional<KeyAction> action);
 	void loadPreview(Live& live, const std::filesystem::path& file) const;
 	std::string pageId(UiScreen screen) const;
 
@@ -219,12 +236,16 @@ private:
 	int listScroll_ = 0;
 	int tabIndex_ = 0;
 	std::string shadeId_;
-	bool keyHints_ = true;
 	const Language* languageRequest_ = nullptr;
 	bool languageChangeFailed_ = false;
 	int settingsGroup_ = 0;
 	int settingsButton_ = 0;
 	bool settingsKeyboardFocus_ = false;
+	int keySettingsRow_ = 0;
+	bool capturingKey_ = false;
+	bool resetKeysRequested_ = false;
+	std::optional<sf::Keyboard::Key> capturedKey_;
+	std::string keySettingsMessage_;
 	Confirmation confirmation_ = Confirmation::None;
 	bool quitButtonSelected_ = false;
 	std::string cancelLabel_ = "Esc";

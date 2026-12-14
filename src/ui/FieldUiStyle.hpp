@@ -40,7 +40,6 @@ struct FieldUiStyle
 	struct Hud
 	{
 		bool showLocation = true;
-		bool showMenu = true;
 		float margin = 26.f;
 		float height = 60.f;
 		float menuWidth = 192.f;

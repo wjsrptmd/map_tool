@@ -2,7 +2,6 @@
 #include "../battle/BattleSkills.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
-#include "../manager/KeyManager.hpp"
 #include "../manager/MapManger.hpp"
 #include "../model/MapFile.hpp"
 #include "../util/Log.hpp"
@@ -25,6 +24,7 @@ std::string screenPage(UiScreen screen)
 	case UiScreen::Journal: return "journal";
 	case UiScreen::SaveLoad: return "saveLoad";
 	case UiScreen::Settings: return "settings";
+	case UiScreen::KeySettings: return "keySettings";
 	default: return {};
 	}
 }
@@ -37,6 +37,7 @@ UiScreen screenFor(const std::string& id)
 	if (id == "journal") return UiScreen::Journal;
 	if (id == "saveLoad") return UiScreen::SaveLoad;
 	if (id == "settings") return UiScreen::Settings;
+	if (id == "keySettings") return UiScreen::KeySettings;
 	return UiScreen::Closed;
 }
 
@@ -142,6 +143,7 @@ sf::FloatRect FieldMenu::pageRect(UiScreen screen) const
 	else if (screen == UiScreen::Journal) size = resources_.journal.window;
 	else if (screen == UiScreen::SaveLoad) size = resources_.saveLoad.window;
 	else if (screen == UiScreen::Settings) return settingsLayout().panel;
+	else if (screen == UiScreen::KeySettings) return keySettingsLayout().panel;
 	return { { (resources_.canvas.x - size.x) * 0.5f, (resources_.canvas.y - size.y) * 0.5f }, size };
 }
 
@@ -198,7 +200,6 @@ bool FieldMenu::load(const sf::Font& fallback, bool useLanguageFont)
 	if (!resources_.load(fallback)) return false;
 	if (useLanguageFont) resources_.setLanguageFont(&fallback);
 	menuGeom_ = buildMenuGeom();
-	keyHints_ = resources_.showShortcuts;
 	shadeId_ = resources_.shadeDefault;
 	if (resources_.previewEnabled)
 	{
@@ -729,7 +730,7 @@ void FieldMenu::focusPointer(const std::string& id)
 		return;
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
-		|| id.starts_with("hints:") || id.starts_with("language:")
+		|| id.starts_with("language:") || id.starts_with("key:") || id == "resetKeys"
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
 		|| id == "yes" || id == "no";
 	if (pointed) playMove(id);
@@ -782,6 +783,12 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 		settingsKeyboardFocus_ = false;
 		moveSettingsFocus(0, 0);
 	}
+	else if (screen_ == UiScreen::KeySettings)
+	{
+		keySettingsRow_ = 0;
+		keySettingsMessage_.clear();
+		hoverId_.clear();
+	}
 	confirmation_ = Confirmation::None;
 	armed_.clear();
 	stopRepeat();
@@ -798,6 +805,16 @@ void FieldMenu::closeLayer()
 		armed_.clear();
 		hoverId_.clear();
 		lastMoveId_.clear();
+		resources_.play("back");
+		return;
+	}
+	if (screen_ == UiScreen::KeySettings && capturingKey_)
+	{
+		capturingKey_ = false;
+		keySettingsMessage_.clear();
+		armed_.clear();
+		hoverId_.clear();
+		stopRepeat();
 		resources_.play("back");
 		return;
 	}
@@ -851,11 +868,26 @@ void FieldMenu::confirmCurrent()
 		if (!buttons.empty()) activate(buttons[settingsButton_].id);
 		return;
 	}
+	if (screen_ == UiScreen::KeySettings)
+	{
+		if (keySettingsRow_ == static_cast<int>(KeyAction::Count)) activate("resetKeys");
+		else startKeyCapture(keySettingsRow_);
+		return;
+	}
 	useSelected();
 }
 
 void FieldMenu::moveSelection(int delta)
 {
+	if (screen_ == UiScreen::KeySettings)
+	{
+		const int reset = static_cast<int>(KeyAction::Count);
+		const int next = std::clamp(keySettingsRow_ + delta, 0, reset);
+		if (next != keySettingsRow_)
+			playMove(next == reset ? "resetKeys" : KeyManager::actionName(static_cast<KeyAction>(next)));
+		keySettingsRow_ = next;
+		return;
+	}
 	if (screen_ == UiScreen::Settings)
 	{
 		moveSettingsFocus(delta, 0);
@@ -965,6 +997,7 @@ void FieldMenu::useSelected()
 
 void FieldMenu::activate(const std::string& id)
 {
+	if (id == "back" && screen_ == UiScreen::KeySettings) capturingKey_ = false;
 	if (id == "back" || id == "pageBack" || id == "toList") { closeLayer(); return; }
 	if (id == "no") { closeLayer(); return; }
 	if (id == "yes")
@@ -1063,10 +1096,21 @@ void FieldMenu::activate(const std::string& id)
 		resources_.play("confirm");
 		return;
 	}
-	if (id == "hints:on" || id == "hints:off")
+	if (id == "resetKeys")
 	{
-		keyHints_ = id == "hints:on";
-		resources_.play("confirm");
+		keySettingsRow_ = static_cast<int>(KeyAction::Count);
+		capturingKey_ = false;
+		resetKeysRequested_ = true;
+		return;
+	}
+	if (id.starts_with("key:"))
+	{
+		for (int row = 0; row < static_cast<int>(KeyAction::Count); ++row)
+		{
+			if (std::string_view(id).substr(4) != KeyManager::actionName(static_cast<KeyAction>(row))) continue;
+			startKeyCapture(row);
+			break;
+		}
 		return;
 	}
 	if (id.starts_with("language:"))
@@ -1100,12 +1144,38 @@ void FieldMenu::activate(const std::string& id)
 	}
 }
 
-bool FieldMenu::shortcutBlocked(sf::Keyboard::Key key, const KeyManager& keys)
+std::optional<KeyAction> FieldMenu::menuKeyAction(std::string_view id)
+{
+	for (int i = static_cast<int>(KeyAction::Inventory); i < static_cast<int>(KeyAction::Count); ++i)
+	{
+		const auto action = static_cast<KeyAction>(i);
+		if (id == KeyManager::actionName(action)) return action;
+	}
+	return std::nullopt;
+}
+
+void FieldMenu::setMenuKeyDefaults(KeyManager& keys) const
+{
+	if (!available()) return;
+	for (const auto& item : resources_.menuItems)
+	{
+		const auto action = menuKeyAction(item.id);
+		if (action && item.key) keys.bind(*action, *item.key);
+	}
+}
+
+std::optional<sf::Keyboard::Key> FieldMenu::shortcutKey(const UiMenuItem& item, const KeyManager& keys) const
+{
+	if (const auto action = menuKeyAction(item.id)) return keys.binding(*action);
+	return item.key;
+}
+
+bool FieldMenu::shortcutBlocked(sf::Keyboard::Key key, const KeyManager& keys, std::optional<KeyAction> owner)
 {
 	for (std::size_t i = 0; i < static_cast<std::size_t>(KeyAction::Count); ++i)
 	{
 		const auto action = static_cast<KeyAction>(i);
-		if (action == KeyAction::BattleCommandNext || keys.binding(action) != key) continue;
+		if (action == owner || action == KeyAction::BattleCommandNext || keys.binding(action) != key) continue;
 		if (blockedLogged_.insert(static_cast<int>(key)).second)
 			Log::warning(std::string("menu shortcut disabled, conflicts with ") + KeyManager::actionName(static_cast<KeyAction>(i)));
 		return true;
@@ -1122,11 +1192,15 @@ bool FieldMenu::tryOpenFromKeys(const KeyManager& keys)
 
 bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
-	if (!available() || confirmation_ == Confirmation::Quit) return false;
+	if (!available() || confirmation_ == Confirmation::Quit || screen_ == UiScreen::KeySettings) return false;
 	const UiMenuItem* item = nullptr;
 	for (const auto& row : resources_.menuItems)
-		if (row.enabled && row.key && *row.key == key) item = &row;
-	if (!item || shortcutBlocked(key, keys)) return false;
+	{
+		if (!row.enabled || shortcutKey(row, keys) != key) continue;
+		item = &row;
+		if (menuKeyAction(row.id)) break;
+	}
+	if (!item || shortcutBlocked(key, keys, menuKeyAction(item->id))) return false;
 	if (screen_ == UiScreen::Closed)
 	{
 		openPage(item->id, true);
@@ -1175,9 +1249,20 @@ const Language* FieldMenu::takeLanguageRequest()
 	return std::exchange(languageRequest_, nullptr);
 }
 
-void FieldMenu::updateOpen(const KeyManager& keys, float seconds)
+void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 {
-	if (!isOpen()) return;
+	if (std::exchange(resetKeysRequested_, false))
+	{
+		if (keys.held(KeyAction::Interact)) capturedKey_ = keys.binding(KeyAction::Interact);
+		if (saveKeyBindings(keys, KeyManager{}))
+		{
+			keySettingsMessage_ = localizedText("ui.settings.keys.resetDone", "기본 키 설정으로 초기화했습니다.");
+			resources_.play("confirm");
+		}
+		stopRepeat();
+		return;
+	}
+	if (!isOpen() || capturingKey_) return;
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
 	constexpr float slideDuration = 0.24f;
 	if (rootMenu()) menuSlideProgress_ = std::min(1.f, menuSlideProgress_ + seconds / slideDuration);
@@ -1199,6 +1284,7 @@ void FieldMenu::updateOpen(const KeyManager& keys, float seconds)
 
 void FieldMenu::onFocusLost()
 {
+	capturedKey_.reset();
 	stopRepeat();
 	armed_.clear();
 	hoverId_.clear();
@@ -1212,11 +1298,7 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	shade.title = resources_.shadeLabel;
 	for (const auto& choice : resources_.shades)
 		shade.buttons.push_back({ "shade:" + choice.id, choice.label, choice.id == shadeId_, {} });
-	auto& shortcuts = layout.groups[1];
-	shortcuts.title = resources_.keyHintLabel;
-	shortcuts.buttons = { { "hints:on", resources_.keyHintOn, keyHints_, {} },
-		{ "hints:off", resources_.keyHintOff, !keyHints_, {} } };
-	auto& language = layout.groups[2];
+	auto& language = layout.groups[1];
 	language.title = localizedText("ui.settings.language", "언어");
 	for (const auto& choice : languages)
 		language.buttons.push_back({ "language:" + std::string(choice.code), std::string(choice.name), choice.code == activeLanguage().code, {} });
@@ -1250,6 +1332,110 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	return layout;
 }
 
+FieldMenu::KeySettingsLayout FieldMenu::keySettingsLayout() const
+{
+	KeySettingsLayout layout;
+	const float padding = resources_.padding;
+	const float header = padding + resources_.titleHeight + resources_.titleGap;
+	const float rowHeight = 50.f;
+	const float stride = rowHeight + resources_.rowGap;
+	const float rowsHeight = static_cast<float>(layout.rows.size()) * stride - resources_.rowGap;
+	const sf::Vector2f resetSize{ 164.f, 50.f };
+	const sf::Vector2f size{ resources_.settings.window.x, header + rowsHeight + resources_.sectionGap + resetSize.y + padding };
+	layout.panel = { (resources_.canvas - size) * 0.5f, size };
+	const float x = layout.panel.position.x + padding;
+	const float top = layout.panel.position.y + header;
+	for (std::size_t i = 0; i < layout.rows.size(); ++i)
+	{
+		const auto action = static_cast<KeyAction>(i);
+		layout.rows[i] = { std::string("key:") + KeyManager::actionName(action),
+			{ { x, top + static_cast<float>(i) * stride }, { size.x - padding * 2.f, rowHeight } } };
+	}
+	const float footer = top + rowsHeight + resources_.sectionGap;
+	const float resetX = layout.panel.position.x + size.x - padding - resetSize.x;
+	layout.reset = { { resetX, footer }, resetSize };
+	layout.message = { { x, footer }, { resetX - x - resources_.buttonGap, resetSize.y } };
+	return layout;
+}
+
+void FieldMenu::startKeyCapture(int row)
+{
+	keySettingsRow_ = row;
+	capturingKey_ = true;
+	keySettingsMessage_.clear();
+	stopRepeat();
+	resources_.play("open");
+}
+
+bool FieldMenu::saveKeyBindings(KeyManager& keys, KeyManager updated)
+{
+	try
+	{
+		updated.reset();
+		updated.save(KeyManager::defaultFile());
+		keys = std::move(updated);
+		return true;
+	}
+	catch (const std::exception& error)
+	{
+		Log::error(std::string("key settings save failed: ") + error.what());
+		keySettingsMessage_ = localizedText("ui.settings.keys.saveError", "키 설정을 저장하지 못했습니다.");
+		return false;
+	}
+}
+
+bool FieldMenu::handleKeyCapture(const sf::Event& event, KeyManager& keys)
+{
+	if (const auto* released = event.getIf<sf::Event::KeyReleased>(); released && capturedKey_ == released->code)
+	{
+		capturedKey_.reset();
+		keys.handle(event);
+		return true;
+	}
+
+	const auto* pressed = event.getIf<sf::Event::KeyPressed>();
+	if (!pressed) return false;
+	const auto key = pressed->code;
+	if (capturedKey_ == key) return true;
+	if (!capturingKey_) return false;
+	if (key == keys.binding(KeyAction::Interact) && keys.held(KeyAction::Interact)) return true;
+	if (key == sf::Keyboard::Key::Unknown) return true;
+
+	capturedKey_ = key;
+	if (key == keys.binding(KeyAction::Cancel))
+	{
+		closeLayer();
+		return true;
+	}
+
+	const auto action = static_cast<KeyAction>(keySettingsRow_);
+	for (int i = 0; i < static_cast<int>(KeyAction::Count); ++i)
+	{
+		const auto other = static_cast<KeyAction>(i);
+		if (other == action || keys.binding(other) != key) continue;
+		keySettingsMessage_ = localizedText("ui.settings.keys.conflict", "이미 사용 중인 키입니다.");
+		return true;
+	}
+	if (action != KeyAction::BattleCommandNext
+		&& std::any_of(resources_.menuItems.begin(), resources_.menuItems.end(),
+			[key](const UiMenuItem& item) { return item.enabled && !menuKeyAction(item.id) && item.key == key; }))
+	{
+		keySettingsMessage_ = localizedText("ui.settings.keys.conflict", "이미 사용 중인 키입니다.");
+		return true;
+	}
+	if (key != keys.binding(action))
+	{
+		auto updated = keys;
+		updated.bind(action, key);
+		if (!saveKeyBindings(keys, std::move(updated))) return true;
+	}
+
+	capturingKey_ = false;
+	keySettingsMessage_ = localizedText("ui.settings.keys.saved", "키 설정을 저장했습니다.");
+	resources_.play("confirm");
+	return true;
+}
+
 void FieldMenu::moveSettingsFocus(int groupDelta, int buttonDelta)
 {
 	const auto layout = settingsLayout();
@@ -1280,12 +1466,11 @@ void FieldMenu::noteKeys(const KeyManager& keys)
 sf::FloatRect FieldMenu::hudMenuRect() const
 {
 	const auto& hud = resources_.fieldStyle.hud;
-	return { { resources_.canvas.x - hud.margin - hud.menuWidth, hud.margin }, { hud.menuWidth, hud.height } };
+	return { { hud.margin, hud.margin }, { hud.menuWidth, hud.height } };
 }
 
 bool FieldMenu::overHudMenu(sf::Vector2i pixel, sf::Vector2u window) const
 {
-	if (!resources_.fieldStyle.hud.showMenu) return false;
 	const auto point = designPoint(pixel, window);
 	return point && hudMenuRect().contains(*point);
 }
@@ -1389,7 +1574,7 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		return list;
 	}
 	const auto panel = pageRect(screen_);
-	add("back", { { panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x, panel.position.y + resources_.padding }, resources_.backSize });
+	add("back", headingBackRect(panel, headingBackLabel()));
 	const float body = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 	if (screen_ == UiScreen::Inventory)
 	{
@@ -1438,6 +1623,12 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		add("save", { { panel.position.x + resources_.padding, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
 		if (live.slot.used)
 			add("load", { { panel.position.x + resources_.padding + 232.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
+	}
+	else if (screen_ == UiScreen::KeySettings)
+	{
+		const auto layout = keySettingsLayout();
+		list.insert(list.end(), layout.rows.begin(), layout.rows.end());
+		add("resetKeys", layout.reset);
 	}
 	else if (screen_ == UiScreen::Settings)
 	{

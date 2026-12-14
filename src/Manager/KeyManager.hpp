@@ -19,6 +19,10 @@ enum class KeyAction
     Cancel,
     ObjectDebug,
     BattleCommandNext,
+    Inventory,
+    Status,
+    Equipment,
+    Journal,
     Count
 };
 
