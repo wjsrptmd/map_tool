@@ -320,7 +320,6 @@ bool UiResources::load(const sf::Font& fallback)
 		if (menu.value("version", 0) != 1) throw std::runtime_error("field_menu version");
 		menuTitle = menu.at("title").get<std::string>();
 		anchor = menu.at("anchor").get<std::string>();
-		menuLeft = menu.at("left").get<float>();
 		menuWidth = menu.at("width").get<float>();
 		menuRowHeight = rowHeight;
 		uiStyle::Section{ menu, *this, menuFile->generic_string() }.read("rowHeight", menuRowHeight, 1.f, canvas.y);

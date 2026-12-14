@@ -149,6 +149,7 @@ private:
 	void moveSettingsFocus(int groupDelta, int buttonDelta);
 	const MenuGeom& menuGeom() const { return menuGeom_; }
 	MenuGeom buildMenuGeom() const;
+	sf::View menuView(sf::Vector2u window) const;
 	int statusVisibleRows() const;
 	StatusListLayout statusListLayout(sf::FloatRect panel) const;
 	StatusDetailLayout statusDetailLayout(sf::FloatRect panel) const;
@@ -207,6 +208,7 @@ private:
 	std::array<float, 4> repeatWait_{ -1.f, -1.f, -1.f, -1.f };
 	UiScreen screen_ = UiScreen::Closed;
 	UiScreen returnTo_ = UiScreen::Closed;
+	float menuSlideProgress_ = 1.f;
 	std::string selectedId_;
 	int listIndex_ = 0;
 	int listScroll_ = 0;

@@ -22,9 +22,9 @@ struct BattleUiStyle
 		Tile attackTarget{ { 230, 64, 64, 46 }, { 255, 141, 141 }, 2.f };
 		Tile skillAlly{ { 65, 162, 118, 100 }, { 140, 235, 190 }, 1.f };
 		Tile skillEnemy{ { 200, 60, 60, 100 }, { 255, 120, 120 }, 1.f };
-		Tile selectionGlow{ { 255, 188, 43, 62 }, { 255, 163, 25, 95 }, 3.f };
-		Tile selection{ { 0, 0, 0, 0 }, { 255, 223, 89 }, 1.5f };
-		Tile cursor{ { 163, 226, 255, 55 }, { 227, 249, 255 }, -1.5f };
+		Tile selectionGlow{ { 72, 200, 96, 62 }, { 64, 220, 96, 95 }, 3.f };
+		Tile selection{ { 0, 0, 0, 0 }, { 64, 220, 96 }, 1.5f };
+		Tile cursor{ { 255, 220, 64, 48 }, { 255, 210, 48, 220 }, -1.5f };
 		Tile cursorBlocked{ { 128, 128, 128, 72 }, { 168, 168, 168 }, -1.5f };
 		Tile cursorAlly{ { 72, 200, 96, 72 }, { 64, 220, 96 }, 2.f };
 		Tile cursorEnemy{ { 220, 64, 64, 72 }, { 230, 72, 72 }, 2.f };
@@ -169,7 +169,7 @@ struct BattleUiStyle
 		sf::Color bottom{ 16, 13, 11, 207 };
 		float textPadding = 42.f;
 		float gemGap = 25.f;
-		float gemRadius = 7.f;
+		float gemRadius = 0.f;
 	} context;
 
 	struct Command

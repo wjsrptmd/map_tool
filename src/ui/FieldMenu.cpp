@@ -97,7 +97,7 @@ FieldMenu::MenuGeom FieldMenu::buildMenuGeom() const
 		+ static_cast<float>(items.size()) * resources_.menuRowHeight + gaps;
 	if (resources_.showLocation) height += resources_.sectionGap + resources_.footerHeight;
 	MenuGeom geom;
-	geom.panel = { { resources_.menuLeft, (resources_.canvas.y - height) * 0.5f }, { resources_.menuWidth, height } };
+	geom.panel = { { 0.f, (resources_.canvas.y - height) * 0.5f }, { resources_.menuWidth, height } };
 	float cursor = geom.panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 	const float x = geom.panel.position.x + resources_.padding;
 	const float width = geom.panel.size.x - resources_.padding * 2.f;
@@ -122,6 +122,16 @@ FieldMenu::MenuGeom FieldMenu::buildMenuGeom() const
 		geom.hasFooter = true;
 	}
 	return geom;
+}
+
+sf::View FieldMenu::menuView(sf::Vector2u window) const
+{
+	const auto viewport = FieldViewTransform::fitViewport(window, resources_.canvas);
+	// Use the entire window while keeping the same uniform scale as the other UI.
+	const sf::Vector2f size{ resources_.canvas.x / viewport.size.x, resources_.canvas.y / viewport.size.y };
+	const float remaining = 1.f - menuSlideProgress_;
+	const float offset = resources_.menuWidth * remaining * remaining * remaining;
+	return sf::View(sf::FloatRect{ { offset, (resources_.canvas.y - size.y) * 0.5f }, size });
 }
 
 sf::FloatRect FieldMenu::pageRect(UiScreen screen) const
@@ -569,9 +579,16 @@ void FieldMenu::flushPointerSound()
 std::optional<sf::Vector2f> FieldMenu::designPoint(sf::Vector2i pixel, sf::Vector2u window) const
 {
 	if (window.x == 0 || window.y == 0) return std::nullopt;
-	const auto viewport = FieldViewTransform::fitViewport(window, resources_.canvas);
 	const float nx = static_cast<float>(pixel.x) / static_cast<float>(window.x);
 	const float ny = static_cast<float>(pixel.y) / static_cast<float>(window.y);
+	if (rootMenu())
+	{
+		if (nx < 0.f || ny < 0.f || nx >= 1.f || ny >= 1.f) return std::nullopt;
+		const auto view = menuView(window);
+		const auto size = view.getSize();
+		return view.getCenter() + sf::Vector2f{ (nx - 0.5f) * size.x, (ny - 0.5f) * size.y };
+	}
+	const auto viewport = FieldViewTransform::fitViewport(window, resources_.canvas);
 	if (nx < viewport.position.x || ny < viewport.position.y
 		|| nx >= viewport.position.x + viewport.size.x || ny >= viewport.position.y + viewport.size.y)
 		return std::nullopt;
@@ -623,6 +640,7 @@ std::string FieldMenu::hitId(sf::Vector2f point) const
 void FieldMenu::trackPointer(sf::Vector2i pixel, sf::Vector2u window)
 {
 	if (!isOpen() || !available()) return;
+	if (rootMenu() && menuSlideProgress_ < 1.f) return;
 	const auto point = designPoint(pixel, window);
 	const auto id = point ? hitId(*point) : std::string{};
 	focusPointer(id);
@@ -721,6 +739,7 @@ void FieldMenu::focusPointer(const std::string& id)
 void FieldMenu::openMenu()
 {
 	screen_ = UiScreen::Menu;
+	menuSlideProgress_ = 0.f;
 	returnTo_ = UiScreen::Closed;
 	confirm_ = false;
 	armed_.clear();
@@ -791,7 +810,11 @@ void FieldMenu::closeLayer()
 	rememberPage();
 	stopRepeat();
 	if (screen_ == UiScreen::Menu || returnTo_ == UiScreen::Closed) screen_ = UiScreen::Closed;
-	else screen_ = UiScreen::Menu;
+	else
+	{
+		screen_ = UiScreen::Menu;
+		menuSlideProgress_ = 1.f;
+	}
 	confirm_ = false;
 	armed_.clear();
 	lastMoveId_.clear();
@@ -1146,6 +1169,8 @@ void FieldMenu::updateOpen(const KeyManager& keys, float seconds)
 {
 	if (!isOpen()) return;
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
+	constexpr float slideDuration = 0.24f;
+	if (rootMenu()) menuSlideProgress_ = std::min(1.f, menuSlideProgress_ + seconds / slideDuration);
 	if (stepped(keys, KeyAction::MoveUp, seconds)) moveSelection(-1);
 	if (stepped(keys, KeyAction::MoveDown, seconds)) moveSelection(1);
 	if (stepped(keys, KeyAction::MoveLeft, seconds)) changeTab(-1);

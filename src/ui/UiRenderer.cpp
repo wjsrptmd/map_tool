@@ -504,9 +504,23 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 
 	if (screen_ == UiScreen::Menu)
 	{
+		const auto view = menuView(target.getSize());
+		target.setView(view);
 		const auto& geom = menuGeom();
-		drawPanel(target, resources_, "window", geom.panel);
 		const auto& theme = resources_.fieldStyle;
+		const auto& frame = theme.window;
+		const float top = view.getCenter().y - view.getSize().y * 0.5f;
+		const float bottom = top + view.getSize().y;
+		const float right = geom.panel.size.x;
+		const sf::Vertex background[] = {
+			{ { 0.f, top }, frame.top }, { { right, top }, frame.top },
+			{ { 0.f, bottom }, frame.bottom }, { { right, bottom }, frame.bottom }
+		};
+		target.draw(background, 4, sf::PrimitiveType::TriangleStrip);
+		sf::RectangleShape edge({ frame.stroke, view.getSize().y });
+		edge.setPosition({ right - frame.stroke, top });
+		edge.setFillColor(frame.trim);
+		target.draw(edge);
 		const auto titleSize = static_cast<unsigned>(resources_.fontTitle);
 		const float gap = resources_.iconGap;
 		const sf::FloatRect titleBox{ geom.panel.position + sf::Vector2f{ resources_.padding, resources_.padding },
@@ -1366,11 +1380,7 @@ void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
 		if (candidate.id == selectedId_) item = &candidate;
 	if (!item) return;
 	const auto previous = target.getView();
-	sf::View view;
-	view.setSize(resources_.canvas);
-	view.setCenter(resources_.canvas * 0.5f);
-	view.setViewport(FieldViewTransform::fitViewport(target.getSize(), resources_.canvas));
-	target.setView(view);
+	target.setView(menuView(target.getSize()));
 	for (const auto& row : menuGeom().rows)
 		if (row.id == selectedId_)
 			paintMenuRow(target, row.rect, *item, true);

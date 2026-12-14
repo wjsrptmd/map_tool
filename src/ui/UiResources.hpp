@@ -152,7 +152,6 @@ struct UiResources
 	float patternOpacity = 0.022f;
 	std::string menuTitle = "메뉴";
 	std::string anchor = "leftCenter";
-	float menuLeft = 110.f;
 	float menuWidth = 440.f;
 	float menuRowHeight = 88.f;
 	float groupGap = 24.f;
