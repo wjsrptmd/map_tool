@@ -4,6 +4,7 @@
 #include "battle/FieldBattle.hpp"
 #include "battle/BattleProjection.hpp"
 #include "battle/BattleSession.hpp"
+#include "battle/SkillNames.hpp"
 #include "field/FieldView.hpp"
 #include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
@@ -12,8 +13,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -52,7 +55,7 @@ sf::Color Game::toSf(Color color)
 	return { color.r, color.g, color.b };
 }
 
-void Game::loadDialogueFont()
+bool Game::loadDialogueFont()
 {
 	// Avoid malgun.ttf (Regular): its ClearType-only TrueType hints collapse thin vertical vowel stems
 	// to zero width under SFML's grayscale FreeType rasterizer.
@@ -64,12 +67,50 @@ void Game::loadDialogueFont()
 		std::filesystem::path("C:/Windows/Fonts/gulim.ttc") };
 	for (const auto& file : candidates)
 	{
-		if (file.empty() || !std::filesystem::is_regular_file(file)) continue;
-		if (!dialogueFont_.openFromFile(file)) continue;
+		std::error_code error;
+		if (file.empty() || !std::filesystem::is_regular_file(file, error)) continue;
+		if (file == dialogueFontPath_) return true;
+		sf::Font next;
+		if (!next.openFromFile(file)) continue;
+		dialogueFont_ = std::move(next);
+		dialogueFontPath_ = file;
 		Log::info("dialogue font " + file.generic_string());
+		return true;
+	}
+	return false;
+}
+
+std::string Game::windowTitle() const
+{
+	return localizedText("game.windowTitle", maps_.config().windowTitle) + " - " + maps_.projectName();
+}
+
+void Game::applyLanguage(const Language& language, sf::RenderWindow& window)
+{
+	std::optional<DialogueManager> nextDialogues;
+	try
+	{
+		nextDialogues.emplace(dialogues_.forLanguage(std::string(language.dialogueFolder)));
+		if (!switchLanguage(language.code))
+		{
+			menu_.finishLanguageChange(false, nullptr);
+			return;
+		}
+	}
+	catch (const std::exception& error)
+	{
+		Log::warning(std::string("language change failed: ") + error.what());
+		menu_.finishLanguageChange(false, nullptr);
 		return;
 	}
-	maptool::fail("no dialogue font found: put a Korean font at " + candidates[0].generic_string());
+	dialogues_ = std::move(*nextDialogues);
+	loadSkillNames(projectDirectory() / "config" / "skill_names.json");
+	if (!loadDialogueFont())
+		Log::warning("language updated, keeping the previously loaded font");
+	const bool languageFontLoaded = !localizedFont().empty() && dialogueFontPath_ == localizedFont();
+	menu_.finishLanguageChange(true, languageFontLoaded ? &dialogueFont_ : nullptr);
+	const auto title = windowTitle();
+	window.setTitle(sf::String::fromUtf8(title.begin(), title.end()));
 }
 
 void Game::openChapter(const GameSettings& settings)
@@ -219,14 +260,14 @@ int Game::play(const GameSettings& settings)
 	};
 	const auto width = static_cast<unsigned>(fieldView.designWidth);
 	const auto height = static_cast<unsigned>(fieldView.designHeight);
-	const std::string title = localizedText("game.windowTitle", config.windowTitle) + " - " + maps_.projectName();
+	const std::string title = windowTitle();
 	Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
-	loadDialogueFont();
+	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
-	menu_.load(dialogueFont_);
+	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
 	menu_.setParty(settings_.party);
 	menu_.runPreviewSelfTest();
 	menu_.runStatusSelfTest();
@@ -257,6 +298,7 @@ int Game::play(const GameSettings& settings)
 		Log::info("blocked grid held across battle");
 	}
 	sf::Clock animation;
+	bool ignoreLoadingInput = false;
 	while (window.isOpen())
 	{
 		keys_.beginFrame();
@@ -289,6 +331,11 @@ int Game::play(const GameSettings& settings)
 				if (mode_ == GameMode::Battle)
 					battle_.cancelPrimary();
 				field_.clearHover();
+			}
+			else if (ignoreLoadingInput)
+			{
+				if (event->is<sf::Event::KeyReleased>()) keys_.handle(*event);
+				continue;
 			}
 			else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
 			{
@@ -367,6 +414,8 @@ int Game::play(const GameSettings& settings)
 				keys_.handle(*event);
 			}
 		}
+		ignoreLoadingInput = false;
+		if (!window.isOpen()) break;
 
 		float deltaSeconds = animation.restart().asSeconds();
 		if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
@@ -440,7 +489,15 @@ int Game::play(const GameSettings& settings)
 			}
 		}
 
+		const auto* language = menu_.takeLanguageRequest();
+		if (language) menu_.drawLanguageLoading(window);
 		window.display();
+		if (language)
+		{
+			applyLanguage(*language, window);
+			animation.restart();
+			ignoreLoadingInput = true;
+		}
 		menu_.flushPointerSound();
 	}
 	return 0;

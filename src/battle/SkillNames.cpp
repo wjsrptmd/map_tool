@@ -11,7 +11,6 @@ namespace maptool
 namespace
 {
 std::unordered_map<std::string, std::string> names_;
-bool loaded_ = false;
 
 void warn(const std::filesystem::path& file, const std::string& reason)
 {
@@ -21,8 +20,7 @@ void warn(const std::filesystem::path& file, const std::string& reason)
 
 void loadSkillNames(const std::filesystem::path& file)
 {
-	if (loaded_) return;
-	loaded_ = true;
+	names_.clear();
 
 	std::ifstream in(file);
 	if (!in)

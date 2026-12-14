@@ -103,6 +103,7 @@ struct UiShadeChoice
 struct UiResources
 {
 	bool load(const sf::Font& fallback);
+	void refreshText();
 	bool available() const noexcept { return ok_; }
 
 	sf::Vector2f canvas{ 1768.f, 1000.f };
@@ -165,7 +166,8 @@ struct UiResources
 	bool previewEnabled = false;
 	std::string previewFile;
 
-	const sf::Font& font() const { return *font_; }
+	const sf::Font& font() const { return languageFont_ ? *languageFont_ : *font_; }
+	void setLanguageFont(const sf::Font* font) { languageFont_ = font; }
 	UiColor color(const std::string& name) const;
 	const sf::Texture* panelTexture(const std::string& id) const;
 	const sf::Texture* iconTexture() const { return iconSheet_ ? &*iconSheet_ : nullptr; }
@@ -175,7 +177,9 @@ struct UiResources
 private:
 	bool ok_ = false;
 	const sf::Font* font_ = nullptr;
+	const sf::Font* languageFont_ = nullptr;
 	sf::Font ownedFont_;
+	std::unordered_map<std::string, std::string> defaultText_;
 	std::unordered_map<std::string, sf::Texture> frames_;
 	std::optional<sf::Texture> iconSheet_;
 	std::optional<sf::Texture> grain_;

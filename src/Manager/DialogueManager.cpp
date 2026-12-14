@@ -96,6 +96,15 @@ const DialogueManager::Set& DialogueManager::set(const std::string& dialogueSetI
     return found->second;
 }
 
+DialogueManager DialogueManager::forLanguage(std::string language) const
+{
+    DialogueManager localized(std::move(language));
+    for (const auto& entry : sets_)
+        localized.load(entry.first);
+    localized.cursors_ = cursors_;
+    return localized;
+}
+
 std::string DialogueManager::cursorKey(const std::string& speakerId, const std::string& dialogueSetId)
 {
     return speakerId + "|" + dialogueSetId;
@@ -106,7 +115,8 @@ DialogueManager::Line DialogueManager::next(const std::string& speakerId, const 
     const auto& loadedSet = set(dialogueSetId);
     const auto key = cursorKey(speakerId, dialogueSetId);
     const auto found = cursors_.find(key);
-    const std::string nodeId = found == cursors_.end() ? loadedSet.start : found->second;
+    const std::string nodeId = found != cursors_.end() && loadedSet.nodes.contains(found->second)
+        ? found->second : loadedSet.start;
     const auto& node = loadedSet.nodes.at(nodeId);
     cursors_[key] = node.next.empty() ? loadedSet.start : node.next;
     Log::info("dialogue " + dialogueSetId + " speaker " + speakerId + " node " + nodeId + (node.end ? " end" : "")

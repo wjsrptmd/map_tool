@@ -2,6 +2,7 @@
 #include "UiResources.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../model/PartyMember.hpp"
+#include "../model/Localization.hpp"
 #include <SFML/Graphics.hpp>
 #include <array>
 #include <filesystem>
@@ -67,7 +68,7 @@ struct UiHit
 class FieldMenu
 {
 public:
-	bool load(const sf::Font& fallback);
+	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
 	bool available() const noexcept { return resources_.available(); }
 	bool isOpen() const noexcept { return screen_ != UiScreen::Closed; }
@@ -83,6 +84,9 @@ public:
 	bool rootMenu() const noexcept { return screen_ == UiScreen::Menu; }
 	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus = true) const;
 	void drawMenuFocus(sf::RenderTarget& target) const;
+	void drawLanguageLoading(sf::RenderTarget& target) const;
+	const Language* takeLanguageRequest();
+	void finishLanguageChange(bool applied, const sf::Font* languageFont);
 	void runPreviewSelfTest();
 	void runStatusSelfTest();
 
@@ -120,6 +124,27 @@ private:
 		sf::FloatRect footer;
 		float contentTop = 0.f;
 	};
+	struct SettingsButton
+	{
+		std::string id;
+		std::string label;
+		bool selected = false;
+		sf::FloatRect rect;
+	};
+	struct SettingsGroup
+	{
+		std::string title;
+		sf::Vector2f titlePosition;
+		std::vector<SettingsButton> buttons;
+	};
+	struct SettingsLayout
+	{
+		sf::FloatRect panel;
+		std::array<SettingsGroup, 3> groups;
+		sf::Vector2f message;
+	};
+	SettingsLayout settingsLayout() const;
+	void moveSettingsFocus(int groupDelta, int buttonDelta);
 	const MenuGeom& menuGeom() const { return menuGeom_; }
 	MenuGeom buildMenuGeom() const;
 	int statusVisibleRows() const;
@@ -182,7 +207,11 @@ private:
 	int tabIndex_ = 0;
 	std::string shadeId_;
 	bool keyHints_ = true;
-	bool languageSaveFailed_ = false;
+	const Language* languageRequest_ = nullptr;
+	bool languageChangeFailed_ = false;
+	int settingsGroup_ = 0;
+	int settingsButton_ = 0;
+	bool settingsKeyboardFocus_ = false;
 	bool confirm_ = false;
 	bool confirmLoad_ = false;
 	std::string cancelLabel_ = "Esc";

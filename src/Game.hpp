@@ -51,7 +51,9 @@ public:
 
 private:
 	static sf::Color toSf(Color color);
-	void loadDialogueFont();
+	bool loadDialogueFont();
+	void applyLanguage(const Language& language, sf::RenderWindow& window);
+	std::string windowTitle() const;
 	void openChapter(const GameSettings& settings);
 	void startContactBattle(const CharacterService::FieldBattleContact& contact);
 	void applyFieldBattlePositions();
@@ -66,6 +68,7 @@ private:
 	DialogueManager dialogues_;
 	Camera camera_;
 	sf::Font dialogueFont_;
+	std::filesystem::path dialogueFontPath_;
 	FieldController field_;
 	FieldMenu menu_;
 	BattleScene battle_;

@@ -37,9 +37,15 @@ std::vector<std::string> codepoints(const std::string& text)
 
 // SFML 3.1 runs HarfBuzz shaping whenever a text's geometry is built, which costs milliseconds per string
 // with the Korean fonts. Shaped texts are kept and reused; only color and position change per draw.
-sf::Text& shapedText(const sf::Font& font, const std::string& text, unsigned size)
+auto& shapedTextCache()
 {
 	static std::unordered_map<std::string, sf::Text> cache;
+	return cache;
+}
+
+sf::Text& shapedText(const sf::Font& font, const std::string& text, unsigned size)
+{
+	auto& cache = shapedTextCache();
 	std::string key = std::to_string(reinterpret_cast<std::uintptr_t>(&font)) + ':' + std::to_string(size) + ':' + text;
 	auto found = cache.find(key);
 	if (found != cache.end()) return found->second;
@@ -519,42 +525,34 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		}
 		else if (screen_ == UiScreen::Settings)
 		{
-			drawText(target, resources_.font(), resources_.shadeLabel, static_cast<unsigned>(resources_.fontSmall), { panel.position.x + resources_.padding, body - 8.f }, muted);
-			float x = panel.position.x + resources_.padding;
-			const float buttons = body + 36.f;
-			for (const auto& choice : resources_.shades)
+			const auto layout = settingsLayout();
+			const auto size = static_cast<unsigned>(resources_.fontSmall);
+			for (int g = 0; g < static_cast<int>(layout.groups.size()); ++g)
 			{
-				const sf::FloatRect button{ { x, buttons }, { 180.f, resources_.buttonHeight } };
-				drawPanel(target, resources_, choice.id == shadeId_ ? "selected" : "button", button);
-				if (choice.id != shadeId_) wash("shade:" + choice.id, button);
-				drawText(target, resources_.font(), choice.label, static_cast<unsigned>(resources_.fontSmall), { button.position.x + 28.f, button.position.y + 20.f }, choice.id == shadeId_ ? onSelect : ink);
-				x += 192.f;
+				const auto& group = layout.groups[g];
+				drawText(target, resources_.font(), group.title, size, group.titlePosition, muted);
+				for (int i = 0; i < static_cast<int>(group.buttons.size()); ++i)
+				{
+					const auto& button = group.buttons[i];
+					drawPanel(target, resources_, button.selected ? "selected" : "button", button.rect);
+					if (!button.selected) wash(button.id, button.rect);
+					const auto label = ellipsis(resources_.font(), button.label, size, button.rect.size.x - 24.f);
+					drawCenteredText(target, resources_.font(), label, size, button.rect, button.selected ? onSelect : ink);
+					if (settingsKeyboardFocus_ && settingsGroup_ == g && settingsButton_ == i)
+					{
+						const sf::Vector2f inset{ 5.f, 5.f };
+						sf::RectangleShape focus(button.rect.size - inset * 2.f);
+						focus.setPosition(button.rect.position + inset);
+						focus.setFillColor(sf::Color::Transparent);
+						focus.setOutlineColor(button.selected ? onSelect : gold);
+						focus.setOutlineThickness(1.f);
+						target.draw(focus);
+					}
+				}
 			}
-			const sf::FloatRect hints{ { panel.position.x + resources_.padding, buttons + resources_.buttonHeight + resources_.sectionGap }, { panel.size.x - resources_.padding * 2.f, resources_.rowHeight } };
-			drawPanel(target, resources_, "button", hints);
-			wash("hints", hints);
-			drawText(target, resources_.font(), resources_.keyHintLabel, static_cast<unsigned>(resources_.fontBody), { hints.position.x + resources_.rowInset, hints.position.y + 26.f }, ink);
-			drawText(target, resources_.font(), keyHints_ ? resources_.keyHintOn : resources_.keyHintOff, static_cast<unsigned>(resources_.fontSmall),
-				{ hints.position.x + hints.size.x - 120.f, hints.position.y + 30.f }, gold);
-			for (const auto& hit : hits(live))
-			{
-				if (hit.id != "language") continue;
-				const auto& rect = hit.rect;
-				drawPanel(target, resources_, "button", rect);
-				wash(hit.id, rect);
-				drawText(target, resources_.font(), localizedText("ui.settings.language", "언어"), static_cast<unsigned>(resources_.fontBody),
-					{ rect.position.x + resources_.rowInset, rect.position.y + 13.f }, ink);
-				const auto name = std::string(pendingLanguage().name);
-				const auto nameSize = static_cast<unsigned>(resources_.fontSmall);
-				const auto nameWidth = textWidth(resources_.font(), name, nameSize);
-				drawText(target, resources_.font(), name, nameSize,
-					{ rect.position.x + rect.size.x - nameWidth - resources_.rowInset, rect.position.y + 18.f }, gold);
-				const auto note = languageSaveFailed_ ? localizedText("ui.settings.languageSaveError", "언어를 저장하지 못했습니다.")
-					: pendingLanguage().code != activeLanguage().code ? localizedText("ui.settings.languageRestart", "재시작 후 적용됩니다.")
-					: localizedText("ui.settings.languageHint", "클릭 또는 Space로 변경");
-				drawText(target, resources_.font(), note, static_cast<unsigned>(resources_.fontHint),
-					{ rect.position.x + resources_.rowInset, rect.position.y + 52.f }, muted);
-			}
+			if (languageChangeFailed_)
+				drawText(target, resources_.font(), localizedText("ui.settings.languageError", "언어를 변경하지 못했습니다."),
+					static_cast<unsigned>(resources_.fontHint), layout.message, muted);
 		}
 		}
 	}
@@ -576,6 +574,35 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "yes"), static_cast<unsigned>(resources_.fontSmall), { yes.position.x + 28.f, yes.position.y + 20.f }, ink);
 	}
 	target.setView(previous);
+}
+
+void FieldMenu::drawLanguageLoading(sf::RenderTarget& target) const
+{
+	const auto previous = target.getView();
+	sf::View view(resources_.canvas * 0.5f, resources_.canvas);
+	view.setViewport(FieldViewTransform::fitViewport(target.getSize(), resources_.canvas));
+	target.setView(view);
+
+	sf::RectangleShape backdrop(resources_.canvas);
+	backdrop.setFillColor({ 0, 0, 0, 150 });
+	target.draw(backdrop);
+	const sf::Vector2f size{ 520.f, 144.f };
+	const sf::FloatRect panel{ (resources_.canvas - size) * 0.5f, size };
+	drawPanel(target, resources_, "window", panel);
+	drawCenteredText(target, resources_.font(), localizedText("ui.settings.languageLoading", "언어를 불러오는 중…"),
+		static_cast<unsigned>(resources_.fontHeading), panel, resources_.color("ink").sf());
+	target.setView(previous);
+}
+
+void FieldMenu::finishLanguageChange(bool applied, const sf::Font* languageFont)
+{
+	languageChangeFailed_ = !applied;
+	onFocusLost();
+	if (!applied) return;
+	shapedTextCache().clear();
+	resources_.setLanguageFont(languageFont);
+	resources_.refreshText();
+	resources_.play("confirm");
 }
 
 void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected) const

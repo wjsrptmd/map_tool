@@ -63,7 +63,7 @@
 - `resources/locales/ko.json`과 `en.json`은 버전 1의 UTF-8 JSON이다. `strings`의 키는 `ui.menu.inventory`, `ui.status.labels.detail`, `skill.power_strike.name`처럼 화면·항목 ID로 정한다. 번역할 때 `{name}`, `{cost}`, `{current}` 같은 치환 토큰을 보존한다.
 - 카탈로그에는 선택적으로 `font`에 `resources/fonts/` 안의 TTF 또는 OTF 파일명을 지정할 수 있다. 파일을 열지 못하면 게임 기본 글꼴 후보를 사용한다. 한국어 대체 문구도 표시할 수 있는 글꼴을 사용한다.
 - 대화는 `ko → dialogues/korean/`, `en → dialogues/english/`에 연결한다. 두 언어는 대화 세트 ID와 노드 ID를 공유한다. 번역 세트가 없거나 읽을 수 없으면 해당 세트를 한국어로 읽는다.
-- `resources/config/user_settings.json`은 환경 설정에서 저장하는 로컬 파일이다. 버전 1과 `language`를 저장하고 다음 시작 시 읽는다. 파일이 없거나 언어 값이 유효하지 않으면 한국어로 실행한다.
+- `resources/config/user_settings.json`은 환경 설정에서 저장하는 로컬 파일이다. 버전 1과 `language`를 저장하고 다음 시작 시 선택을 복원한다. 파일이 없거나 언어 값이 유효하지 않으면 한국어로 실행한다. 게임 안에서 언어를 바꾸면 로딩 창 뒤에서 카탈로그, 기술명, 글꼴과 현재 챕터에서 로드한 대화 세트를 갱신한다.
 - 새 체크아웃에서 언어 기능을 확인할 때는 기존 게임 리소스와 함께 로컬 번역 카탈로그와 대화 파일을 별도로 복사한다.
 
 ## 필드 메뉴 리소스

@@ -20,8 +20,7 @@ inline constexpr std::array languages{
 
 void loadLocalization(const std::filesystem::path& resources);
 const Language& activeLanguage();
-const Language& pendingLanguage();
-bool saveLanguage(std::string_view code);
+bool switchLanguage(std::string_view code);
 std::string localizedText(const std::string& key, std::string_view fallback = {});
 const std::filesystem::path& localizedFont();
 }

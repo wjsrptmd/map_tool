@@ -1,5 +1,4 @@
 #include "FieldMenu.hpp"
-#include "../model/Localization.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
@@ -9,6 +8,7 @@
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <utility>
 #include <fstream>
 
 namespace maptool
@@ -131,7 +131,7 @@ sf::FloatRect FieldMenu::pageRect(UiScreen screen) const
 	else if (screen == UiScreen::Equipment) size = resources_.equipment.window;
 	else if (screen == UiScreen::Journal) size = resources_.journal.window;
 	else if (screen == UiScreen::SaveLoad) size = resources_.saveLoad.window;
-	else if (screen == UiScreen::Settings) size = resources_.settings.window;
+	else if (screen == UiScreen::Settings) return settingsLayout().panel;
 	return { { (resources_.canvas.x - size.x) * 0.5f, (resources_.canvas.y - size.y) * 0.5f }, size };
 }
 
@@ -183,9 +183,10 @@ void FieldMenu::loadPreview(Live& live, const std::filesystem::path& file) const
 	}
 }
 
-bool FieldMenu::load(const sf::Font& fallback)
+bool FieldMenu::load(const sf::Font& fallback, bool useLanguageFont)
 {
 	if (!resources_.load(fallback)) return false;
+	if (useLanguageFont) resources_.setLanguageFont(&fallback);
 	menuGeom_ = buildMenuGeom();
 	keyHints_ = resources_.showShortcuts;
 	shadeId_ = resources_.shadeDefault;
@@ -703,8 +704,9 @@ void FieldMenu::focusPointer(const std::string& id)
 		return;
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
+		|| id.starts_with("hints:") || id.starts_with("language:")
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
-		|| id == "hints" || id == "language" || id == "yes" || id == "no";
+		|| id == "yes" || id == "no";
 	if (pointed) playMove(id);
 	else lastMoveId_.clear();
 }
@@ -747,6 +749,13 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 	skillIndex_ = 0;
 	skillScroll_ = 0;
 	screen_ = next;
+	if (screen_ == UiScreen::Settings)
+	{
+		settingsGroup_ = 0;
+		settingsButton_ = 0;
+		settingsKeyboardFocus_ = false;
+		moveSettingsFocus(0, 0);
+	}
 	confirm_ = false;
 	armed_.clear();
 	stopRepeat();
@@ -805,7 +814,10 @@ void FieldMenu::confirmCurrent()
 	}
 	if (screen_ == UiScreen::Settings)
 	{
-		activate("language");
+		settingsKeyboardFocus_ = true;
+		const auto layout = settingsLayout();
+		const auto& buttons = layout.groups[settingsGroup_].buttons;
+		if (!buttons.empty()) activate(buttons[settingsButton_].id);
 		return;
 	}
 	useSelected();
@@ -813,6 +825,11 @@ void FieldMenu::confirmCurrent()
 
 void FieldMenu::moveSelection(int delta)
 {
+	if (screen_ == UiScreen::Settings)
+	{
+		moveSettingsFocus(delta, 0);
+		return;
+	}
 	if (screen_ == UiScreen::Menu)
 	{
 		const auto items = visibleItems();
@@ -847,6 +864,11 @@ void FieldMenu::moveSelection(int delta)
 
 void FieldMenu::changeTab(int delta)
 {
+	if (screen_ == UiScreen::Settings)
+	{
+		moveSettingsFocus(0, delta);
+		return;
+	}
 	if (screen_ == UiScreen::Status)
 	{
 		if (!statusDetail_ || resources_.status.tabs.empty()) return;
@@ -1000,17 +1022,23 @@ void FieldMenu::activate(const std::string& id)
 		resources_.play("confirm");
 		return;
 	}
-	if (id == "hints")
+	if (id == "hints:on" || id == "hints:off")
 	{
-		keyHints_ = !keyHints_;
+		keyHints_ = id == "hints:on";
 		resources_.play("confirm");
 		return;
 	}
-	if (id == "language")
+	if (id.starts_with("language:"))
 	{
-		const auto index = static_cast<std::size_t>(&pendingLanguage() - languages.data());
-		languageSaveFailed_ = !saveLanguage(languages[(index + 1) % languages.size()].code);
-		if (!languageSaveFailed_) resources_.play("confirm");
+		const auto code = std::string_view(id).substr(sizeof("language:") - 1);
+		const auto found = std::find_if(languages.begin(), languages.end(),
+			[&](const Language& language) { return language.code == code; });
+		if (found != languages.end())
+		{
+			languageChangeFailed_ = false;
+			if (found->code != activeLanguage().code) languageRequest_ = &*found;
+			else resources_.play("confirm");
+		}
 		return;
 	}
 	if (id == "save")
@@ -1101,6 +1129,11 @@ void FieldMenu::stopRepeat()
 	repeatWait_.fill(-1.f);
 }
 
+const Language* FieldMenu::takeLanguageRequest()
+{
+	return std::exchange(languageRequest_, nullptr);
+}
+
 void FieldMenu::updateOpen(const KeyManager& keys, float seconds)
 {
 	if (!isOpen()) return;
@@ -1118,6 +1151,70 @@ void FieldMenu::onFocusLost()
 	armed_.clear();
 	hoverId_.clear();
 	lastMoveId_.clear();
+}
+
+FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
+{
+	SettingsLayout layout;
+	auto& shade = layout.groups[0];
+	shade.title = resources_.shadeLabel;
+	for (const auto& choice : resources_.shades)
+		shade.buttons.push_back({ "shade:" + choice.id, choice.label, choice.id == shadeId_, {} });
+	auto& shortcuts = layout.groups[1];
+	shortcuts.title = resources_.keyHintLabel;
+	shortcuts.buttons = { { "hints:on", resources_.keyHintOn, keyHints_, {} },
+		{ "hints:off", resources_.keyHintOff, !keyHints_, {} } };
+	auto& language = layout.groups[2];
+	language.title = localizedText("ui.settings.language", "언어");
+	for (const auto& choice : languages)
+		language.buttons.push_back({ "language:" + std::string(choice.code), std::string(choice.name), choice.code == activeLanguage().code, {} });
+
+	auto size = resources_.settings.window;
+	const float width = std::max(1.f, size.x - 2.f * resources_.padding);
+	const float buttonWidth = std::min(180.f, width);
+	const float stride = buttonWidth + resources_.buttonGap;
+	const int columns = std::max(1, static_cast<int>((width + resources_.buttonGap) / stride));
+	const float rowStride = resources_.buttonHeight + resources_.buttonGap;
+	float y = resources_.padding + resources_.titleHeight + resources_.titleGap;
+	for (auto& group : layout.groups)
+	{
+		group.titlePosition = { resources_.padding, y };
+		y += static_cast<float>(resources_.fontSmall) + resources_.buttonGap;
+		const int count = static_cast<int>(group.buttons.size());
+		for (int i = 0; i < count; ++i)
+			group.buttons[i].rect = { { resources_.padding + (i % columns) * stride, y + (i / columns) * rowStride },
+				{ buttonWidth, resources_.buttonHeight } };
+		y += ((count + columns - 1) / columns) * rowStride + resources_.sectionGap - resources_.buttonGap;
+	}
+	layout.message = { resources_.padding, y - resources_.sectionGap + resources_.buttonGap };
+	size.y = std::max(size.y, layout.message.y + static_cast<float>(resources_.fontHint) + resources_.padding);
+	layout.panel = { (resources_.canvas - size) * 0.5f, size };
+	layout.message += layout.panel.position;
+	for (auto& group : layout.groups)
+	{
+		group.titlePosition += layout.panel.position;
+		for (auto& button : group.buttons) button.rect.position += layout.panel.position;
+	}
+	return layout;
+}
+
+void FieldMenu::moveSettingsFocus(int groupDelta, int buttonDelta)
+{
+	const auto layout = settingsLayout();
+	const int previousGroup = settingsGroup_;
+	const int previousButton = settingsButton_;
+	settingsGroup_ = std::clamp(settingsGroup_ + groupDelta, 0, static_cast<int>(layout.groups.size()) - 1);
+	const auto& buttons = layout.groups[settingsGroup_].buttons;
+	if (settingsGroup_ != previousGroup || (groupDelta == 0 && buttonDelta == 0))
+	{
+		const auto selected = std::find_if(buttons.begin(), buttons.end(), [](const SettingsButton& button) { return button.selected; });
+		settingsButton_ = selected != buttons.end() ? static_cast<int>(selected - buttons.begin()) : 0;
+	}
+	else settingsButton_ = std::clamp(settingsButton_ + buttonDelta, 0, std::max(0, static_cast<int>(buttons.size()) - 1));
+	if (groupDelta == 0 && buttonDelta == 0) return;
+	settingsKeyboardFocus_ = true;
+	if (!buttons.empty() && (settingsGroup_ != previousGroup || settingsButton_ != previousButton))
+		playMove(buttons[settingsButton_].id);
 }
 
 void FieldMenu::noteKeys(const KeyManager& keys)
@@ -1154,7 +1251,24 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 		if (release->button != sf::Mouse::Button::Left) return true;
 		const auto point = designPoint(release->position, window);
 		const auto id = point ? hitId(*point) : "";
-		if (!armed_.empty() && id == armed_) activate(armed_);
+		if (!armed_.empty() && id == armed_)
+		{
+			if (screen_ == UiScreen::Settings)
+			{
+				const auto layout = settingsLayout();
+				for (int i = 0; i < static_cast<int>(layout.groups.size()); ++i)
+				{
+					const auto& buttons = layout.groups[i].buttons;
+					const auto found = std::find_if(buttons.begin(), buttons.end(), [&](const SettingsButton& button) { return button.id == id; });
+					if (found == buttons.end()) continue;
+					settingsGroup_ = i;
+					settingsButton_ = static_cast<int>(found - buttons.begin());
+					settingsKeyboardFocus_ = false;
+					break;
+				}
+			}
+			activate(armed_);
+		}
 		armed_.clear();
 		return true;
 	}
@@ -1233,17 +1347,9 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 	}
 	else if (screen_ == UiScreen::Settings)
 	{
-		float x = panel.position.x + resources_.padding;
-		const float buttons = body + 36.f;
-		for (const auto& shade : resources_.shades)
-		{
-			add("shade:" + shade.id, { { x, buttons }, { 180.f, resources_.buttonHeight } });
-			x += 192.f;
-		}
-		const float itemY = buttons + resources_.buttonHeight + resources_.sectionGap;
-		const float itemWidth = panel.size.x - resources_.padding * 2.f;
-		add("hints", { { panel.position.x + resources_.padding, itemY }, { itemWidth, resources_.rowHeight } });
-		add("language", { { panel.position.x + resources_.padding, itemY + resources_.rowHeight + resources_.sectionGap }, { itemWidth, resources_.rowHeight } });
+		const auto layout = settingsLayout();
+		for (const auto& group : layout.groups)
+			for (const auto& button : group.buttons) add(button.id, button.rect);
 	}
 	else if (screen_ == UiScreen::Status)
 	{

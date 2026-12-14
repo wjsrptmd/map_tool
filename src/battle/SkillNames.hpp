@@ -4,7 +4,7 @@
 
 namespace maptool
 {
-// Reads skill_names.json once. A missing file or name is logged here and is not logged again.
+// Reads default skill names at startup or language changes. Lookups only use the loaded data.
 void loadSkillNames(const std::filesystem::path& file);
 
 // Loaded display name, or the skill ID when that name was not loaded.

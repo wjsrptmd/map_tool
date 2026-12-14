@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
+#include <optional>
 #include <process.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -22,10 +23,9 @@ Catalog korean;
 Catalog translated;
 std::filesystem::path preferences;
 std::size_t active = 0;
-std::size_t pending = 0;
 std::unordered_set<std::string> missingKeys;
 
-Catalog readCatalog(const std::filesystem::path& resources, std::string_view code)
+std::optional<Catalog> readCatalog(const std::filesystem::path& resources, std::string_view code)
 {
 	const auto file = resources / "locales" / (std::string(code) + ".json");
 	std::ifstream in(file, std::ios::binary);
@@ -87,20 +87,22 @@ void loadLocalization(const std::filesystem::path& resources)
 			Log::warning(std::string("using Korean language: ") + error.what());
 		}
 	}
-	pending = active;
-	korean = readCatalog(resources, languages.front().code);
-	translated = active == 0 ? Catalog{} : readCatalog(resources, activeLanguage().code);
+	korean = readCatalog(resources, languages.front().code).value_or(Catalog{});
+	translated = active == 0 ? Catalog{} : readCatalog(resources, activeLanguage().code).value_or(Catalog{});
 	Log::info("active language " + std::string(activeLanguage().code));
 }
 
 const Language& activeLanguage() { return languages[active]; }
-const Language& pendingLanguage() { return languages[pending]; }
-
-bool saveLanguage(std::string_view code)
+bool switchLanguage(std::string_view code)
 {
 	const auto found = std::find_if(languages.begin(), languages.end(),
 		[&](const Language& language) { return language.code == code; });
 	if (found == languages.end() || preferences.empty()) return false;
+	const auto index = static_cast<std::size_t>(found - languages.begin());
+	const auto resources = preferences.parent_path().parent_path();
+	auto nextKorean = readCatalog(resources, languages.front().code);
+	auto nextTranslation = index == 0 ? std::optional<Catalog>{} : readCatalog(resources, code);
+	if (index != 0 && (!nextTranslation || nextTranslation->strings.empty())) return false;
 	const auto temporary = preferences.parent_path() / ("user_settings.json." + std::to_string(_getpid()) + ".tmp");
 	try
 	{
@@ -109,8 +111,6 @@ bool saveLanguage(std::string_view code)
 		out << json{ { "version", 1 }, { "language", std::string(code) } }.dump(2) << '\n';
 		out.close();
 		std::filesystem::rename(temporary, preferences);
-		pending = static_cast<std::size_t>(found - languages.begin());
-		return true;
 	}
 	catch (const std::exception& error)
 	{
@@ -119,6 +119,12 @@ bool saveLanguage(std::string_view code)
 		Log::warning(std::string("failed to save language: ") + error.what());
 		return false;
 	}
+	korean = std::move(nextKorean).value_or(Catalog{});
+	translated = std::move(nextTranslation).value_or(Catalog{});
+	active = index;
+	missingKeys.clear();
+	Log::info("active language " + std::string(activeLanguage().code));
+	return true;
 }
 
 std::string localizedText(const std::string& key, std::string_view fallback)

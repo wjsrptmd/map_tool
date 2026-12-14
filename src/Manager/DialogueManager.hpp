@@ -27,6 +27,7 @@ public:
 
     // Loads and checks one dialogue set from disk. Safe to call again; a loaded set is not read twice.
     void load(const std::string& dialogueSetId);
+    DialogueManager forLanguage(std::string language) const;
 
     // The speaker's next line, then the speaker moves on to the node's next.
     // Call it again while the previous line was not last to continue the same conversation.
