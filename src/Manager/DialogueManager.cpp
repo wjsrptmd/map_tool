@@ -57,9 +57,11 @@ std::string requireText(const nlohmann::json& object, const char* key, const std
 }
 }
 
-DialogueManager::DialogueManager(std::string language) : language_(std::move(language))
+DialogueManager::DialogueManager(std::string language, std::string fallbackLanguage)
+    : language_(std::move(language)), fallbackLanguage_(std::move(fallbackLanguage))
 {
     if (!validSetId(language_)) maptool::failArgument("dialogue language is not a folder name: " + language_);
+    if (!validSetId(fallbackLanguage_)) maptool::failArgument("dialogue fallback is not a folder name: " + fallbackLanguage_);
 }
 
 void DialogueManager::load(const std::string& dialogueSetId)
@@ -80,9 +82,9 @@ void DialogueManager::load(const std::string& dialogueSetId)
         try { return loadSet(language_); }
         catch (const std::exception& error)
         {
-            if (language_ == "korean") throw;
-            Log::warning("using Korean dialogue for " + dialogueSetId + ": " + error.what());
-            return loadSet("korean");
+            if (language_ == fallbackLanguage_) throw;
+            Log::warning("using " + fallbackLanguage_ + " dialogue for " + dialogueSetId + ": " + error.what());
+            return loadSet(fallbackLanguage_);
         }
     }();
     Log::info("loaded dialogue " + dialogueSetId + " nodes " + std::to_string(loaded.nodes.size()) + " start " + loaded.start);
@@ -98,7 +100,7 @@ const DialogueManager::Set& DialogueManager::set(const std::string& dialogueSetI
 
 DialogueManager DialogueManager::forLanguage(std::string language) const
 {
-    DialogueManager localized(std::move(language));
+    DialogueManager localized(std::move(language), fallbackLanguage_);
     for (const auto& entry : sets_)
         localized.load(entry.first);
     localized.cursors_ = cursors_;

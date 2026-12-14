@@ -37,6 +37,13 @@ struct Color
     std::uint8_t b = 0;
 };
 
+struct FieldCliffStyle
+{
+    std::filesystem::path image;
+    Color leftTint{181, 182, 161};
+    Color rightTint{227, 221, 198};
+};
+
 // Display settings from map_info.json globalConfig.
 struct GlobalConfig
 {
@@ -48,6 +55,7 @@ struct GlobalConfig
     std::string windowTitle;
     Color background;
     Color emptyTile;
+    FieldCliffStyle cliff;
 };
 
 // Logical map directions. North is decreasing y.
@@ -115,12 +123,11 @@ public:
     MapManger(const MapManger&) = delete;
     MapManger& operator=(const MapManger&) = delete;
     MapManger(MapManger&&) = delete;
-    MapManger& operator=(MapManger&&) = delete;
+    MapManger& operator=(MapManger&&) noexcept = default;
 
     const GlobalConfig& config() const noexcept { return config_; }
     int viewColumns() const noexcept { return config_.viewColumns; }
     int viewRows() const noexcept { return config_.viewRows; }
-    const std::string& projectName() const noexcept { return projectName_; }
     const TileInfo& tile(const std::string& id) const;
     void bind(const ObjectManager& objects) noexcept;
     const std::vector<MapBounds>& chapterMaps() const noexcept { return mapBounds_; }
@@ -178,7 +185,6 @@ private:
     void adopt(int x, int y, MapData map);
 
     std::filesystem::path mapDir_;
-    std::string projectName_;
     MapData current_;
     ViewMap view_;
     Cell focus_;

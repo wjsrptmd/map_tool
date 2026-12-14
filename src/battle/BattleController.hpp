@@ -95,7 +95,7 @@ private:
 
 	BattleCharacterAssets& assets_;
 	BattlePresentation presentation_;
-	BattleMapPool mapPool_;
+	std::optional<BattleMapPool> mapPool_;
 	std::shared_ptr<const BattleMapDefinition> selectedMap_;
 	std::optional<Cell> fieldOrigin_;
 	std::uint64_t encounterSeed_ = 0;

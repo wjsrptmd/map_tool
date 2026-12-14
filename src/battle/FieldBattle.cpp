@@ -200,6 +200,7 @@ BattleMapDefinition bakeFieldBattle(
 	definition.width = layout.width;
 	definition.height = layout.height;
 	definition.fieldMovement = true;
+	definition.fieldCliff = maps.config().cliff;
 	definition.defaultMoveCost = 1;
 	definition.drawOuterCliffs = true;
 	definition.requireSpawnConnectivity = false;

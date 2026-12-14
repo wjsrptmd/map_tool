@@ -1,10 +1,12 @@
 #include "BattleResolver.hpp"
 #include <algorithm>
+#include <limits>
 
 namespace maptool
 {
-int BattleResolver::physicalDamage(const BattleUnit& attacker, const BattleUnit& defender, int skillPower)
+int BattleResolver::physicalDamage(const BattleUnit& attacker, const BattleUnit& defender, std::int64_t skillPower)
 {
-	return std::max(1, attacker.base.attack + skillPower - defender.base.defense);
+	return static_cast<int>(std::clamp<std::int64_t>(attacker.base.attack + skillPower - defender.base.defense,
+		1, (std::numeric_limits<int>::max)()));
 }
 }

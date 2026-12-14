@@ -78,7 +78,7 @@ struct BattleStats
 	int jump = 0;
 };
 
-// Kept on the unit for later growth. Resource maxima still come from party.json, not from these values.
+// Kept on the unit for later growth. Resource maxima come from the party profile.
 enum class PrimaryStat
 {
 	None,
@@ -100,7 +100,7 @@ struct CombatAttributes
 	int willpower = 0;
 };
 
-// Present when party.json listed this ally as a character object. Absent for a plain character ID.
+// Optional overrides to the encounter defaults for an ally.
 struct BattleCombatProfile
 {
 	std::string classId;

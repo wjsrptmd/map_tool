@@ -147,11 +147,6 @@ BattleRenderer::BattleRenderer(BattleCharacterAssets& assets)
 {
 }
 
-std::filesystem::path BattleRenderer::isoTilePath(const std::string& fileName) const
-{
-	return projectDirectory() / "battles" / "tiles" / fileName;
-}
-
 const sf::Texture& BattleRenderer::tileTexture(const std::filesystem::path& image)
 {
 	const auto key = image.generic_string();
@@ -163,30 +158,6 @@ const sf::Texture& BattleRenderer::tileTexture(const std::filesystem::path& imag
 	texture.setSmooth(false);
 	Log::info("loaded battle tile " + key);
 	return tileTextures_.emplace(key, std::move(texture)).first->second;
-}
-
-const sf::Texture& BattleRenderer::auxTexture(const std::string& name)
-{
-	return tileTexture(isoTilePath(name));
-}
-
-const std::filesystem::path& BattleRenderer::topImageForTile(const std::string& tileId)
-{
-	if (const auto found = topImageCache_.find(tileId); found != topImageCache_.end())
-		return found->second;
-
-	std::string file = "grass_top.png";
-	if (tileId == "00000077") file = "dirt_top.png";
-	else if (tileId == "00000093") file = "water_top.png";
-	else if (!tileId.empty())
-	{
-		unsigned hash = 0;
-		for (const unsigned char c : tileId) hash = hash * 131u + c;
-		const unsigned pick = hash % 3u;
-		if (pick == 1) file = "stone_top.png";
-		else if (pick == 2) file = "dirt_top.png";
-	}
-	return topImageCache_.emplace(tileId, isoTilePath(file)).first->second;
 }
 
 BattleViewRect BattleRenderer::viewBounds(const BattleMapDefinition& map, const BattleViewMetrics& metrics) const
@@ -215,20 +186,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	const bool fieldMap = map.fieldMovement;
 	const sf::Texture* fieldCliff = nullptr;
 	int fieldCliffPanel = 0;
-	int fieldCliffPanels = 1;
-	if (fieldMap)
-	{
-		fieldCliff = &tileTexture(projectDirectory() / "maps" / "terrain" / "cliff_strip.png");
-		const auto strip = fieldCliff->getSize();
-		if (strip.y == 0 || strip.x % strip.y != 0)
-			maptool::fail("cliff strip must contain square material samples");
-		fieldCliffPanel = static_cast<int>(strip.y);
-		fieldCliffPanels = static_cast<int>(strip.x / strip.y);
-	}
-	const sf::Texture& cliffLeft = fieldMap ? *fieldCliff : auxTexture("cliff_front_left.png");
-	const sf::Texture& cliffRight = fieldMap ? *fieldCliff : auxTexture("cliff_front_right.png");
-	const sf::Texture& slopeFront = auxTexture("slope_front_left.png");
-	const sf::Texture& slopeBack = auxTexture("slope_back_left.png");
+	int fieldCliffPanels = 0;
+	const auto& leftTint = map.fieldCliff.leftTint;
+	const auto& rightTint = map.fieldCliff.rightTint;
 
 	std::vector<BattleDrawItem> items;
 	items.reserve(static_cast<std::size_t>(board.width() * board.height() * 4 + session.units().size() + 8));
@@ -307,11 +267,20 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const sf::Vector2f topCenter{ screenX, screenY };
 			const sf::Vector2f front{ topCenter.x, topCenter.y + halfH };
 
-			if (fieldCliffs)
+			if (fieldMap)
 			{
 				const auto pushCliff = [&](sf::Vector2f a, sf::Vector2f b, int drop, int sample, sf::Color shade, int stableOffset)
 				{
-					if (drop <= 0 || fieldCliff == nullptr || fieldCliffPanels <= 0) return;
+					if (drop <= 0) return;
+					if (!fieldCliff)
+					{
+						fieldCliff = &tileTexture(map.fieldCliff.image);
+						const auto strip = fieldCliff->getSize();
+						if (strip.y == 0 || strip.x == 0 || strip.x % strip.y != 0)
+							maptool::fail("cliff strip must contain square material samples");
+						fieldCliffPanel = static_cast<int>(strip.y);
+						fieldCliffPanels = static_cast<int>(strip.x / strip.y);
+					}
 					const int panelIndex = sample % fieldCliffPanels;
 					const float u = static_cast<float>(panelIndex * fieldCliffPanel);
 					const float span = static_cast<float>(fieldCliffPanel);
@@ -327,9 +296,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 				const int fieldX = map.cliffSampleOrigin.x + x;
 				const int fieldY = map.cliffSampleOrigin.y + y;
 				const int rightSample = map.cliffSampleHeight - fieldY;
-				pushCliff({ topCenter.x - halfW, topCenter.y }, front, dropDown, fieldX, sf::Color(181, 182, 161), 100);
+				pushCliff({ topCenter.x - halfW, topCenter.y }, front, dropDown, fieldX, { leftTint.r, leftTint.g, leftTint.b }, 100);
 				pushCliff(front, { topCenter.x + halfW, topCenter.y }, dropRight,
-					rightSample < 0 ? 0 : rightSample, sf::Color(227, 221, 198), 0);
+					rightSample < 0 ? 0 : rightSample, { rightTint.r, rightTint.g, rightTint.b }, 0);
 			}
 			else
 			{
@@ -350,32 +319,27 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 					pushSprite(depthY, depthX, BattleDrawLayer::CliffFace, baseId * 10 + stableOffset + step, cliff);
 				};
 				for (int step = 0; step < dropRight; ++step)
-					cliffFace(cliffRight, false, sf::Color::White, step, 0);
+					cliffFace(tileTexture(map.terrainImages.cliffRight), false, sf::Color::White, step, 0);
 				for (int step = 0; step < dropDown; ++step)
-					cliffFace(cliffLeft, true, sf::Color::White, step, 100);
+					cliffFace(tileTexture(map.terrainImages.cliffLeft), true, sf::Color::White, step, 100);
 			}
 
 			const auto& tileId = map.tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
 			const sf::Texture* top = nullptr;
 			bool mirrorSlope = false;
-			if (fieldMap)
-			{
-				const auto image = map.tileImages.find(tileId);
-				if (image == map.tileImages.end())
-					maptool::fail("field battle tile image missing for " + tileId);
-				top = &tileTexture(image->second);
-			}
-			else if (!info.slopeDirection.empty())
+			if (!fieldMap && !info.slopeDirection.empty())
 			{
 				if (info.slopeDirection == "up" || info.slopeDirection == "left")
-					top = &slopeBack;
+					top = &tileTexture(map.terrainImages.slopeBack);
 				else
-					top = &slopeFront;
+					top = &tileTexture(map.terrainImages.slopeFront);
 				mirrorSlope = (info.slopeDirection == "right" || info.slopeDirection == "up");
 			}
 			else
 			{
-				top = &tileTexture(topImageForTile(tileId));
+				const auto image = map.tileImages.find(tileId);
+				if (image == map.tileImages.end()) maptool::fail("battle tile image missing for " + tileId);
+				top = &tileTexture(image->second);
 			}
 
 			SpritePayload topSprite;

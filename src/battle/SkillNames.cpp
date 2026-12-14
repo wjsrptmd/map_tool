@@ -52,15 +52,9 @@ void loadSkillNames(const std::filesystem::path& file)
 	}
 
 	const auto& names = root["names"];
-	for (const SkillDefinition& skill : allSkillDefinitions())
+	for (const auto& [id, value] : names.items())
 	{
-		const std::string id = skill.id;
-		if (!names.contains(id))
-		{
-			warn(file, "names." + id + " is missing");
-			continue;
-		}
-		const auto& value = names[id];
+		if (!findSkillDefinition(id)) continue;
 		if (!value.is_string())
 		{
 			warn(file, "names." + id + " must be text");

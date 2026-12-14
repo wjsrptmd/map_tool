@@ -247,7 +247,6 @@ std::filesystem::path fileInside(const std::filesystem::path& root, const std::f
 MapManger::MapManger()
 {
     const auto project = projectDirectory();
-    projectName_ = project.filename().string();
     mapDir_ = project / "maps";
     std::error_code error;
     if (!std::filesystem::is_directory(mapDir_, error))
@@ -559,7 +558,7 @@ void MapManger::loadTileInfo()
 			if (field.key() != "viewColumns" && field.key() != "viewRows" && field.key() != "tileSize"
 				&& field.key() != "marginX" && field.key() != "marginY" && field.key() != "framerate"
 				&& field.key() != "windowTitle" && field.key() != "backgroundColor"
-				&& field.key() != "emptyTileColor")
+				&& field.key() != "emptyTileColor" && field.key() != "cliff")
 				maptool::fail("globalConfig has unknown key " + field.key());
 		auto requirePositive = [](const nlohmann::json& object, const char* key)
 		{
@@ -577,6 +576,18 @@ void MapManger::loadTileInfo()
 		config_.windowTitle = requireText(config, "globalConfig", "windowTitle");
 		config_.background = requireColor(config, "backgroundColor");
 		config_.emptyTile = requireColor(config, "emptyTileColor");
+		config_.cliff.image = mapDir_ / "terrain" / "cliff_strip.png";
+		if (const auto cliff = config.find("cliff"); cliff != config.end())
+		{
+			if (!cliff->is_object()) maptool::fail("globalConfig.cliff must be an object");
+			for (const auto& entry : cliff->items())
+				if (entry.key() != "image" && entry.key() != "leftTint" && entry.key() != "rightTint")
+					maptool::fail("globalConfig.cliff has unknown key " + entry.key());
+			if (cliff->contains("image"))
+				config_.cliff.image = fileInside(mapDir_, mapDir_, requireText(*cliff, "cliff", "image"), "cliff image");
+			if (cliff->contains("leftTint")) config_.cliff.leftTint = requireColor(*cliff, "leftTint");
+			if (cliff->contains("rightTint")) config_.cliff.rightTint = requireColor(*cliff, "rightTint");
+		}
 	}
 	catch (const std::exception& error)
 	{

@@ -34,6 +34,14 @@ struct BattleProp
 	float sortY = 0.f;
 };
 
+struct BattleTerrainImages
+{
+	std::filesystem::path cliffLeft;
+	std::filesystem::path cliffRight;
+	std::filesystem::path slopeFront;
+	std::filesystem::path slopeBack;
+};
+
 struct BattleMapDefinition
 {
 	int version = 1;
@@ -59,6 +67,8 @@ struct BattleMapDefinition
 	Cell cliffSampleOrigin{};
 	int cliffSampleHeight = 0;
 	std::vector<std::vector<int>> elevationHalo;
+	FieldCliffStyle fieldCliff;
+	BattleTerrainImages terrainImages;
 	std::map<std::string, std::filesystem::path> tileImages;
 	std::vector<BattleProp> props;
 };

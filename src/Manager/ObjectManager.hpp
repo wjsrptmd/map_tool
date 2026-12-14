@@ -104,7 +104,7 @@ public:
     ObjectManager(const ObjectManager&) = delete;
     ObjectManager& operator=(const ObjectManager&) = delete;
     ObjectManager(ObjectManager&&) = delete;
-    ObjectManager& operator=(ObjectManager&&) = delete;
+    ObjectManager& operator=(ObjectManager&&) noexcept = default;
 
     void loadChapter(int chapter, const std::vector<MapBounds>& maps);
     static void runSelfTests();

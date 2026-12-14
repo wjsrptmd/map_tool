@@ -2,6 +2,7 @@
 #include "../battle/BattleSkills.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
+#include <fstream>
 #include <initializer_list>
 #include <string>
 
@@ -140,5 +141,14 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 		members.push_back(std::move(loaded));
 	}
 	return members;
+}
+
+std::vector<PartyMember> loadInitialParty(const std::filesystem::path& configDirectory)
+{
+	auto file = configDirectory / "start_member.json";
+	if (!std::filesystem::exists(file)) file = configDirectory / "party.json";
+	std::ifstream input(file);
+	if (!input) fail("failed to open " + file.generic_string());
+	return readPartyMembers(nlohmann::json::parse(input), file.generic_string());
 }
 }

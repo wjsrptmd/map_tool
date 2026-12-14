@@ -39,7 +39,7 @@ public:
     static std::filesystem::path defaultFile();
     // Reads bindings from the file. Actions missing from the file keep their current key.
     // A missing file is created from the current bindings. A broken file throws and changes nothing.
-    void load(const std::filesystem::path& file);
+    void load(const std::filesystem::path& file, bool createIfMissing = true);
     // Writes every binding to the file. A settings menu calls this after the player changes a key.
     void save(const std::filesystem::path& file) const;
 

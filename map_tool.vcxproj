@@ -166,6 +166,8 @@
     <ClInclude Include="src\model\Character.hpp" />
     <ClCompile Include="src\service\CharacterService.cpp" />
     <ClInclude Include="src\service\CharacterService.hpp" />
+    <ClCompile Include="src\service\SaveService.cpp" />
+    <ClInclude Include="src\service\SaveService.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\model\MapFile.cpp" />

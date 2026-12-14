@@ -49,6 +49,7 @@ namespace maptool
 		fadeChapter_ = -1;
 		fadeMapX_ = -1;
 		fadeMapY_ = -1;
+		ignoreHeldMove_ = false;
 	}
 
 	void FieldController::setCameraZoom(float zoom)
@@ -236,8 +237,9 @@ namespace maptool
 		const int rightDrop = level - map.elevationAt(cell.x + 1, cell.y);
 		if (leftDrop > 0 || rightDrop > 0)
 		{
+			const auto& style = maps_.config().cliff;
 			if (!cliffStrip_)
-				cliffStrip_.emplace(projectDirectory() / "maps" / "terrain" / "cliff_strip.png");
+				cliffStrip_.emplace(style.image);
 			const auto size = cliffStrip_->getSize();
 			const auto panels = size.y ? size.x / size.y : 0;
 			if (!panels || size.x % size.y != 0) maptool::fail("cliff strip must contain square material samples");
@@ -259,8 +261,8 @@ namespace maptool
 				states.texture = &*cliffStrip_;
 				out.draw(strip, 4, sf::PrimitiveType::TriangleStrip, states);
 			};
-			face({center.x - halfW, center.y}, front, leftDrop, cell.x, {181, 182, 161});
-			face(front, {center.x + halfW, center.y}, rightDrop, map.height - cell.y, {227, 221, 198});
+			face({center.x - halfW, center.y}, front, leftDrop, cell.x, toSf(style.leftTint));
+			face(front, {center.x + halfW, center.y}, rightDrop, map.height - cell.y, toSf(style.rightTint));
 		}
 		drawDiamondTile(out, maps_.tileAt(cell.x, cell.y), {std::round(center.x), std::round(center.y)});
 		if (map.maxElevation == 0) return;

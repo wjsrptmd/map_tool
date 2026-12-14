@@ -6,6 +6,6 @@ namespace maptool
 class BattleResolver
 {
 public:
-	static int physicalDamage(const BattleUnit& attacker, const BattleUnit& defender, int skillPower = 0);
+	static int physicalDamage(const BattleUnit& attacker, const BattleUnit& defender, std::int64_t skillPower = 0);
 };
 }

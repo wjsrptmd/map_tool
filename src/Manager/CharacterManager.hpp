@@ -53,7 +53,7 @@ public:
     CharacterManager(const CharacterManager&) = delete;
     CharacterManager& operator=(const CharacterManager&) = delete;
     CharacterManager(CharacterManager&&) = delete;
-    CharacterManager& operator=(CharacterManager&&) = delete;
+    CharacterManager& operator=(CharacterManager&&) noexcept = default;
 
     const CharacterConfig& config() const noexcept { return config_; }
     bool contains(const std::string& id) const;

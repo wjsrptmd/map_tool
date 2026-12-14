@@ -11,6 +11,8 @@
 
 namespace maptool
 {
+struct SaveRecord;
+
 // Places characters. The map module does not know who stands on it.
 class CharacterService
 {
@@ -18,6 +20,8 @@ public:
     CharacterService(MapManger& maps, CharacterManager& characters);
 
     void placePlayer(const std::string& characterId, int chapter, Cell startMap);
+    void restorePlayer(const SaveRecord& record);
+    void adoptRestoredState(CharacterService&& prepared) noexcept;
     void enterMap();
     void setPlayerSpeed(float tilesPerSecond);
     void advancePlayer(float seconds, Cell desired);
@@ -57,6 +61,8 @@ public:
     std::optional<FieldBattleContact> pollBattleContact();
     // Remove immediately. Only enemies with respawn disabled stay gone on map re-entry.
     void defeatHostile(const std::string& instanceId);
+    const auto& defeatedHostiles() const noexcept { return defeatedHostiles_; }
+    const auto& defeatedOnMap() const noexcept { return defeatedOnMap_; }
     // Prevents immediate re-trigger against these enemies until the player separates.
     void grantContactGrace(const std::string& instanceId);
     void grantContactGrace(const std::vector<std::string>& instanceIds);
@@ -90,7 +96,8 @@ private:
         std::vector<PlacedMap> maps;
     };
 
-    std::map<int, PlacedChapter> readPlacements(const std::string& text, const std::filesystem::path& file, int chapter, Cell startMap, const std::string& characterId);
+    void loadPlacements(int chapter, std::optional<Cell> startMap, const std::string& characterId);
+    void spawnPlayer(const std::string& characterId, int chapter, Cell map, Cell tile, const std::string& direction);
     static std::map<int, PlacedChapter> parseText(const std::string& text, int chapter);
     struct NpcMovementState
     {
@@ -108,7 +115,7 @@ private:
         std::string direction;
     };
 
-    void validate(const std::map<int, PlacedChapter>& chapters, int chapter, Cell startMap, const std::string& characterId);
+    void validate(const std::map<int, PlacedChapter>& chapters, int chapter, std::optional<Cell> startMap, const std::string& characterId);
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
     bool beginPlayerStep(Cell step);
@@ -134,6 +141,7 @@ private:
     std::map<int, PlacedChapter> chapters_;
     std::map<std::string, NpcMovementState> motions_;
     std::unordered_set<std::string> defeatedHostiles_;
+    std::unordered_set<std::string> defeatedOnMap_;
     std::optional<FieldBattleContact> pendingContact_;
     // After leaving a contact battle, ignore these enemies until the player separates (manhattan > 1).
     std::unordered_set<std::string> contactGraceInstanceIds_;

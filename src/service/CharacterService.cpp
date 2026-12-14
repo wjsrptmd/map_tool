@@ -1,4 +1,5 @@
 #include "CharacterService.hpp"
+#include "SaveService.hpp"
 #include "../model/MapFile.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -118,25 +119,108 @@ CharacterService::CharacterService(MapManger& maps, CharacterManager& characters
 
 void CharacterService::placePlayer(const std::string& characterId, int chapter, Cell startMap)
 {
+    loadPlacements(chapter, startMap, characterId);
+    maps_.setCurrentMap(startMap.x, startMap.y);
+    const auto& placed = chapters_.at(chapter);
+    spawnPlayer(characterId, chapter, startMap, placed.player, placed.direction);
+}
+
+void CharacterService::loadPlacements(int chapter, std::optional<Cell> startMap, const std::string& characterId)
+{
     const auto file = projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(chapter)) / "character_placements.json";
     std::ifstream in(file);
     if (!in) maptool::fail("failed to open " + file.generic_string());
     std::ostringstream buffer;
     buffer << in.rdbuf();
-    chapters_ = readPlacements(buffer.str(), file, chapter, startMap, characterId);
-    maps_.setCurrentMap(startMap.x, startMap.y);
-    const auto& placed = chapters_.at(chapter);
+    try
+    {
+        auto chapters = parseText(buffer.str(), chapter);
+        validate(chapters, chapter, startMap, characterId);
+        chapters_ = std::move(chapters);
+    }
+    catch (const std::exception& error)
+    {
+        maptool::fail(file.generic_string() + ": " + error.what());
+    }
+}
+
+void CharacterService::spawnPlayer(const std::string& characterId, int chapter, Cell map, Cell tile, const std::string& direction)
+{
     ActorSpawn spawn;
     spawn.player = true;
     spawn.chapter = chapter;
-    spawn.mapX = startMap.x;
-    spawn.mapY = startMap.y;
+    spawn.mapX = map.x;
+    spawn.mapY = map.y;
     spawn.state = "idle";
-    spawn.direction = placed.direction;
-    player_ = characters_.appear(characterId, placed.player.x, placed.player.y, spawn);
-    Log::info("player start " + characterId + " at " + std::to_string(placed.player.x) + "," + std::to_string(placed.player.y)
-        + " facing " + placed.direction + " on map " + std::to_string(startMap.x) + "," + std::to_string(startMap.y));
+    spawn.direction = direction;
+    player_ = characters_.appear(characterId, tile.x, tile.y, spawn);
+    Log::info("player start " + characterId + " at " + std::to_string(tile.x) + "," + std::to_string(tile.y)
+        + " facing " + direction + " on map " + std::to_string(map.x) + "," + std::to_string(map.y));
     enterMap();
+}
+
+void CharacterService::restorePlayer(const SaveRecord& record)
+{
+    const int chapter = record.summary.chapter;
+    loadPlacements(chapter, std::nullopt, record.characterId);
+    maps_.setCurrentMap(record.worldMap.x, record.worldMap.y);
+    if (!maps_.walkable(record.tile)) maptool::fail("saved player tile is blocked or out of bounds");
+
+    auto unmatched = record.defeatedOnMap;
+    for (const auto& map : chapters_.at(chapter).maps)
+    {
+        for (const auto& actor : map.actors)
+        {
+            if (record.defeated.contains(actor.instanceId))
+            {
+                const auto& definition = characters_.character(actor.characterId);
+                if (!definition.isEnemy || definition.respawnOnMapReentry)
+                    maptool::fail("invalid permanently defeated enemy " + actor.instanceId);
+            }
+            if (map.x != record.worldMap.x || map.y != record.worldMap.y || !unmatched.contains(actor.instanceId))
+                continue;
+            const auto& definition = characters_.character(actor.characterId);
+            if (!actor.enabled || !definition.isEnemy || !definition.respawnOnMapReentry)
+                maptool::fail("invalid defeated enemy on saved map " + actor.instanceId);
+            unmatched.erase(actor.instanceId);
+        }
+    }
+    if (!unmatched.empty()) maptool::fail("unknown defeated enemy on saved map");
+    defeatedHostiles_ = record.defeated;
+    defeatedOnMap_ = record.defeatedOnMap;
+    spawnPlayer(record.characterId, chapter, record.worldMap, record.tile, record.direction);
+
+    const auto unoccupied = [&](Cell tile) {
+        return std::none_of(characters_.actors().begin(), characters_.actors().end(), [&](const auto& actor) {
+            return !actor.player && (actor.collision || actor.body.movement || actor.body.aggro)
+                && actor.x == tile.x && actor.y == tile.y;
+        });
+    };
+    if (unoccupied(record.tile)) return;
+    for (const Cell step : { Cell{0, -1}, Cell{1, 0}, Cell{0, 1}, Cell{-1, 0} })
+    {
+        const Cell next = record.tile + step;
+        if (maps_.canStep(record.tile, next) && unoccupied(next))
+        {
+            relocate(player_, next);
+            return;
+        }
+    }
+    maptool::fail("saved player tile is occupied and has no free adjacent tile");
+}
+
+void CharacterService::adoptRestoredState(CharacterService&& prepared) noexcept
+{
+    chapters_.swap(prepared.chapters_);
+    motions_.swap(prepared.motions_);
+    defeatedHostiles_.swap(prepared.defeatedHostiles_);
+    defeatedOnMap_.swap(prepared.defeatedOnMap_);
+    pendingContact_.reset();
+    contactGraceInstanceIds_.clear();
+    glide_ = {};
+    clearPlayerInput();
+    player_ = prepared.player_;
+    random_ = std::move(prepared.random_);
 }
 
 void CharacterService::enterMap()
@@ -172,7 +256,7 @@ void CharacterService::enterMap()
                 Log::info("skip disabled npc " + actor.instanceId);
                 continue;
             }
-            if (defeatedHostiles_.contains(actor.instanceId))
+            if (defeatedHostiles_.contains(actor.instanceId) || defeatedOnMap_.contains(actor.instanceId))
             {
                 Log::info("skip defeated hostile " + actor.instanceId);
                 continue;
@@ -327,7 +411,8 @@ void CharacterService::defeatHostile(const std::string& instanceId)
     for (const auto& actor : characters_.actors())
     {
         if (actor.instanceId != instanceId) continue;
-        if (!actor.body.respawnOnMapReentry) defeatedHostiles_.insert(instanceId);
+        if (actor.body.respawnOnMapReentry) defeatedOnMap_.insert(instanceId);
+        else defeatedHostiles_.insert(instanceId);
         break;
     }
     motions_.erase(instanceId);
@@ -591,6 +676,7 @@ void CharacterService::arrive(Cell cell)
     characters_.move(player_, cell.x, cell.y);
     auto& body = characters_.at(player_);
     body.idle(body.direction);
+    defeatedOnMap_.clear();
     enterMap();
 }
 
@@ -666,23 +752,6 @@ std::vector<std::string> CharacterService::dialogueSetIds() const
     return ids;
 }
 
-std::map<int, CharacterService::PlacedChapter> CharacterService::readPlacements(const std::string& text, const std::filesystem::path& file, int chapter, Cell startMap, const std::string& characterId)
-{
-    try
-    {
-        auto chapters = parseText(text, chapter);
-        validate(chapters, chapter, startMap, characterId);
-        return chapters;
-    }
-    catch (const std::exception& error)
-    {
-        const std::string message = error.what();
-        const auto prefix = file.generic_string() + ": ";
-        if (message.starts_with(prefix)) throw;
-        maptool::fail(prefix + message);
-    }
-}
-
 std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const std::string& text, int chapter)
 {
     const auto root = nlohmann::json::parse(text);
@@ -736,7 +805,7 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const
     return chapters;
 }
 
-void CharacterService::validate(const std::map<int, PlacedChapter>& chapters, int chapter, Cell startMap, const std::string& characterId)
+void CharacterService::validate(const std::map<int, PlacedChapter>& chapters, int chapter, std::optional<Cell> startMap, const std::string& characterId)
 {
     const auto selected = chapters.find(chapter);
     if (selected == chapters.end()) maptool::fail("chapter" + std::to_string(chapter) + " is required");
@@ -812,22 +881,25 @@ void CharacterService::validate(const std::map<int, PlacedChapter>& chapters, in
                 occupied.emplace(key, where);
             }
         }
-        try
+        if (startMap)
         {
-            maps_.setCurrentMap(startMap.x, startMap.y);
+            try
+            {
+                maps_.setCurrentMap(startMap->x, startMap->y);
+            }
+            catch (const std::exception& error)
+            {
+                maptool::fail(chapterWhere + ".playerStart " + error.what());
+            }
+            const auto width = maps_.current().width;
+            const auto height = maps_.current().height;
+            if (placed.player.x < 0 || placed.player.y < 0 || placed.player.x >= width || placed.player.y >= height)
+                maptool::fail(chapterWhere + ".playerStart.position is outside the map");
+            if (!maps_.walkable(placed.player))
+                maptool::fail(chapterWhere + ".playerStart.position is blocked");
+            if (occupied.contains(placementKey(startMap->x, startMap->y, placed.player.x, placed.player.y)))
+                maptool::fail(chapterWhere + ".playerStart.position overlaps another character");
         }
-        catch (const std::exception& error)
-        {
-            maptool::fail(chapterWhere + ".playerStart " + error.what());
-        }
-        const auto width = maps_.current().width;
-        const auto height = maps_.current().height;
-        if (placed.player.x < 0 || placed.player.y < 0 || placed.player.x >= width || placed.player.y >= height)
-            maptool::fail(chapterWhere + ".playerStart.position is outside the map");
-        if (!maps_.walkable(placed.player))
-            maptool::fail(chapterWhere + ".playerStart.position is blocked");
-        if (occupied.contains(placementKey(startMap.x, startMap.y, placed.player.x, placed.player.y)))
-            maptool::fail(chapterWhere + ".playerStart.position overlaps another character");
         maps_.setCurrentMap(backX, backY);
     }
     catch (...)

@@ -1,0 +1,63 @@
+#pragma once
+#include "../manager/MapManger.hpp"
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace maptool
+{
+struct SavedMember
+{
+	std::string id;
+	int hp = 0;
+	int mp = 0;
+};
+
+struct SaveSummary
+{
+	int chapter = 0;
+	std::string mapName;
+	std::string savedAt;
+};
+
+struct SaveRecord
+{
+	SaveSummary summary;
+	Cell worldMap;
+	Cell tile;
+	std::string characterId;
+	std::string direction;
+	std::vector<SavedMember> party;
+	std::unordered_set<std::string> defeated;
+	std::unordered_set<std::string> defeatedOnMap;
+};
+
+enum class SlotStatus { Empty, Saved, Damaged };
+
+struct SaveSlotInfo
+{
+	SlotStatus status = SlotStatus::Empty;
+	std::optional<SaveSummary> summary;
+	bool hasBackup = false;
+};
+
+class SaveService
+{
+public:
+	explicit SaveService(const std::filesystem::path& resources);
+	std::vector<SaveSlotInfo> slots() const;
+	SaveRecord load(int slot, bool backup) const;
+	void save(int slot, const SaveRecord& record, bool overwrite, bool preserveBackup = false) const;
+
+private:
+	std::filesystem::path slotPath(int slot, bool backup = false) const;
+	SaveRecord read(const std::filesystem::path& file) const;
+	std::optional<SaveRecord> validRecord(const std::filesystem::path& file) const;
+
+	std::filesystem::path directory_;
+	int gameId_ = 1;
+	int slotCount_ = 3;
+};
+}

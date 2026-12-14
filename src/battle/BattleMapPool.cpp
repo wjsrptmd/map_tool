@@ -361,7 +361,7 @@ BattleMapPool::BattleMapPool()
 		maptool::fail(poolFile.generic_string() + ": " + error.what());
 	}
 	const auto where = poolFile.generic_string();
-	requireObjectKeys(root, { "version", "defaultPool", "pools", "maps" }, where);
+	requireObjectKeys(root, { "version", "defaultPool", "pools", "maps", "tileImages", "terrain" }, where);
 	if (!root.contains("version") || !root["version"].is_number_integer() || root["version"].get<int>() != 1)
 		maptool::fail(where + " version must be 1");
 	if (!root.contains("defaultPool") || !root["defaultPool"].is_string() || root["defaultPool"].get<std::string>().empty())
@@ -373,6 +373,28 @@ BattleMapPool::BattleMapPool()
 		maptool::fail(where + " maps must be a non-empty object");
 
 	BattleTileCatalog fieldCatalog("field");
+	std::map<std::string, std::filesystem::path> tileImages;
+	if (const auto overrides = root.find("tileImages"); overrides != root.end())
+	{
+		if (!overrides->is_object()) maptool::fail(where + " tileImages must be an object");
+		for (const auto& entry : overrides->items())
+		{
+			if (!fieldCatalog.contains(entry.key()) || !entry.value().is_string())
+				maptool::fail(where + " invalid tileImages." + entry.key());
+			tileImages.emplace(entry.key(), fileInsideBattles(battlesRoot, entry.value().get<std::string>(),
+				where + " tileImages." + entry.key()));
+		}
+	}
+	const auto terrain = root.value("terrain", nlohmann::json::object());
+	requireObjectKeys(terrain, { "cliffLeft", "cliffRight", "slopeFront", "slopeBack" }, where + " terrain");
+	const auto terrainPath = [&](const char* key, const char* legacy) {
+		if (!terrain.contains(key)) return battlesRoot / "tiles" / legacy;
+		return fileInsideBattles(battlesRoot, terrain.at(key).get<std::string>(), where + " terrain." + key);
+	};
+	const BattleTerrainImages terrainImages{
+		terrainPath("cliffLeft", "cliff_front_left.png"), terrainPath("cliffRight", "cliff_front_right.png"),
+		terrainPath("slopeFront", "slope_front_left.png"), terrainPath("slopeBack", "slope_back_left.png")
+	};
 
 	for (const auto& item : root["maps"].items())
 	{
@@ -398,7 +420,11 @@ BattleMapPool::BattleMapPool()
 			entry.tags.push_back(text);
 		}
 		const auto mapPath = fileInsideBattles(battlesRoot, entry.path, mapWhere);
-		entry.definition = std::make_shared<const BattleMapDefinition>(loadMapFile(mapPath, id, fieldCatalog));
+		auto definition = loadMapFile(mapPath, id, fieldCatalog);
+		definition.terrainImages = terrainImages;
+		for (auto& [tile, path] : definition.tileImages)
+			if (const auto image = tileImages.find(tile); image != tileImages.end()) path = image->second;
+		entry.definition = std::make_shared<const BattleMapDefinition>(std::move(definition));
 		maps_.emplace(id, std::move(entry));
 	}
 

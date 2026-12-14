@@ -194,6 +194,7 @@ private:
 	const sf::Font* languageFont_ = nullptr;
 	sf::Font ownedFont_;
 	std::unordered_map<std::string, std::string> defaultText_;
+	std::unordered_map<std::string, std::unordered_map<std::string, std::string>> saveLoadTranslations_;
 	std::unordered_map<std::string, sf::Texture> frames_;
 	std::optional<sf::Texture> iconSheet_;
 	std::optional<sf::Texture> grain_;

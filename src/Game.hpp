@@ -47,7 +47,7 @@ class Game
 {
 public:
 	Game();
-	int run(const GameSettings& settings);
+	int run(const GameSettings& settings, bool demoSelfTest = false);
 
 private:
 	static sf::Color toSf(Color color);
@@ -55,10 +55,13 @@ private:
 	void applyLanguage(const Language& language, sf::RenderWindow& window);
 	std::string windowTitle() const;
 	void openChapter(const GameSettings& settings);
+	SaveRecord captureSave() const;
+	void restoreSave(const SaveRecord& record);
+	bool handleSaveRequest(const SaveRequest& request);
 	void startContactBattle(const CharacterService::FieldBattleContact& contact);
 	void applyFieldBattlePositions();
 	void returnFromBattle();
-	int play(const GameSettings& settings);
+	int play(const GameSettings& settings, bool demoSelfTest);
 
 	MapManger maps_;
 	ObjectManager objects_;
@@ -74,5 +77,7 @@ private:
 	BattleScene battle_;
 	GameMode mode_ = GameMode::Field;
 	GameSettings settings_;
+	std::vector<PartyMember> initialParty_;
+	std::optional<SaveService> saves_;
 };
 }

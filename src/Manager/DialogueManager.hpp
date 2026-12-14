@@ -21,7 +21,7 @@ public:
         bool last = false;
     };
 
-    explicit DialogueManager(std::string language = "korean");
+    DialogueManager(std::string language, std::string fallbackLanguage);
 
     const std::string& language() const noexcept { return language_; }
 
@@ -53,6 +53,7 @@ private:
     static std::string cursorKey(const std::string& speakerId, const std::string& dialogueSetId);
 
     std::string language_;
+    std::string fallbackLanguage_;
     std::map<std::string, Set> sets_;
     std::map<std::string, std::string> cursors_;
 };

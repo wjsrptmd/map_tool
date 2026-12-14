@@ -9,13 +9,13 @@ namespace maptool
 {
 namespace
 {
-int scoreAttack(const BattleUnit& attacker, const BattleUnit& target)
+std::int64_t scoreAttack(const BattleUnit& attacker, const BattleUnit& target)
 {
 	const int damage = BattleResolver::physicalDamage(attacker, target);
-	int score = damage * 10;
+	std::int64_t score = static_cast<std::int64_t>(damage) * 10;
 	if (damage >= target.hp) score += 1000;
 	const int counter = BattleResolver::physicalDamage(target, attacker);
-	score -= counter * 6;
+	score -= static_cast<std::int64_t>(counter) * 6;
 	return score;
 }
 
@@ -61,12 +61,12 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 		if (!targets.empty())
 		{
 			BattleUnitId bestTarget = targets.front();
-			int bestScore = std::numeric_limits<int>::min();
+			auto bestScore = std::numeric_limits<std::int64_t>::min();
 			for (BattleUnitId id : targets)
 			{
 				const BattleUnit* target = session.unit(id);
 				if (!target) continue;
-				const int score = scoreAttack(*actor, *target);
+				const auto score = scoreAttack(*actor, *target);
 				if (score > bestScore || (score == bestScore && id < bestTarget))
 				{
 					bestScore = score;
@@ -84,7 +84,7 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	{
 		Cell destination;
 		std::optional<BattleUnitId> target;
-		int score = std::numeric_limits<int>::min();
+		std::int64_t score = std::numeric_limits<std::int64_t>::min();
 	};
 	Candidate best;
 	bool found = false;
@@ -123,7 +123,7 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 		{
 			const BattleUnit* target = session.unit(id);
 			if (!target) continue;
-			int score = scoreAttack(ghost, *target);
+			auto score = scoreAttack(ghost, *target);
 			score -= manhattan(dest, target->cell); // tiny preference already in attack
 			if (!found || score > best.score
 				|| (score == best.score && (dest.y < best.destination.y

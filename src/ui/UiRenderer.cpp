@@ -433,6 +433,15 @@ void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vec
 	const float width = right - left - (hint ? keyWidth + hud.padding * 0.5f : 0.f);
 	drawCenteredText(target, font, ellipsis(font, resources_.menuTitle, size, width), size,
 		{ { left, hud.margin }, { width, hud.height } }, tint);
+	if (loadNoticeSeconds_ > 0.f)
+	{
+		const auto message = labelOf(resources_.saveLoad.labels, "restoreDone");
+		const float noticeWidth = textWidth(font, message, size) + hud.padding * 4.f;
+		const sf::FloatRect notice{ { (resources_.canvas.x - noticeWidth) * 0.5f,
+			resources_.canvas.y - hud.margin - hud.height }, { noticeWidth, hud.height } };
+		drawPanel(target, resources_, "window", notice);
+		drawCenteredText(target, font, message, size, notice, ink);
+	}
 	target.setView(previous);
 }
 
@@ -585,7 +594,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		}
 		else
 		{
-		drawHeading(target, panel, pageTitle(), live.preview);
+		drawHeading(target, panel, pageTitle(), live.preview && screen_ != UiScreen::SaveLoad);
 		const float body = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 		const auto unknown = labelOf(resources_.labels, "unknown");
 		if (screen_ == UiScreen::Inventory)
@@ -728,27 +737,60 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		}
 		else if (screen_ == UiScreen::SaveLoad)
 		{
-			if (!live.preview)
-				drawEmptyPage(target, resources_, screen_, panel, body, labelOf(resources_.saveLoad.labels, "offline"));
+			const auto& labels = resources_.saveLoad.labels;
+			if (saveSlots_.empty())
+				drawEmptyPage(target, resources_, screen_, panel, body, labelOf(labels, "unavailable"));
 			else
 			{
-				const auto slot = live.slot.used
-					? tokenFill(labelOf(resources_.saveLoad.labels, "slot"), { { "number", "1" } })
-					: labelOf(resources_.saveLoad.labels, "empty");
-				drawText(target, resources_.font(), slot, static_cast<unsigned>(resources_.fontBody), { panel.position.x + resources_.padding, body }, ink);
-				if (live.slot.used)
-					drawText(target, resources_.font(), live.name, static_cast<unsigned>(resources_.fontSmall), { panel.position.x + resources_.padding, body + 48.f }, muted);
-				drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "temporary"), static_cast<unsigned>(resources_.fontHint), { panel.position.x + resources_.padding, body + 96.f }, muted);
-				const sf::FloatRect save{ { panel.position.x + resources_.padding, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } };
-				drawPanel(target, resources_, "button", save);
-				wash("save", save);
-				drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "save"), static_cast<unsigned>(resources_.fontSmall), save, ink);
-				if (live.slot.used)
+				const auto small = static_cast<unsigned>(resources_.fontSmall);
+				for (const auto& [id, rect] : saveLoadHits())
 				{
-					const sf::FloatRect load{ { save.position.x + 232.f, save.position.y }, { 220.f, resources_.buttonHeight } };
-					drawPanel(target, resources_, "button", load);
-					wash("load", load);
-					drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "load"), static_cast<unsigned>(resources_.fontSmall), load, ink);
+					if (id.starts_with("list:"))
+					{
+						const int index = std::stoi(id.substr(5));
+						const auto& slot = saveSlots_[index];
+						const bool selected = index == listIndex_;
+						drawPanel(target, resources_, selected ? "selected" : "button", rect);
+						if (!selected) wash(id, rect);
+						const float inset = resources_.iconGap;
+						const auto title = fill(labelOf(labels, "slot"), { { "number", std::to_string(index + 1) } });
+						const auto rowInk = selected ? onSelect : ink;
+						const float x = rect.position.x + inset * 2.f;
+						const float width = rect.size.x - inset * 4.f;
+						const float half = rect.size.y * 0.5f;
+						drawLeftText(target, resources_.font(), title, static_cast<unsigned>(resources_.fontBody),
+							{ { x, rect.position.y }, { width, half } }, rowInk);
+						auto detail = labelOf(labels, slot.status == SlotStatus::Empty ? "empty" : "damaged");
+						if (slot.summary)
+						{
+							const auto& date = slot.summary->savedAt;
+							const float dateWidth = textWidth(resources_.font(), date, small);
+							drawCenteredText(target, resources_.font(), date, small,
+								{ { x + width - dateWidth, rect.position.y }, { dateWidth, half } }, selected ? onSelect : muted);
+							detail = fill(labelOf(labels, "summary"), {
+								{ "chapter", std::to_string(slot.summary->chapter) },
+								{ "map", slot.summary->mapName }
+							});
+						}
+						drawLeftText(target, resources_.font(), ellipsis(resources_.font(), detail, small, width), small,
+							{ { x, rect.position.y + half }, { width, half } }, selected ? onSelect : muted);
+					}
+					else
+					{
+						const bool selected = loadButtonSelected_ ? id != "save" : id == "save";
+						drawPanel(target, resources_, selected ? "selected" : "button", rect);
+						wash(id, rect);
+						drawCenteredText(target, resources_.font(), labelOf(labels, id), small, rect, selected ? onSelect : ink);
+					}
+				}
+				const float footerY = panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight;
+				drawText(target, resources_.font(), saveMessage_.empty() ? "" : labelOf(labels, saveMessage_), small,
+					{ panel.position.x + resources_.padding, footerY - resources_.fontSmall * 1.6f }, gold);
+				if (saveSlots_.size() > static_cast<std::size_t>(saveVisibleRows()))
+				{
+					const auto position = std::to_string(listIndex_ + 1) + " / " + std::to_string(saveSlots_.size());
+					drawText(target, resources_.font(), position, small, { panel.position.x + panel.size.x - resources_.padding
+						- textWidth(resources_.font(), position, small), footerY - resources_.fontSmall * 1.6f }, muted);
 				}
 			}
 		}
@@ -831,20 +873,30 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		const auto layout = confirmationLayout();
 		const bool quitting = confirmation_ == Confirmation::Quit;
 		drawPanel(target, resources_, "window", layout.panel);
+		const char* savePrompt = confirmation_ == Confirmation::Save ? "overwritePrompt"
+			: confirmation_ == Confirmation::LoadBackup ? "loadBackupPrompt" : "restorePrompt";
 		const auto message = quitting ? localizedText("ui.menu.quitPrompt", "게임을 종료할까요?")
-			: labelOf(resources_.saveLoad.labels, confirmation_ == Confirmation::Load ? "loadPrompt" : "overwritePrompt");
+			: labelOf(resources_.saveLoad.labels, savePrompt);
 		const auto& panel = layout.panel;
 		const sf::FloatRect prompt{ panel.position, { panel.size.x, panel.size.y - resources_.buttonHeight - resources_.padding } };
-		drawCenteredText(target, resources_.font(), message, static_cast<unsigned>(resources_.fontBody), prompt, ink);
+		const auto fontSize = static_cast<unsigned>(resources_.fontBody);
+		const auto lines = wrapText(resources_.font(), message, fontSize, prompt.size.x - resources_.padding * 2.f);
+		const float lineHeight = resources_.fontBody * resources_.lineHeight;
+		float lineY = prompt.position.y + (prompt.size.y - lines.size() * lineHeight) * 0.5f;
+		for (const auto& line : lines)
+		{
+			drawCenteredText(target, resources_.font(), line, fontSize, { { prompt.position.x, lineY }, { prompt.size.x, lineHeight } }, ink);
+			lineY += lineHeight;
+		}
 		const auto button = [&](const std::string& id, sf::FloatRect bounds, const std::string& label, bool selected) {
 			drawPanel(target, resources_, selected ? "selected" : "button", bounds);
 			if (!selected) wash(id, bounds);
 			drawCenteredText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall), bounds, selected ? onSelect : ink);
 		};
 		button("no", layout.cancel, quitting ? localizedText("ui.menu.quitCancel", "취소") : labelOf(resources_.saveLoad.labels, "no"),
-			quitting && !quitButtonSelected_);
+			!confirmButtonSelected_);
 		button("yes", layout.accept, quitting ? localizedText("ui.menu.quitConfirm", "종료") : labelOf(resources_.saveLoad.labels, "yes"),
-			quitting && quitButtonSelected_);
+			confirmButtonSelected_);
 	}
 	target.setView(previous);
 }
@@ -1311,7 +1363,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	{
 		const auto& status = *statusTooltip;
 		const bool waiting = status.effect == StatusEffect::Waiting;
-		const auto title = waiting ? localizedText("battle.wait", "대기") : skillDisplayName("cover");
+		const auto title = waiting ? localizedText("battle.wait", "대기") : localizedText("battle.hud.tooltip.coverTitle", "엄호");
 		const auto effect = waiting
 			? localizedText("battle.hud.tooltip.waitEffect", "다음 피격 피해 50% 감소")
 			: localizedText("battle.hud.tooltip.coverEffect", "엄호 유닛이 인접한 아군 대신 한 번 피격됩니다");

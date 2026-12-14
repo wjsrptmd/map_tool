@@ -1,6 +1,6 @@
 #pragma once
 #include "BattleTypes.hpp"
-#include <span>
+#include <filesystem>
 #include <string>
 
 namespace maptool
@@ -22,14 +22,16 @@ enum class SkillEffect
 // Display names are not part of this definition.
 struct SkillDefinition
 {
-	const char* id = "";
+	std::string id;
 	PrimaryStat primary = PrimaryStat::None;
 	int cost = 0;
 	int range = 1;
 	SkillTarget target = SkillTarget::Enemy;
 	SkillEffect effect = SkillEffect::Strike;
+	int power = 0;
 };
 
+void loadCombatConfig(const std::filesystem::path& file);
+BattleStats battleStatsFor(Team team, const std::string& actorId);
 const SkillDefinition* findSkillDefinition(const std::string& id);
-std::span<const SkillDefinition> allSkillDefinitions();
 }

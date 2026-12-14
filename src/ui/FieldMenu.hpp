@@ -4,6 +4,7 @@
 #include "../model/PartyMember.hpp"
 #include "../model/Localization.hpp"
 #include "../manager/KeyManager.hpp"
+#include "../service/SaveService.hpp"
 #include <SFML/Graphics.hpp>
 #include <array>
 #include <filesystem>
@@ -65,19 +66,33 @@ struct UiHit
 	sf::FloatRect rect;
 };
 
+enum class SaveAction { Refresh, Store, Load, LoadBackup };
+
+struct SaveRequest
+{
+	SaveAction action;
+	int slot = 0;
+	bool overwrite = false;
+	bool preserveBackup = false;
+};
+
 // The exploration HUD only captures pointer events on its menu button.
 class FieldMenu
 {
 public:
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
+	std::optional<SaveRequest> takeSaveRequest();
+	void setSaveSlots(std::vector<SaveSlotInfo> slots);
+	void finishSaveRequest(const SaveRequest& request, bool succeeded);
+	void tickSaveNotice(float seconds) noexcept;
 	bool available() const noexcept { return resources_.available(); }
 	const UiResources& uiResources() const noexcept { return resources_; }
 	bool isOpen() const noexcept { return screen_ != UiScreen::Closed; }
 
 	void onFocusLost();
 	void noteKeys(const KeyManager& keys);
-	void setMenuKeyDefaults(KeyManager& keys) const;
+	KeyManager configureKeyDefaults();
 	bool tryOpenFromKeys(const KeyManager& keys);
 	bool onShortcut(sf::Keyboard::Key key, const KeyManager& keys);
 	void updateOpen(KeyManager& keys, float seconds);
@@ -97,13 +112,6 @@ public:
 	void runStatusSelfTest();
 
 private:
-	struct SaveSlot
-	{
-		bool used = false;
-		std::unordered_map<std::string, int> stats;
-		std::vector<UiItem> items;
-	};
-
 	struct Live
 	{
 		std::string name;
@@ -114,10 +122,9 @@ private:
 		std::vector<UiRecord> records;
 		bool knownStats = false;
 		bool preview = false;
-		SaveSlot slot;
 	};
 
-	enum class Confirmation { None, Save, Load, Quit };
+	enum class Confirmation { None, Save, Load, LoadBackup, Quit };
 	struct ConfirmationLayout { sf::FloatRect panel; sf::FloatRect cancel; sf::FloatRect accept; };
 	ConfirmationLayout confirmationLayout() const;
 	struct MenuRow { sf::FloatRect rect; std::string id; bool rule = false; };
@@ -168,6 +175,9 @@ private:
 	MenuGeom buildMenuGeom() const;
 	sf::View menuView(sf::Vector2u window) const;
 	int statusVisibleRows() const;
+	int saveVisibleRows() const;
+	std::vector<UiHit> saveLoadHits() const;
+	std::string loadAction() const;
 	StatusListLayout statusListLayout(sf::FloatRect panel) const;
 	StatusDetailLayout statusDetailLayout(sf::FloatRect panel) const;
 	const PartyMember* statusMember() const;
@@ -245,8 +255,14 @@ private:
 	bool resetKeysRequested_ = false;
 	std::optional<sf::Keyboard::Key> capturedKey_;
 	std::string keySettingsMessage_;
+	KeyManager defaultKeys_;
 	Confirmation confirmation_ = Confirmation::None;
-	bool quitButtonSelected_ = false;
+	bool confirmButtonSelected_ = false;
+	std::vector<SaveSlotInfo> saveSlots_;
+	std::optional<SaveRequest> saveRequest_;
+	std::string saveMessage_;
+	bool loadButtonSelected_ = false;
+	float loadNoticeSeconds_ = 0.f;
 	std::string cancelLabel_ = "Esc";
 	std::string armed_;
 	std::string hoverId_;

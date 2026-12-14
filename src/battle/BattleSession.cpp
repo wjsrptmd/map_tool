@@ -9,7 +9,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
-#include <fstream>
+#include <limits>
 #include <type_traits>
 #include <variant>
 
@@ -153,7 +153,7 @@ BattleSession BattleSession::makeTestBattle()
 	// A blocked wall column to exercise pathfinding.
 	for (int y = 2; y <= 5; ++y) session.board_.setEnterable({ 3, y }, false, 1);
 
-	BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
+	const BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
 	BattleStats ally{ 16, 0, 6, 1, 0, 0, 4, 3, 0 };
 	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
 	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 3 }, hero, "player_leader", "00000001"));
@@ -219,8 +219,6 @@ BattleSession BattleSession::makeEncounter(
 	for (const auto& slope : map.slopes)
 		session.board_.setSlope(slope.cell, slope.direction);
 
-	BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
-	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
 	for (std::size_t i = 0; i < allies.size(); ++i)
 	{
 		const auto& ally = allies[i];
@@ -229,7 +227,7 @@ BattleSession BattleSession::makeEncounter(
 			? ("ally_" + std::to_string(i))
 			: ally.instanceId;
 		BattleUnit spawned = makeUnit(
-			session.nextId_++, Team::Player, map.playerSpawns[i], hero, instance, ally.actorDefinitionId);
+			session.nextId_++, Team::Player, map.playerSpawns[i], battleStatsFor(Team::Player, ally.actorDefinitionId), instance, ally.actorDefinitionId);
 		applyProfile(spawned, ally);
 		session.units_.push_back(std::move(spawned));
 	}
@@ -241,7 +239,7 @@ BattleSession BattleSession::makeEncounter(
 			? ("enemy_" + std::to_string(i))
 			: enemy.instanceId;
 		BattleUnit spawned = makeUnit(
-			session.nextId_++, Team::Enemy, map.enemySpawns[i], foe, instance, enemy.actorDefinitionId);
+			session.nextId_++, Team::Enemy, map.enemySpawns[i], battleStatsFor(Team::Enemy, enemy.actorDefinitionId), instance, enemy.actorDefinitionId);
 		applyProfile(spawned, enemy);
 		session.units_.push_back(std::move(spawned));
 	}
@@ -581,10 +579,11 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		return result;
 	}
 
-	const int power = primaryValue(*caster, skill->primary);
+	const auto power = static_cast<std::int64_t>(primaryValue(*caster, skill->primary)) + skill->power;
 	BattleUnit* recipient = interceptCover(*target, *caster);
 	const int baseDamage = skill->effect == SkillEffect::Spell
-		? std::max(1, caster->base.magic + power - recipient->base.resistance)
+		? static_cast<int>(std::clamp<std::int64_t>(caster->base.magic + power - recipient->base.resistance, 1,
+			(std::numeric_limits<int>::max)()))
 		: BattleResolver::physicalDamage(*caster, *recipient, power);
 	const int damage = applyDefense(*recipient, baseDamage);
 	recipient->hp = std::max(0, recipient->hp - damage);
@@ -782,10 +781,18 @@ void BattleSession::runSelfTests()
 		expect(bounds.width > 0.f && bounds.height > 0.f, "bounds positive");
 	}
 	{
-		const auto path = projectDirectory() / "config" / "party.json";
-		std::ifstream input(path);
-		expect(static_cast<bool>(input), "party.json readable");
-		const auto members = readPartyMembers(nlohmann::json::parse(input), path.generic_string());
+		const auto members = readPartyMembers(nlohmann::json::parse(R"({
+			"members": [{
+				"id": "00000001",
+				"classId": "warrior",
+				"stats": { "str": 12, "agi": 8, "vit": 11, "end": 10, "int": 4, "wil": 6 },
+				"resources": {
+					"hp": { "current": 40, "max": 40 },
+					"mp": { "current": 12, "max": 12, "regenPerTurn": 3 }
+				},
+				"skills": ["power_strike", "cover"]
+			}]
+		})"), "sample party");
 		expect(members.size() == 1 && members[0].profile, "sample member is an object");
 		expect(members[0].id == "00000001" && members[0].classId == "warrior", "sample identity");
 		expect(members[0].strength == 12 && members[0].agility == 8 && members[0].vitality == 11, "sample body stats");

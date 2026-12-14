@@ -36,7 +36,7 @@ namespace maptool
 Game::Game()
 	: objects_(maps_.config().tileSize)
 	, service_(maps_, characters_)
-	, dialogues_(std::string(activeLanguage().dialogueFolder))
+	, dialogues_(activeLanguage().dialogueFolder, defaultLanguage().dialogueFolder)
 	, field_(maps_, objects_, characters_, service_, dialogues_, camera_, dialogueFont_)
 	, battle_(characters_)
 {
@@ -75,7 +75,7 @@ bool Game::loadDialogueFont()
 
 std::string Game::windowTitle() const
 {
-	return localizedText("game.windowTitle", maps_.config().windowTitle) + " - " + maps_.projectName();
+	return localizedText("game.windowTitle", maps_.config().windowTitle) + " - " + settings_.project;
 }
 
 void Game::applyLanguage(const Language& language, sf::RenderWindow& window)
@@ -117,6 +117,114 @@ void Game::openChapter(const GameSettings& settings)
 	service_.placePlayer(settings.characterId, settings.chapter, settings.startMap);
 	for (const auto& id : service_.dialogueSetIds()) dialogues_.load(id);
 	field_.onChapterOpened();
+}
+
+SaveRecord Game::captureSave() const
+{
+	const auto& player = characters_.actor(service_.player());
+	SaveRecord record;
+	record.summary.chapter = maps_.currentChapter();
+	record.summary.mapName = maps_.current().name;
+	record.worldMap = { maps_.currentMapX(), maps_.currentMapY() };
+	record.tile = service_.playerCell();
+	record.characterId = player.body.id;
+	record.direction = player.body.direction;
+	record.defeated = service_.defeatedHostiles();
+	record.defeatedOnMap = service_.defeatedOnMap();
+	for (const auto& member : settings_.party)
+	{
+		const auto base = battleStatsFor(Team::Player, member.id);
+		record.party.push_back({ member.id, member.profile ? member.hp : base.maxHp, member.profile ? member.mp : base.maxMp });
+	}
+	return record;
+}
+
+void Game::restoreSave(const SaveRecord& record)
+{
+	if (record.characterId != settings_.characterId || record.party.size() != initialParty_.size())
+		maptool::fail("saved party does not match configured members");
+	std::vector<PartyMember> party;
+	party.reserve(record.party.size());
+	std::vector<bool> used(initialParty_.size());
+	for (const auto& saved : record.party)
+	{
+		std::size_t index = 0;
+		while (index < initialParty_.size() && (used[index] || initialParty_[index].id != saved.id)) ++index;
+		if (index == initialParty_.size()) maptool::fail("unknown saved party member " + saved.id);
+		used[index] = true;
+		auto member = initialParty_[index];
+		if (!member.profile)
+		{
+			const auto base = battleStatsFor(Team::Player, member.id);
+			member.maxHp = base.maxHp;
+			member.maxMp = base.maxMp;
+			member.profile = saved.hp != member.maxHp || saved.mp != member.maxMp;
+		}
+		if (saved.hp > member.maxHp || saved.mp > member.maxMp || saved.hp < 0 || saved.mp < 0)
+			maptool::fail("invalid saved HP or MP for " + saved.id);
+		member.hp = saved.hp;
+		member.mp = saved.mp;
+		party.push_back(std::move(member));
+	}
+
+	MapManger maps;
+	ObjectManager objects(maps.config().tileSize);
+	CharacterManager characters;
+	CharacterService service(maps, characters);
+	DialogueManager dialogues(dialogues_.language(), defaultLanguage().dialogueFolder);
+	for (const auto& member : party) characters.character(member.id);
+	maps.bind(objects);
+	maps.loadChapter(record.summary.chapter);
+	objects.loadChapter(record.summary.chapter, maps.chapterMaps());
+	service.restorePlayer(record);
+	for (const auto& id : service.dialogueSetIds()) dialogues.load(id);
+	maps.follow(camera_.focus(maps, service.playerCell()));
+	auto menuParty = party;
+
+	// Controllers retain references to these managers, so commit at their existing addresses.
+	maps_ = std::move(maps);
+	objects_ = std::move(objects);
+	maps_.bind(objects_);
+	characters_ = std::move(characters);
+	service_.adoptRestoredState(std::move(service));
+	dialogues_ = std::move(dialogues);
+	settings_.party = std::move(party);
+	menu_.setParty(std::move(menuParty));
+	field_.onChapterOpened();
+	field_.clearPlayerInput();
+	field_.clearHover();
+	keys_.reset();
+}
+
+bool Game::handleSaveRequest(const SaveRequest& request)
+{
+	if (!saves_) return false;
+	if (request.action == SaveAction::Refresh)
+	{
+		menu_.setSaveSlots(saves_->slots());
+		return false;
+	}
+
+	if (mode_ != GameMode::Field || maps_.loading() || field_.dialogueOpen())
+	{
+		menu_.finishSaveRequest(request, false);
+		return false;
+	}
+	bool succeeded = false;
+	const bool storing = request.action == SaveAction::Store;
+	try
+	{
+		if (storing) saves_->save(request.slot, captureSave(), request.overwrite, request.preserveBackup);
+		else restoreSave(saves_->load(request.slot, request.action == SaveAction::LoadBackup));
+		succeeded = true;
+	}
+	catch (const std::exception& error)
+	{
+		Log::warning(std::string(storing ? "save failed: " : "load failed: ") + error.what());
+	}
+	if (storing) menu_.setSaveSlots(saves_->slots());
+	menu_.finishSaveRequest(request, succeeded);
+	return !storing && succeeded;
 }
 
 void Game::startContactBattle(const CharacterService::FieldBattleContact& contact)
@@ -222,9 +330,19 @@ void Game::returnFromBattle()
 	Log::info("returned to field from battle");
 }
 
-int Game::play(const GameSettings& settings)
+int Game::play(const GameSettings& settings, bool demoSelfTest)
 {
 	settings_ = settings;
+	initialParty_ = settings.party;
+	const auto resources = projectDirectory();
+	try
+	{
+		saves_.emplace(resources);
+	}
+	catch (const std::exception& error)
+	{
+		Log::warning(std::string("save configuration failed: ") + error.what());
+	}
 	battle_.setSpeed(settings.speed);
 	field_.setCameraZoom(settings.cameraZoom);
 	field_.setOcclusionFade(settings.occlusionAlpha, settings.occlusionFadeSpeed);
@@ -245,20 +363,21 @@ int Game::play(const GameSettings& settings)
 	const std::string title = windowTitle();
 	Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
+	if (demoSelfTest) window.setVisible(false);
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
 	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
 	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
-	menu_.setMenuKeyDefaults(keys_);
+	keys_ = menu_.configureKeyDefaults();
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
 	menu_.setParty(settings_.party);
-	menu_.runPreviewSelfTest();
-	menu_.runStatusSelfTest();
 	field_.closeDialogue();
 	field_.setDebugTools(settings.debugMode);
 	mode_ = GameMode::Field;
-	if (settings.debugMode)
+	if (demoSelfTest)
 	{
+		menu_.runPreviewSelfTest();
+		menu_.runStatusSelfTest();
 		ObjectManager::runSelfTests();
 		objects_.runFieldMovementTests(maps_, service_);
 		maps_.runSlopeTests();
@@ -280,6 +399,7 @@ int Game::play(const GameSettings& settings)
 		if (objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY()) != blockedBefore)
 			maptool::fail("blocked grid changed during battle");
 		Log::info("blocked grid held across battle");
+		return 0;
 	}
 	sf::Clock animation;
 	bool ignoreLoadingInput = false;
@@ -413,6 +533,7 @@ int Game::play(const GameSettings& settings)
 
 		float deltaSeconds = animation.restart().asSeconds();
 		if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
+		menu_.tickSaveNotice(deltaSeconds);
 
 		window.clear(toSf(config.background));
 
@@ -445,6 +566,9 @@ int Game::play(const GameSettings& settings)
 				field_.clearPlayerInput();
 				field_.clearHover();
 			}
+			bool restored = false;
+			if (const auto request = menu_.takeSaveRequest())
+				restored = handleSaveRequest(*request);
 			if (menu_.quitRequested())
 			{
 				Log::info("window closed from field menu");
@@ -457,7 +581,7 @@ int Game::play(const GameSettings& settings)
 					|| keys_.held(KeyAction::MoveLeft) || keys_.held(KeyAction::MoveRight))
 					keys_.reset();
 			}
-			if (!(fieldIdle && menu_.isOpen()))
+			if (!restored && !(fieldIdle && menu_.isOpen()))
 			{
 				field_.update(deltaSeconds, keys_);
 				mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
@@ -503,11 +627,11 @@ int Game::play(const GameSettings& settings)
 	return 0;
 }
 
-int Game::run(const GameSettings& settings)
+int Game::run(const GameSettings& settings, bool demoSelfTest)
 {
 	try
 	{
-		return play(settings);
+		return play(settings, demoSelfTest);
 	}
 	catch (const std::exception& error)
 	{

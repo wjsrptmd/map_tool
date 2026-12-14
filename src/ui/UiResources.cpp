@@ -200,7 +200,22 @@ void UiResources::refreshText()
 	translateMap("ui.status.labels.", status.labels);
 	translateMap("ui.equipment.labels.", equipment.labels);
 	translateMap("ui.journal.labels.", journal.labels);
-	translateMap("ui.saveLoad.labels.", saveLoad.labels);
+	const auto saveTranslations = saveLoadTranslations_.find(activeLanguage().code);
+	for (auto& [id, text] : saveLoad.labels)
+	{
+		const auto key = "ui.saveLoad.labels." + id;
+		const auto original = defaultText_.try_emplace(key, text).first;
+		if (saveTranslations != saveLoadTranslations_.end())
+		{
+			const auto selected = saveTranslations->second.find(id);
+			if (selected != saveTranslations->second.end())
+			{
+				text = selected->second;
+				continue;
+			}
+		}
+		text = localizedText(key, original->second);
+	}
 	translate("ui.settings.shade.label", shadeLabel);
 	translateRows("ui.settings.shade.", shades);
 	translateMap("ui.common.", labels);
@@ -445,12 +460,11 @@ bool UiResources::load(const sf::Font& fallback)
 		}
 		if (!tabIds.contains("stats") || !tabIds.contains("skills") || !tabIds.contains("gear"))
 			throw std::runtime_error("status.tabs");
-		status.classes = stringMap(statusJson.at("classes"));
+		status.classes = statusJson.contains("classes") ? stringMap(statusJson.at("classes")) : decltype(status.classes){};
 		status.primary = stringMap(statusJson.at("primary"));
 		status.effects = stringMap(statusJson.at("effects"));
 		status.effectKinds = stringMap(statusJson.at("effectKinds"));
 		status.labels = stringMap(statusJson.at("labels"));
-		if (!status.classes.contains("warrior")) throw std::runtime_error("status.classes.warrior");
 		for (const char* key : { "none", "strength", "agility", "vitality", "endurance", "intelligence", "willpower" })
 			if (!status.primary.contains(key)) throw std::runtime_error(std::string("status.primary.") + key);
 		for (const char* key : { "strike", "spell", "cover" })
@@ -458,14 +472,35 @@ bool UiResources::load(const sf::Font& fallback)
 		for (const char* key : { "detail", "back", "toList", "empty", "emptySkills", "emptyGear", "pool", "skillCost", "costLine", "rangeLine", "primaryLine", "resourceLine", "regenLine", "memberTitle" })
 			if (!status.labels.contains(key)) throw std::runtime_error(std::string("status.labels.") + key);
 		auto simple = [&](const std::string& id, UiSimplePage& out) {
-			const json page = loadPage(id);
+			json page = loadPage(id);
 			out.window = size2(page.at("window"), "window");
 			if (page.contains("rowsPerPage")) out.rowsPerPage = page.at("rowsPerPage").get<int>();
 			if (page.contains("labels")) out.labels = stringMap(page.at("labels"));
+			return page;
 		};
 		simple("equipment", equipment);
 		simple("journal", journal);
-		simple("saveLoad", saveLoad);
+		const auto savePage = simple("saveLoad", saveLoad);
+		// Older resource bundles only have labels for preview saves.
+		for (const auto& [id, label] : std::initializer_list<std::pair<const char*, const char*>>{
+			{ "summary", "챕터 {chapter} · {map}" },
+			{ "damaged", "기록을 읽을 수 없습니다." }, { "loadBackup", "이전 기록 불러오기" },
+			{ "restorePrompt", "선택한 기록으로 현재 진행을 바꿀까요?" },
+			{ "loadBackupPrompt", "선택한 슬롯의 이전 기록으로 현재 진행을 바꿀까요?" },
+			{ "saveDone", "기록을 저장했습니다." }, { "restoreDone", "기록을 불러왔습니다." },
+			{ "saveFailed", "저장하지 못했습니다. 다시 시도해 주세요." },
+			{ "loadFailed", "기록을 불러오지 못했습니다. 현재 진행을 계속할 수 있습니다." },
+			{ "unavailable", "저장 기능을 사용할 수 없습니다." }
+		})
+			saveLoad.labels.try_emplace(id, label);
+		saveLoadTranslations_.clear();
+		if (savePage.contains("labelsEn")) saveLoadTranslations_.emplace("en", stringMap(savePage.at("labelsEn")));
+		if (const auto translations = savePage.find("translations"); translations != savePage.end())
+		{
+			if (!translations->is_object()) throw std::runtime_error("saveLoad.translations must be an object");
+			for (const auto& entry : translations->items())
+				saveLoadTranslations_.insert_or_assign(entry.key(), stringMap(entry.value()));
+		}
 		const json settingsJson = loadPage("settings");
 		settings.window = size2(settingsJson.at("window"), "settings.window");
 		shadeLabel = settingsJson.at("shade").at("label").get<std::string>();

@@ -49,12 +49,8 @@ private:
 	static const BattleUnit* previewTarget(const BattleController& battle);
 	HudLayout hudLayout(const BattleController& battle, const UiResources& ui) const;
 	const sf::Texture& tileTexture(const std::filesystem::path& image);
-	const sf::Texture& auxTexture(const std::string& name);
-	std::filesystem::path isoTilePath(const std::string& fileName) const;
-	const std::filesystem::path& topImageForTile(const std::string& tileId);
 
 	BattleCharacterAssets& assets_;
 	std::map<std::string, sf::Texture> tileTextures_;
-	std::map<std::string, std::filesystem::path> topImageCache_;
 };
 }

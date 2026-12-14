@@ -99,7 +99,7 @@ std::optional<sf::Keyboard::Key> KeyManager::keyFromName(const std::string& name
     return std::nullopt;
 }
 
-void KeyManager::load(const std::filesystem::path& file)
+void KeyManager::load(const std::filesystem::path& file, bool createIfMissing)
 {
     const bool exists = std::filesystem::exists(file);
     std::array<sf::Keyboard::Key, static_cast<std::size_t>(KeyAction::Count)> chosen{};
@@ -177,8 +177,8 @@ void KeyManager::load(const std::filesystem::path& file)
     }
     for (std::size_t i = 0; i < chosen.size(); ++i)
         if (chosen[i] != states_[i].key) bind(static_cast<KeyAction>(i), chosen[i]);
-    if (!exists) save(file);
-    Log::info(std::string(exists ? "loaded key config " : "created key config ") + file.generic_string());
+    if (exists) Log::info("loaded key config " + file.generic_string());
+    else if (createIfMissing) save(file);
 }
 
 void KeyManager::save(const std::filesystem::path& file) const

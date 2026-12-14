@@ -1,5 +1,6 @@
 ﻿#include "Game.hpp"
 #include "battle/SkillNames.hpp"
+#include "battle/BattleSkills.hpp"
 #include "util/Log.hpp"
 #include "model/MapFile.hpp"
 #include "model/Localization.hpp"
@@ -12,6 +13,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace
 {
@@ -120,8 +122,8 @@ namespace
 		settings.battleRadius = jsonInt(root, "battleRadius");
 		if (settings.battleRadius < 1) maptool::fail("battleRadius must be a positive integer");
 
-		const auto partyFile = configDir / "party.json";
-		settings.party = maptool::readPartyMembers(loadJson(partyFile), partyFile.generic_string());
+		maptool::loadCombatConfig(configDir / "combat.json");
+		settings.party = maptool::loadInitialParty(configDir);
 		if (settings.party.front().id != settings.characterId)
 			maptool::fail("party members[0] must match character.id");
 		maptool::loadSkillNames(configDir / "skill_names.json");
@@ -129,14 +131,15 @@ namespace
 	}
 }
 
-int main()
+int main(int argc, char* argv[])
 {
 	try
 	{
+		const bool demoSelfTest = argc == 2 && std::string_view(argv[1]) == "--demo-self-test";
 		maptool::Log::open(startupLogDirectory());
 		maptool::loadLocalization(maptool::projectDirectory());
 		const auto settings = readSettings();
-		if (!settings.debugMode) maptool::Log::close();
+		if (!settings.debugMode && !demoSelfTest) maptool::Log::close();
 		maptool::Log::info("---------- program start ----------");
 		maptool::Log::info("settings project " + settings.project
 			+ " chapter " + std::to_string(settings.chapter)
@@ -151,7 +154,7 @@ int main()
 			+ (settings.debugMode ? " debugMode on" : " debugMode off"));
 		maptool::Game game;
 		maptool::Log::info("run play");
-		return game.run(settings);
+		return game.run(settings, demoSelfTest);
 	}
 	catch (const std::exception& error)
 	{

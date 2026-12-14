@@ -239,6 +239,70 @@ void FieldMenu::setParty(std::vector<PartyMember> party)
 	party_ = std::move(party);
 }
 
+std::optional<SaveRequest> FieldMenu::takeSaveRequest()
+{
+	return std::exchange(saveRequest_, std::nullopt);
+}
+
+void FieldMenu::setSaveSlots(std::vector<SaveSlotInfo> slots)
+{
+	saveSlots_ = std::move(slots);
+	if (screen_ == UiScreen::SaveLoad) refreshSelection();
+}
+
+void FieldMenu::finishSaveRequest(const SaveRequest& request, bool succeeded)
+{
+	if (request.action == SaveAction::Refresh) return;
+	if (request.action == SaveAction::Store)
+	{
+		saveMessage_ = succeeded ? "saveDone" : "saveFailed";
+		return;
+	}
+	if (succeeded)
+	{
+		rememberPage();
+		screen_ = UiScreen::Closed;
+		returnTo_ = UiScreen::Closed;
+		armed_.clear();
+		hoverId_.clear();
+		stopRepeat();
+		loadNoticeSeconds_ = 3.f;
+		return;
+	}
+	saveMessage_ = "loadFailed";
+	if (request.slot < 1 || request.slot > static_cast<int>(saveSlots_.size())) return;
+	auto& slot = saveSlots_[request.slot - 1];
+	if (request.action == SaveAction::LoadBackup) slot.hasBackup = false;
+	else
+	{
+		slot.status = SlotStatus::Damaged;
+		slot.summary.reset();
+	}
+	loadButtonSelected_ = false;
+}
+
+void FieldMenu::tickSaveNotice(float seconds) noexcept
+{
+	loadNoticeSeconds_ = std::max(0.f, loadNoticeSeconds_ - seconds);
+}
+
+int FieldMenu::saveVisibleRows() const
+{
+	const auto panel = pageRect(UiScreen::SaveLoad);
+	const float rowsHeight = panel.size.y - resources_.padding * 2.f - resources_.titleHeight
+		- resources_.titleGap - resources_.buttonHeight - resources_.fontSmall * 2.f;
+	return std::max(1, static_cast<int>(rowsHeight / (resources_.rowHeight + resources_.rowGap)));
+}
+
+std::string FieldMenu::loadAction() const
+{
+	if (saveSlots_.empty()) return {};
+	const auto& slot = saveSlots_[listIndex_];
+	if (slot.status == SlotStatus::Saved) return "load";
+	if (slot.hasBackup) return "loadBackup";
+	return {};
+}
+
 int FieldMenu::statusVisibleRows() const
 {
 	const auto panel = pageRect(UiScreen::Status);
@@ -541,7 +605,7 @@ void FieldMenu::refreshSelection()
 	if (screen_ == UiScreen::Inventory) count = static_cast<int>(tabItems().size());
 	else if (screen_ == UiScreen::Equipment) count = static_cast<int>(equipmentItems().size());
 	else if (screen_ == UiScreen::Journal) count = resources_.previewEnabled && previewLoaded_ ? static_cast<int>(preview_.records.size()) : 0;
-	else if (screen_ == UiScreen::SaveLoad) count = 1;
+	else if (screen_ == UiScreen::SaveLoad) count = static_cast<int>(saveSlots_.size());
 	else if (screen_ == UiScreen::Status)
 	{
 		if (statusDetail_) return;
@@ -552,7 +616,8 @@ void FieldMenu::refreshSelection()
 	const int page = screen_ == UiScreen::Inventory ? resources_.inventory.rowsPerPage
 		: screen_ == UiScreen::Equipment ? resources_.equipment.rowsPerPage
 		: screen_ == UiScreen::Journal ? resources_.journal.rowsPerPage
-		: screen_ == UiScreen::Status ? statusVisibleRows() : 1;
+		: screen_ == UiScreen::Status ? statusVisibleRows() : saveVisibleRows();
+	listScroll_ = std::min(listScroll_, std::max(0, count - page));
 	if (listIndex_ < listScroll_) listScroll_ = listIndex_;
 	if (listIndex_ >= listScroll_ + page) listScroll_ = listIndex_ - page + 1;
 	listScroll_ = std::max(0, listScroll_);
@@ -649,11 +714,17 @@ int FieldMenu::listCount() const
 	if (screen_ == UiScreen::Equipment) return static_cast<int>(equipmentItems().size());
 	if (screen_ == UiScreen::Journal && previewLoaded_) return static_cast<int>(preview_.records.size());
 	if (screen_ == UiScreen::Status && !statusDetail_) return static_cast<int>(party_.size());
+	if (screen_ == UiScreen::SaveLoad) return static_cast<int>(saveSlots_.size());
 	return 0;
 }
 
 void FieldMenu::focusPointer(const std::string& id)
 {
+	if (confirmation_ != Confirmation::None)
+	{
+		if (id == "no" || id == "yes") playMove(id);
+		return;
+	}
 	if (id.rfind("item:", 0) == 0)
 	{
 		const auto next = id.substr(5);
@@ -668,6 +739,7 @@ void FieldMenu::focusPointer(const std::string& id)
 	}
 	if (id.rfind("list:", 0) == 0)
 	{
+		if (screen_ == UiScreen::SaveLoad) return;
 		int index = -1;
 		try
 		{
@@ -727,7 +799,7 @@ void FieldMenu::focusPointer(const std::string& id)
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
 		|| id.starts_with("language:") || id.starts_with("key:") || id == "resetKeys"
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
-		|| id == "yes" || id == "no";
+		|| id == "loadBackup" || id == "yes" || id == "no";
 	if (pointed) playMove(id);
 	else lastMoveId_.clear();
 }
@@ -771,7 +843,13 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 	skillIndex_ = 0;
 	skillScroll_ = 0;
 	screen_ = next;
-	if (screen_ == UiScreen::Settings)
+	if (screen_ == UiScreen::SaveLoad)
+	{
+		saveRequest_ = SaveRequest{ SaveAction::Refresh };
+		saveMessage_.clear();
+		loadButtonSelected_ = false;
+	}
+	else if (screen_ == UiScreen::Settings)
 	{
 		settingsGroup_ = 0;
 		settingsButton_ = 0;
@@ -840,7 +918,7 @@ void FieldMenu::confirmCurrent()
 {
 	if (confirmation_ != Confirmation::None)
 	{
-		activate(confirmation_ == Confirmation::Quit && !quitButtonSelected_ ? "no" : "yes");
+		activate(confirmButtonSelected_ ? "yes" : "no");
 		return;
 	}
 	if (screen_ == UiScreen::Menu)
@@ -853,6 +931,11 @@ void FieldMenu::confirmCurrent()
 	if (screen_ == UiScreen::Status)
 	{
 		if (!statusDetail_) openStatusDetail(listIndex_);
+		return;
+	}
+	if (screen_ == UiScreen::SaveLoad)
+	{
+		activate(loadButtonSelected_ ? loadAction() : "save");
 		return;
 	}
 	if (screen_ == UiScreen::Settings)
@@ -917,11 +1000,26 @@ void FieldMenu::moveSelection(int delta)
 	const int before = listIndex_;
 	listIndex_ += delta;
 	refreshSelection();
-	if (listIndex_ != before) playMove("list:" + std::to_string(listIndex_));
+	if (listIndex_ != before)
+	{
+		if (screen_ == UiScreen::SaveLoad)
+		{
+			loadButtonSelected_ = false;
+			saveMessage_.clear();
+		}
+		playMove("list:" + std::to_string(listIndex_));
+	}
 }
 
 void FieldMenu::changeTab(int delta)
 {
+	if (screen_ == UiScreen::SaveLoad)
+	{
+		const bool selectLoad = delta > 0 && !loadAction().empty();
+		if (loadButtonSelected_ != selectLoad) playMove(selectLoad ? loadAction() : "save");
+		loadButtonSelected_ = selectLoad;
+		return;
+	}
 	if (screen_ == UiScreen::Settings)
 	{
 		moveSettingsFocus(0, delta);
@@ -999,20 +1097,10 @@ void FieldMenu::activate(const std::string& id)
 	{
 		if (confirmation_ == Confirmation::Quit)
 			quitRequested_ = true;
-		else if (confirmation_ == Confirmation::Load)
-		{
-			if (preview_.slot.used)
-			{
-				preview_.base = preview_.slot.stats;
-				preview_.items = preview_.slot.items;
-			}
-		}
-		else if (confirmation_ == Confirmation::Save && resources_.previewEnabled && previewLoaded_)
-		{
-			preview_.slot.used = true;
-			preview_.slot.stats = preview_.base;
-			preview_.slot.items = preview_.items;
-		}
+		else if (confirmation_ == Confirmation::Save)
+			saveRequest_ = SaveRequest{ SaveAction::Store, listIndex_ + 1, true, saveSlots_[listIndex_].status == SlotStatus::Damaged };
+		else if (confirmation_ == Confirmation::Load || confirmation_ == Confirmation::LoadBackup)
+			saveRequest_ = SaveRequest{ confirmation_ == Confirmation::Load ? SaveAction::Load : SaveAction::LoadBackup, listIndex_ + 1 };
 		confirmation_ = Confirmation::None;
 		resources_.play("confirm");
 		return;
@@ -1024,7 +1112,7 @@ void FieldMenu::activate(const std::string& id)
 		if (selectedId_ == "quit")
 		{
 			confirmation_ = Confirmation::Quit;
-			quitButtonSelected_ = false;
+			confirmButtonSelected_ = false;
 			armed_.clear();
 			hoverId_.clear();
 			lastMoveId_.clear();
@@ -1034,7 +1122,13 @@ void FieldMenu::activate(const std::string& id)
 	}
 	if (id.rfind("list:", 0) == 0)
 	{
-		listIndex_ = std::stoi(id.substr(5));
+		const int index = std::stoi(id.substr(5));
+		if (screen_ == UiScreen::SaveLoad && listIndex_ != index)
+		{
+			loadButtonSelected_ = false;
+			saveMessage_.clear();
+		}
+		listIndex_ = index;
 		refreshSelection();
 		playMove(id);
 		return;
@@ -1111,6 +1205,7 @@ void FieldMenu::activate(const std::string& id)
 	if (id.starts_with("language:"))
 	{
 		const auto code = std::string_view(id).substr(sizeof("language:") - 1);
+		const auto& languages = availableLanguages();
 		const auto found = std::find_if(languages.begin(), languages.end(),
 			[&](const Language& language) { return language.code == code; });
 		if (found != languages.end())
@@ -1121,22 +1216,24 @@ void FieldMenu::activate(const std::string& id)
 		}
 		return;
 	}
+	if (screen_ != UiScreen::SaveLoad || saveSlots_.empty() || saveRequest_) return;
 	if (id == "save")
 	{
-		if (!resources_.previewEnabled || !previewLoaded_) return;
-		if (preview_.slot.used) { confirmation_ = Confirmation::Save; resources_.play("open"); return; }
-		preview_.slot.used = true;
-		preview_.slot.stats = preview_.base;
-		preview_.slot.items = preview_.items;
-		resources_.play("confirm");
-		return;
+		loadButtonSelected_ = false;
+		if (saveSlots_[listIndex_].status == SlotStatus::Empty)
+		{
+			saveRequest_ = SaveRequest{ SaveAction::Store, listIndex_ + 1 };
+			resources_.play("confirm");
+			return;
+		}
+		confirmation_ = Confirmation::Save;
 	}
-	if (id == "load")
-	{
-		if (!preview_.slot.used) return;
-		confirmation_ = Confirmation::Load;
-		resources_.play("open");
-	}
+	else if (id == "load" && loadAction() == id) confirmation_ = Confirmation::Load;
+	else if (id == "loadBackup" && loadAction() == id) confirmation_ = Confirmation::LoadBackup;
+	else return;
+	loadButtonSelected_ = confirmation_ != Confirmation::Save;
+	confirmButtonSelected_ = false;
+	resources_.play("open");
 }
 
 std::optional<KeyAction> FieldMenu::menuKeyAction(std::string_view id)
@@ -1149,14 +1246,20 @@ std::optional<KeyAction> FieldMenu::menuKeyAction(std::string_view id)
 	return std::nullopt;
 }
 
-void FieldMenu::setMenuKeyDefaults(KeyManager& keys) const
+KeyManager FieldMenu::configureKeyDefaults()
 {
-	if (!available()) return;
-	for (const auto& item : resources_.menuItems)
+	KeyManager keys;
+	if (available())
 	{
-		const auto action = menuKeyAction(item.id);
-		if (action && item.key) keys.bind(*action, *item.key);
+		for (const auto& item : resources_.menuItems)
+		{
+			const auto action = menuKeyAction(item.id);
+			if (action && item.key) keys.bind(*action, *item.key);
+		}
 	}
+	keys.load(projectDirectory() / "config" / "default_keys.config", false);
+	defaultKeys_ = keys;
+	return keys;
 }
 
 std::optional<sf::Keyboard::Key> FieldMenu::shortcutKey(const UiMenuItem& item, const KeyManager& keys) const
@@ -1187,7 +1290,7 @@ bool FieldMenu::tryOpenFromKeys(const KeyManager& keys)
 
 bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
-	if (!available() || confirmation_ == Confirmation::Quit || screen_ == UiScreen::KeySettings) return false;
+	if (!available() || confirmation_ != Confirmation::None || screen_ == UiScreen::KeySettings) return false;
 	const UiMenuItem* item = nullptr;
 	for (const auto& row : resources_.menuItems)
 	{
@@ -1249,7 +1352,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 	if (std::exchange(resetKeysRequested_, false))
 	{
 		if (keys.held(KeyAction::Interact)) capturedKey_ = keys.binding(KeyAction::Interact);
-		if (saveKeyBindings(keys, KeyManager{}))
+		if (saveKeyBindings(keys, defaultKeys_))
 		{
 			keySettingsMessage_ = localizedText("ui.settings.keys.resetDone", "기본 키 설정으로 초기화했습니다.");
 			resources_.play("confirm");
@@ -1261,12 +1364,12 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
 	constexpr float slideDuration = 0.24f;
 	if (rootMenu()) menuSlideProgress_ = std::min(1.f, menuSlideProgress_ + seconds / slideDuration);
-	if (confirmation_ == Confirmation::Quit)
+	if (confirmation_ != Confirmation::None)
 	{
-		const bool previous = quitButtonSelected_;
-		if (keys.pressed(KeyAction::MoveLeft)) quitButtonSelected_ = false;
-		if (keys.pressed(KeyAction::MoveRight)) quitButtonSelected_ = true;
-		if (previous != quitButtonSelected_) playMove(quitButtonSelected_ ? "yes" : "no");
+		const bool previous = confirmButtonSelected_;
+		if (keys.pressed(KeyAction::MoveLeft)) confirmButtonSelected_ = false;
+		if (keys.pressed(KeyAction::MoveRight)) confirmButtonSelected_ = true;
+		if (previous != confirmButtonSelected_) playMove(confirmButtonSelected_ ? "yes" : "no");
 		if (keys.pressed(KeyAction::Interact)) confirmCurrent();
 		return;
 	}
@@ -1295,7 +1398,7 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 		shade.buttons.push_back({ "shade:" + choice.id, choice.label, choice.id == shadeId_, {} });
 	auto& language = layout.groups[1];
 	language.title = localizedText("ui.settings.language", "언어");
-	for (const auto& choice : languages)
+	for (const auto& choice : availableLanguages())
 		language.buttons.push_back({ "language:" + std::string(choice.code), std::string(choice.name), choice.code == activeLanguage().code, {} });
 
 	auto size = resources_.settings.window;
@@ -1494,7 +1597,8 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	}
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
-		if (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal || screen_ == UiScreen::Status)
+		if (confirmation_ == Confirmation::None && (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment
+			|| screen_ == UiScreen::Journal || screen_ == UiScreen::Status || screen_ == UiScreen::SaveLoad))
 			moveSelection(wheel->delta > 0.f ? -1 : 1);
 		return true;
 	}
@@ -1550,6 +1654,28 @@ FieldMenu::ConfirmationLayout FieldMenu::confirmationLayout() const
 	const float right = panel.position.x + size.x - resources_.padding;
 	const float y = panel.position.y + size.y - resources_.padding - button.y;
 	return { panel, { { left, y }, button }, { { right - button.x, y }, button } };
+}
+
+std::vector<UiHit> FieldMenu::saveLoadHits() const
+{
+	std::vector<UiHit> hits;
+	if (saveSlots_.empty()) return hits;
+	const auto panel = pageRect(UiScreen::SaveLoad);
+	const float x = panel.position.x + resources_.padding;
+	const float top = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
+	const float width = panel.size.x - resources_.padding * 2.f;
+	const int visible = saveVisibleRows();
+	for (int row = 0; row < visible && listScroll_ + row < static_cast<int>(saveSlots_.size()); ++row)
+	{
+		hits.push_back({ "list:" + std::to_string(listScroll_ + row),
+			{ { x, top + row * (resources_.rowHeight + resources_.rowGap) }, { width, resources_.rowHeight } } });
+	}
+	const float footer = panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight;
+	const float buttonWidth = (width - resources_.buttonGap) * 0.5f;
+	hits.push_back({ "save", { { x, footer }, { buttonWidth, resources_.buttonHeight } } });
+	if (const auto action = loadAction(); !action.empty())
+		hits.push_back({ action, { { x + buttonWidth + resources_.buttonGap, footer }, { buttonWidth, resources_.buttonHeight } } });
+	return hits;
 }
 
 std::vector<UiHit> FieldMenu::hits(const Live& live) const
@@ -1613,11 +1739,10 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		if (screen_ == UiScreen::Equipment && rowCount > 0)
 			add("action", { { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
 	}
-	else if (screen_ == UiScreen::SaveLoad && resources_.previewEnabled && previewLoaded_)
+	else if (screen_ == UiScreen::SaveLoad)
 	{
-		add("save", { { panel.position.x + resources_.padding, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
-		if (live.slot.used)
-			add("load", { { panel.position.x + resources_.padding + 232.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
+		const auto controls = saveLoadHits();
+		list.insert(list.end(), controls.begin(), controls.end());
 	}
 	else if (screen_ == UiScreen::KeySettings)
 	{
@@ -1690,13 +1815,11 @@ void FieldMenu::runStatusSelfTest()
 	};
 	try
 	{
-		if (!savedParty.empty() && savedParty[0].id == "00000001" && savedParty[0].profile)
 		{
-			const auto& hero = savedParty[0];
-			expect(hero.hp == 40 && hero.maxHp == 40, "sample hp");
-			expect(hero.mp == 12 && hero.maxMp == 12 && hero.mpRegen == 3, "sample mp");
-			expect(hero.classId == "warrior" && classLabel(hero) == resources_.status.classes.at("warrior"), "sample class");
-			expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skill order");
+			PartyMember warrior;
+			warrior.classId = "warrior";
+			warrior.profile = true;
+			expect(classLabel(warrior) == resources_.status.classes.at("warrior"), "sample class");
 			const auto* strike = findSkillDefinition("power_strike");
 			const auto* cover = findSkillDefinition("cover");
 			expect(strike && strike->cost == 4 && !skillCostText(*strike).empty(), "power strike cost");
