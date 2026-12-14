@@ -1,4 +1,5 @@
 #include "FieldMenu.hpp"
+#include "../model/Localization.hpp"
 #include "../battle/SkillNames.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
@@ -472,7 +473,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const auto& record = live.records[static_cast<std::size_t>(listIndex_)];
 				const float textX = panel.position.x + resources_.padding + width + resources_.sectionGap;
 				const float textW = panel.position.x + panel.size.x - resources_.padding - textX;
-				const auto place = tokenFill(labelOf(labels, "chapter"), { { "chapter", std::to_string(maps.currentChapter()) }, { "map", maps.current().name } });
+				const auto place = tokenFill(labelOf(labels, "chapter"), { { "chapter", std::to_string(live.chapter) }, { "map", live.map } });
 				drawText(target, resources_.font(), place, static_cast<unsigned>(resources_.fontSmall), { textX, body }, gold);
 				float lineY = body + 40.f;
 				for (const auto& line : wrapText(resources_.font(), record.body, static_cast<unsigned>(resources_.fontSmall), textW))
@@ -535,6 +536,25 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			drawText(target, resources_.font(), resources_.keyHintLabel, static_cast<unsigned>(resources_.fontBody), { hints.position.x + resources_.rowInset, hints.position.y + 26.f }, ink);
 			drawText(target, resources_.font(), keyHints_ ? resources_.keyHintOn : resources_.keyHintOff, static_cast<unsigned>(resources_.fontSmall),
 				{ hints.position.x + hints.size.x - 120.f, hints.position.y + 30.f }, gold);
+			for (const auto& hit : hits(live))
+			{
+				if (hit.id != "language") continue;
+				const auto& rect = hit.rect;
+				drawPanel(target, resources_, "button", rect);
+				wash(hit.id, rect);
+				drawText(target, resources_.font(), localizedText("ui.settings.language", "언어"), static_cast<unsigned>(resources_.fontBody),
+					{ rect.position.x + resources_.rowInset, rect.position.y + 13.f }, ink);
+				const auto name = std::string(pendingLanguage().name);
+				const auto nameSize = static_cast<unsigned>(resources_.fontSmall);
+				const auto nameWidth = textWidth(resources_.font(), name, nameSize);
+				drawText(target, resources_.font(), name, nameSize,
+					{ rect.position.x + rect.size.x - nameWidth - resources_.rowInset, rect.position.y + 18.f }, gold);
+				const auto note = languageSaveFailed_ ? localizedText("ui.settings.languageSaveError", "언어를 저장하지 못했습니다.")
+					: pendingLanguage().code != activeLanguage().code ? localizedText("ui.settings.languageRestart", "재시작 후 적용됩니다.")
+					: localizedText("ui.settings.languageHint", "클릭 또는 Space로 변경");
+				drawText(target, resources_.font(), note, static_cast<unsigned>(resources_.fontHint),
+					{ rect.position.x + resources_.rowInset, rect.position.y + 52.f }, muted);
+			}
 		}
 		}
 	}
@@ -652,7 +672,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	auto memberName = [&](const std::string& id) {
 		if (!characters.contains(id)) return unknown;
 		const auto& name = characters.character(id).name;
-		return name.empty() ? unknown : name;
+		return localizedText("character." + id + ".name", name.empty() ? unknown : name);
 	};
 	auto paintPortrait = [&](const std::string& id, sf::FloatRect rect) {
 		sf::FloatRect border = rect;

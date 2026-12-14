@@ -7,6 +7,7 @@
 #include "field/FieldView.hpp"
 #include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
+#include "model/Localization.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
 #include <filesystem>
@@ -39,6 +40,7 @@ namespace maptool
 Game::Game()
 	: objects_(maps_.config().tileSize)
 	, service_(maps_, characters_)
+	, dialogues_(std::string(activeLanguage().dialogueFolder))
 	, field_(maps_, objects_, characters_, service_, dialogues_, camera_, dialogueFont_)
 	, battle_(characters_)
 {
@@ -55,13 +57,14 @@ void Game::loadDialogueFont()
 	// Avoid malgun.ttf (Regular): its ClearType-only TrueType hints collapse thin vertical vowel stems
 	// to zero width under SFML's grayscale FreeType rasterizer.
 	const std::filesystem::path candidates[] = {
+		localizedFont(),
 		projectDirectory() / "fonts" / "dialogue.ttf",
 		projectDirectory() / "fonts" / "dialogue.otf",
 		std::filesystem::path("C:/Windows/Fonts/malgunbd.ttf"),
 		std::filesystem::path("C:/Windows/Fonts/gulim.ttc") };
 	for (const auto& file : candidates)
 	{
-		if (!std::filesystem::is_regular_file(file)) continue;
+		if (file.empty() || !std::filesystem::is_regular_file(file)) continue;
 		if (!dialogueFont_.openFromFile(file)) continue;
 		Log::info("dialogue font " + file.generic_string());
 		return;
@@ -216,7 +219,7 @@ int Game::play(const GameSettings& settings)
 	};
 	const auto width = static_cast<unsigned>(fieldView.designWidth);
 	const auto height = static_cast<unsigned>(fieldView.designHeight);
-	const std::string title = config.windowTitle + " - " + maps_.projectName();
+	const std::string title = localizedText("game.windowTitle", config.windowTitle) + " - " + maps_.projectName();
 	Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));

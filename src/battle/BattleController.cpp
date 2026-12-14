@@ -1,6 +1,7 @@
 #include "BattleController.hpp"
 #include "BattleCharacterAssets.hpp"
 #include "SkillNames.hpp"
+#include "../model/Localization.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
 
@@ -16,10 +17,10 @@ struct CommandChoice
 std::vector<CommandChoice> commandChoices(const maptool::BattleUnit& unit)
 {
 	std::vector<CommandChoice> choices;
-	choices.push_back({ "공격", {}, false });
+	choices.push_back({ maptool::localizedText("battle.attack", "공격"), {}, false });
 	for (const std::string& skillId : unit.skills)
 		choices.push_back({ maptool::skillDisplayName(skillId), skillId, false });
-	choices.push_back({ "대기", {}, true });
+	choices.push_back({ maptool::localizedText("battle.wait", "대기"), {}, true });
 	return choices;
 }
 }
@@ -162,21 +163,21 @@ bool BattleController::isPlayerTurn() const noexcept
 
 void BattleController::refreshStatus()
 {
-	const char* phase = "?";
+	std::string phase;
 	switch (session_.phase())
 	{
-	case BattlePhase::PlayerPhase: phase = "아군 페이즈"; break;
-	case BattlePhase::EnemyPhase: phase = "적군 페이즈"; break;
-	case BattlePhase::Victory: phase = "승리"; break;
-	case BattlePhase::Defeat: phase = "패배"; break;
-	case BattlePhase::Finished: phase = "종료"; break;
-	default: phase = "시작"; break;
+	case BattlePhase::PlayerPhase: phase = localizedText("battle.playerPhase", "아군 페이즈"); break;
+	case BattlePhase::EnemyPhase: phase = localizedText("battle.enemyPhase", "적군 페이즈"); break;
+	case BattlePhase::Victory: phase = localizedText("battle.victory", "승리"); break;
+	case BattlePhase::Defeat: phase = localizedText("battle.defeat", "패배"); break;
+	case BattlePhase::Finished: phase = localizedText("battle.finished", "종료"); break;
+	default: phase = localizedText("battle.start", "시작"); break;
 	}
 
-	statusLine_ = std::string(phase) + "  R" + std::to_string(session_.round());
+	statusLine_ = phase + "  R" + std::to_string(session_.round());
 	if (!session_.mapId().empty())
 		statusLine_ += "  " + session_.mapId();
-	statusLine_ += "  cursor " + std::to_string(cursor_.x) + "," + std::to_string(cursor_.y);
+	statusLine_ += "  " + localizedText("battle.cursor", "cursor") + " " + std::to_string(cursor_.x) + "," + std::to_string(cursor_.y);
 
 	if (inputState_ == BattleInputState::UnitCommand && selected_)
 	{
@@ -193,17 +194,18 @@ void BattleController::refreshStatus()
 		}
 	}
 	else if (inputState_ == BattleInputState::ChoosingMove)
-		statusLine_ += "  이동할 칸 선택 (취소: Esc)";
+		statusLine_ += "  " + localizedText("battle.chooseMove", "이동할 칸 선택 (취소: Esc)");
 	else if (inputState_ == BattleInputState::ChoosingTarget)
-		statusLine_ += commandSkill_.empty() ? "  공격 대상 선택" : "  기술 대상 선택";
+		statusLine_ += "  " + (commandSkill_.empty() ? localizedText("battle.chooseAttack", "공격 대상 선택")
+			: localizedText("battle.chooseSkill", "기술 대상 선택"));
 	else if (inputState_ == BattleInputState::Animating)
 		statusLine_ += "  ...";
 	else if (inputState_ == BattleInputState::EnemyThinking)
-		statusLine_ += "  적 행동 중";
+		statusLine_ += "  " + localizedText("battle.enemyThinking", "적 행동 중");
 	else if (session_.phase() == BattlePhase::Finished)
-		statusLine_ += "  Enter/Esc: 필드 복귀";
+		statusLine_ += "  " + localizedText("battle.return", "Enter/Esc: 필드 복귀");
 	else
-		statusLine_ += "  선택: Space  취소: Esc";
+		statusLine_ += "  " + localizedText("battle.controls", "선택: Space  취소: Esc");
 }
 
 void BattleController::clearSelection()

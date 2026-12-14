@@ -1,5 +1,6 @@
 #include "SkillNames.hpp"
 #include "BattleSkills.hpp"
+#include "../model/Localization.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -81,7 +82,6 @@ void loadSkillNames(const std::filesystem::path& file)
 std::string skillDisplayName(const std::string& id)
 {
 	const auto found = names_.find(id);
-	if (found == names_.end()) return id;
-	return found->second;
+	return localizedText("skill." + id + ".name", found == names_.end() ? id : found->second);
 }
 }

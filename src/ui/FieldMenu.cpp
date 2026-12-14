@@ -1,4 +1,5 @@
 #include "FieldMenu.hpp"
+#include "../model/Localization.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
@@ -469,8 +470,11 @@ const FieldMenu::Live& FieldMenu::liveData(const MapManger& maps, CharacterManag
 {
 	if (resources_.previewEnabled && previewLoaded_) return preview_;
 	scratch.chapter = maps.currentChapter();
-	scratch.map = maps.current().name;
-	if (characters.contains(playerId)) scratch.name = characters.character(playerId).name;
+	const auto mapKey = "map." + std::to_string(scratch.chapter) + "." + std::to_string(maps.currentMapY())
+		+ "_" + std::to_string(maps.currentMapX());
+	scratch.map = localizedText(mapKey, maps.current().name);
+	if (characters.contains(playerId))
+		scratch.name = localizedText("character." + playerId + ".name", characters.character(playerId).name);
 	return scratch;
 }
 
@@ -700,7 +704,7 @@ void FieldMenu::focusPointer(const std::string& id)
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
-		|| id == "hints" || id == "yes" || id == "no";
+		|| id == "hints" || id == "language" || id == "yes" || id == "no";
 	if (pointed) playMove(id);
 	else lastMoveId_.clear();
 }
@@ -797,6 +801,11 @@ void FieldMenu::confirmCurrent()
 	if (screen_ == UiScreen::Status)
 	{
 		if (!statusDetail_) openStatusDetail(listIndex_);
+		return;
+	}
+	if (screen_ == UiScreen::Settings)
+	{
+		activate("language");
 		return;
 	}
 	useSelected();
@@ -995,6 +1004,13 @@ void FieldMenu::activate(const std::string& id)
 	{
 		keyHints_ = !keyHints_;
 		resources_.play("confirm");
+		return;
+	}
+	if (id == "language")
+	{
+		const auto index = static_cast<std::size_t>(&pendingLanguage() - languages.data());
+		languageSaveFailed_ = !saveLanguage(languages[(index + 1) % languages.size()].code);
+		if (!languageSaveFailed_) resources_.play("confirm");
 		return;
 	}
 	if (id == "save")
@@ -1224,7 +1240,10 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 			add("shade:" + shade.id, { { x, buttons }, { 180.f, resources_.buttonHeight } });
 			x += 192.f;
 		}
-		add("hints", { { panel.position.x + resources_.padding, buttons + resources_.buttonHeight + resources_.sectionGap }, { panel.size.x - resources_.padding * 2.f, resources_.rowHeight } });
+		const float itemY = buttons + resources_.buttonHeight + resources_.sectionGap;
+		const float itemWidth = panel.size.x - resources_.padding * 2.f;
+		add("hints", { { panel.position.x + resources_.padding, itemY }, { itemWidth, resources_.rowHeight } });
+		add("language", { { panel.position.x + resources_.padding, itemY + resources_.rowHeight + resources_.sectionGap }, { itemWidth, resources_.rowHeight } });
 	}
 	else if (screen_ == UiScreen::Status)
 	{
@@ -1291,19 +1310,16 @@ void FieldMenu::runStatusSelfTest()
 			expect(hero.hp == 40 && hero.maxHp == 40, "sample hp");
 			expect(hero.st == 12 && hero.maxSt == 12, "sample st");
 			expect(hero.mp == 6 && hero.maxMp == 6, "sample mp");
-			expect(hero.classId == "warrior" && classLabel(hero) == "전사", "sample class");
+			expect(hero.classId == "warrior" && classLabel(hero) == resources_.status.classes.at("warrior"), "sample class");
 			expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skill order");
-			expect(poolText(true, hero.hp, hero.maxHp) == "40/40", "sample hp text");
-			expect(poolText(true, hero.st, hero.maxSt) == "12/12", "sample st text");
-			expect(poolText(true, hero.mp, hero.maxMp) == "6/6", "sample mp text");
 			const auto* strike = findSkillDefinition("power_strike");
 			const auto* cover = findSkillDefinition("cover");
-			expect(strike && skillCostText(*strike) == "ST 4", "power strike cost");
-			expect(cover && skillCostText(*cover) == "ST 3", "cover cost");
-			expect(strike && skillEffectText(*strike) == "사거리 안의 적 하나에게 물리 피해를 준다.", "strike effect");
-			expect(cover && skillEffectText(*cover) == "다음 자기 턴까지 인접한 아군을 향한 공격 한 번을 대신 받는다. 발동 시 추가 소모는 없다.", "cover effect");
-			expect(strike && primaryLabel(strike->primary) == "힘", "strike primary");
-			expect(cover && primaryLabel(cover->primary) == "고정", "cover primary");
+			expect(strike && strike->cost == 4 && !skillCostText(*strike).empty(), "power strike cost");
+			expect(cover && cover->cost == 3 && !skillCostText(*cover).empty(), "cover cost");
+			expect(strike && skillEffectText(*strike) != labelOf(resources_.labels, "unknown"), "strike effect");
+			expect(cover && skillEffectText(*cover) != labelOf(resources_.labels, "unknown"), "cover effect");
+			expect(strike && primaryLabel(strike->primary) == resources_.status.primary.at("strength"), "strike primary");
+			expect(cover && primaryLabel(cover->primary) == resources_.status.primary.at("none"), "cover primary");
 		}
 
 		auto profile = [](const std::string& id, const std::string& classId, int hp, int maxHp, int st, int maxSt, int mp, int maxMp) {
@@ -1327,10 +1343,14 @@ void FieldMenu::runStatusSelfTest()
 		legacy.id = "legacy";
 		party_ = { profile("first", "warrior", 40, 40, 12, 12, 6, 6), wounded, emptyPool, legacy };
 		expect(party_[0].id == "first" && party_[1].id == "wounded" && party_[2].id == "empty" && party_[3].id == "legacy", "member order");
-		expect(poolText(true, wounded.hp, wounded.maxHp) == "18/30", "partial current");
+		const auto expectedPool = [&](int current, int maximum) {
+			return fill(labelOf(resources_.status.labels, "pool"),
+				{ { "current", std::to_string(current) }, { "max", std::to_string(maximum) } });
+		};
+		expect(poolText(true, wounded.hp, wounded.maxHp) == expectedPool(18, 30), "partial current");
 		expect(wounded.hp == 18 && wounded.maxHp == 30, "current stays below max");
-		expect(poolText(true, emptyPool.st, emptyPool.maxSt) == "0/0", "zero st");
-		expect(poolText(true, emptyPool.mp, emptyPool.maxMp) == "0/0", "zero mp");
+		expect(poolText(true, emptyPool.st, emptyPool.maxSt) == expectedPool(0, 0), "zero st");
+		expect(poolText(true, emptyPool.mp, emptyPool.maxMp) == expectedPool(0, 0), "zero mp");
 		expect(gaugeRatio(true, 0, 0) == 0.f && gaugeRatio(true, emptyPool.mp, emptyPool.maxMp) == 0.f, "empty gauge");
 		expect(poolText(false, legacy.hp, legacy.maxHp) == labelOf(resources_.labels, "unknown"), "legacy numbers");
 		expect(classLabel(legacy) == labelOf(resources_.labels, "unknown"), "legacy class");

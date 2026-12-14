@@ -2,6 +2,7 @@
 #include "battle/SkillNames.hpp"
 #include "util/Log.hpp"
 #include "model/MapFile.hpp"
+#include "model/Localization.hpp"
 #include "model/PartyMember.hpp"
 #include <nlohmann/json.hpp>
 #include <cstdint>
@@ -133,6 +134,7 @@ int main()
 	try
 	{
 		maptool::Log::open(startupLogDirectory());
+		maptool::loadLocalization(maptool::projectDirectory());
 		const auto settings = readSettings();
 		if (!settings.debugMode) maptool::Log::close();
 		maptool::Log::info("---------- program start ----------");

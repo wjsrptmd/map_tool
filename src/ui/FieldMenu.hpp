@@ -182,6 +182,7 @@ private:
 	int tabIndex_ = 0;
 	std::string shadeId_;
 	bool keyHints_ = true;
+	bool languageSaveFailed_ = false;
 	bool confirm_ = false;
 	bool confirmLoad_ = false;
 	std::string cancelLabel_ = "Esc";

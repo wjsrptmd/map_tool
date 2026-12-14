@@ -1,6 +1,7 @@
 #include "UiResources.hpp"
 #include "../manager/KeyManager.hpp"
 #include "../model/MapFile.hpp"
+#include "../model/Localization.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -67,12 +68,13 @@ sf::IntRect rect4(const json& value)
 	return { { value[0].get<int>(), value[1].get<int>() }, { value[2].get<int>(), value[3].get<int>() } };
 }
 
-std::unordered_map<std::string, std::string> stringMap(const json& object)
+std::unordered_map<std::string, std::string> stringMap(const json& object, const std::string& prefix)
 {
 	std::unordered_map<std::string, std::string> out;
 	if (!object.is_object()) return out;
 	for (auto it = object.begin(); it != object.end(); ++it)
-		if (it.value().is_string()) out.emplace(it.key(), it.value().get<std::string>());
+		if (it.value().is_string())
+			out.emplace(it.key(), localizedText(prefix + it.key(), it.value().get_ref<const std::string&>()));
 	return out;
 }
 
@@ -202,7 +204,7 @@ bool UiResources::load(const sf::Font& fallback)
 		if (!menuFile) throw std::runtime_error("menu path");
 		const json menu = readJson(*menuFile);
 		if (menu.value("version", 0) != 1) throw std::runtime_error("field_menu version");
-		menuTitle = menu.at("title").get<std::string>();
+		menuTitle = localizedText("ui.menu.title", menu.at("title").get<std::string>());
 		anchor = menu.at("anchor").get<std::string>();
 		menuLeft = menu.at("left").get<float>();
 		menuWidth = menu.at("width").get<float>();
@@ -216,7 +218,7 @@ bool UiResources::load(const sf::Font& fallback)
 			UiMenuItem row;
 			row.id = item.at("id").get<std::string>();
 			if (!seen.insert(row.id).second) throw std::runtime_error("duplicate menu id " + row.id);
-			row.label = item.at("label").get<std::string>();
+			row.label = localizedText("ui.menu." + row.id, item.at("label").get<std::string>());
 			row.enabled = item.at("enabled").get<bool>();
 			row.group = item.at("group").get<std::string>();
 			if (!item.at("shortcut").is_null()) row.shortcut = item.at("shortcut").get<std::string>();
@@ -246,15 +248,15 @@ bool UiResources::load(const sf::Font& fallback)
 			const auto id = tab.at("id").get<std::string>();
 			if (std::any_of(inventory.tabs.begin(), inventory.tabs.end(), [&](const UiInventory::Tab& other) { return other.id == id; }))
 				throw std::runtime_error("duplicate inventory tab " + id);
-			inventory.tabs.push_back({ id, tab.at("label").get<std::string>() });
+			inventory.tabs.push_back({ id, localizedText("ui.inventory.tabs." + id, tab.at("label").get<std::string>()) });
 		}
 		inventory.listWidth = inventoryJson.at("listWidth").get<float>();
 		inventory.rowsPerPage = inventoryJson.at("rowsPerPage").get<int>();
 		inventory.detailIconSize = inventoryJson.at("detailIconSize").get<float>();
-		inventory.labels = stringMap(inventoryJson.at("labels"));
+		inventory.labels = stringMap(inventoryJson.at("labels"), "ui.inventory.labels.");
 		const json statusJson = loadPage("status");
 		status.window = size2(statusJson.at("window"), "status.window");
-		status.title = statusJson.at("title").get<std::string>();
+		status.title = localizedText("ui.status.title", statusJson.at("title").get<std::string>());
 		status.portraitSize = statusJson.at("portraitSize").get<float>();
 		status.detailPortrait = statusJson.at("detailPortrait").get<float>();
 		status.animation = statusJson.at("portrait").at("animation").get<std::string>();
@@ -282,7 +284,7 @@ bool UiResources::load(const sf::Font& fallback)
 			UiStatus::Gauge row;
 			row.id = gauge.at("id").get<std::string>();
 			if (!gaugeIds.insert(row.id).second) throw std::runtime_error("duplicate status gauge " + row.id);
-			row.label = gauge.at("label").get<std::string>();
+			row.label = localizedText("ui.status.gauges." + row.id, gauge.at("label").get<std::string>());
 			row.max = gauge.at("max").get<std::string>();
 			row.color = gauge.at("color").get<std::string>();
 			if (!colors.contains(row.color)) throw std::runtime_error("status gauge color " + row.color);
@@ -294,28 +296,31 @@ bool UiResources::load(const sf::Font& fallback)
 		{
 			const auto id = stat.at("id").get<std::string>();
 			if (!statIds.insert(id).second) throw std::runtime_error("duplicate status stat " + id);
-			status.stats.push_back({ id, stat.at("label").get<std::string>() });
+			status.stats.push_back({ id, localizedText("ui.status.stats." + id, stat.at("label").get<std::string>()) });
 		}
 		if (status.stats.empty()) throw std::runtime_error("status.stats");
 		if (statusJson.contains("aliases"))
 		{
 			for (const auto& stat : statusJson.at("aliases"))
-				status.aliases.push_back({ stat.at("id").get<std::string>(), stat.at("label").get<std::string>() });
+			{
+				const auto id = stat.at("id").get<std::string>();
+				status.aliases.push_back({ id, localizedText("ui.status.aliases." + id, stat.at("label").get<std::string>()) });
+			}
 		}
 		std::unordered_set<std::string> tabIds;
 		for (const auto& tab : statusJson.at("tabs"))
 		{
 			const auto id = tab.at("id").get<std::string>();
 			if (!tabIds.insert(id).second) throw std::runtime_error("duplicate status tab " + id);
-			status.tabs.push_back({ id, tab.at("label").get<std::string>() });
+			status.tabs.push_back({ id, localizedText("ui.status.tabs." + id, tab.at("label").get<std::string>()) });
 		}
 		if (!tabIds.contains("stats") || !tabIds.contains("skills") || !tabIds.contains("gear"))
 			throw std::runtime_error("status.tabs");
-		status.classes = stringMap(statusJson.at("classes"));
-		status.primary = stringMap(statusJson.at("primary"));
-		status.effects = stringMap(statusJson.at("effects"));
-		status.effectKinds = stringMap(statusJson.at("effectKinds"));
-		status.labels = stringMap(statusJson.at("labels"));
+		status.classes = stringMap(statusJson.at("classes"), "ui.status.classes.");
+		status.primary = stringMap(statusJson.at("primary"), "ui.status.primary.");
+		status.effects = stringMap(statusJson.at("effects"), "ui.status.effects.");
+		status.effectKinds = stringMap(statusJson.at("effectKinds"), "ui.status.effectKinds.");
+		status.labels = stringMap(statusJson.at("labels"), "ui.status.labels.");
 		if (!status.classes.contains("warrior")) throw std::runtime_error("status.classes.warrior");
 		for (const char* key : { "none", "strength", "agility", "vitality", "endurance", "intelligence", "willpower" })
 			if (!status.primary.contains(key)) throw std::runtime_error(std::string("status.primary.") + key);
@@ -323,25 +328,30 @@ bool UiResources::load(const sf::Font& fallback)
 			if (!status.effectKinds.contains(key)) throw std::runtime_error(std::string("status.effectKinds.") + key);
 		for (const char* key : { "detail", "back", "toList", "empty", "emptySkills", "emptyGear", "pool", "skillCost", "costLine", "rangeLine", "primaryLine", "resourceLine", "regenLine", "memberTitle" })
 			if (!status.labels.contains(key)) throw std::runtime_error(std::string("status.labels.") + key);
-		auto simple = [&](const json& page, UiSimplePage& out) {
+		auto simple = [&](const std::string& id, UiSimplePage& out) {
+			const json page = loadPage(id);
 			out.window = size2(page.at("window"), "window");
 			if (page.contains("rowsPerPage")) out.rowsPerPage = page.at("rowsPerPage").get<int>();
-			if (page.contains("labels")) out.labels = stringMap(page.at("labels"));
+			if (page.contains("labels")) out.labels = stringMap(page.at("labels"), "ui." + id + ".labels.");
 		};
-		simple(loadPage("equipment"), equipment);
-		simple(loadPage("journal"), journal);
-		simple(loadPage("saveLoad"), saveLoad);
+		simple("equipment", equipment);
+		simple("journal", journal);
+		simple("saveLoad", saveLoad);
 		const json settingsJson = loadPage("settings");
-		simple(settingsJson, settings);
-		shadeLabel = settingsJson.at("shade").at("label").get<std::string>();
+		settings.window = size2(settingsJson.at("window"), "settings.window");
+		shadeLabel = localizedText("ui.settings.shade.label", settingsJson.at("shade").at("label").get<std::string>());
 		shadeDefault = settingsJson.at("shade").at("default").get<std::string>();
 		for (const auto& choice : settingsJson.at("shade").at("choices"))
-			shades.push_back({ choice.at("id").get<std::string>(), choice.at("label").get<std::string>(), choice.at("menu").get<float>(), choice.at("detail").get<float>() });
-		keyHintLabel = settingsJson.at("keyHints").at("label").get<std::string>();
-		keyHintOn = settingsJson.at("keyHints").at("on").get<std::string>();
-		keyHintOff = settingsJson.at("keyHints").at("off").get<std::string>();
-		labels = stringMap(config.at("labels"));
-		keyLabels = stringMap(config.at("input").at("keyLabels"));
+		{
+			const auto id = choice.at("id").get<std::string>();
+			shades.push_back({ id, localizedText("ui.settings.shade." + id, choice.at("label").get<std::string>()),
+				choice.at("menu").get<float>(), choice.at("detail").get<float>() });
+		}
+		keyHintLabel = localizedText("ui.settings.keyHints.label", settingsJson.at("keyHints").at("label").get<std::string>());
+		keyHintOn = localizedText("ui.settings.keyHints.on", settingsJson.at("keyHints").at("on").get<std::string>());
+		keyHintOff = localizedText("ui.settings.keyHints.off", settingsJson.at("keyHints").at("off").get<std::string>());
+		labels = stringMap(config.at("labels"), "ui.common.");
+		keyLabels = stringMap(config.at("input").at("keyLabels"), "ui.keys.");
 		toggleAction = config.at("input").at("toggle").get<std::string>();
 		confirmAction = config.at("input").at("confirm").get<std::string>();
 		rightClickBack = config.at("input").value("rightClickBack", true);

@@ -1,6 +1,6 @@
 # 리소스 규격과 제작 기준
 
-`resources/`는 게임 데이터, `prompts/`는 Cursor 참고 문서와 시안이다. `resources/`와 `tools/`는 Git에서 제외되므로 로컬 파일을 직접 확인한다. [코드 구현 기준](code.md) · [전투 규칙과 전용 리소스](battle_system.md)
+`resources/`는 게임 데이터, `prompts/`는 Cursor 참고 문서와 시안이다. **`resources/` 전체는 Git에서 추적하지 않는다.** 번역 카탈로그와 대화 파일도 로컬에서 관리한다. `tools/`의 파일은 로컬에서 확인한다. [코드 구현 기준](code.md) · [전투 규칙과 전용 리소스](battle_system.md)
 
 <a id="map-format"></a>
 ## 필드 맵·타일·높이
@@ -43,7 +43,7 @@
 
 ### 기술명 리소스
 
-`resources/config/skill_names.json`은 상태 화면과 전투 메뉴가 공유할 기술명 파일이다. UTF-8로 저장한다. `version`은 정수 1이고, `names`는 기존 기술 ID를 비어 있지 않은 표시 이름에 대응시킨다.
+`resources/config/skill_names.json`은 상태 화면과 전투 메뉴가 공유하는 기본 한국어 기술명 파일이다. UTF-8로 저장한다. `version`은 정수 1이고, `names`는 기존 기술 ID를 비어 있지 않은 표시 이름에 대응시킨다. 언어별 이름이 있으면 `skill.{id}.name` 키를 우선 조회한다.
 
 ```json
 {
@@ -57,6 +57,14 @@
 ```
 
 `resources/`가 Git 제외 경로이므로 새 체크아웃에 파일이 없으면 위 내용으로 만든다. 비용·사거리·효과 등 전투 판정 데이터는 기존 기술 정의를 사용한다. [로딩 및 화면 연동](battle_system.md#기술명-json-연동)
+
+## 언어 리소스
+
+- `resources/locales/ko.json`과 `en.json`은 버전 1의 UTF-8 JSON이다. `strings`의 키는 `ui.menu.inventory`, `ui.status.labels.detail`, `skill.power_strike.name`처럼 화면·항목 ID로 정한다. 번역할 때 `{name}`, `{cost}`, `{current}` 같은 치환 토큰을 보존한다.
+- 카탈로그에는 선택적으로 `font`에 `resources/fonts/` 안의 TTF 또는 OTF 파일명을 지정할 수 있다. 파일을 열지 못하면 게임 기본 글꼴 후보를 사용한다. 한국어 대체 문구도 표시할 수 있는 글꼴을 사용한다.
+- 대화는 `ko → dialogues/korean/`, `en → dialogues/english/`에 연결한다. 두 언어는 대화 세트 ID와 노드 ID를 공유한다. 번역 세트가 없거나 읽을 수 없으면 해당 세트를 한국어로 읽는다.
+- `resources/config/user_settings.json`은 환경 설정에서 저장하는 로컬 파일이다. 버전 1과 `language`를 저장하고 다음 시작 시 읽는다. 파일이 없거나 언어 값이 유효하지 않으면 한국어로 실행한다.
+- 새 체크아웃에서 언어 기능을 확인할 때는 기존 게임 리소스와 함께 로컬 번역 카탈로그와 대화 파일을 별도로 복사한다.
 
 ## 필드 메뉴 리소스
 

@@ -66,14 +66,25 @@ void DialogueManager::load(const std::string& dialogueSetId)
 {
     if (sets_.contains(dialogueSetId)) return;
     if (!validSetId(dialogueSetId)) maptool::fail("dialogueSetId is not a folder name: " + dialogueSetId);
-    const auto folder = projectDirectory() / "dialogues" / language_ / dialogueSetId;
-    const auto flow = folder / "flow.json";
-    if (!std::filesystem::is_regular_file(flow)) maptool::fail("dialogue flow not found: " + flow.generic_string());
-    std::ifstream in(flow, std::ios::binary);
-    if (!in) maptool::fail("failed to open " + flow.generic_string());
-    std::ostringstream buffer;
-    buffer << in.rdbuf();
-    auto loaded = read(buffer.str(), flow.generic_string(), folder);
+    const auto root = projectDirectory() / "dialogues";
+    const auto loadSet = [&](const std::string& language) {
+        const auto folder = root / language / dialogueSetId;
+        const auto flow = folder / "flow.json";
+        std::ifstream in(flow, std::ios::binary);
+        if (!in) throw std::runtime_error("failed to open " + flow.generic_string());
+        std::ostringstream buffer;
+        buffer << in.rdbuf();
+        return read(buffer.str(), flow.generic_string(), folder);
+    };
+    auto loaded = [&] {
+        try { return loadSet(language_); }
+        catch (const std::exception& error)
+        {
+            if (language_ == "korean") throw;
+            Log::warning("using Korean dialogue for " + dialogueSetId + ": " + error.what());
+            return loadSet("korean");
+        }
+    }();
     Log::info("loaded dialogue " + dialogueSetId + " nodes " + std::to_string(loaded.nodes.size()) + " start " + loaded.start);
     sets_.emplace(dialogueSetId, std::move(loaded));
 }
