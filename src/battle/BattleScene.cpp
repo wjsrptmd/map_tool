@@ -247,6 +247,11 @@ void BattleScene::drawHud(sf::RenderTarget& target, const UiResources& ui, const
 	target.setView(previous);
 }
 
+void BattleScene::runAnimationSelfTests()
+{
+	controller_.runAnimationSelfTests();
+}
+
 void BattleScene::leave()
 {
 	cancelPrimary();

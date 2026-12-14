@@ -103,7 +103,7 @@ int neighborElevation(const BattleBoard& board, Cell cell, int dx, int dy, bool 
 	return board.at(next).elevation;
 }
 
-void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, sf::Vector2f foot, float anchorY,
+void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, int visibleHp, sf::Vector2f foot, float anchorY,
 	const BattleViewMetrics& metrics, bool selected, const BattleUiStyle& style)
 {
 	const auto& hp = style.unitHp;
@@ -119,7 +119,7 @@ void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, sf::Vector2f 
 	{
 		const float width = metrics.tileWidth * hp.widthRatio;
 		const sf::Vector2f bar{ top.x - width * 0.5f, top.y };
-		const float fraction = unit.base.maxHp > 0 ? std::clamp(static_cast<float>(unit.hp) / unit.base.maxHp, 0.f, 1.f) : 0.f;
+		const float fraction = unit.base.maxHp > 0 ? std::clamp(static_cast<float>(visibleHp) / unit.base.maxHp, 0.f, 1.f) : 0.f;
 		block(bar - sf::Vector2f{ hp.border, hp.border }, { width + 2.f * hp.border, hp.height + 2.f * hp.border }, hp.track);
 		block(bar, { width * fraction, hp.height }, unit.team == Team::Player ? hp.ally : hp.enemy);
 		block(bar, { width * fraction, std::min(hp.height, hp.highlightHeight) }, hp.highlight);
@@ -504,13 +504,13 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		pushSprite(origin.y + sort.y, origin.x + sort.x, BattleDrawLayer::Object, stable++, sprite);
 	}
 
-	struct Marker { const BattleUnit* unit; sf::Vector2f foot; float anchorY; };
+	struct Marker { const BattleUnit* unit; int hp; sf::Vector2f foot; float anchorY; };
 	std::vector<Marker> markers;
 	markers.reserve(session.units().size());
 	const auto& sheet = assets_.sheet();
 	auto drawUnit = [&](const BattleUnit& unit, const BattleUnitVisualState& visual, int stableId)
 	{
-		const ProjectedPoint foot = projection.project(visual.visualX, visual.visualY, visual.elevation);
+		const ProjectedPoint foot = projection.project(visual.visualX + visual.offsetX, visual.visualY + visual.offsetY, visual.elevation);
 		const ProjectedPoint sortFoot = projection.project(visual.visualX, visual.visualY, 0.f);
 		const float screenX = origin.x + foot.x;
 		const float screenY = origin.y + foot.y;
@@ -545,8 +545,8 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			static_cast<std::uint8_t>(255.f * dim),
 			alpha);
 		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, sprite);
-		if (unit.turnState != UnitTurnState::Defeated && unit.hp > 0)
-			markers.push_back({ &unit, { screenX, screenY }, anchor.y });
+		if (visual.hp > 0 || visual.alpha == 255.f)
+			markers.push_back({ &unit, visual.hp, { screenX, screenY }, anchor.y });
 	};
 	for (const auto& unit : session.units())
 	{
@@ -589,7 +589,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 	for (const auto& marker : markers)
-		drawUnitMarker(out, *marker.unit, marker.foot, marker.anchorY, metrics, marker.unit == selected, style);
+		drawUnitMarker(out, *marker.unit, marker.hp, marker.foot, marker.anchorY, metrics, marker.unit == selected, style);
 }
 
 const BattleUnit* BattleRenderer::previewTarget(const BattleController& battle)

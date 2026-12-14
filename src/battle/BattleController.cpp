@@ -22,9 +22,9 @@ void BattleController::beginSession(BattleSession session)
 	active_ = true;
 	outcome_ = Outcome::None;
 	clearSelection();
-	pendingMove_.reset();
-	animating_ = {};
-	animTimer_ = 0.f;
+	pendingSession_.reset();
+	movingUnit_.reset();
+	enemyThinkTimer_ = 0.f;
 	cursor_ = session_.unit(1) ? session_.unit(1)->cell : Cell{};
 	focus_ = cursor_;
 	presentation_.begin(session_);
@@ -130,7 +130,8 @@ void BattleController::leave()
 {
 	active_ = false;
 	inputState_ = BattleInputState::BattleEnded;
-	pendingMove_.reset();
+	pendingSession_.reset();
+	movingUnit_.reset();
 	movementPath_.clear();
 	presentation_.clear();
 }
@@ -191,8 +192,8 @@ std::string BattleController::contextText() const
 		return skillDisplayName(commandSkill_) + " · " + (skill->stamina ? "ST " : "MP ") + std::to_string(skill->cost) + "  |  " + target;
 	}
 	case BattleInputState::Animating:
-		if (pendingMove_) return localizedText("battle.executingMove", "이동 중");
-		if (!animating_.events.empty() && animating_.events.front().type == BattleEventType::Defended)
+		if (movingUnit_) return localizedText("battle.executingMove", "이동 중");
+		if (showingDefend_)
 			return localizedText("battle.hud.waiting", "대기 중");
 		return localizedText("battle.hud.acting", "행동 중");
 	case BattleInputState::EnemyThinking: return localizedText("battle.enemyThinking", "적 행동 중");
@@ -250,21 +251,33 @@ void BattleController::moveCursor(Cell step)
 
 namespace
 {
-constexpr float kActionHoldSeconds = 0.40f;
 constexpr float kEnemyThinkSeconds = 0.25f;
 constexpr float kMoveTilesPerSecond = 7.f;
 }
 
-void BattleController::beginAnimating(CommandResult result)
+void BattleController::beginAnimating(BattleSession next, const CommandResult& result)
 {
-	animating_ = std::move(result);
-	animTimer_ = kActionHoldSeconds;
+	animationDuration_ = presentation_.prepareAction(session_, result);
+	animationElapsed_ = 0.f;
+	showingDefend_ = !result.events.empty() && result.events.front().type == BattleEventType::Defended;
+	pendingSession_.emplace(std::move(next));
 	inputState_ = BattleInputState::Animating;
 }
 
 void BattleController::finishAnimating()
 {
-	animating_ = {};
+	session_ = std::move(*pendingSession_);
+	pendingSession_.reset();
+	const bool playerMoved = movingUnit_ && movingUnit_ == selected_ && session_.phase() == BattlePhase::PlayerPhase;
+	movingUnit_.reset();
+	if (playerMoved)
+	{
+		movementPath_.clear();
+		moveTiles_ = {};
+		menuAction_ = BattleMenuAction::Attack;
+		inputState_ = BattleInputState::UnitCommand;
+		return;
+	}
 	clearSelection();
 	if (session_.phase() == BattlePhase::Finished)
 	{
@@ -276,42 +289,49 @@ void BattleController::finishAnimating()
 	if (session_.phase() == BattlePhase::EnemyPhase)
 	{
 		inputState_ = BattleInputState::EnemyThinking;
-		return;
+		enemyThinkTimer_ = kEnemyThinkSeconds;
 	}
 }
 
 void BattleController::moveTo(Cell cell)
 {
-	const auto* unit = selectedUnit();
-	if (!unit || cell == unit->cell || !session_.board().inBounds(cell)) return;
-	const int width = session_.board().width();
-	auto path = BattlePathfinder::reconstructPath(moveTiles_, unit->cell, cell, width);
-	if (path.empty()) return;
+	if (selected_) beginMovement(MoveCommand{ *selected_, cell }, moveTiles_);
+}
 
-	// Keep the source position during the animation and publish the validated move on arrival.
+bool BattleController::beginMovement(const MoveCommand& command, const MoveReach& reach)
+{
+	const auto* unit = session_.unit(command.unit);
+	if (!unit || !session_.board().inBounds(command.destination)) return false;
+	auto path = BattlePathfinder::reconstructPath(reach, unit->cell, command.destination, session_.board().width());
+	if (path.size() < 2) return false;
+
 	BattleSession next = session_;
-	const auto moved = next.execute(MoveCommand{ unit->id, cell });
-	if (!moved.ok)
+	const auto result = next.execute(command);
+	if (!result.ok)
 	{
-		Log::warning("battle move rejected: " + moved.error);
-		return;
+		Log::warning("battle move rejected: " + result.error);
+		return false;
 	}
-	pendingMove_.emplace(std::move(next));
+	pendingSession_.emplace(std::move(next));
+	movingUnit_ = command.unit;
 	movementPath_ = std::move(path);
-	cursor_ = focus_ = cell;
-	movementElapsed_ = 0.f;
+	cursor_ = focus_ = command.destination;
+	animationElapsed_ = 0.f;
+	animationDuration_ = static_cast<float>(movementPath_.size() - 1) / kMoveTilesPerSecond;
 	inputState_ = BattleInputState::Animating;
+	return true;
 }
 
 void BattleController::executeAction(const BattleCommand& command)
 {
-	auto result = session_.execute(command);
+	BattleSession next = session_;
+	const auto result = next.execute(command);
 	if (!result.ok)
 	{
 		Log::warning("battle action rejected: " + result.error);
 		return;
 	}
-	beginAnimating(std::move(result));
+	beginAnimating(std::move(next), result);
 }
 
 void BattleController::actOnTarget(Cell cell)
@@ -390,18 +410,22 @@ void BattleController::tickEnemy()
 		inputState_ = BattleInputState::FreeCursor;
 		return;
 	}
-	CommandResult result = session_.execute(*command);
+	if (const auto* move = std::get_if<MoveCommand>(&*command))
+	{
+		if (beginMovement(*move, session_.moveReach(move->unit))) return;
+		*command = WaitCommand{ move->unit };
+	}
+	BattleSession next = session_;
+	auto result = next.execute(*command);
 	if (!result.ok)
 	{
 		// Force wait to avoid soft-lock.
-		if (const auto* move = std::get_if<MoveCommand>(&*command))
-			result = session_.execute(WaitCommand{ move->unit });
-		else if (const auto* attack = std::get_if<AttackCommand>(&*command))
-			result = session_.execute(WaitCommand{ attack->attacker });
+		if (const auto* attack = std::get_if<AttackCommand>(&*command))
+			result = next.execute(WaitCommand{ attack->attacker });
 		else if (const auto* skill = std::get_if<SkillCommand>(&*command))
-			result = session_.execute(WaitCommand{ skill->caster });
+			result = next.execute(WaitCommand{ skill->caster });
 	}
-	if (result.ok) beginAnimating(std::move(result));
+	if (result.ok) beginAnimating(std::move(next), result);
 	else
 	{
 		inputState_ = BattleInputState::FreeCursor;
@@ -530,45 +554,111 @@ void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 	onInteract();
 }
 
+void BattleController::runAnimationSelfTests()
+{
+	const auto expect = [](bool condition, const char* message) {
+		if (!condition) maptool::fail(std::string("battle animation self-test: ") + message);
+	};
+	BattleController probe(assets_);
+	KeyManager keys;
+	BattleMapDefinition map;
+	map.id = "animation_self_test";
+	map.width = 5;
+	map.height = 2;
+	map.elevations.assign(map.height, std::vector<int>(map.width, 0));
+	map.playerSpawns = { { 1, 0 } };
+	map.enemySpawns = { { 2, 0 } };
+	const auto begin = [&] {
+		probe.beginSession(BattleSession::makeEncounter({ BattleParticipant{ "00000001", {} } },
+			{ BattleParticipant{ "00000005", {} } }, map, 1));
+	};
+
+	begin();
+	const int heroHp = probe.session_.unit(1)->hp;
+	const int goblinHp = probe.session_.unit(2)->hp;
+	BattleSession expected = probe.session_;
+	expect(expected.execute(AttackCommand{ 1, 2 }).ok, "test attack must be valid");
+	probe.executeAction(AttackCommand{ 1, 2 });
+	probe.update(0.f, keys);
+	expect(probe.presentation_.visual(2)->hp == goblinHp, "HP stays unchanged during wind-up");
+	const float attackStep = probe.animationDuration_ / 100.f;
+	bool hitBeforeCounter = false;
+	bool counterPose = false;
+	for (int frame = 0; frame < 110 && probe.inputState_ == BattleInputState::Animating; ++frame)
+	{
+		probe.update(attackStep, keys);
+		const auto* hero = probe.presentation_.visual(1);
+		const auto* goblin = probe.presentation_.visual(2);
+		if (probe.inputState_ != BattleInputState::Animating) break;
+		expect(probe.session_.unit(1)->hp == heroHp && probe.session_.unit(2)->hp == goblinHp,
+			"combat results are held until playback ends");
+		if (goblin->hp < goblinHp && hero->hp == heroHp) hitBeforeCounter = true;
+		if (goblin->hp < goblinHp && (goblin->pose == "battle_attack" || goblin->offsetX != 0.f))
+			counterPose = true;
+	}
+	expect(hitBeforeCounter && counterPose && probe.session_.unit(1)->hp < heroHp, "counter follows the first hit");
+	expect(probe.session_.unit(1)->hp == expected.unit(1)->hp && probe.session_.unit(2)->hp == expected.unit(2)->hp,
+		"playback commits the resolved HP exactly once");
+
+	begin();
+	probe.session_.unit(2)->hp = 1;
+	probe.executeAction(AttackCommand{ 1, 2 });
+	const float defeatStep = probe.animationDuration_ / 100.f;
+	bool sawFade = false;
+	for (int frame = 0; frame < 110 && probe.inputState_ == BattleInputState::Animating; ++frame)
+	{
+		probe.update(defeatStep, keys);
+		const auto* goblin = probe.presentation_.visual(2);
+		if (goblin->hp == 0 && goblin->visible && goblin->alpha > 0.f && goblin->alpha < 255.f)
+			sawFade = true;
+	}
+	expect(sawFade && !probe.presentation_.visual(2)->visible && probe.outcome_ == Outcome::Victory,
+		"defeat fades before the victory screen");
+
+	map.enemySpawns = { { 4, 0 } };
+	begin();
+	probe.executeAction(WaitCommand{ 1 });
+	probe.update(probe.animationDuration_, keys);
+	probe.update(kEnemyThinkSeconds, keys);
+	const Cell enemyStart = probe.session_.unit(2)->cell;
+	expect(probe.movingUnit_ == 2, "enemy movement uses the shared animation path");
+	probe.update(probe.animationDuration_ * 0.5f, keys);
+	expect(probe.session_.unit(2)->cell == enemyStart && probe.presentation_.visual(2)->visualX < enemyStart.x,
+		"enemy sprite walks before occupancy is committed");
+	probe.update(probe.animationDuration_, keys);
+	expect(probe.session_.unit(2)->cell != enemyStart && probe.inputState_ == BattleInputState::EnemyThinking,
+		"enemy continues its turn after arriving");
+
+	Log::info("battle animation self-tests passed");
+}
+
 void BattleController::update(float deltaSeconds, KeyManager& keys)
 {
 	if (!active_) return;
 
 	if (inputState_ == BattleInputState::Animating)
 	{
-		if (pendingMove_)
+		animationElapsed_ += deltaSeconds;
+		if (animationElapsed_ >= animationDuration_)
 		{
-			movementElapsed_ += deltaSeconds;
-			const float progress = movementElapsed_ * kMoveTilesPerSecond;
-			if (progress < static_cast<float>(movementPath_.size() - 1))
-			{
-				presentation_.update(deltaSeconds, session_);
-				presentation_.showMovement(session_, *selected_, movementPath_, progress);
-				return;
-			}
-			session_ = std::move(*pendingMove_);
-			pendingMove_.reset();
-			movementPath_.clear();
-			moveTiles_ = {};
-			menuAction_ = BattleMenuAction::Attack;
-			inputState_ = BattleInputState::UnitCommand;
+			finishAnimating();
 			presentation_.update(deltaSeconds, session_);
 			return;
 		}
-		animTimer_ -= deltaSeconds;
-		if (animTimer_ <= 0.f) finishAnimating();
 		presentation_.update(deltaSeconds, session_);
-		if (inputState_ == BattleInputState::Animating)
-			presentation_.showAction(session_, animating_, kActionHoldSeconds - animTimer_);
+		if (movingUnit_)
+			presentation_.showMovement(session_, *movingUnit_, movementPath_, animationElapsed_ * kMoveTilesPerSecond, animationElapsed_);
+		else
+			presentation_.showAction(animationElapsed_);
 		return;
 	}
 
 	if (inputState_ == BattleInputState::EnemyThinking)
 	{
-		animTimer_ -= deltaSeconds;
-		if (animTimer_ <= 0.f)
+		enemyThinkTimer_ -= deltaSeconds;
+		if (enemyThinkTimer_ <= 0.f)
 		{
-			animTimer_ = kEnemyThinkSeconds;
+			enemyThinkTimer_ = kEnemyThinkSeconds;
 			tickEnemy();
 		}
 		presentation_.update(deltaSeconds, session_);

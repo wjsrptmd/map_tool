@@ -280,6 +280,7 @@ int Game::play(const GameSettings& settings)
 		Log::info("battle self-tests passed");
 		BattleMapPool::runSelfTests();
 		BattleCharacterAssets::runSelfTests();
+		battle_.runAnimationSelfTests();
 		battle_.startEncounterWithSeed(
 			{ BattleParticipant{ "00000001", {} } },
 			{ BattleParticipant{ "00000005", {} } },

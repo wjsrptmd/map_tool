@@ -53,6 +53,7 @@ public:
 	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics, const UiResources& ui);
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
+	void runAnimationSelfTests();
 
 	bool active() const noexcept;
 	BattleController::Outcome outcome() const noexcept;

@@ -1223,7 +1223,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 					gaugeStyle.highlight, sf::Color::Transparent);
 			}
 		};
-		gauge(hp, unit.hp, unit.base.maxHp, 0, unit.team == Team::Enemy ? gaugeStyle.enemyHp : gaugeStyle.allyHp);
+		const auto* visual = battle.presentation().visual(unit.id);
+		gauge(hp, visual ? visual->hp : unit.hp, unit.base.maxHp, 0, unit.team == Team::Enemy ? gaugeStyle.enemyHp : gaugeStyle.allyHp);
 		if (showAll)
 		{
 			gauge(st, unit.st, unit.base.maxSt, 1, gaugeStyle.st);

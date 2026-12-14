@@ -48,6 +48,7 @@ public:
 	Outcome outcome() const noexcept { return outcome_; }
 	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept { return encounterEnemyInstanceIds_; }
 	void leave();
+	void runAnimationSelfTests();
 
 	void update(float deltaSeconds, KeyManager& keys);
 	void hoverCell(std::optional<Cell> cell);
@@ -84,7 +85,8 @@ private:
 	void moveTo(Cell cell);
 	void chooseTarget(std::string skillId);
 	void executeAction(const BattleCommand& command);
-	void beginAnimating(CommandResult result);
+	bool beginMovement(const MoveCommand& command, const MoveReach& reach);
+	void beginAnimating(BattleSession next, const CommandResult& result);
 	void finishAnimating();
 	void tickEnemy();
 	bool isPlayerTurn() const noexcept;
@@ -111,14 +113,16 @@ private:
 	Cell focus_;
 	std::optional<BattleUnitId> selected_;
 	std::vector<Cell> movementPath_;
-	std::optional<BattleSession> pendingMove_;
-	float movementElapsed_ = 0.f;
+	std::optional<BattleSession> pendingSession_;
+	std::optional<BattleUnitId> movingUnit_;
+	float animationElapsed_ = 0.f;
+	float animationDuration_ = 0.f;
 	MoveReach moveTiles_;
 	std::vector<BattleUnitId> attackTargetIds_;
 	BattleMenuAction menuAction_ = BattleMenuAction::Attack;
 	std::size_t skillIndex_ = 0;
 	std::string commandSkill_;
-	CommandResult animating_;
-	float animTimer_ = 0.f;
+	bool showingDefend_ = false;
+	float enemyThinkTimer_ = 0.f;
 };
 }
