@@ -347,6 +347,15 @@ bool UiResources::load(const sf::Font& fallback)
 			}
 			menuItems.push_back(std::move(row));
 		}
+		if (!seen.contains("quit"))
+		{
+			UiMenuItem quit;
+			quit.id = "quit";
+			quit.label = "종료하기";
+			quit.group = "system";
+			quit.icon = "back";
+			menuItems.push_back(std::move(quit));
+		}
 		auto loadPage = [&](const std::string& id) {
 			const auto found = std::find_if(menuItems.begin(), menuItems.end(), [&](const UiMenuItem& item) { return item.id == id; });
 			if (found == menuItems.end()) throw std::runtime_error("missing menu item " + id);

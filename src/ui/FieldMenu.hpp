@@ -83,6 +83,7 @@ public:
 	void trackPointer(sf::Vector2i pixel, sf::Vector2u window);
 	void flushPointerSound();
 	bool rootMenu() const noexcept { return screen_ == UiScreen::Menu; }
+	bool quitRequested() const noexcept { return quitRequested_; }
 	void drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vector2i pointer) const;
 	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus = true) const;
 	void drawMenuFocus(sf::RenderTarget& target) const;
@@ -113,6 +114,9 @@ private:
 		SaveSlot slot;
 	};
 
+	enum class Confirmation { None, Save, Load, Quit };
+	struct ConfirmationLayout { sf::FloatRect panel; sf::FloatRect cancel; sf::FloatRect accept; };
+	ConfirmationLayout confirmationLayout() const;
 	struct MenuRow { sf::FloatRect rect; std::string id; bool rule = false; };
 	struct MenuGeom { sf::FloatRect panel; std::vector<MenuRow> rows; sf::FloatRect footer; bool hasFooter = false; };
 	struct StatusRowGeom { sf::FloatRect row; sf::FloatRect button; bool rule = false; int index = 0; };
@@ -209,6 +213,7 @@ private:
 	UiScreen screen_ = UiScreen::Closed;
 	UiScreen returnTo_ = UiScreen::Closed;
 	float menuSlideProgress_ = 1.f;
+	bool quitRequested_ = false;
 	std::string selectedId_;
 	int listIndex_ = 0;
 	int listScroll_ = 0;
@@ -220,8 +225,8 @@ private:
 	int settingsGroup_ = 0;
 	int settingsButton_ = 0;
 	bool settingsKeyboardFocus_ = false;
-	bool confirm_ = false;
-	bool confirmLoad_ = false;
+	Confirmation confirmation_ = Confirmation::None;
+	bool quitButtonSelected_ = false;
 	std::string cancelLabel_ = "Esc";
 	std::string armed_;
 	std::string hoverId_;

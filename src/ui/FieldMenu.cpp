@@ -581,7 +581,7 @@ std::optional<sf::Vector2f> FieldMenu::designPoint(sf::Vector2i pixel, sf::Vecto
 	if (window.x == 0 || window.y == 0) return std::nullopt;
 	const float nx = static_cast<float>(pixel.x) / static_cast<float>(window.x);
 	const float ny = static_cast<float>(pixel.y) / static_cast<float>(window.y);
-	if (rootMenu())
+	if (rootMenu() && confirmation_ == Confirmation::None)
 	{
 		if (nx < 0.f || ny < 0.f || nx >= 1.f || ny >= 1.f) return std::nullopt;
 		const auto view = menuView(window);
@@ -600,7 +600,7 @@ std::optional<sf::Vector2f> FieldMenu::designPoint(sf::Vector2i pixel, sf::Vecto
 
 std::string FieldMenu::hitId(sf::Vector2f point) const
 {
-	if (screen_ == UiScreen::Menu)
+	if (rootMenu() && confirmation_ == Confirmation::None)
 	{
 		const auto& geom = menuGeom();
 		if (!geom.rows.empty()
@@ -741,7 +741,7 @@ void FieldMenu::openMenu()
 	screen_ = UiScreen::Menu;
 	menuSlideProgress_ = 0.f;
 	returnTo_ = UiScreen::Closed;
-	confirm_ = false;
+	confirmation_ = Confirmation::None;
 	armed_.clear();
 	stopRepeat();
 	if (selectedId_.empty())
@@ -782,7 +782,7 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 		settingsKeyboardFocus_ = false;
 		moveSettingsFocus(0, 0);
 	}
-	confirm_ = false;
+	confirmation_ = Confirmation::None;
 	armed_.clear();
 	stopRepeat();
 	lastMoveId_.clear();
@@ -792,16 +792,19 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 
 void FieldMenu::closeLayer()
 {
-	if (confirm_)
+	if (confirmation_ != Confirmation::None)
 	{
-		confirm_ = false;
+		confirmation_ = Confirmation::None;
+		armed_.clear();
+		hoverId_.clear();
+		lastMoveId_.clear();
 		resources_.play("back");
 		return;
 	}
 	if (screen_ == UiScreen::Status && statusDetail_)
 	{
 		statusDetail_ = false;
-		confirm_ = false;
+		confirmation_ = Confirmation::None;
 		armed_.clear();
 		lastMoveId_.clear();
 		resources_.play("back");
@@ -815,7 +818,7 @@ void FieldMenu::closeLayer()
 		screen_ = UiScreen::Menu;
 		menuSlideProgress_ = 1.f;
 	}
-	confirm_ = false;
+	confirmation_ = Confirmation::None;
 	armed_.clear();
 	lastMoveId_.clear();
 	resources_.play("back");
@@ -823,18 +826,16 @@ void FieldMenu::closeLayer()
 
 void FieldMenu::confirmCurrent()
 {
-	if (confirm_)
+	if (confirmation_ != Confirmation::None)
 	{
-		activate("yes");
+		activate(confirmation_ == Confirmation::Quit && !quitButtonSelected_ ? "no" : "yes");
 		return;
 	}
 	if (screen_ == UiScreen::Menu)
 	{
 		const auto items = visibleItems();
 		const auto found = std::find_if(items.begin(), items.end(), [&](const UiMenuItem* item) { return item->id == selectedId_; });
-		if (found == items.end()) return;
-		resources_.play("confirm");
-		openPage((*found)->id, false);
+		if (found != items.end()) activate("item:" + (*found)->id);
 		return;
 	}
 	if (screen_ == UiScreen::Status)
@@ -965,10 +966,12 @@ void FieldMenu::useSelected()
 void FieldMenu::activate(const std::string& id)
 {
 	if (id == "back" || id == "pageBack" || id == "toList") { closeLayer(); return; }
-	if (id == "no") { confirm_ = false; resources_.play("back"); return; }
+	if (id == "no") { closeLayer(); return; }
 	if (id == "yes")
 	{
-		if (confirmLoad_)
+		if (confirmation_ == Confirmation::Quit)
+			quitRequested_ = true;
+		else if (confirmation_ == Confirmation::Load)
 		{
 			if (preview_.slot.used)
 			{
@@ -976,13 +979,13 @@ void FieldMenu::activate(const std::string& id)
 				preview_.items = preview_.slot.items;
 			}
 		}
-		else if (resources_.previewEnabled && previewLoaded_)
+		else if (confirmation_ == Confirmation::Save && resources_.previewEnabled && previewLoaded_)
 		{
 			preview_.slot.used = true;
 			preview_.slot.stats = preview_.base;
 			preview_.slot.items = preview_.items;
 		}
-		confirm_ = false;
+		confirmation_ = Confirmation::None;
 		resources_.play("confirm");
 		return;
 	}
@@ -990,7 +993,15 @@ void FieldMenu::activate(const std::string& id)
 	{
 		selectedId_ = id.substr(5);
 		resources_.play("confirm");
-		openPage(selectedId_, false);
+		if (selectedId_ == "quit")
+		{
+			confirmation_ = Confirmation::Quit;
+			quitButtonSelected_ = false;
+			armed_.clear();
+			hoverId_.clear();
+			lastMoveId_.clear();
+		}
+		else openPage(selectedId_, false);
 		return;
 	}
 	if (id.rfind("list:", 0) == 0)
@@ -1074,7 +1085,7 @@ void FieldMenu::activate(const std::string& id)
 	if (id == "save")
 	{
 		if (!resources_.previewEnabled || !previewLoaded_) return;
-		if (preview_.slot.used) { confirm_ = true; confirmLoad_ = false; resources_.play("open"); return; }
+		if (preview_.slot.used) { confirmation_ = Confirmation::Save; resources_.play("open"); return; }
 		preview_.slot.used = true;
 		preview_.slot.stats = preview_.base;
 		preview_.slot.items = preview_.items;
@@ -1084,8 +1095,7 @@ void FieldMenu::activate(const std::string& id)
 	if (id == "load")
 	{
 		if (!preview_.slot.used) return;
-		confirm_ = true;
-		confirmLoad_ = true;
+		confirmation_ = Confirmation::Load;
 		resources_.play("open");
 	}
 }
@@ -1112,7 +1122,7 @@ bool FieldMenu::tryOpenFromKeys(const KeyManager& keys)
 
 bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
-	if (!available()) return false;
+	if (!available() || confirmation_ == Confirmation::Quit) return false;
 	const UiMenuItem* item = nullptr;
 	for (const auto& row : resources_.menuItems)
 		if (row.enabled && row.key && *row.key == key) item = &row;
@@ -1171,6 +1181,15 @@ void FieldMenu::updateOpen(const KeyManager& keys, float seconds)
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
 	constexpr float slideDuration = 0.24f;
 	if (rootMenu()) menuSlideProgress_ = std::min(1.f, menuSlideProgress_ + seconds / slideDuration);
+	if (confirmation_ == Confirmation::Quit)
+	{
+		const bool previous = quitButtonSelected_;
+		if (keys.pressed(KeyAction::MoveLeft)) quitButtonSelected_ = false;
+		if (keys.pressed(KeyAction::MoveRight)) quitButtonSelected_ = true;
+		if (previous != quitButtonSelected_) playMove(quitButtonSelected_ ? "yes" : "no");
+		if (keys.pressed(KeyAction::Interact)) confirmCurrent();
+		return;
+	}
 	if (stepped(keys, KeyAction::MoveUp, seconds)) moveSelection(-1);
 	if (stepped(keys, KeyAction::MoveDown, seconds)) moveSelection(1);
 	if (stepped(keys, KeyAction::MoveLeft, seconds)) changeTab(-1);
@@ -1342,16 +1361,26 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	return true;
 }
 
+FieldMenu::ConfirmationLayout FieldMenu::confirmationLayout() const
+{
+	const sf::Vector2f size{ 720.f, 320.f };
+	const sf::FloatRect panel{ (resources_.canvas - size) * 0.5f, size };
+	const sf::Vector2f button{ 180.f, resources_.buttonHeight };
+	const float left = panel.position.x + resources_.padding;
+	const float right = panel.position.x + size.x - resources_.padding;
+	const float y = panel.position.y + size.y - resources_.padding - button.y;
+	return { panel, { { left, y }, button }, { { right - button.x, y }, button } };
+}
+
 std::vector<UiHit> FieldMenu::hits(const Live& live) const
 {
 	std::vector<UiHit> list;
 	auto add = [&](const std::string& id, sf::FloatRect rect) { list.push_back({ id, rect }); };
-	if (confirm_)
+	if (confirmation_ != Confirmation::None)
 	{
-		const sf::FloatRect dialog{ { (resources_.canvas.x - 720.f) * 0.5f, (resources_.canvas.y - 320.f) * 0.5f }, { 720.f, 320.f } };
-		const float y = dialog.position.y + dialog.size.y - resources_.padding - resources_.buttonHeight;
-		add("no", { { dialog.position.x + resources_.padding, y }, { 180.f, resources_.buttonHeight } });
-		add("yes", { { dialog.position.x + dialog.size.x - resources_.padding - 180.f, y }, { 180.f, resources_.buttonHeight } });
+		const auto layout = confirmationLayout();
+		add("no", layout.cancel);
+		add("yes", layout.accept);
 		return list;
 	}
 	if (screen_ == UiScreen::Menu)

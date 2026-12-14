@@ -452,6 +452,12 @@ int Game::play(const GameSettings& settings)
 				field_.clearPlayerInput();
 				field_.clearHover();
 			}
+			if (menu_.quitRequested())
+			{
+				Log::info("window closed from field menu");
+				window.close();
+				break;
+			}
 			if ((menuOpenAtStart || menuWasOpen) && !menu_.isOpen())
 			{
 				if (keys_.held(KeyAction::MoveUp) || keys_.held(KeyAction::MoveDown)

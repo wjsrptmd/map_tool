@@ -526,15 +526,13 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		const sf::FloatRect titleBox{ geom.panel.position + sf::Vector2f{ resources_.padding, resources_.padding },
 			{ geom.panel.size.x - resources_.padding * 2.f, resources_.titleHeight } };
 		const auto title = ellipsis(resources_.font(), resources_.menuTitle, titleSize,
-			titleBox.size.x - 2.f * (gap + theme.starRadius * 2.f));
+			titleBox.size.x - 2.f * gap);
 		drawCenteredText(target, resources_.font(), title, titleSize, titleBox, gold);
 		const auto center = titleBox.position + titleBox.size * 0.5f;
-		const float offset = textWidth(resources_.font(), title, titleSize) * 0.5f + gap + theme.starRadius;
+		const float offset = textWidth(resources_.font(), title, titleSize) * 0.5f + gap;
 		for (float side : { -1.f, 1.f })
 		{
-			const float star = center.x + side * offset;
-			drawUiStar(target, { star, center.y }, theme.starRadius, gold);
-			const float inner = star + side * theme.starRadius;
+			const float inner = center.x + side * offset;
 			const float outer = center.x + side * titleBox.size.x * 0.5f;
 			drawRule(target, resources_, std::min(inner, outer), std::max(inner, outer), center.y);
 		}
@@ -551,7 +549,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			for (const auto& candidate : resources_.menuItems)
 				if (candidate.id == row.id) item = &candidate;
 			if (!item) continue;
-			paintMenuRow(target, row.rect, *item, paintMenuFocus && row.id == selectedId_);
+			paintMenuRow(target, row.rect, *item, (paintMenuFocus || confirmation_ == Confirmation::Quit) && row.id == selectedId_);
 		}
 		if (geom.hasFooter)
 		{
@@ -775,22 +773,26 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		}
 	}
 
-	if (confirm_)
+	if (confirmation_ != Confirmation::None)
 	{
-		const sf::FloatRect dialog{ { (resources_.canvas.x - 720.f) * 0.5f, (resources_.canvas.y - 320.f) * 0.5f }, { 720.f, 320.f } };
-		drawPanel(target, resources_, "window", dialog);
-		const auto message = labelOf(resources_.saveLoad.labels, confirmLoad_ ? "loadPrompt" : "overwritePrompt");
-		const sf::FloatRect prompt{ dialog.position, { dialog.size.x, dialog.size.y - resources_.buttonHeight - resources_.padding } };
+		target.setView(view);
+		const auto layout = confirmationLayout();
+		const bool quitting = confirmation_ == Confirmation::Quit;
+		drawPanel(target, resources_, "window", layout.panel);
+		const auto message = quitting ? localizedText("ui.menu.quitPrompt", "게임을 종료할까요?")
+			: labelOf(resources_.saveLoad.labels, confirmation_ == Confirmation::Load ? "loadPrompt" : "overwritePrompt");
+		const auto& panel = layout.panel;
+		const sf::FloatRect prompt{ panel.position, { panel.size.x, panel.size.y - resources_.buttonHeight - resources_.padding } };
 		drawCenteredText(target, resources_.font(), message, static_cast<unsigned>(resources_.fontBody), prompt, ink);
-		const float y = dialog.position.y + dialog.size.y - resources_.padding - resources_.buttonHeight;
-		const sf::FloatRect no{ { dialog.position.x + resources_.padding, y }, { 180.f, resources_.buttonHeight } };
-		const sf::FloatRect yes{ { dialog.position.x + dialog.size.x - resources_.padding - 180.f, y }, { 180.f, resources_.buttonHeight } };
-		drawPanel(target, resources_, "button", no);
-		drawPanel(target, resources_, "button", yes);
-		wash("no", no);
-		wash("yes", yes);
-		drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "no"), static_cast<unsigned>(resources_.fontSmall), no, ink);
-		drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "yes"), static_cast<unsigned>(resources_.fontSmall), yes, ink);
+		const auto button = [&](const std::string& id, sf::FloatRect bounds, const std::string& label, bool selected) {
+			drawPanel(target, resources_, selected ? "selected" : "button", bounds);
+			if (!selected) wash(id, bounds);
+			drawCenteredText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall), bounds, selected ? onSelect : ink);
+		};
+		button("no", layout.cancel, quitting ? localizedText("ui.menu.quitCancel", "취소") : labelOf(resources_.saveLoad.labels, "no"),
+			quitting && !quitButtonSelected_);
+		button("yes", layout.accept, quitting ? localizedText("ui.menu.quitConfirm", "종료") : labelOf(resources_.saveLoad.labels, "yes"),
+			quitting && quitButtonSelected_);
 	}
 	target.setView(previous);
 }
@@ -1374,7 +1376,7 @@ void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const
 
 void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
 {
-	if (!available() || screen_ != UiScreen::Menu || selectedId_.empty()) return;
+	if (!available() || !rootMenu() || confirmation_ != Confirmation::None || selectedId_.empty()) return;
 	const UiMenuItem* item = nullptr;
 	for (const auto& candidate : resources_.menuItems)
 		if (candidate.id == selectedId_) item = &candidate;
