@@ -1,5 +1,6 @@
 #pragma once
 #include "BattleTypes.hpp"
+#include <span>
 #include <string>
 
 namespace maptool
@@ -18,10 +19,10 @@ enum class SkillEffect
 };
 
 // Shared cost, range, and effect. Party members store only skill IDs.
+// Display names are not part of this definition.
 struct SkillDefinition
 {
 	const char* id = "";
-	const char* label = "";
 	PrimaryStat primary = PrimaryStat::None;
 	bool stamina = true;
 	int cost = 0;
@@ -31,4 +32,5 @@ struct SkillDefinition
 };
 
 const SkillDefinition* findSkillDefinition(const std::string& id);
+std::span<const SkillDefinition> allSkillDefinitions();
 }

@@ -1,6 +1,6 @@
 #include "BattleController.hpp"
 #include "BattleCharacterAssets.hpp"
-#include "BattleSkills.hpp"
+#include "SkillNames.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
 
@@ -18,10 +18,7 @@ std::vector<CommandChoice> commandChoices(const maptool::BattleUnit& unit)
 	std::vector<CommandChoice> choices;
 	choices.push_back({ "공격", {}, false });
 	for (const std::string& skillId : unit.skills)
-	{
-		const maptool::SkillDefinition* skill = maptool::findSkillDefinition(skillId);
-		choices.push_back({ skill ? skill->label : skillId, skillId, false });
-	}
+		choices.push_back({ maptool::skillDisplayName(skillId), skillId, false });
 	choices.push_back({ "대기", {}, true });
 	return choices;
 }

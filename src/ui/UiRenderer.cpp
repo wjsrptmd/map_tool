@@ -1,4 +1,5 @@
 #include "FieldMenu.hpp"
+#include "../battle/SkillNames.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
@@ -827,8 +828,9 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 			const bool selected = index == skillIndex_;
 			if (selected) drawPanel(target, resources_, "selected", rect);
 			else wash("skill:" + std::to_string(index), rect);
-			const auto* skill = findSkillDefinition(member->skills[static_cast<std::size_t>(index)]);
-			const auto skillName = skill ? std::string(skill->label) : member->skills[static_cast<std::size_t>(index)];
+			const auto& skillId = member->skills[static_cast<std::size_t>(index)];
+			const auto* skill = findSkillDefinition(skillId);
+			const auto skillName = skillDisplayName(skillId);
 			const auto cost = skill ? skillCostText(*skill) : unknown;
 			const float costW = textWidth(resources_.font(), cost, static_cast<unsigned>(resources_.fontSmall));
 			drawText(target, resources_.font(), ellipsis(resources_.font(), skillName, static_cast<unsigned>(resources_.fontBody), rect.size.x - costW - 48.f),
@@ -839,7 +841,8 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		if (!member->skills.empty())
 		{
 			const int index = std::clamp(skillIndex_, 0, static_cast<int>(member->skills.size()) - 1);
-			const auto* skill = findSkillDefinition(member->skills[static_cast<std::size_t>(index)]);
+			const auto& skillId = member->skills[static_cast<std::size_t>(index)];
+			const auto* skill = findSkillDefinition(skillId);
 			float lineY = layout.info.position.y + 20.f;
 			const float textX = layout.info.position.x + 24.f;
 			const float textW = std::max(40.f, layout.info.size.x - 48.f);
@@ -847,7 +850,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontBody), { textX, lineY }, muted);
 			else
 			{
-				drawText(target, resources_.font(), skill->label, static_cast<unsigned>(resources_.fontHeading), { textX, lineY }, ink);
+				drawText(target, resources_.font(), skillDisplayName(skillId), static_cast<unsigned>(resources_.fontHeading), { textX, lineY }, ink);
 				lineY += 52.f;
 				const std::string lines[] = {
 					fill(labelOf(resources_.status.labels, "costLine"), { { "resource", skillResource(*skill) }, { "cost", std::to_string(skill->cost) } }),

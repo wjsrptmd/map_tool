@@ -41,6 +41,23 @@
 - `stats`는 `str`, `agi`, `vit`, `end`, `int`, `wil`이다. `resources.hp/st/mp` 각각에 `current`와 `max`를 두고, `st`에 `regenPerTurn`을 둔다. HP 최대치는 양수, ST·MP 최대치와 ST 회복량은 0 이상이며 현재치는 0부터 최대치까지다. 오류에는 멤버 ID 또는 인덱스와 필드 경로를 포함한다.
 - `skills`는 보유 기술 ID의 순서 있는 배열이며 빈 목록을 허용한다. [기술 정의와 검증 규칙](battle_system.md#능력치와-기술-정의)
 
+### 기술명 리소스
+
+`resources/config/skill_names.json`은 상태 화면과 전투 메뉴가 공유할 기술명 파일이다. UTF-8로 저장한다. `version`은 정수 1이고, `names`는 기존 기술 ID를 비어 있지 않은 표시 이름에 대응시킨다.
+
+```json
+{
+  "version": 1,
+  "names": {
+    "power_strike": "강타",
+    "cover": "엄호",
+    "fireball": "화염구"
+  }
+}
+```
+
+`resources/`가 Git 제외 경로이므로 새 체크아웃에 파일이 없으면 위 내용으로 만든다. 비용·사거리·효과 등 전투 판정 데이터는 기존 기술 정의를 사용한다. [로딩 및 화면 연동](battle_system.md#기술명-json-연동)
+
 ## 필드 메뉴 리소스
 
 | 파일 | 역할 |

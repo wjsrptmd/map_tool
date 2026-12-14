@@ -149,6 +149,12 @@
     <ClInclude Include="src\battle\BattleSkills.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\battle\SkillNames.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\battle\SkillNames.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="src\battle\BattleMapDefinition.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>

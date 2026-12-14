@@ -193,6 +193,8 @@
     <ClCompile Include="src\battle\BattleSession.cpp" />
     <ClCompile Include="src\battle\BattleSkills.cpp" />
     <ClInclude Include="src\battle\BattleSkills.hpp" />
+    <ClCompile Include="src\battle\SkillNames.cpp" />
+    <ClInclude Include="src\battle\SkillNames.hpp" />
     <ClInclude Include="src\battle\BattleSession.hpp" />
     <ClCompile Include="src\battle\BattleAI.cpp" />
     <ClInclude Include="src\battle\BattleAI.hpp" />
