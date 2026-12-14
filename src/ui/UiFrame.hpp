@@ -20,6 +20,8 @@ struct UiFrameStyle
 struct UiGemStyle
 {
 	bool visible = true;
+	bool showCorners = false;
+	bool showAccent = false;
 	sf::Color border{ 234, 195, 123 };
 	float stroke = 1.5f;
 	sf::Color highlight{ 255, 251, 209, 204 };

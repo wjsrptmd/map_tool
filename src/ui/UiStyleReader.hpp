@@ -143,6 +143,8 @@ inline void readFrame(const Section& s, UiFrameStyle& frame)
 inline void readGem(const Section& s, UiGemStyle& gem)
 {
 	s.read("visible", gem.visible);
+	s.read("showCorners", gem.showCorners);
+	s.read("showAccent", gem.showAccent);
 	s.read("border", gem.border);
 	s.read("stroke", gem.stroke);
 	s.read("highlight", gem.highlight);

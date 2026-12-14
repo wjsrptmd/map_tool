@@ -226,7 +226,7 @@ void drawPanel(sf::RenderTarget& target, const UiResources& ui, const std::strin
 	const auto& panel = id == "window" ? theme.window : id == "selected" ? theme.selected
 		: id == "key" ? theme.key : id == "inset" ? theme.inset : theme.button;
 	drawUiFrame(target, panel, rect, panel.cut, panel.trim, panel.stroke);
-	if (id != "window") return;
+	if (id != "window" || !theme.gem.showCorners) return;
 	const float corner = panel.cut * 0.5f;
 	for (float x : { corner, rect.size.x - corner })
 		for (float y : { corner, rect.size.y - corner })
@@ -408,7 +408,8 @@ void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vec
 			const sf::Vector2f compass{ hud.margin + badge * 0.5f, middle };
 			drawUiGem(target, style.gem, compass, badge * 0.31f, style.key.bottom);
 			drawUiStar(target, compass, std::min(style.starRadius, badge * 0.3f), gold);
-			drawUiGem(target, style.gem, compass, badge * 0.075f, style.gem.accent);
+			if (style.gem.showAccent)
+				drawUiGem(target, style.gem, compass, badge * 0.075f, style.gem.accent);
 			drawLeftText(target, font, name, size, { { hud.margin + badge, hud.margin }, { width - badge - hud.padding, hud.height } }, ink);
 		}
 	}
@@ -529,7 +530,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			{
 				const float y = row.rect.position.y - resources_.groupGap * 0.5f;
 				drawRule(target, resources_, row.rect.position.x, row.rect.position.x + row.rect.size.x, y);
-				drawUiGem(target, theme.gem, { center.x, y }, std::min(theme.cornerRadius, resources_.groupGap * 0.35f), theme.gem.accent);
+				if (theme.gem.showAccent)
+					drawUiGem(target, theme.gem, { center.x, y }, std::min(theme.cornerRadius, resources_.groupGap * 0.35f), theme.gem.accent);
 			}
 			const UiMenuItem* item = nullptr;
 			for (const auto& candidate : resources_.menuItems)
@@ -1003,14 +1005,17 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			{ { "number", std::to_string(battle.session().round()) } });
 		const bool enemy = battle.session().phase() == BattlePhase::EnemyPhase;
 		const auto side = enemy ? localizedText("battle.enemyPhase", "적군 페이즈") : localizedText("battle.playerPhase", "아군 페이즈");
-		const float available = std::max(1.f, layout.phase.size.x - 2.f * (phaseStyle.padding + phaseStyle.textGap));
+		const bool showCenter = gem.visible && (enemy || gem.showAccent) && phaseStyle.centerRadius > 0.f;
+		const float gap = showCenter ? phaseStyle.textGap : phaseStyle.textGap * 0.5f;
+		const float available = std::max(1.f, layout.phase.size.x - 2.f * (phaseStyle.padding + gap));
 		const auto size = fitSize(round + side, headingSize, available);
 		const float roundW = textWidth(font, round, size);
 		const float sideW = textWidth(font, side, size);
 		const float split = phaseCenter.x + (roundW - sideW) * 0.5f;
-		drawCenteredText(out, font, round, size, { { split - phaseStyle.textGap - roundW, layout.phase.position.y }, { roundW, layout.phase.size.y } }, ink);
-		drawUiGem(out, gem, { split, phaseCenter.y }, phaseStyle.centerRadius, enemy ? gem.enemy : gem.accent);
-		drawCenteredText(out, font, side, size, { { split + phaseStyle.textGap, layout.phase.position.y }, { sideW, layout.phase.size.y } }, ink);
+		drawCenteredText(out, font, round, size, { { split - gap - roundW, layout.phase.position.y }, { roundW, layout.phase.size.y } }, ink);
+		if (showCenter)
+			drawUiGem(out, gem, { split, phaseCenter.y }, phaseStyle.centerRadius, enemy ? gem.enemy : gem.accent);
+		drawCenteredText(out, font, side, size, { { split + gap, layout.phase.position.y }, { sideW, layout.phase.size.y } }, ink);
 	}
 
 	const auto formatAmount = [&](int value) {
@@ -1063,9 +1068,12 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		face.setScale({ pose.mirrored ? -scale : scale, scale });
 		face.setPosition(snap(portraitRect.position + sf::Vector2f{ portraitWidth * 0.5f, portraitRect.size.y }));
 		out.draw(face);
-		for (float cornerX : { card.cornerInset, rect.size.x - card.cornerInset })
-			for (float cornerY : { card.cornerInset, rect.size.y - card.cornerInset })
-				drawUiGem(out, gem, rect.position + sf::Vector2f{ cornerX, cornerY }, card.cornerRadius, gem.accent);
+		if (gem.showCorners)
+		{
+			for (float cornerX : { card.cornerInset, rect.size.x - card.cornerInset })
+				for (float cornerY : { card.cornerInset, rect.size.y - card.cornerInset })
+					drawUiGem(out, gem, rect.position + sf::Vector2f{ cornerX, cornerY }, card.cornerRadius, gem.accent);
+		}
 
 		const float left = snap(rect.position.x + portraitWidth + inset);
 		const float right = snap(rect.position.x + rect.size.x - inset);
@@ -1319,7 +1327,8 @@ void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const
 	if (selected)
 	{
 		drawPanel(target, resources_, "selected", rect);
-		drawUiGem(target, theme.gem, { rect.position.x, mid }, theme.cornerRadius, theme.gem.accent);
+		if (theme.gem.showAccent)
+			drawUiGem(target, theme.gem, { rect.position.x, mid }, theme.cornerRadius, theme.gem.accent);
 	}
 	const float icon = resources_.iconSize;
 	float x = rect.position.x + resources_.rowInset;

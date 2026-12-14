@@ -84,6 +84,12 @@
 - 화면 전용 키는 `field_menu.items[].shortcut`에 둔다. 키 충돌 시 기존 게임 바인딩을 유지하고 충돌한 메뉴 키만 비활성화한다. `audio.enabled`는 열기·이동·확정·복귀 음원과 0~100 음량을 사용한다. `labels`의 중괄호 토큰은 실제 값으로 치환한다.
 - [왼쪽 필드 메뉴 시안](field_ui/menu.png) · [소지품 창 시안](field_ui/inventory.png)
 
+`field_ui.json`과 `battle_ui.json`에서 녹색 보석 두 종류를 독립적으로 설정한다. 기본값은 둘 다 `false`다.
+
+- `gem.showCorners`는 필드 창·대화창과 전투 상태 카드 모서리의 보석을 제어한다.
+- `gem.showAccent`는 필드의 지역명 나침반 중앙, 메뉴 선택 행과 구분선, 로딩 표시, 전투의 아군 페이즈 중앙 보석을 제어한다. 금색 장식과 적군 페이즈의 빨간 보석은 유지된다.
+- `gem.visible`을 끄면 해당 화면의 보석을 색상과 관계없이 모두 숨긴다.
+
 ### 게임별 필드 UI 리소스
 
 `resources/ui/field_menu.json`의 `style`에 UI 폴더 기준 상대 경로를 지정한다. 생략하면 `field_ui.json`을 찾는다. 버전 1의 UTF-8 JSON이며 게임을 시작할 때 읽는다. 색은 `#RRGGBB`, `#RRGGBBAA` 또는 `ui_config.json`에 등록한 색상 이름으로 지정한다. 사용자 설정을 저장해도 디자인 파일은 유지된다.

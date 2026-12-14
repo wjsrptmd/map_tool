@@ -815,7 +815,8 @@ void main()
 			line.setPosition(center + sf::Vector2f{ side * (span * 0.5f + radius), 0.f });
 			line.setFillColor(style.rule);
 			out.draw(line);
-			drawUiGem(out, style.gem, center + sf::Vector2f{ side * (span + radius), 0.f }, style.cornerRadius, style.gem.accent);
+			if (style.gem.showAccent)
+				drawUiGem(out, style.gem, center + sf::Vector2f{ side * (span + radius), 0.f }, style.cornerRadius, style.gem.accent);
 		}
 		drawUiStar(out, center, radius, style.window.trim);
 	}
@@ -1365,9 +1366,12 @@ void main()
 		const auto& frame = style.window;
 		const auto box = dialogueBox(maps_, d);
 		drawUiFrame(out, frame, box.rect, frame.cut, frame.trim, frame.stroke);
-		const float corner = frame.cut * 0.5f;
-		for (float x : { corner, box.rect.size.x - corner })
-			drawUiGem(out, style.gem, box.rect.position + sf::Vector2f{ x, corner }, style.cornerRadius, style.gem.accent);
+		if (style.gem.showCorners)
+		{
+			const float corner = frame.cut * 0.5f;
+			for (float x : { corner, box.rect.size.x - corner })
+				drawUiGem(out, style.gem, box.rect.position + sf::Vector2f{ x, corner }, style.cornerRadius, style.gem.accent);
+		}
 		// Next-line marker: a small down triangle that bobs up and down. The last line shows none.
 		if (!dialogueLastLine_ && d.markerScale > 0.f)
 		{
