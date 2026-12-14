@@ -10,10 +10,14 @@
 
 namespace maptool
 {
+struct PartyMember;
+
 class BattleSession
 {
 public:
 	static BattleSession makeTestBattle();
+	static BattleCombatProfile profileFrom(const PartyMember& member);
+	void updatePartyResources(std::vector<PartyMember>& party) const;
 	// Allies N and enemies M on a board built from a verified battle map definition.
 	static BattleSession makeEncounter(
 		const std::vector<BattleParticipant>& allies,

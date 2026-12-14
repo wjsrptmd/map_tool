@@ -324,7 +324,12 @@ std::optional<CharacterService::FieldBattleContact> CharacterService::pollBattle
 void CharacterService::defeatHostile(const std::string& instanceId)
 {
     if (instanceId.empty()) return;
-    defeatedHostiles_.insert(instanceId);
+    for (const auto& actor : characters_.actors())
+    {
+        if (actor.instanceId != instanceId) continue;
+        if (!actor.body.respawnOnMapReentry) defeatedHostiles_.insert(instanceId);
+        break;
+    }
     motions_.erase(instanceId);
     if (pendingContact_)
     {

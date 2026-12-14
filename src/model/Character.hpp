@@ -69,6 +69,7 @@ public:
     std::optional<MovementDefinition> movement;
     std::optional<AggroDefinition> aggro;
     bool isEnemy = false;
+    bool respawnOnMapReentry = true;
     std::string state;
     std::string direction;
     float elapsed = 0.f;

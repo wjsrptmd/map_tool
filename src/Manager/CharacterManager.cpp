@@ -416,7 +416,7 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             const auto& key = item.key();
             if (key != "id" && key != "name" && key != "defaultState" && key != "defaultDirection"
                 && key != "anchor" && key != "collisionRadius" && key != "animations" && key != "move"
-                && key != "aggro" && key != "isEnemy")
+                && key != "aggro" && key != "isEnemy" && key != "respawnOnMapReentry")
                 maptool::fail("unknown key " + key);
         }
         for (const char* key : {"id", "name", "defaultState", "defaultDirection", "anchor", "collisionRadius", "animations"})
@@ -461,6 +461,8 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
         character.animation(character.defaultState, character.defaultDirection);
         if (root.contains("move")) character.movement = readMove(root["move"]);
         if (root.contains("aggro")) character.aggro = readAggro(root["aggro"]);
+        if (root.contains("respawnOnMapReentry"))
+            character.respawnOnMapReentry = requireBool(root, "respawnOnMapReentry");
         if (root.contains("isEnemy"))
         {
             if (!root["isEnemy"].is_boolean()) maptool::fail("isEnemy must be a boolean");

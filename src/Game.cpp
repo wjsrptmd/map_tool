@@ -121,6 +121,12 @@ void Game::openChapter(const GameSettings& settings)
 
 void Game::startContactBattle(const CharacterService::FieldBattleContact& contact)
 {
+	if (std::none_of(settings_.party.begin(), settings_.party.end(),
+		[](const PartyMember& member) { return !member.profile || member.hp > 0; }))
+	{
+		field_.grantContactGrace(characters_.actor(contact.enemyInstance).instanceId);
+		return;
+	}
 	field_.closeDialogue();
 	keys_.reset();
 	field_.clearPlayerInput();
@@ -167,26 +173,7 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 		ally.actorDefinitionId = member.id;
 		if (member.id == settings_.characterId)
 			ally.instanceId = characters_.actor(service_.player()).instanceId;
-		if (member.profile)
-		{
-			BattleCombatProfile profile;
-			profile.classId = member.classId;
-			profile.attributes.strength = member.strength;
-			profile.attributes.agility = member.agility;
-			profile.attributes.vitality = member.vitality;
-			profile.attributes.endurance = member.endurance;
-			profile.attributes.intelligence = member.intelligence;
-			profile.attributes.willpower = member.willpower;
-			profile.hp = member.hp;
-			profile.maxHp = member.maxHp;
-			profile.st = member.st;
-			profile.maxSt = member.maxSt;
-			profile.stRegen = member.stRegen;
-			profile.mp = member.mp;
-			profile.maxMp = member.maxMp;
-			profile.skills = member.skills;
-			ally.profile = profile;
-		}
+		if (member.profile) ally.profile = BattleSession::profileFrom(member);
 		allies.push_back(std::move(ally));
 	}
 	const auto& enemy = characters_.actor(contact.enemyInstance);
@@ -218,6 +205,8 @@ void Game::applyFieldBattlePositions()
 
 void Game::returnFromBattle()
 {
+	battle_.session().updatePartyResources(settings_.party);
+	menu_.setParty(settings_.party);
 	applyFieldBattlePositions();
 	const auto& enemyIds = battle_.encounterEnemyInstanceIds();
 	if (battle_.outcome() == BattleController::Outcome::Victory)

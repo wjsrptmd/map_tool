@@ -61,6 +61,7 @@ void applyProfile(BattleUnit& unit, const BattleParticipant& participant)
 	unit.base.maxSt = profile.maxSt;
 	unit.base.maxMp = profile.maxMp;
 	unit.hp = profile.hp;
+	if (unit.hp == 0) unit.turnState = UnitTurnState::Defeated;
 	unit.st = profile.st;
 	unit.stRegen = profile.stRegen;
 	unit.mp = profile.mp;
@@ -107,7 +108,9 @@ BattleMapDefinition partyTestMap()
 	return map;
 }
 
-BattleCombatProfile profileFrom(const PartyMember& member)
+}
+
+BattleCombatProfile BattleSession::profileFrom(const PartyMember& member)
 {
 	BattleCombatProfile profile;
 	profile.classId = member.classId;
@@ -127,6 +130,30 @@ BattleCombatProfile profileFrom(const PartyMember& member)
 	profile.skills = member.skills;
 	return profile;
 }
+
+void BattleSession::updatePartyResources(std::vector<PartyMember>& party) const
+{
+	// makeEncounter inserts allies in party order, including duplicate character IDs.
+	std::size_t slot = 0;
+	for (const auto& unit : units_)
+	{
+		if (unit.team != Team::Player) continue;
+		if (slot >= party.size() || party[slot].id != unit.actorDefinitionId)
+			maptool::fail("battle party order mismatch");
+		auto& member = party[slot++];
+		if (!member.profile)
+		{
+			// ID-only members used battle defaults on their first encounter.
+			member.profile = true;
+			member.maxHp = unit.base.maxHp;
+			member.maxSt = unit.base.maxSt;
+			member.maxMp = unit.base.maxMp;
+		}
+		member.hp = unit.hp;
+		member.st = unit.st;
+		member.mp = unit.mp;
+	}
+	if (slot != party.size()) maptool::fail("battle party size mismatch");
 }
 
 BattleSession BattleSession::makeTestBattle()
@@ -845,6 +872,18 @@ void BattleSession::runSelfTests()
 		expect(spell.ok && session.unit(2)->mp == 3 && session.unit(2)->st == 4, "owned spell spends MP once");
 		auto denied = session.execute(SkillCommand{ 1, 3, "fireball" });
 		expect(!denied.ok && session.unit(1)->mp == 0 && session.unit(1)->turnState == UnitTurnState::Ready, "string ally cannot cast the spell");
+		auto party = mixed;
+		session.unit(1)->hp = 0;
+		session.unit(2)->hp = 7;
+		session.unit(2)->st = 2;
+		session.updatePartyResources(party);
+		plain.profile = profileFrom(party[0]);
+		loaded.profile = profileFrom(party[1]);
+		auto next = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 2);
+		next.beginPlayerPhase();
+		expect(next.unit(1)->turnState == UnitTurnState::Defeated && next.unit(1)->hp == 0, "fallen ally stays down");
+		expect(next.unit(2)->hp == 7 && next.unit(2)->st == 2 && next.unit(2)->mp == 3, "resources carry across battles");
+		expect(next.unit(2)->base.maxHp == 40 && next.unit(2)->skills == mixed[1].skills, "party profile remains intact");
 	}
 	{
 		const auto reject = [](const char* body, const char* member, const char* field)

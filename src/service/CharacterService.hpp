@@ -55,7 +55,7 @@ public:
     };
 
     std::optional<FieldBattleContact> pollBattleContact();
-    // Removes a defeated field enemy so it does not respawn on this chapter session.
+    // Remove immediately. Only enemies with respawn disabled stay gone on map re-entry.
     void defeatHostile(const std::string& instanceId);
     // Prevents immediate re-trigger against these enemies until the player separates.
     void grantContactGrace(const std::string& instanceId);
