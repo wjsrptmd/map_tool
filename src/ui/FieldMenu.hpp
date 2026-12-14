@@ -64,7 +64,7 @@ struct UiHit
 	sf::FloatRect rect;
 };
 
-// Field command window. Closed draws nothing and takes no input.
+// The exploration HUD only captures pointer events on its menu button.
 class FieldMenu
 {
 public:
@@ -83,6 +83,7 @@ public:
 	void trackPointer(sf::Vector2i pixel, sf::Vector2u window);
 	void flushPointerSound();
 	bool rootMenu() const noexcept { return screen_ == UiScreen::Menu; }
+	void drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vector2i pointer) const;
 	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus = true) const;
 	void drawMenuFocus(sf::RenderTarget& target) const;
 	void drawLanguageLoading(sf::RenderTarget& target) const;
@@ -163,6 +164,10 @@ private:
 	std::string skillEffectText(const SkillDefinition& skill) const;
 	std::string primaryLabel(PrimaryStat stat) const;
 	void drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel) const;
+	void drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const std::string& title, bool preview = false) const;
+	std::string mapLabel(const MapManger& maps) const;
+	sf::FloatRect hudMenuRect() const;
+	bool overHudMenu(sf::Vector2i pixel, sf::Vector2u window) const;
 	sf::FloatRect pageRect(UiScreen screen) const;
 	std::vector<const UiMenuItem*> visibleItems() const;
 	std::vector<UiHit> hits(const Live& live) const;

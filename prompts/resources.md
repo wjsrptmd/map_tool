@@ -72,7 +72,8 @@
 |---|---|
 | `resources/ui/ui_config.json` | UI 진입점. 캔버스, 글꼴, 색상, 9분할 프레임, 아이콘, 입력, 음원, 미리보기 설정 |
 | `battle_ui.json` | 전장 표시와 전투 HUD의 디자인. `ui_config.json`의 `battleHud.style`에서 파일 지정 |
-| `field_menu.json` | 제목, 앵커와 폭, 그룹 간격, 위치 표시, 항목 순서·활성 여부·단축키 |
+| `field_menu.json` | 제목, 앵커와 폭, 행 높이, 그룹 간격, 위치 표시, 항목 순서·활성 여부·단축키, 필드 스타일 경로 |
+| `field_ui.json` | 탐색 중 지역명과 메뉴 버튼, 대화창, 필드 메뉴 및 상세 화면의 디자인 |
 | `inventory.json`, `equipment.json`, `journal.json` | 탭, 목록과 설명 배치, 사용·착용·빈 상태 문구 |
 | `status.json` | 파티 목록과 멤버 상세, 초상화 크롭, 게이지, 능력치 라벨과 순서 |
 | `save_load.json`, `settings.json` | 저장·불러오기 확인, 단축키 표시 및 배경 어둡기 옵션 |
@@ -82,6 +83,19 @@
 - 색상은 `#RRGGBB` 또는 `#RRGGBBAA`다. 프레임 PNG는 투명 중앙과 `slice` 경계를 사용하고, `pattern`은 `frames/grain.png`를 반복한다. 아이콘 및 초상화 크롭은 `[x, y, width, height]` 픽셀 단위다. 크롭이 프레임을 벗어나면 프레임 전체를 사용한다. 공용 글꼴은 필요하면 대화 글꼴로 대체한다.
 - 화면 전용 키는 `field_menu.items[].shortcut`에 둔다. 키 충돌 시 기존 게임 바인딩을 유지하고 충돌한 메뉴 키만 비활성화한다. `audio.enabled`는 열기·이동·확정·복귀 음원과 0~100 음량을 사용한다. `labels`의 중괄호 토큰은 실제 값으로 치환한다.
 - [왼쪽 필드 메뉴 시안](field_ui/menu.png) · [소지품 창 시안](field_ui/inventory.png)
+
+### 게임별 필드 UI 리소스
+
+`resources/ui/field_menu.json`의 `style`에 UI 폴더 기준 상대 경로를 지정한다. 생략하면 `field_ui.json`을 찾는다. 버전 1의 UTF-8 JSON이며 게임을 시작할 때 읽는다. 색은 `#RRGGBB`, `#RRGGBBAA` 또는 `ui_config.json`에 등록한 색상 이름으로 지정한다. 사용자 설정을 저장해도 디자인 파일은 유지된다.
+
+| 바꿀 부분 | 설정 |
+|---|---|
+| 탐색 화면 | `hud.showLocation`과 `hud.showMenu`로 양쪽 표시를 각각 켠다. `margin`, `height`, `padding`, `menuWidth`, `maxLocationWidth`, `cut`은 UI 캔버스 단위다. 메뉴 버튼을 숨겨도 키보드로 열 수 있다. |
+| 왼쪽 메뉴 | `field_menu.json`의 `left`, `width`, `rowHeight`, `groupGap`으로 배치한다. `rowHeight`를 생략하면 공통 행 높이를 쓴다. `showLocation`은 메뉴 하단의 지역명만 제어한다. |
+| 창과 선택 표시 | `window`, `button`, `selected`, `key`, `inset`에서 `top`, `bottom`, `trim`, `stroke`, `cut`을 지정한다. `selectedText`는 선택 글자색이다. `usePanelTextures`를 켜면 메뉴 창과 버튼은 공용 9분할 텍스처와 `onSelect`를 쓴다. |
+| 장식과 상태 | `gem`, `cornerRadius`, `starRadius`, `rule`은 보석, 모서리 장식 크기, 별 크기, 구분선 색이다. 상태 게이지의 기본색은 `status.json`의 항목별 `color`, 아래쪽 명암과 윗줄은 `gaugeBottom`과 `gaugeHighlight`로 정한다. |
+| 메뉴 아이콘 | `icons` 아래에 메뉴 항목의 `icon`과 같은 키를 둔다. `viewBox`는 정사각형 한 변, `paths`는 경로별 좌표 배열, `stroke`는 선 두께다. `sprite`를 지정하면 공용 아이콘을 먼저 쓴다. 경로와 스프라이트가 없으면 기존 아이콘 시트를 쓴다. |
+| 대화 | `dialogue.showSpeaker`는 화자 이름표를 제어한다. `heightTiles`, `gapTiles`, `paddingTiles`, `textTiles`는 타일 크기를 기준으로 계산한다. `nameScale`과 `markerScale`은 본문 글자 크기 대비 비율이다. |
 
 ### 게임별 전투 UI 리소스
 

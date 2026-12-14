@@ -332,6 +332,12 @@ int Game::play(const GameSettings& settings)
 			}
 			else if (mode_ == GameMode::Battle && battle_.handleHudEvent(*event, window, menu_.uiResources()))
 				continue;
+			else if (mode_ == GameMode::Field && !maps_.loading() && !field_.dialogueOpen() && !menu_.isOpen()
+				&& menu_.handleMouse(*event, window.getSize()))
+			{
+				field_.clearHover();
+				if (menu_.isOpen()) field_.clearPlayerInput();
+			}
 			else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
 			{
 				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
@@ -464,7 +470,9 @@ int Game::play(const GameSettings& settings)
 			}
 			if (mode_ != GameMode::Battle)
 			{
-				field_.draw(window);
+				field_.draw(window, menu_.uiResources().fieldStyle);
+				if (!menu_.isOpen() && !field_.dialogueOpen() && !maps_.loading())
+					menu_.drawHud(window, maps_, sf::Mouse::getPosition(window));
 				if (fieldIdle && menu_.isOpen())
 				{
 					if (menu_.rootMenu())

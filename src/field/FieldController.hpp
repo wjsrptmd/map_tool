@@ -18,6 +18,8 @@
 
 namespace maptool
 {
+struct FieldUiStyle;
+
 struct ObjectRenderState
 {
 	float alpha = 255.f;
@@ -62,8 +64,8 @@ public:
 
 	// Advance field or dialogue. Does nothing useful while maps are loading except that draw still works.
 	void update(float deltaSeconds, KeyManager& keys);
-	void draw(sf::RenderTarget& out);
-	void drawLoading(sf::RenderTarget& out) const;
+	void draw(sf::RenderTarget& out, const FieldUiStyle& style);
+	void drawLoading(sf::RenderTarget& out, const FieldUiStyle& style) const;
 
 private:
 	class TilePictures
@@ -92,7 +94,7 @@ private:
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void showDialogueLine();
-	void drawDialogue(sf::RenderTarget& out);
+	void drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style);
 	enum class HoverFocus
 	{
 		Blocked,
@@ -141,6 +143,7 @@ private:
 	bool ignoreHeldMove_ = false;
 	bool dialogueOpen_ = false;
 	std::string dialogueLine_;
+	sf::String dialogueName_;
 	sf::String dialogueWrapped_;
 	unsigned dialogueWrappedSize_ = 0;
 	float dialogueBobSeconds_ = 0.f;

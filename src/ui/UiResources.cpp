@@ -1,4 +1,5 @@
 #include "UiResources.hpp"
+#include "UiStyleReader.hpp"
 #include "../manager/KeyManager.hpp"
 #include "../model/MapFile.hpp"
 #include "../model/Localization.hpp"
@@ -41,6 +42,61 @@ json readJson(const std::filesystem::path& file)
 	std::ifstream in(file);
 	if (!in) throw std::runtime_error("missing " + file.generic_string());
 	return json::parse(in);
+}
+
+FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources& ui)
+{
+	const auto doc = readJson(file);
+	if (doc.value("version", 0) != 1) throw std::runtime_error("field UI version");
+	const uiStyle::Section root{ doc, ui, file.generic_string() };
+	FieldUiStyle style;
+	const auto panel = [&](const char* id, FieldUiStyle::Panel& dest) {
+		const auto section = root.child(id);
+		uiStyle::readFrame(section, dest);
+		section.read("cut", dest.cut);
+	};
+	panel("window", style.window);
+	panel("button", style.button);
+	panel("selected", style.selected);
+	panel("key", style.key);
+	panel("inset", style.inset);
+	uiStyle::readGem(root.child("gem"), style.gem);
+	root.read("usePanelTextures", style.usePanelTextures);
+	root.read("cornerRadius", style.cornerRadius, 0.f, 32.f);
+	root.read("starRadius", style.starRadius, 0.f, 32.f);
+	root.read("selectedText", style.selectedText);
+	root.read("icon", style.icon);
+	const auto icons = root.child("icons");
+	for (const auto& item : ui.menuItems)
+	{
+		if (item.icon.empty() || !icons.data.contains(item.icon)) continue;
+		uiStyle::loadIcon(icons.child(item.icon.c_str()), style.icons[item.icon]);
+	}
+	root.read("rule", style.rule);
+	root.read("gaugeBottom", style.gaugeBottom);
+	root.read("gaugeHighlight", style.gaugeHighlight);
+	const auto hud = root.child("hud");
+	hud.read("showLocation", style.hud.showLocation);
+	hud.read("showMenu", style.hud.showMenu);
+	hud.read("margin", style.hud.margin, 0.f, ui.canvas.x * 0.2f);
+	hud.read("height", style.hud.height, 36.f, ui.canvas.y * 0.25f);
+	hud.read("menuWidth", style.hud.menuWidth, 96.f, ui.canvas.x * 0.4f);
+	hud.read("maxLocationWidth", style.hud.maxLocationWidth, 96.f, ui.canvas.x * 0.5f);
+	hud.read("padding", style.hud.padding, 0.f, style.hud.height * 0.5f);
+	hud.read("cut", style.hud.cut);
+	const auto dialogue = root.child("dialogue");
+	auto& d = style.dialogue;
+	dialogue.read("showSpeaker", d.showSpeaker);
+	dialogue.read("heightTiles", d.heightTiles, 2.f, 8.f);
+	dialogue.read("gapTiles", d.gapTiles, 0.f, 2.f);
+	dialogue.read("paddingTiles", d.paddingTiles, 0.1f, 0.9f);
+	dialogue.read("textTiles", d.textTiles, 0.2f, 1.f);
+	dialogue.read("nameScale", d.nameScale, 0.5f, 1.5f);
+	dialogue.read("markerScale", d.markerScale, 0.f, 1.f);
+	dialogue.read("bob", d.bob, 0.f, 16.f);
+	dialogue.read("text", d.text);
+	dialogue.read("name", d.name);
+	return style;
 }
 }
 
@@ -266,6 +322,8 @@ bool UiResources::load(const sf::Font& fallback)
 		anchor = menu.at("anchor").get<std::string>();
 		menuLeft = menu.at("left").get<float>();
 		menuWidth = menu.at("width").get<float>();
+		menuRowHeight = rowHeight;
+		uiStyle::Section{ menu, *this, menuFile->generic_string() }.read("rowHeight", menuRowHeight, 1.f, canvas.y);
 		groupGap = menu.at("groupGap").get<float>();
 		showLocation = menu.at("showLocation").get<bool>();
 		showShortcuts = menu.at("showShortcuts").get<bool>();
@@ -493,6 +551,18 @@ bool UiResources::load(const sf::Font& fallback)
 				Log::warning("ui panel slice exceeds " + id);
 		}
 		// Game-owned styling is independent of player preferences and language changes.
+		fieldStyle = {};
+		try
+		{
+			const auto path = childPath(root, menu.value("style", "field_ui.json"));
+			if (!path) throw std::runtime_error("invalid field menu style path");
+			if (menu.contains("style") || std::filesystem::is_regular_file(*path))
+				fieldStyle = readFieldStyle(*path, *this);
+		}
+		catch (const std::exception& error)
+		{
+			Log::warning(std::string("field UI style rejected, using defaults: ") + error.what());
+		}
 		try
 		{
 			const auto hud = config.find("battleHud");

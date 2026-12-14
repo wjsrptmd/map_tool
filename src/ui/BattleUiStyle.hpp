@@ -1,5 +1,5 @@
 #pragma once
-#include <SFML/Graphics.hpp>
+#include "UiFrame.hpp"
 #include <string>
 #include <vector>
 
@@ -79,29 +79,14 @@ struct BattleUiStyle
 		std::vector<ArrowLayer> layers;
 	} arrow;
 
-	struct Frame
+	struct Frame : UiFrameStyle
 	{
-		sf::Color top{ 51, 41, 34, 250 };
-		sf::Color bottom{ 24, 20, 19, 250 };
-		sf::Color shadow{ 15, 10, 8, 170 };
-		sf::Color shadowOutline{ 25, 16, 10, 172 };
-		sf::Vector2f shadowOffset{ 0.f, 3.f };
-		float shadowStroke = 2.f;
-		float stroke = 2.f;
 		float cardCut = 19.f;
 		float phaseCutRatio = 0.46f;
-		sf::Color trim{ 211, 174, 102 };
 	} frame;
 
-	struct Gem
+	struct Gem : UiGemStyle
 	{
-		bool visible = true;
-		sf::Color border{ 234, 195, 123 };
-		float stroke = 1.5f;
-		sf::Color highlight{ 255, 251, 209, 204 };
-		float highlightScale = 0.46f;
-		float highlightLift = 0.16f;
-		sf::Color accent{ 32, 157, 155 };
 		sf::Color enemy{ 224, 77, 58 };
 		sf::Color inner{ 51, 36, 14 };
 	} gem;
@@ -252,14 +237,7 @@ struct BattleUiStyle
 		float tipHalfHeight = 6.f;
 	} tooltip;
 
-	struct Icon
-	{
-		std::string sprite;
-		float viewBox = 1.f;
-		float stroke = 0.f;
-		std::vector<std::vector<sf::Vector2f>> paths;
-		bool empty() const { return sprite.empty() && paths.empty(); }
-	};
+	using Icon = UiIconStyle;
 	struct Icons
 	{
 		Icon attack, skill, defend, wait, cover;

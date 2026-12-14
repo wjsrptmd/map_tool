@@ -233,6 +233,15 @@
     <ClInclude Include="src\ui\BattleUiStyle.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="src\ui\FieldUiStyle.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\UiFrame.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\UiStyleReader.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClCompile Include="src\ui\UiResources.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>

@@ -222,6 +222,9 @@
     <ClInclude Include="src\battle\BattleProjection.hpp" />
     <ClCompile Include="src\ui\BattleUiStyle.cpp" />
     <ClInclude Include="src\ui\BattleUiStyle.hpp" />
+    <ClInclude Include="src\ui\FieldUiStyle.hpp" />
+    <ClInclude Include="src\ui\UiFrame.hpp" />
+    <ClInclude Include="src\ui\UiStyleReader.hpp" />
     <ClCompile Include="src\ui\UiResources.cpp" />
     <ClInclude Include="src\ui\UiResources.hpp" />
     <ClCompile Include="src\ui\FieldMenu.cpp" />

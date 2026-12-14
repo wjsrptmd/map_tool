@@ -1,5 +1,6 @@
 #pragma once
 #include "BattleUiStyle.hpp"
+#include "FieldUiStyle.hpp"
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
 #include <cstdint>
@@ -153,6 +154,7 @@ struct UiResources
 	std::string anchor = "leftCenter";
 	float menuLeft = 110.f;
 	float menuWidth = 440.f;
+	float menuRowHeight = 88.f;
 	float groupGap = 24.f;
 	bool showLocation = true;
 	bool showShortcuts = true;
@@ -165,6 +167,7 @@ struct UiResources
 	UiSimplePage saveLoad;
 	UiSimplePage settings;
 	UiBattleHud battleHud;
+	FieldUiStyle fieldStyle;
 	std::string shadeLabel = "배경 어둡기";
 	std::string shadeDefault = "medium";
 	std::vector<UiShadeChoice> shades;

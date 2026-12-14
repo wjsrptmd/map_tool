@@ -1,4 +1,6 @@
 #include "FieldController.hpp"
+#include "../model/Localization.hpp"
+#include "../ui/FieldUiStyle.hpp"
 #include "../model/MapFile.hpp"
 #include "../render/FacingResolve.hpp"
 #include "../util/Log.hpp"
@@ -800,14 +802,22 @@ void main()
 		out.setView(previousView);
 	}
 
-	void FieldController::drawLoading(sf::RenderTarget& out) const
+	void FieldController::drawLoading(sf::RenderTarget& out, const FieldUiStyle& style) const
 	{
-		const auto size = sf::Vector2f(out.getSize());
-		sf::RectangleShape bar({ size.x * 0.35f, 18.f });
-		bar.setOrigin(bar.getSize() * 0.5f);
-		bar.setPosition(size * 0.5f);
-		bar.setFillColor({ 232, 216, 176 });
-		out.draw(bar);
+		const auto& view = out.getView();
+		const auto center = view.getCenter();
+		const float span = view.getSize().x * 0.1f;
+		const float radius = style.starRadius;
+		for (float side : { -1.f, 1.f })
+		{
+			sf::RectangleShape line({ span, style.window.stroke });
+			line.setOrigin(line.getSize() * 0.5f);
+			line.setPosition(center + sf::Vector2f{ side * (span * 0.5f + radius), 0.f });
+			line.setFillColor(style.rule);
+			out.draw(line);
+			drawUiGem(out, style.gem, center + sf::Vector2f{ side * (span + radius), 0.f }, style.cornerRadius, style.gem.accent);
+		}
+		drawUiStar(out, center, radius, style.window.trim);
 	}
 
 	namespace
@@ -820,17 +830,17 @@ void main()
 		};
 
 		// Bottom strip of the tile area, in design coordinates.
-		DialogueBox dialogueBox(const MapManger& maps)
+		DialogueBox dialogueBox(const MapManger& maps, const FieldUiStyle::Dialogue& style)
 		{
 			const auto& config = maps.config();
 			const float tile = config.tileSize;
 			const float viewW = static_cast<float>(maps.viewColumns()) * tile;
 			const float viewH = static_cast<float>(maps.viewRows()) * tile;
-			const float gap = tile * 0.5f;
+			const float gap = std::min(tile * style.gapTiles, std::min(viewW, viewH) * 0.2f);
 			DialogueBox box;
-			box.padding = tile * 0.4f;
-			box.characterSize = static_cast<unsigned>(std::max(12.f, std::round(tile * 0.5f)));
-			const float height = tile * 3.f;
+			box.padding = tile * style.paddingTiles;
+			box.characterSize = static_cast<unsigned>(std::max(12.f, std::round(tile * style.textTiles)));
+			const float height = std::min(tile * style.heightTiles, viewH - gap * 2.f);
 			box.rect = { { config.margin.x + gap, config.margin.y + viewH - height - gap }, { viewW - gap * 2.f, height } };
 			return box;
 		}
@@ -884,6 +894,8 @@ void main()
 		service_.clearPlayerInput();
 		const auto& actor = characters_.actor(speaker);
 		dialogueSpeaker_ = speaker;
+		const auto name = localizedText("character." + actor.body.id + ".name", actor.body.name);
+		dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
 		service_.faceTowardPlayer(speaker);
 		Log::info("dialogue open " + actor.instanceId + " set " + actor.dialogueSetId);
 		showDialogueLine();
@@ -1341,7 +1353,7 @@ void main()
 		Log::info("dialogue close");
 	}
 
-	void FieldController::drawDialogue(sf::RenderTarget& out)
+	void FieldController::drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style)
 	{
 		if (!dialogueOpen_) return;
 		const auto design = view_.designSize();
@@ -1349,25 +1361,25 @@ void main()
 		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
 		view.setViewport(FieldViewTransform::fitViewport(out.getSize(), design));
 		out.setView(view);
-		const auto box = dialogueBox(maps_);
-		sf::RectangleShape panel(box.rect.size);
-		panel.setPosition(box.rect.position);
-		panel.setFillColor(sf::Color(16, 16, 28, 230));
-		panel.setOutlineColor(sf::Color(232, 216, 176));
-		panel.setOutlineThickness(3.f);
-		out.draw(panel);
+		const auto& d = style.dialogue;
+		const auto& frame = style.window;
+		const auto box = dialogueBox(maps_, d);
+		drawUiFrame(out, frame, box.rect, frame.cut, frame.trim, frame.stroke);
+		const float corner = frame.cut * 0.5f;
+		for (float x : { corner, box.rect.size.x - corner })
+			drawUiGem(out, style.gem, box.rect.position + sf::Vector2f{ x, corner }, style.cornerRadius, style.gem.accent);
 		// Next-line marker: a small down triangle that bobs up and down. The last line shows none.
-		if (!dialogueLastLine_)
+		if (!dialogueLastLine_ && d.markerScale > 0.f)
 		{
-			const float size = static_cast<float>(box.characterSize) * 0.6f;
-			const float bob = std::sin(dialogueBobSeconds_ * 2.f * 3.14159265f) * 3.f;
+			const float size = static_cast<float>(box.characterSize) * d.markerScale;
+			const float bob = std::sin(dialogueBobSeconds_ * 2.f * 3.14159265f) * d.bob;
 			sf::ConvexShape arrow(3);
 			arrow.setPoint(0, { 0.f, 0.f });
 			arrow.setPoint(1, { size, 0.f });
 			arrow.setPoint(2, { size * 0.5f, size * 0.7f });
-			arrow.setFillColor(sf::Color(232, 216, 176));
+			arrow.setFillColor(d.name);
 			arrow.setPosition({ box.rect.position.x + box.rect.size.x - box.padding - size,
-				box.rect.position.y + box.rect.size.y - box.padding * 0.5f - size * 0.7f - 6.f + bob });
+				box.rect.position.y + box.rect.size.y - box.padding * 0.5f - size * 0.7f - d.bob + bob });
 			out.draw(arrow);
 		}
 
@@ -1380,13 +1392,33 @@ void main()
 		const float originY = fitted.position.y * static_cast<float>(target.y);
 		out.setView(sf::View(sf::FloatRect({ 0.f, 0.f }, { static_cast<float>(target.x), static_cast<float>(target.y) })));
 		const auto characterSize = static_cast<unsigned>(std::max(1.f, std::round(static_cast<float>(box.characterSize) * scale)));
+		if (d.showSpeaker && !dialogueName_.isEmpty())
+		{
+			const auto size = static_cast<unsigned>(std::max(1.f, std::round(characterSize * d.nameScale)));
+			sf::Text speaker(dialogueFont_, dialogueName_, size);
+			const auto bounds = speaker.getLocalBounds();
+			const float padding = box.padding * scale;
+			const float height = std::round(size * 1.8f);
+			const float x = std::round(originX + box.rect.position.x * scale + padding);
+			const float y = std::round(originY + box.rect.position.y * scale - height * 0.75f);
+			const float width = std::min(bounds.size.x + padding * 2.f, (box.rect.size.x - 2.f * box.padding) * scale);
+			const sf::FloatRect plate{ { x, y }, { width, height } };
+			drawUiFrame(out, style.button, plate, style.button.cut * scale, frame.trim, frame.stroke * scale);
+			drawUiStar(out, { x, y + height * 0.5f }, style.starRadius * scale, d.name);
+			const float fit = std::clamp((width - padding) / std::max(1.f, bounds.size.x), 0.f, 1.f);
+			speaker.setScale({ fit, 1.f });
+			speaker.setPosition({ std::round(x + width * 0.5f - (bounds.position.x + bounds.size.x * 0.5f) * fit),
+				std::round(y + (height - bounds.size.y) * 0.5f - bounds.position.y) });
+			speaker.setFillColor(d.name);
+			out.draw(speaker);
+		}
 		if (characterSize != dialogueWrappedSize_)
 		{
 			dialogueWrapped_ = wrapDialogue(dialogueFont_, characterSize, dialogueLine_, (box.rect.size.x - box.padding * 2.f) * scale);
 			dialogueWrappedSize_ = characterSize;
 		}
 		sf::Text text(dialogueFont_, dialogueWrapped_, characterSize);
-		text.setFillColor(sf::Color::White);
+		text.setFillColor(d.text);
 		text.setPosition({ std::round(originX + (box.rect.position.x + box.padding) * scale),
 			std::round(originY + (box.rect.position.y + box.padding) * scale) });
 		out.draw(text);
@@ -1488,15 +1520,15 @@ void main()
 		updateObjectFade(deltaSeconds);
 	}
 
-	void FieldController::draw(sf::RenderTarget& out)
+	void FieldController::draw(sf::RenderTarget& out, const FieldUiStyle& style)
 	{
 		if (maps_.loading())
 		{
-			drawLoading(out);
+			drawLoading(out, style);
 			return;
 		}
 		drawWorld(out);
-		drawDialogue(out);
+		drawDialogue(out, style);
 	}
 
 }

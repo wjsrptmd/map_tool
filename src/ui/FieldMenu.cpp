@@ -94,7 +94,7 @@ FieldMenu::MenuGeom FieldMenu::buildMenuGeom() const
 		if (items[i]->group != items[i - 1]->group) gaps += resources_.groupGap;
 	}
 	float height = resources_.padding * 2.f + resources_.titleHeight + resources_.titleGap
-		+ static_cast<float>(items.size()) * resources_.rowHeight + gaps;
+		+ static_cast<float>(items.size()) * resources_.menuRowHeight + gaps;
 	if (resources_.showLocation) height += resources_.sectionGap + resources_.footerHeight;
 	MenuGeom geom;
 	geom.panel = { { resources_.menuLeft, (resources_.canvas.y - height) * 0.5f }, { resources_.menuWidth, height } };
@@ -104,11 +104,11 @@ FieldMenu::MenuGeom FieldMenu::buildMenuGeom() const
 	for (std::size_t i = 0; i < items.size(); ++i)
 	{
 		MenuRow row;
-		row.rect = { { x, cursor }, { width, resources_.rowHeight } };
+		row.rect = { { x, cursor }, { width, resources_.menuRowHeight } };
 		row.id = items[i]->id;
 		row.rule = i > 0 && items[i]->group != items[i - 1]->group;
 		geom.rows.push_back(row);
-		cursor += resources_.rowHeight;
+		cursor += resources_.menuRowHeight;
 		if (i + 1 < items.size())
 		{
 			cursor += resources_.rowGap;
@@ -209,14 +209,16 @@ bool FieldMenu::load(const sf::Font& fallback, bool useLanguageFont)
 		+ std::to_string(static_cast<int>(geom.panel.position.y)) + " "
 		+ std::to_string(static_cast<int>(geom.panel.size.x)) + "x"
 		+ std::to_string(static_cast<int>(geom.panel.size.y)));
-	if (geom.rows.size() == 6 && resources_.menuItems.size() == 6)
+	const auto end = geom.panel.position + geom.panel.size;
+	if (geom.panel.position.x < 0.f || geom.panel.position.y < 0.f
+		|| end.x > resources_.canvas.x || end.y > resources_.canvas.y)
+		Log::warning("field menu extends outside the UI canvas");
+	for (const auto& row : geom.rows)
 	{
-		const auto& row = geom.rows.front().rect;
-		const bool expected = geom.panel.position.x == 110.f && geom.panel.position.y == 90.f
-			&& geom.panel.size.x == 440.f && geom.panel.size.y == 820.f
-			&& row.position.x == 144.f && row.position.y == 204.f
-			&& row.size.x == 372.f && row.size.y == 88.f;
-		if (!expected) Log::error("field menu default geometry drifted");
+		const auto corner = row.rect.position + row.rect.size;
+		if (row.rect.size.x <= 0.f || row.rect.size.y <= 0.f || !geom.panel.contains(row.rect.position)
+			|| corner.x > end.x || corner.y > end.y)
+			Log::warning("invalid field menu row bounds: " + row.id);
 	}
 	return true;
 }
@@ -467,13 +469,18 @@ void FieldMenu::runPreviewSelfTest()
 	}
 }
 
+std::string FieldMenu::mapLabel(const MapManger& maps) const
+{
+	const auto mapKey = "map." + std::to_string(maps.currentChapter()) + "." + std::to_string(maps.currentMapY())
+		+ "_" + std::to_string(maps.currentMapX());
+	return localizedText(mapKey, maps.current().name);
+}
+
 const FieldMenu::Live& FieldMenu::liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId, Live& scratch) const
 {
 	if (resources_.previewEnabled && previewLoaded_) return preview_;
 	scratch.chapter = maps.currentChapter();
-	const auto mapKey = "map." + std::to_string(scratch.chapter) + "." + std::to_string(maps.currentMapY())
-		+ "_" + std::to_string(maps.currentMapX());
-	scratch.map = localizedText(mapKey, maps.current().name);
+	scratch.map = mapLabel(maps);
 	if (characters.contains(playerId))
 		scratch.name = localizedText("character." + playerId + ".name", characters.character(playerId).name);
 	return scratch;
@@ -1226,9 +1233,41 @@ void FieldMenu::noteKeys(const KeyManager& keys)
 	cancelLabel_ = found == resources_.keyLabels.end() ? name : found->second;
 }
 
+sf::FloatRect FieldMenu::hudMenuRect() const
+{
+	const auto& hud = resources_.fieldStyle.hud;
+	return { { resources_.canvas.x - hud.margin - hud.menuWidth, hud.margin }, { hud.menuWidth, hud.height } };
+}
+
+bool FieldMenu::overHudMenu(sf::Vector2i pixel, sf::Vector2u window) const
+{
+	if (!resources_.fieldStyle.hud.showMenu) return false;
+	const auto point = designPoint(pixel, window);
+	return point && hudMenuRect().contains(*point);
+}
+
 bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 {
-	if (!isOpen() || !available()) return false;
+	if (!available()) return false;
+	if (!isOpen())
+	{
+		if (const auto* move = event.getIf<sf::Event::MouseMoved>())
+			return overHudMenu(move->position, window);
+		if (const auto* press = event.getIf<sf::Event::MouseButtonPressed>())
+		{
+			if (press->button != sf::Mouse::Button::Left) return false;
+			armed_ = overHudMenu(press->position, window) ? "hudMenu" : "";
+			return !armed_.empty();
+		}
+		if (const auto* release = event.getIf<sf::Event::MouseButtonReleased>())
+		{
+			if (release->button != sf::Mouse::Button::Left || armed_ != "hudMenu") return false;
+			armed_.clear();
+			if (overHudMenu(release->position, window)) openMenu();
+			return true;
+		}
+		return false;
+	}
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
 		if (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal || screen_ == UiScreen::Status)

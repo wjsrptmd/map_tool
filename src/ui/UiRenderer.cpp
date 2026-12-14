@@ -181,7 +181,7 @@ void drawIcon(sf::RenderTarget& target, const UiResources& resources, const std:
 	target.draw(sprite);
 }
 
-void drawPanel(sf::RenderTarget& target, const UiResources& resources, const std::string& id, sf::FloatRect rect)
+void drawTexturePanel(sf::RenderTarget& target, const UiResources& resources, const std::string& id, sf::FloatRect rect)
 {
 	const auto found = resources.panels.find(id);
 	if (found == resources.panels.end()) return;
@@ -210,6 +210,86 @@ void drawPanel(sf::RenderTarget& target, const UiResources& resources, const std
 	if (const auto texture = resources.panelTexture(id)) drawNine(target, *texture, rect, panel.slice);
 }
 
+sf::Color selectedText(const UiResources& ui)
+{
+	return ui.fieldStyle.usePanelTextures ? ui.color("onSelect").sf() : ui.fieldStyle.selectedText;
+}
+
+void drawPanel(sf::RenderTarget& target, const UiResources& ui, const std::string& id, sf::FloatRect rect)
+{
+	const auto& theme = ui.fieldStyle;
+	if (theme.usePanelTextures)
+	{
+		drawTexturePanel(target, ui, id, rect);
+		return;
+	}
+	const auto& panel = id == "window" ? theme.window : id == "selected" ? theme.selected
+		: id == "key" ? theme.key : id == "inset" ? theme.inset : theme.button;
+	drawUiFrame(target, panel, rect, panel.cut, panel.trim, panel.stroke);
+	if (id != "window") return;
+	const float corner = panel.cut * 0.5f;
+	for (float x : { corner, rect.size.x - corner })
+		for (float y : { corner, rect.size.y - corner })
+			drawUiGem(target, theme.gem, rect.position + sf::Vector2f{ x, y }, theme.cornerRadius, theme.gem.accent);
+}
+
+// A thin rule with transparent ends keeps the texture of the panel visible.
+void drawRule(sf::RenderTarget& target, const UiResources& ui, float left, float right, float y)
+{
+	if (right <= left || ui.ruleWidth <= 0.f) return;
+	const auto tint = ui.fieldStyle.rule;
+	auto clear = tint;
+	clear.a = 0;
+	const float mid = snap((left + right) * 0.5f);
+	const float top = snap(y - ui.ruleWidth * 0.5f), bottom = top + ui.ruleWidth;
+	const sf::Vertex strip[] = {
+		{ { left, top }, clear }, { { left, bottom }, clear }, { { mid, top }, tint },
+		{ { mid, bottom }, tint }, { { right, top }, clear }, { { right, bottom }, clear }
+	};
+	target.draw(strip, 6, sf::PrimitiveType::TriangleStrip);
+}
+
+void drawLeftText(sf::RenderTarget& target, const sf::Font& font, const std::string& text, unsigned size,
+	sf::FloatRect rect, sf::Color color)
+{
+	if (rect.size.x <= 0.f) return;
+	const auto label = ellipsis(font, text, size, rect.size.x);
+	const auto bounds = shapedText(font, label, size).getLocalBounds();
+	drawText(target, font, label, size, { rect.position.x - bounds.position.x,
+		rect.position.y + (rect.size.y - bounds.size.y) * 0.5f - bounds.position.y }, color);
+}
+
+void drawListLabel(sf::RenderTarget& target, const UiResources& ui, sf::FloatRect row, const std::string& label,
+	sf::Color tint, const std::string& value, sf::Color valueTint, const std::string& icon = {})
+{
+	float left = row.position.x + ui.rowInset;
+	float right = row.position.x + row.size.x - ui.rowInset;
+	if (!icon.empty())
+	{
+		drawIcon(target, ui, icon, { { left, row.position.y + (row.size.y - ui.iconSize) * 0.5f },
+			{ ui.iconSize, ui.iconSize } }, ui.fieldStyle.icon);
+		left += ui.iconSize + ui.iconGap;
+	}
+	if (!value.empty())
+	{
+		const auto size = static_cast<unsigned>(ui.fontSmall);
+		const float width = std::min(textWidth(ui.font(), value, size), (right - left) * 0.5f);
+		drawLeftText(target, ui.font(), value, size, { { right - width, row.position.y }, { width, row.size.y } }, valueTint);
+		right -= width + ui.iconGap;
+	}
+	drawLeftText(target, ui.font(), label, static_cast<unsigned>(ui.fontBody),
+		{ { left, row.position.y }, { right - left, row.size.y } }, tint);
+}
+
+void drawButtonHover(sf::RenderTarget& target, const UiResources& ui, sf::FloatRect rect)
+{
+	auto overlay = ui.fieldStyle.button;
+	overlay.top = ui.color("hover").sf();
+	overlay.bottom = sf::Color::Transparent;
+	overlay.shadow = overlay.shadowOutline = sf::Color::Transparent;
+	drawUiFrame(target, overlay, rect, overlay.cut, ui.fieldStyle.window.trim, overlay.stroke);
+}
+
 std::string tokenFill(std::string text, const std::unordered_map<std::string, std::string>& tokens)
 {
 	for (const auto& [key, value] : tokens)
@@ -230,6 +310,51 @@ UiScreen pageOf(const std::string& id)
 	if (id == "saveLoad") return UiScreen::SaveLoad;
 	if (id == "settings") return UiScreen::Settings;
 	return UiScreen::Closed;
+}
+
+void drawStyledIcon(sf::RenderTarget& out, const UiResources& ui, const UiIconStyle& icon,
+	sf::Vector2f origin, float size, sf::Color tint);
+
+void drawMenuIcon(sf::RenderTarget& out, const UiResources& ui, const std::string& id,
+	sf::Vector2f origin, float size, sf::Color tint)
+{
+	const auto it = ui.fieldStyle.icons.find(id);
+	if (it != ui.fieldStyle.icons.end() && !it->second.empty())
+		drawStyledIcon(out, ui, it->second, origin, size, tint);
+	else
+		drawIcon(out, ui, id, { origin, { size, size } }, tint);
+}
+
+void drawEmptyPage(sf::RenderTarget& out, const UiResources& ui, UiScreen screen, sf::FloatRect panel,
+	float top, const std::string& message)
+{
+	const auto& theme = ui.fieldStyle;
+	const float width = panel.size.x - ui.padding * 2.f;
+	const float center = panel.position.x + panel.size.x * 0.5f;
+	const float mid = (top + panel.position.y + panel.size.y - ui.padding) * 0.5f;
+	const float size = ui.iconSize * 1.5f;
+	const float y = mid - ui.sectionGap;
+	for (const auto& item : ui.menuItems)
+		if (pageOf(item.id) == screen)
+		{
+			drawMenuIcon(out, ui, item.icon, { center - size * 0.5f, y - size * 0.5f }, size, theme.icon);
+			break;
+		}
+	for (float side : { -1.f, 1.f })
+	{
+		const float star = center + side * size;
+		const float end = center + side * std::min(width * 0.4f, size * 3.f);
+		drawRule(out, ui, std::min(star, end), std::max(star, end), y);
+		drawUiStar(out, { star, y }, theme.starRadius * 0.72f, theme.gem.accent);
+	}
+	const auto textSize = static_cast<unsigned>(ui.fontBody);
+	const float lineHeight = ui.lineHeight * ui.fontBody;
+	float lineY = y + size * 0.5f + ui.iconGap;
+	for (const auto& line : wrapText(ui.font(), message, textSize, width))
+	{
+		drawCenteredText(out, ui.font(), line, textSize, { { panel.position.x + ui.padding, lineY }, { width, lineHeight } }, ui.color("muted").sf());
+		lineY += lineHeight;
+	}
 }
 
 bool memberAttribute(const PartyMember& member, const std::string& id, int& value)
@@ -255,6 +380,93 @@ bool memberPool(const PartyMember& member, const std::string& id, int& current, 
 }
 }
 
+void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vector2i pointer) const
+{
+	const auto& style = resources_.fieldStyle;
+	const auto& hud = style.hud;
+	if (!available() || isOpen() || (!hud.showMenu && !hud.showLocation)) return;
+	const auto previous = target.getView();
+	sf::View view(resources_.canvas * 0.5f, resources_.canvas);
+	view.setViewport(FieldViewTransform::fitViewport(target.getSize(), resources_.canvas));
+	target.setView(view);
+	const auto& font = resources_.font();
+	const auto size = static_cast<unsigned>(resources_.fontSmall);
+	const auto ink = resources_.color("ink").sf();
+	const auto gold = resources_.color("gold").sf();
+	const auto menu = hudMenuRect();
+	const float middle = hud.margin + hud.height * 0.5f;
+	if (hud.showLocation)
+	{
+		const auto name = mapLabel(maps);
+		const float space = (hud.showMenu ? menu.position.x : resources_.canvas.x) - hud.margin * 2.f;
+		const float badge = hud.height;
+		const float width = std::min({ space, hud.maxLocationWidth, badge + textWidth(font, name, size) + hud.padding * 2.f });
+		if (!name.empty() && width > badge + hud.padding)
+		{
+			const sf::FloatRect location{ { hud.margin, hud.margin }, { width, hud.height } };
+			drawUiFrame(target, style.window, location, hud.cut, style.window.trim, style.window.stroke);
+			const sf::Vector2f compass{ hud.margin + badge * 0.5f, middle };
+			drawUiGem(target, style.gem, compass, badge * 0.31f, style.key.bottom);
+			drawUiStar(target, compass, std::min(style.starRadius, badge * 0.3f), gold);
+			drawUiGem(target, style.gem, compass, badge * 0.075f, style.gem.accent);
+			drawLeftText(target, font, name, size, { { hud.margin + badge, hud.margin }, { width - badge - hud.padding, hud.height } }, ink);
+		}
+	}
+	if (hud.showMenu)
+	{
+		const bool hover = overHudMenu(pointer, target.getSize());
+		const auto& panel = hover ? style.selected : style.window;
+		drawUiFrame(target, panel, menu, hud.cut, panel.trim, panel.stroke);
+		const auto tint = hover ? style.selectedText : gold;
+		const float right = menu.position.x + menu.size.x - hud.padding;
+		const float left = menu.position.x + hud.padding;
+		const auto hintSize = static_cast<unsigned>(resources_.fontHint);
+		const float keyWidth = std::min(menu.size.x * 0.45f, std::max(resources_.keySize.x, textWidth(font, cancelLabel_, hintSize) + hud.padding));
+		const float keyHeight = std::min(resources_.keySize.y, hud.height * 0.75f);
+		const bool hint = keyHints_ && !cancelLabel_.empty() && right - left - keyWidth > resources_.fontSmall;
+		if (hint)
+		{
+			const sf::FloatRect key{ { right - keyWidth, middle - keyHeight * 0.5f }, { keyWidth, keyHeight } };
+			drawPanel(target, resources_, "key", key);
+			drawCenteredText(target, font, ellipsis(font, cancelLabel_, hintSize, keyWidth - style.key.cut * 2.f), hintSize, key, ink);
+		}
+		const float width = right - left - (hint ? keyWidth + hud.padding * 0.5f : 0.f);
+		drawCenteredText(target, font, ellipsis(font, resources_.menuTitle, size, width), size,
+			{ { left, hud.margin }, { width, hud.height } }, tint);
+	}
+	target.setView(previous);
+}
+
+void FieldMenu::drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const std::string& title, bool preview) const
+{
+	const auto& ui = resources_;
+	const auto& theme = ui.fieldStyle;
+	const auto& font = ui.font();
+	const auto heading = static_cast<unsigned>(ui.fontHeading);
+	const auto hint = static_cast<unsigned>(ui.fontHint);
+	const auto gold = ui.color("gold").sf();
+	const float top = panel.position.y + ui.padding;
+	const float middle = top + ui.backSize.y * 0.5f;
+	const sf::FloatRect button{ { panel.position.x + panel.size.x - ui.padding - ui.backSize.x, top }, ui.backSize };
+	const auto label = keyHints_ ? cancelLabel_ : labelOf(ui.labels, "close");
+	drawPanel(target, ui, hoverId_ == "back" ? "button" : "key", button);
+	drawCenteredText(target, font, ellipsis(font, label, hint, button.size.x - theme.key.cut * 2.f), hint, button, gold);
+	float end = button.position.x - ui.iconGap;
+	if (preview)
+	{
+		const auto note = labelOf(ui.labels, "preview");
+		const float width = textWidth(font, note, hint);
+		drawLeftText(target, font, note, hint, { { end - width, top }, { width, ui.backSize.y } }, ui.color("muted").sf());
+		end -= width + ui.iconGap;
+	}
+	const float x = panel.position.x + ui.padding;
+	const auto shown = ellipsis(font, title, heading, end - x - ui.iconGap * 2.f - theme.starRadius * 2.f);
+	const float mark = x + textWidth(font, shown, heading) + ui.iconGap + theme.starRadius;
+	drawLeftText(target, font, shown, heading, { { x, top }, { end - x, ui.backSize.y } }, gold);
+	drawUiStar(target, { mark, middle }, theme.starRadius, gold);
+	drawRule(target, ui, mark + theme.starRadius, end, middle);
+}
+
 void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus) const
 {
 	if (!available() || !isOpen()) return;
@@ -270,13 +482,9 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	const auto ink = resources_.color("ink").sf();
 	const auto gold = resources_.color("gold").sf();
 	const auto muted = resources_.color("muted").sf();
-	const auto onSelect = resources_.color("onSelect").sf();
+	const auto onSelect = selectedText(resources_);
 	auto wash = [&](const std::string& id, sf::FloatRect rect) {
-		if (hoverId_ != id) return;
-		sf::RectangleShape mark({ snap(rect.size.x), snap(rect.size.y) });
-		mark.setPosition(snap(rect.position));
-		mark.setFillColor(resources_.color("hover").sf());
-		target.draw(mark);
+		if (hoverId_ == id) drawButtonHover(target, resources_, rect);
 	};
 	float shade = 0.24f;
 	for (const auto& choice : resources_.shades)
@@ -292,34 +500,36 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			if (pageOf(item.id) == screen_) return item.label;
 		return resources_.menuTitle;
 	};
-	auto drawBack = [&](sf::FloatRect panel) {
-		const sf::FloatRect button{ { panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x, panel.position.y + resources_.padding }, resources_.backSize };
-		drawPanel(target, resources_, "key", button);
-		wash("back", button);
-		const auto label = keyHints_ ? cancelLabel_ : labelOf(resources_.labels, "close");
-		const auto width = textWidth(resources_.font(), label, static_cast<unsigned>(resources_.fontHint));
-		drawText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontHint),
-			{ button.position.x + (button.size.x - width) * 0.5f, button.position.y + 12.f }, gold);
-	};
 
 	if (screen_ == UiScreen::Menu)
 	{
 		const auto& geom = menuGeom();
 		drawPanel(target, resources_, "window", geom.panel);
-		drawText(target, resources_.font(), resources_.menuTitle, static_cast<unsigned>(resources_.fontTitle),
-			{ geom.panel.position.x + resources_.padding, geom.panel.position.y + resources_.padding }, gold);
-		sf::RectangleShape rule({ geom.panel.size.x - resources_.padding * 2.f, resources_.ruleWidth });
-		rule.setPosition(snap({ geom.panel.position.x + resources_.padding, geom.panel.position.y + resources_.padding + resources_.titleHeight }));
-		rule.setFillColor(resources_.color("rule").sf());
-		target.draw(rule);
+		const auto& theme = resources_.fieldStyle;
+		const auto titleSize = static_cast<unsigned>(resources_.fontTitle);
+		const float gap = resources_.iconGap;
+		const sf::FloatRect titleBox{ geom.panel.position + sf::Vector2f{ resources_.padding, resources_.padding },
+			{ geom.panel.size.x - resources_.padding * 2.f, resources_.titleHeight } };
+		const auto title = ellipsis(resources_.font(), resources_.menuTitle, titleSize,
+			titleBox.size.x - 2.f * (gap + theme.starRadius * 2.f));
+		drawCenteredText(target, resources_.font(), title, titleSize, titleBox, gold);
+		const auto center = titleBox.position + titleBox.size * 0.5f;
+		const float offset = textWidth(resources_.font(), title, titleSize) * 0.5f + gap + theme.starRadius;
+		for (float side : { -1.f, 1.f })
+		{
+			const float star = center.x + side * offset;
+			drawUiStar(target, { star, center.y }, theme.starRadius, gold);
+			const float inner = star + side * theme.starRadius;
+			const float outer = center.x + side * titleBox.size.x * 0.5f;
+			drawRule(target, resources_, std::min(inner, outer), std::max(inner, outer), center.y);
+		}
 		for (const auto& row : geom.rows)
 		{
 			if (row.rule)
 			{
-				sf::RectangleShape line({ row.rect.size.x, resources_.ruleWidth });
-				line.setPosition(snap({ row.rect.position.x, row.rect.position.y - resources_.groupGap * 0.5f }));
-				line.setFillColor(resources_.color("rule").sf());
-				target.draw(line);
+				const float y = row.rect.position.y - resources_.groupGap * 0.5f;
+				drawRule(target, resources_, row.rect.position.x, row.rect.position.x + row.rect.size.x, y);
+				drawUiGem(target, theme.gem, { center.x, y }, std::min(theme.cornerRadius, resources_.groupGap * 0.35f), theme.gem.accent);
 			}
 			const UiMenuItem* item = nullptr;
 			for (const auto& candidate : resources_.menuItems)
@@ -329,10 +539,15 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		}
 		if (geom.hasFooter)
 		{
-			drawIcon(target, resources_, "location", { { geom.footer.position.x, geom.footer.position.y + 18.f }, { resources_.iconSize, resources_.iconSize } }, gold);
+			const auto& footer = geom.footer;
+			drawRule(target, resources_, footer.position.x, footer.position.x + footer.size.x, footer.position.y);
 			const auto mapName = live.map.empty() ? labelOf(resources_.labels, "unknown") : live.map;
-			drawText(target, resources_.font(), ellipsis(resources_.font(), mapName, static_cast<unsigned>(resources_.fontSmall), geom.footer.size.x - resources_.iconSize - resources_.iconGap),
-				static_cast<unsigned>(resources_.fontSmall), { geom.footer.position.x + resources_.iconSize + resources_.iconGap, geom.footer.position.y + 22.f }, muted);
+			const float icon = resources_.iconSize;
+			const float offset = resources_.rowInset + icon + resources_.iconGap;
+			drawIcon(target, resources_, "location", { footer.position + sf::Vector2f{ resources_.rowInset, (footer.size.y - icon) * 0.5f },
+				{ icon, icon } }, theme.gem.accent);
+			drawLeftText(target, resources_.font(), mapName, static_cast<unsigned>(resources_.fontSmall),
+				{ { footer.position.x + offset, footer.position.y }, { footer.size.x - offset, footer.size.y } }, muted);
 		}
 	}
 	else
@@ -345,16 +560,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		}
 		else
 		{
-		drawText(target, resources_.font(), pageTitle(), static_cast<unsigned>(resources_.fontHeading),
-			{ panel.position.x + resources_.padding, panel.position.y + resources_.padding }, gold);
-		drawBack(panel);
-		sf::RectangleShape rule({ panel.size.x - resources_.padding * 2.f, resources_.ruleWidth });
-		rule.setPosition(snap({ panel.position.x + resources_.padding, panel.position.y + resources_.padding + resources_.titleHeight }));
-		rule.setFillColor(resources_.color("rule").sf());
-		target.draw(rule);
-		if (live.preview)
-			drawText(target, resources_.font(), labelOf(resources_.labels, "preview"), static_cast<unsigned>(resources_.fontHint),
-				{ panel.position.x + resources_.padding + 220.f, panel.position.y + resources_.padding + 8.f }, muted);
+		drawHeading(target, panel, pageTitle(), live.preview);
 		const float body = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 		const auto unknown = labelOf(resources_.labels, "unknown");
 		if (screen_ == UiScreen::Inventory)
@@ -365,8 +571,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const sf::FloatRect tab{ { x, body }, { 180.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, i == tabIndex_ ? "selected" : "button", tab);
 				if (i != tabIndex_) wash("tab:" + std::to_string(i), tab);
-				drawText(target, resources_.font(), resources_.inventory.tabs[static_cast<std::size_t>(i)].label, static_cast<unsigned>(resources_.fontSmall),
-					{ tab.position.x + 24.f, tab.position.y + 20.f }, i == tabIndex_ ? onSelect : ink);
+				drawCenteredText(target, resources_.font(), resources_.inventory.tabs[static_cast<std::size_t>(i)].label, static_cast<unsigned>(resources_.fontSmall), tab, i == tabIndex_ ? onSelect : ink);
 				x += 180.f + resources_.buttonGap;
 			}
 			const auto rows = [&] {
@@ -379,7 +584,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			}();
 			const float listY = body + resources_.buttonHeight + resources_.titleGap;
 			if (rows.empty())
-				drawText(target, resources_.font(), labelOf(resources_.inventory.labels, "empty"), static_cast<unsigned>(resources_.fontBody), { panel.position.x + resources_.padding, listY }, muted);
+				drawEmptyPage(target, resources_, screen_, panel, listY, labelOf(resources_.inventory.labels, "empty"));
 			for (int i = 0; i < resources_.inventory.rowsPerPage; ++i)
 			{
 				const int index = listScroll_ + i;
@@ -387,12 +592,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const sf::FloatRect row{ { panel.position.x + resources_.padding, listY + i * (resources_.rowHeight + resources_.rowGap) }, { resources_.inventory.listWidth, resources_.rowHeight } };
 				if (index == listIndex_) drawPanel(target, resources_, "selected", row);
 				const auto* item = rows[static_cast<std::size_t>(index)];
-				drawIcon(target, resources_, item->icon, { { row.position.x + resources_.rowInset, row.position.y + 26.f }, { resources_.iconSize, resources_.iconSize } }, gold);
 				const auto count = tokenFill(labelOf(resources_.inventory.labels, "quantity"), { { "count", std::to_string(item->count) } });
-				const float countWidth = textWidth(resources_.font(), count, static_cast<unsigned>(resources_.fontSmall));
-				drawText(target, resources_.font(), ellipsis(resources_.font(), item->name, static_cast<unsigned>(resources_.fontBody), row.size.x - countWidth - 120.f),
-					static_cast<unsigned>(resources_.fontBody), { row.position.x + resources_.rowInset + resources_.iconSize + resources_.iconGap, row.position.y + 26.f }, index == listIndex_ ? onSelect : ink);
-				drawText(target, resources_.font(), count, static_cast<unsigned>(resources_.fontSmall), { row.position.x + row.size.x - resources_.rowInset - countWidth, row.position.y + 30.f }, muted);
+				drawListLabel(target, resources_, row, item->name, index == listIndex_ ? onSelect : ink, count, muted, item->icon);
 			}
 			if (!rows.empty() && listIndex_ >= 0 && listIndex_ < static_cast<int>(rows.size()))
 			{
@@ -435,7 +636,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				if (item->key) actionLabel = labelOf(resources_.inventory.labels, "keyItem");
 				else if (item->effect.empty() && item->category == "equipment")
 					actionLabel = item->equipped ? labelOf(resources_.inventory.labels, "unequip") : labelOf(resources_.inventory.labels, "equip");
-				drawText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), { action.position.x + 28.f, action.position.y + 20.f }, item->key ? muted : ink);
+				drawCenteredText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), action, item->key ? muted : ink);
 			}
 		}
 		else if (screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
@@ -448,7 +649,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				? static_cast<int>(std::count_if(live.items.begin(), live.items.end(), [](const UiItem& item) { return item.category == "equipment" && item.count > 0; }))
 				: static_cast<int>(live.records.size());
 			if (count == 0)
-				drawText(target, resources_.font(), labelOf(labels, "empty"), static_cast<unsigned>(resources_.fontBody), { panel.position.x + resources_.padding, body }, muted);
+				drawEmptyPage(target, resources_, screen_, panel, body, labelOf(labels, "empty"));
 			std::vector<const UiItem*> gear;
 			for (const auto& item : live.items)
 				if (item.category == "equipment" && item.count > 0) gear.push_back(&item);
@@ -461,12 +662,12 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				if (equipment)
 				{
 					const auto* item = gear[static_cast<std::size_t>(index)];
-					drawText(target, resources_.font(), item->name, static_cast<unsigned>(resources_.fontBody), { row.position.x + resources_.rowInset, row.position.y + 26.f }, index == listIndex_ ? onSelect : ink);
-					if (item->equipped)
-						drawText(target, resources_.font(), labelOf(resources_.inventory.labels, "equipped"), static_cast<unsigned>(resources_.fontSmall), { row.position.x + row.size.x - 160.f, row.position.y + 30.f }, gold);
+					const auto equipped = item->equipped ? labelOf(resources_.inventory.labels, "equipped") : std::string{};
+					drawListLabel(target, resources_, row, item->name, index == listIndex_ ? onSelect : ink, equipped, gold, item->icon);
 				}
 				else
-					drawText(target, resources_.font(), live.records[static_cast<std::size_t>(index)].title, static_cast<unsigned>(resources_.fontBody), { row.position.x + resources_.rowInset, row.position.y + 26.f }, index == listIndex_ ? onSelect : ink);
+					drawListLabel(target, resources_, row, live.records[static_cast<std::size_t>(index)].title,
+						index == listIndex_ ? onSelect : ink, {}, muted);
 			}
 			if (equipment && listIndex_ >= 0 && listIndex_ < static_cast<int>(gear.size()))
 			{
@@ -475,7 +676,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				drawPanel(target, resources_, "button", action);
 				wash("action", action);
 				const auto actionLabel = item->equipped ? labelOf(labels, "unequip") : (item->useLabel.empty() ? labelOf(labels, "equip") : item->useLabel);
-				drawText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), { action.position.x + 28.f, action.position.y + 20.f }, ink);
+				drawCenteredText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), action, ink);
 			}
 			if (!equipment && listIndex_ >= 0 && listIndex_ < static_cast<int>(live.records.size()))
 			{
@@ -503,7 +704,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		else if (screen_ == UiScreen::SaveLoad)
 		{
 			if (!live.preview)
-				drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "offline"), static_cast<unsigned>(resources_.fontBody), { panel.position.x + resources_.padding, body }, muted);
+				drawEmptyPage(target, resources_, screen_, panel, body, labelOf(resources_.saveLoad.labels, "offline"));
 			else
 			{
 				const auto slot = live.slot.used
@@ -516,13 +717,13 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const sf::FloatRect save{ { panel.position.x + resources_.padding, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } };
 				drawPanel(target, resources_, "button", save);
 				wash("save", save);
-				drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "save"), static_cast<unsigned>(resources_.fontSmall), { save.position.x + 28.f, save.position.y + 20.f }, ink);
+				drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "save"), static_cast<unsigned>(resources_.fontSmall), save, ink);
 				if (live.slot.used)
 				{
 					const sf::FloatRect load{ { save.position.x + 232.f, save.position.y }, { 220.f, resources_.buttonHeight } };
 					drawPanel(target, resources_, "button", load);
 					wash("load", load);
-					drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "load"), static_cast<unsigned>(resources_.fontSmall), { load.position.x + 28.f, load.position.y + 20.f }, ink);
+					drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "load"), static_cast<unsigned>(resources_.fontSmall), load, ink);
 				}
 			}
 		}
@@ -543,13 +744,11 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 					drawCenteredText(target, resources_.font(), label, size, button.rect, button.selected ? onSelect : ink);
 					if (settingsKeyboardFocus_ && settingsGroup_ == g && settingsButton_ == i)
 					{
-						const sf::Vector2f inset{ 5.f, 5.f };
-						sf::RectangleShape focus(button.rect.size - inset * 2.f);
-						focus.setPosition(button.rect.position + inset);
-						focus.setFillColor(sf::Color::Transparent);
-						focus.setOutlineColor(button.selected ? onSelect : gold);
-						focus.setOutlineThickness(1.f);
-						target.draw(focus);
+						const auto& style = resources_.fieldStyle;
+						drawButtonHover(target, resources_, button.rect);
+						const float y = button.rect.position.y + button.rect.size.y * 0.5f;
+						drawUiStar(target, { button.rect.position.x, y }, style.starRadius, gold);
+						drawUiStar(target, { button.rect.position.x + button.rect.size.x, y }, style.starRadius, gold);
 					}
 				}
 			}
@@ -565,7 +764,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		const sf::FloatRect dialog{ { (resources_.canvas.x - 720.f) * 0.5f, (resources_.canvas.y - 320.f) * 0.5f }, { 720.f, 320.f } };
 		drawPanel(target, resources_, "window", dialog);
 		const auto message = labelOf(resources_.saveLoad.labels, confirmLoad_ ? "loadPrompt" : "overwritePrompt");
-		drawText(target, resources_.font(), message, static_cast<unsigned>(resources_.fontBody), { dialog.position.x + resources_.padding, dialog.position.y + 80.f }, ink);
+		const sf::FloatRect prompt{ dialog.position, { dialog.size.x, dialog.size.y - resources_.buttonHeight - resources_.padding } };
+		drawCenteredText(target, resources_.font(), message, static_cast<unsigned>(resources_.fontBody), prompt, ink);
 		const float y = dialog.position.y + dialog.size.y - resources_.padding - resources_.buttonHeight;
 		const sf::FloatRect no{ { dialog.position.x + resources_.padding, y }, { 180.f, resources_.buttonHeight } };
 		const sf::FloatRect yes{ { dialog.position.x + dialog.size.x - resources_.padding - 180.f, y }, { 180.f, resources_.buttonHeight } };
@@ -573,8 +773,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		drawPanel(target, resources_, "button", yes);
 		wash("no", no);
 		wash("yes", yes);
-		drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "no"), static_cast<unsigned>(resources_.fontSmall), { no.position.x + 28.f, no.position.y + 20.f }, ink);
-		drawText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "yes"), static_cast<unsigned>(resources_.fontSmall), { yes.position.x + 28.f, yes.position.y + 20.f }, ink);
+		drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "no"), static_cast<unsigned>(resources_.fontSmall), no, ink);
+		drawCenteredText(target, resources_.font(), labelOf(resources_.saveLoad.labels, "yes"), static_cast<unsigned>(resources_.fontSmall), yes, ink);
 	}
 	target.setView(previous);
 }
@@ -597,10 +797,8 @@ void FieldMenu::drawLanguageLoading(sf::RenderTarget& target) const
 	target.setView(previous);
 }
 
-namespace
-{
 // The bevel follows the bounds used for input, even when the HUD is resized.
-void battleFrame(sf::RenderTarget& out, const BattleUiStyle::Frame& frame, sf::FloatRect rect, float cut, sf::Color border, float stroke)
+void drawUiFrame(sf::RenderTarget& out, const UiFrameStyle& frame, sf::FloatRect rect, float cut, sf::Color border, float stroke)
 {
 	const auto p = snap(rect.position);
 	const auto s = snap(rect.size);
@@ -611,11 +809,14 @@ void battleFrame(sf::RenderTarget& out, const BattleUiStyle::Frame& frame, sf::F
 	};
 	sf::ConvexShape rim(8);
 	for (std::size_t i = 0; i < 8; ++i) rim.setPoint(i, corners[i]);
-	rim.setPosition(p + frame.shadowOffset);
-	rim.setFillColor(frame.shadow);
-	rim.setOutlineColor(frame.shadowOutline);
-	rim.setOutlineThickness(frame.shadowStroke);
-	out.draw(rim);
+	if (frame.shadow.a || (frame.shadowStroke > 0.f && frame.shadowOutline.a))
+	{
+		rim.setPosition(p + frame.shadowOffset);
+		rim.setFillColor(frame.shadow);
+		rim.setOutlineColor(frame.shadowOutline);
+		rim.setOutlineThickness(frame.shadowStroke);
+		out.draw(rim);
+	}
 	const auto top = frame.top, bottom = frame.bottom;
 	const sf::Vertex fill[] = {
 		{ p + corners[0], top }, { p + corners[1], top }, { p + corners[7], top }, { p + corners[2], top },
@@ -629,7 +830,7 @@ void battleFrame(sf::RenderTarget& out, const BattleUiStyle::Frame& frame, sf::F
 	out.draw(rim);
 }
 
-void battleGem(sf::RenderTarget& out, const BattleUiStyle::Gem& gem, sf::Vector2f center, float radius, sf::Color tint)
+void drawUiGem(sf::RenderTarget& out, const UiGemStyle& gem, sf::Vector2f center, float radius, sf::Color tint)
 {
 	if (!gem.visible || radius <= 0.f) return;
 	sf::ConvexShape diamond(4);
@@ -649,7 +850,21 @@ void battleGem(sf::RenderTarget& out, const BattleUiStyle::Gem& gem, sf::Vector2
 	out.draw(diamond);
 }
 
-void battleIcon(sf::RenderTarget& out, const UiResources& ui, const BattleUiStyle::Icon& icon,
+void drawUiStar(sf::RenderTarget& out, sf::Vector2f center, float radius, sf::Color tint)
+{
+	if (radius <= 0.f) return;
+	center = snap(center);
+	const sf::Vector2f ray[] = { { 0.f, -1.f }, { 0.23f, -0.23f }, { 0.8f, 0.f }, { 0.23f, 0.23f },
+		{ 0.f, 1.f }, { -0.23f, 0.23f }, { -0.8f, 0.f }, { -0.23f, -0.23f } };
+	sf::Vertex points[10];
+	points[0] = { center, tint };
+	for (int i = 0; i <= 8; ++i) points[i + 1] = { center + ray[i % 8] * radius, tint };
+	out.draw(points, 10, sf::PrimitiveType::TriangleFan);
+}
+
+namespace
+{
+void drawStyledIcon(sf::RenderTarget& out, const UiResources& ui, const UiIconStyle& icon,
 	sf::Vector2f origin, float size, sf::Color tint)
 {
 	if (size <= 0.f) return;
@@ -659,6 +874,8 @@ void battleIcon(sf::RenderTarget& out, const UiResources& ui, const BattleUiStyl
 		return;
 	}
 	const float scale = size / icon.viewBox;
+	// Submit the entire outline once, including icons with several independent paths.
+	std::vector<sf::Vertex> strokes;
 	for (const auto& path : icon.paths)
 	{
 		if (icon.stroke == 0.f)
@@ -674,15 +891,17 @@ void battleIcon(sf::RenderTarget& out, const UiResources& ui, const BattleUiStyl
 		const float cap = thickness * 0.325f;
 		for (std::size_t i = 1; i < path.size(); ++i)
 		{
-			const auto d = path[i] - path[i - 1];
-			sf::RectangleShape line({ d.length() * scale + cap * 2.f, thickness });
-			line.setOrigin({ cap, thickness * 0.5f });
-			line.setPosition(origin + path[i - 1] * scale);
-			line.setRotation(d.angle());
-			line.setFillColor(tint);
-			out.draw(line);
+			const auto direction = (path[i] - path[i - 1]).normalized();
+			const auto side = direction.perpendicular() * (thickness * 0.5f);
+			const auto a = origin + path[i - 1] * scale - direction * cap;
+			const auto b = origin + path[i] * scale + direction * cap;
+			strokes.insert(strokes.end(), {
+				{ a - side, tint }, { b - side, tint }, { b + side, tint },
+				{ a - side, tint }, { b + side, tint }, { a + side, tint }
+			});
 		}
 	}
+	if (!strokes.empty()) out.draw(strokes.data(), strokes.size(), sf::PrimitiveType::Triangles);
 }
 }
 
@@ -730,7 +949,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		drawCenteredText(out, font, text, size, area, tint);
 	};
 	const auto panel = [&](const sf::FloatRect& rect, const char* style, bool selected = false) {
-		if (ui.available()) drawPanel(out, ui, selected ? "selected" : style, rect);
+		if (ui.available()) drawTexturePanel(out, ui, selected ? "selected" : style, rect);
 		else
 		{
 			sf::RectangleShape base(rect.size);
@@ -768,9 +987,9 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	};
 
 	const auto phaseCenter = layout.phase.position + layout.phase.size * 0.5f;
-	battleFrame(out, frameStyle, layout.phase, layout.phase.size.y * frameStyle.phaseCutRatio, trim, frameStyle.stroke);
+	drawUiFrame(out, frameStyle, layout.phase, layout.phase.size.y * frameStyle.phaseCutRatio, trim, frameStyle.stroke);
 	for (float side : { -1.f, 1.f })
-		battleGem(out, gem, phaseCenter + sf::Vector2f{ side * (layout.phase.size.x * 0.5f - phaseStyle.endInset), 0.f },
+		drawUiGem(out, gem, phaseCenter + sf::Vector2f{ side * (layout.phase.size.x * 0.5f - phaseStyle.endInset), 0.f },
 			phaseStyle.endRadius, gem.inner);
 	if (state == BattleInputState::BattleEnded)
 	{
@@ -790,7 +1009,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		const float sideW = textWidth(font, side, size);
 		const float split = phaseCenter.x + (roundW - sideW) * 0.5f;
 		drawCenteredText(out, font, round, size, { { split - phaseStyle.textGap - roundW, layout.phase.position.y }, { roundW, layout.phase.size.y } }, ink);
-		battleGem(out, gem, { split, phaseCenter.y }, phaseStyle.centerRadius, enemy ? gem.enemy : gem.accent);
+		drawUiGem(out, gem, { split, phaseCenter.y }, phaseStyle.centerRadius, enemy ? gem.enemy : gem.accent);
 		drawCenteredText(out, font, side, size, { { split + phaseStyle.textGap, layout.phase.position.y }, { sideW, layout.phase.size.y } }, ink);
 	}
 
@@ -815,7 +1034,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	std::optional<StatusTooltip> statusTooltip;
 	const auto unitCard = [&](const BattleUnit& unit, const sf::FloatRect& rect, bool showAll) {
 		const auto& portrait = showAll ? theme.actor : theme.target;
-		battleFrame(out, frameStyle, rect, frameStyle.cardCut, trim, frameStyle.stroke);
+		drawUiFrame(out, frameStyle, rect, frameStyle.cardCut, trim, frameStyle.stroke);
 		const float inset = std::min(card.padding, rect.size.x * card.maxPaddingRatio);
 		const float portraitWidth = std::min(rect.size.x * portrait.widthRatio, rect.size.y);
 		const float portraitHeight = std::max(1.f, rect.size.y - 2.f * card.portraitInset.y);
@@ -846,7 +1065,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		out.draw(face);
 		for (float cornerX : { card.cornerInset, rect.size.x - card.cornerInset })
 			for (float cornerY : { card.cornerInset, rect.size.y - card.cornerInset })
-				battleGem(out, gem, rect.position + sf::Vector2f{ cornerX, cornerY }, card.cornerRadius, gem.accent);
+				drawUiGem(out, gem, rect.position + sf::Vector2f{ cornerX, cornerY }, card.cornerRadius, gem.accent);
 
 		const float left = snap(rect.position.x + portraitWidth + inset);
 		const float right = snap(rect.position.x + rect.size.x - inset);
@@ -856,7 +1075,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		const float titleY = rect.position.y + headerHeight * card.titleHeightRatio + portrait.titleOffset.y;
 		const float ruleY = rect.position.y + headerHeight;
 		drawGradient(out, { { left, ruleY }, { barWidth, card.ruleHeight } }, trim, card.ruleEnd);
-		battleGem(out, gem, { titleLeft + card.titleGemOffset, titleY }, card.titleGemRadius, gem.inner);
+		drawUiGem(out, gem, { titleLeft + card.titleGemOffset, titleY }, card.titleGemRadius, gem.inner);
 		const auto& session = battle.session();
 		const auto* guardedAlly = unit.coverAlly ? session.unit(*unit.coverAlly) : nullptr;
 		const bool covered = (guardedAlly && coversAlly(unit, *guardedAlly))
@@ -884,8 +1103,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			frame.setOutlineColor(tint);
 			frame.setOutlineThickness(highlighted ? -theme.status.hoverStroke : -theme.status.stroke);
 			out.draw(frame);
-			if (symbol.empty()) battleGem(out, gem, position + icon.size * 0.5f, statusSize * 0.3f, tint);
-			else battleIcon(out, ui, symbol, position, statusSize, tint);
+			if (symbol.empty()) drawUiGem(out, gem, position + icon.size * 0.5f, statusSize * 0.3f, tint);
+			else drawStyledIcon(out, ui, symbol, position, statusSize, tint);
 			if (highlighted) statusTooltip.emplace(StatusTooltip{ effect, rect, icon, tint });
 			statusX += statusSize + statusGap;
 		};
@@ -948,7 +1167,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		const float offset = textWidth(font, text, size) * 0.5f + theme.context.gemGap;
 		drawGradient(out, rect, theme.context.top, theme.context.bottom);
 		for (float side : { -1.f, 1.f })
-			battleGem(out, gem, center + sf::Vector2f{ side * offset, 0.f }, theme.context.gemRadius, gem.inner);
+			drawUiGem(out, gem, center + sf::Vector2f{ side * offset, 0.f }, theme.context.gemRadius, gem.inner);
 		drawCenteredText(out, font, text, size, rect, ink);
 	}
 	if (layout.commands.front().size.x > 0.f)
@@ -966,7 +1185,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			const bool hot = enabled && hover && hover->control == controls[i];
 			const auto tint = !enabled ? color("disabled", { 163, 157, 145 }) : selected ? command.selected : ink;
 			const auto edge = selected ? command.selected : hot ? command.hoverEdge : enabled ? command.edge : command.disabledEdge;
-			battleFrame(out, frameStyle, rect, command.cut, edge, selected ? command.selectedStroke : command.stroke);
+			drawUiFrame(out, frameStyle, rect, command.cut, edge, selected ? command.selectedStroke : command.stroke);
 			if (hot)
 			{
 				const float pad = std::min({ command.hoverInset, rect.size.x * 0.5f, rect.size.y * 0.5f });
@@ -980,7 +1199,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			const auto size = fitSize(names[i], static_cast<unsigned>(command.fontSize), rect.size.x - icon - gap - 2.f * command.padding);
 			const float width = textWidth(font, names[i], size);
 			const float left = rect.position.x + (rect.size.x - icon - gap - width) * 0.5f;
-			battleIcon(out, ui, symbol, { left, rect.position.y + (rect.size.y - icon) * 0.5f }, icon, tint);
+			drawStyledIcon(out, ui, symbol, { left, rect.position.y + (rect.size.y - icon) * 0.5f }, icon, tint);
 			drawCenteredText(out, font, names[i], size, { { left + icon + gap, rect.position.y }, { width, rect.size.y } }, tint);
 		}
 	}
@@ -1092,46 +1311,42 @@ void FieldMenu::finishLanguageChange(bool applied, const sf::Font* languageFont)
 
 void FieldMenu::paintMenuRow(sf::RenderTarget& target, sf::FloatRect rect, const UiMenuItem& item, bool selected) const
 {
+	const auto& theme = resources_.fieldStyle;
 	const auto ink = resources_.color("ink").sf();
-	const auto gold = resources_.color("gold").sf();
-	const auto onSelect = resources_.color("onSelect").sf();
-	if (selected) drawPanel(target, resources_, "selected", rect);
-	const auto tint = selected ? onSelect : gold;
-	float textX = rect.position.x + resources_.rowInset;
+	const auto onSelect = selectedText(resources_);
+	const auto tint = selected ? onSelect : theme.icon;
+	const float mid = rect.position.y + rect.size.y * 0.5f;
+	if (selected)
+	{
+		drawPanel(target, resources_, "selected", rect);
+		drawUiGem(target, theme.gem, { rect.position.x, mid }, theme.cornerRadius, theme.gem.accent);
+	}
+	const float icon = resources_.iconSize;
+	float x = rect.position.x + resources_.rowInset;
 	if (resources_.marker == "diamond")
 	{
-		drawIcon(target, resources_, "diamond", { { textX, rect.position.y + (rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
-		textX += resources_.iconSize + resources_.iconGap;
+		drawIcon(target, resources_, "diamond", { { x, mid - icon * 0.5f }, { icon, icon } }, tint);
+		x += icon + resources_.iconGap;
 	}
-	else if (resources_.marker == "icon")
+	if (!item.icon.empty())
 	{
-		drawIcon(target, resources_, item.icon, { { textX, rect.position.y + (rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
-		textX += resources_.iconSize + resources_.iconGap;
+		drawMenuIcon(target, resources_, item.icon, { x, mid - icon * 0.5f }, icon, tint);
+		x += icon + resources_.iconGap;
 	}
-	if (!item.icon.empty() && resources_.marker != "icon")
-	{
-		drawIcon(target, resources_, item.icon, { { textX, rect.position.y + (rect.size.y - resources_.iconSize) * 0.5f }, { resources_.iconSize, resources_.iconSize } }, tint);
-		textX += resources_.iconSize + resources_.iconGap;
-	}
-	float reserve = resources_.rowInset;
-	std::string shortcut;
+	float right = rect.position.x + rect.size.x - resources_.rowInset;
 	if (keyHints_ && item.shortcut)
 	{
 		const auto named = resources_.keyLabels.find(*item.shortcut);
-		shortcut = named == resources_.keyLabels.end() ? *item.shortcut : named->second;
-		reserve += resources_.keySize.x + resources_.iconGap;
-	}
-	const float labelWidth = rect.position.x + rect.size.x - reserve - textX;
-	drawText(target, resources_.font(), ellipsis(resources_.font(), item.label, static_cast<unsigned>(resources_.fontBody), labelWidth),
-		static_cast<unsigned>(resources_.fontBody), { textX, rect.position.y + 26.f }, selected ? onSelect : ink);
-	if (!shortcut.empty())
-	{
-		const sf::FloatRect key{ { rect.position.x + rect.size.x - resources_.rowInset - resources_.keySize.x, rect.position.y + (rect.size.y - resources_.keySize.y) * 0.5f }, resources_.keySize };
+		const auto& shortcut = named == resources_.keyLabels.end() ? *item.shortcut : named->second;
+		const auto size = static_cast<unsigned>(resources_.fontHint);
+		const float width = std::max(resources_.keySize.x, textWidth(resources_.font(), shortcut, size) + resources_.iconGap);
+		const sf::FloatRect key{ { right - width, mid - resources_.keySize.y * 0.5f }, { width, resources_.keySize.y } };
 		drawPanel(target, resources_, "key", key);
-		const auto width = textWidth(resources_.font(), shortcut, static_cast<unsigned>(resources_.fontHint));
-		drawText(target, resources_.font(), shortcut, static_cast<unsigned>(resources_.fontHint),
-			{ key.position.x + (key.size.x - width) * 0.5f, key.position.y + 8.f }, gold);
+		drawCenteredText(target, resources_.font(), shortcut, size, key, selected ? resources_.color("gold").sf() : resources_.color("muted").sf());
+		right = key.position.x - resources_.iconGap;
 	}
+	drawLeftText(target, resources_.font(), item.label, static_cast<unsigned>(resources_.fontBody),
+		{ { x, rect.position.y }, { right - x, rect.size.y } }, selected ? onSelect : ink);
 }
 
 void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
@@ -1158,28 +1373,15 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	const auto ink = resources_.color("ink").sf();
 	const auto gold = resources_.color("gold").sf();
 	const auto muted = resources_.color("muted").sf();
-	const auto onSelect = resources_.color("onSelect").sf();
+	const auto onSelect = selectedText(resources_);
 	const auto unknown = labelOf(resources_.labels, "unknown");
 	auto wash = [&](const std::string& id, sf::FloatRect rect) {
-		if (hoverId_ != id) return;
-		sf::RectangleShape mark({ snap(rect.size.x), snap(rect.size.y) });
-		mark.setPosition(snap(rect.position));
-		mark.setFillColor(resources_.color("hover").sf());
-		target.draw(mark);
+		if (hoverId_ == id) drawButtonHover(target, resources_, rect);
 	};
-	auto drawClose = [&] {
-		const sf::FloatRect button{ { panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x, panel.position.y + resources_.padding }, resources_.backSize };
-		drawPanel(target, resources_, "key", button);
-		wash("back", button);
-		const auto label = keyHints_ ? cancelLabel_ : labelOf(resources_.labels, "close");
-		const auto width = textWidth(resources_.font(), label, static_cast<unsigned>(resources_.fontHint));
-		drawText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontHint),
-			{ button.position.x + (button.size.x - width) * 0.5f, button.position.y + 12.f }, gold);
-	};
-	auto drawFooter = [&](sf::FloatRect rect, const std::string& label, const std::string& id) {
-		drawPanel(target, resources_, "button", rect);
-		wash(id, rect);
-		drawCenteredText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall), rect, ink);
+	auto drawFooter = [&](sf::FloatRect rect, const std::string& label, const std::string& id, bool selected = false) {
+		drawPanel(target, resources_, selected ? "selected" : "button", rect);
+		if (!selected) wash(id, rect);
+		drawCenteredText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall), rect, selected ? onSelect : ink);
 	};
 	auto memberName = [&](const std::string& id) {
 		if (!characters.contains(id)) return unknown;
@@ -1218,44 +1420,21 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		target.draw(sprite);
 		return true;
 	};
-	auto drawHeading = [&](const std::string& title) {
-		const float maxWidth = panel.size.x - resources_.padding * 2.f - resources_.backSize.x - 96.f;
-		const auto shown = ellipsis(resources_.font(), title, static_cast<unsigned>(resources_.fontHeading), std::max(40.f, maxWidth));
-		const float x = panel.position.x + resources_.padding;
-		const float y = panel.position.y + resources_.padding;
-		drawText(target, resources_.font(), shown, static_cast<unsigned>(resources_.fontHeading), { x, y }, gold);
-		const float textW = textWidth(resources_.font(), shown, static_cast<unsigned>(resources_.fontHeading));
-		const float mark = 22.f;
-		const float markX = x + textW + 16.f;
-		drawIcon(target, resources_, "diamond", { { markX, y + 8.f }, { mark, mark } }, gold);
-		const float lineX = markX + mark + 12.f;
-		const float lineEnd = panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x - 16.f;
-		if (lineEnd > lineX)
-		{
-			sf::RectangleShape line({ lineEnd - lineX, resources_.ruleWidth });
-			line.setPosition(snap({ lineX, y + 18.f }));
-			line.setFillColor(gold);
-			target.draw(line);
-		}
-		drawClose();
-	};
 
 	if (!statusDetail_)
 	{
-		drawHeading(resources_.status.title);
+		drawHeading(target, panel, resources_.status.title);
 		const auto layout = statusListLayout(panel);
 		if (party_.empty())
-			drawText(target, resources_.font(), labelOf(resources_.status.labels, "empty"), static_cast<unsigned>(resources_.fontBody),
-				{ panel.position.x + resources_.padding, panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap }, muted);
+			drawEmptyPage(target, resources_, screen_, panel, panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap,
+				labelOf(resources_.status.labels, "empty"));
 		const int gauges = std::max(1, static_cast<int>(resources_.status.gauges.size()));
 		for (const auto& row : layout.rows)
 		{
 			if (row.rule)
 			{
-				sf::RectangleShape line({ row.row.size.x, resources_.ruleWidth });
-				line.setPosition(snap({ row.row.position.x, row.row.position.y - resources_.rowGap * 0.5f }));
-				line.setFillColor(resources_.color("rule").sf());
-				target.draw(line);
+				drawRule(target, resources_, row.row.position.x, row.row.position.x + row.row.size.x,
+					row.row.position.y - resources_.rowGap * 0.5f);
 			}
 			const auto& member = party_[static_cast<std::size_t>(row.index)];
 			const float portrait = resources_.status.portraitSize;
@@ -1265,7 +1444,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 			const float nameX = face.position.x + portrait + resources_.sectionGap;
 			const float nameY = face.position.y + 8.f;
 			drawText(target, resources_.font(), ellipsis(resources_.font(), memberName(member.id), static_cast<unsigned>(resources_.fontBody), resources_.status.nameWidth),
-				static_cast<unsigned>(resources_.fontBody), { nameX, nameY }, ink);
+				static_cast<unsigned>(resources_.fontBody), { nameX, nameY }, row.index == listIndex_ ? gold : ink);
 			drawText(target, resources_.font(), ellipsis(resources_.font(), classLabel(member), static_cast<unsigned>(resources_.fontSmall), resources_.status.nameWidth),
 				static_cast<unsigned>(resources_.fontSmall), { nameX, nameY + 40.f }, muted);
 			const float gaugesX = nameX + resources_.status.nameWidth;
@@ -1294,14 +1473,15 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 					const float ratio = known ? gaugeRatio(true, current, maximum) : 0.f;
 					if (ratio > 0.f)
 					{
-						sf::RectangleShape fill({ bar.size.x * ratio, bar.size.y });
-						fill.setPosition(snap(bar.position));
-						fill.setFillColor(resources_.color(gauge.color).sf());
-						target.draw(fill);
+						const auto color = resources_.color(gauge.color).sf();
+						const sf::FloatRect fill{ snap(bar.position), { bar.size.x * ratio, bar.size.y } };
+						drawGradient(target, fill, color, color * resources_.fieldStyle.gaugeBottom);
+						drawGradient(target, { fill.position, { fill.size.x, std::min(fill.size.y, resources_.ruleWidth) } },
+							resources_.fieldStyle.gaugeHighlight, sf::Color::Transparent);
 					}
 				}
 			}
-			drawFooter(row.button, labelOf(resources_.status.labels, "detail"), "detail:" + std::to_string(row.index));
+			drawFooter(row.button, labelOf(resources_.status.labels, "detail"), "detail:" + std::to_string(row.index), row.index == listIndex_);
 		}
 		drawFooter(layout.footer, labelOf(resources_.status.labels, "back"), "pageBack");
 		return;
@@ -1312,7 +1492,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	if (statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size()))
 		tabLabel = resources_.status.tabs[static_cast<std::size_t>(statusTab_)].label;
 	const auto name = member ? memberName(member->id) : unknown;
-	drawHeading(fill(labelOf(resources_.status.labels, "memberTitle"), { { "name", name }, { "tab", tabLabel } }));
+	drawHeading(target, panel, fill(labelOf(resources_.status.labels, "memberTitle"), { { "name", name }, { "tab", tabLabel } }));
 	const auto layout = statusDetailLayout(panel);
 	const float headerY = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 	const float portrait = resources_.status.detailPortrait;
@@ -1325,7 +1505,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		const float chipW = textWidth(resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall)) + 36.f;
 		const sf::FloatRect chip{ { face.position.x + portrait + resources_.sectionGap, headerY + 52.f }, { chipW, 42.f } };
 		drawPanel(target, resources_, "key", chip);
-		drawText(target, resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall), { chip.position.x + 18.f, chip.position.y + 8.f }, muted);
+		drawCenteredText(target, resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall), chip, muted);
 	}
 	for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
 	{
@@ -1333,10 +1513,8 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		const bool selected = i == statusTab_;
 		drawPanel(target, resources_, selected ? "selected" : "button", layout.tabs[static_cast<std::size_t>(i)]);
 		if (!selected) wash("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
-		const auto width = textWidth(resources_.font(), tab.label, static_cast<unsigned>(resources_.fontSmall));
 		const auto& rect = layout.tabs[static_cast<std::size_t>(i)];
-		drawText(target, resources_.font(), tab.label, static_cast<unsigned>(resources_.fontSmall),
-			{ rect.position.x + (rect.size.x - width) * 0.5f, rect.position.y + 20.f }, selected ? onSelect : ink);
+		drawCenteredText(target, resources_.font(), tab.label, static_cast<unsigned>(resources_.fontSmall), rect, selected ? onSelect : ink);
 	}
 
 	const std::string tabId = statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size())
@@ -1364,11 +1542,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 			const auto* skill = findSkillDefinition(skillId);
 			const auto skillName = skillDisplayName(skillId);
 			const auto cost = skill ? skillCostText(*skill) : unknown;
-			const float costW = textWidth(resources_.font(), cost, static_cast<unsigned>(resources_.fontSmall));
-			drawText(target, resources_.font(), ellipsis(resources_.font(), skillName, static_cast<unsigned>(resources_.fontBody), rect.size.x - costW - 48.f),
-				static_cast<unsigned>(resources_.fontBody), { rect.position.x + 16.f, rect.position.y + 16.f }, selected ? onSelect : ink);
-			drawText(target, resources_.font(), cost, static_cast<unsigned>(resources_.fontSmall),
-				{ rect.position.x + rect.size.x - 16.f - costW, rect.position.y + 18.f }, selected ? onSelect : muted);
+			drawListLabel(target, resources_, rect, skillName, selected ? onSelect : ink, cost, selected ? onSelect : muted);
 		}
 		if (!member->skills.empty())
 		{
