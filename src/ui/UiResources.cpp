@@ -254,18 +254,75 @@ bool UiResources::load(const sf::Font& fallback)
 		inventory.labels = stringMap(inventoryJson.at("labels"));
 		const json statusJson = loadPage("status");
 		status.window = size2(statusJson.at("window"), "status.window");
+		status.title = statusJson.at("title").get<std::string>();
 		status.portraitSize = statusJson.at("portraitSize").get<float>();
+		status.detailPortrait = statusJson.at("detailPortrait").get<float>();
 		status.animation = statusJson.at("portrait").at("animation").get<std::string>();
 		status.direction = statusJson.at("portrait").at("direction").get<std::string>();
 		status.frame = statusJson.at("portrait").at("frame").get<int>();
 		status.crop = rect4(statusJson.at("portrait").at("crop"));
-		status.levelLabel = statusJson.at("levelLabel").get<std::string>();
-		for (const auto& gauge : statusJson.at("gauges"))
-			status.gauges.push_back({ gauge.at("id").get<std::string>(), gauge.at("label").get<std::string>(), gauge.at("max").get<std::string>(), gauge.at("color").get<std::string>() });
+		status.rowHeight = statusJson.at("rowHeight").get<float>();
+		status.rowsPerPage = statusJson.at("rowsPerPage").get<int>();
+		status.nameWidth = statusJson.at("nameWidth").get<float>();
 		status.gaugeHeight = statusJson.at("gaugeHeight").get<float>();
+		status.detailButton = size2(statusJson.at("detailButton"), "status.detailButton");
+		status.footerButton = size2(statusJson.at("footerButton"), "status.footerButton");
+		status.skillListWidth = statusJson.at("skillListWidth").get<float>();
+		status.skillRowHeight = statusJson.at("skillRowHeight").get<float>();
+		status.skillsPerPage = statusJson.at("skillsPerPage").get<int>();
 		status.columns = statusJson.at("columns").get<int>();
+		if (!(status.window.x > 0.f) || !(status.window.y > 0.f) || status.portraitSize <= 0.f || status.detailPortrait <= 0.f
+			|| status.rowHeight <= 0.f || status.rowsPerPage <= 0 || status.nameWidth <= 0.f || status.gaugeHeight <= 0.f
+			|| status.detailButton.x <= 0.f || status.detailButton.y <= 0.f || status.footerButton.x <= 0.f || status.footerButton.y <= 0.f
+			|| status.skillListWidth <= 0.f || status.skillRowHeight <= 0.f || status.skillsPerPage <= 0 || status.columns <= 0)
+			throw std::runtime_error("status metrics");
+		std::unordered_set<std::string> gaugeIds;
+		for (const auto& gauge : statusJson.at("gauges"))
+		{
+			UiStatus::Gauge row;
+			row.id = gauge.at("id").get<std::string>();
+			if (!gaugeIds.insert(row.id).second) throw std::runtime_error("duplicate status gauge " + row.id);
+			row.label = gauge.at("label").get<std::string>();
+			row.max = gauge.at("max").get<std::string>();
+			row.color = gauge.at("color").get<std::string>();
+			if (!colors.contains(row.color)) throw std::runtime_error("status gauge color " + row.color);
+			status.gauges.push_back(std::move(row));
+		}
+		if (status.gauges.empty()) throw std::runtime_error("status.gauges");
+		std::unordered_set<std::string> statIds;
 		for (const auto& stat : statusJson.at("stats"))
-			status.stats.push_back({ stat.at("id").get<std::string>(), stat.at("label").get<std::string>() });
+		{
+			const auto id = stat.at("id").get<std::string>();
+			if (!statIds.insert(id).second) throw std::runtime_error("duplicate status stat " + id);
+			status.stats.push_back({ id, stat.at("label").get<std::string>() });
+		}
+		if (status.stats.empty()) throw std::runtime_error("status.stats");
+		if (statusJson.contains("aliases"))
+		{
+			for (const auto& stat : statusJson.at("aliases"))
+				status.aliases.push_back({ stat.at("id").get<std::string>(), stat.at("label").get<std::string>() });
+		}
+		std::unordered_set<std::string> tabIds;
+		for (const auto& tab : statusJson.at("tabs"))
+		{
+			const auto id = tab.at("id").get<std::string>();
+			if (!tabIds.insert(id).second) throw std::runtime_error("duplicate status tab " + id);
+			status.tabs.push_back({ id, tab.at("label").get<std::string>() });
+		}
+		if (!tabIds.contains("stats") || !tabIds.contains("skills") || !tabIds.contains("gear"))
+			throw std::runtime_error("status.tabs");
+		status.classes = stringMap(statusJson.at("classes"));
+		status.primary = stringMap(statusJson.at("primary"));
+		status.effects = stringMap(statusJson.at("effects"));
+		status.effectKinds = stringMap(statusJson.at("effectKinds"));
+		status.labels = stringMap(statusJson.at("labels"));
+		if (!status.classes.contains("warrior")) throw std::runtime_error("status.classes.warrior");
+		for (const char* key : { "none", "strength", "agility", "vitality", "endurance", "intelligence", "willpower" })
+			if (!status.primary.contains(key)) throw std::runtime_error(std::string("status.primary.") + key);
+		for (const char* key : { "strike", "spell", "cover" })
+			if (!status.effectKinds.contains(key)) throw std::runtime_error(std::string("status.effectKinds.") + key);
+		for (const char* key : { "detail", "back", "toList", "empty", "emptySkills", "emptyGear", "pool", "skillCost", "costLine", "rangeLine", "primaryLine", "resourceLine", "regenLine", "memberTitle" })
+			if (!status.labels.contains(key)) throw std::runtime_error(std::string("status.labels.") + key);
 		auto simple = [&](const json& page, UiSimplePage& out) {
 			out.window = size2(page.at("window"), "window");
 			if (page.contains("rowsPerPage")) out.rowsPerPage = page.at("rowsPerPage").get<int>();

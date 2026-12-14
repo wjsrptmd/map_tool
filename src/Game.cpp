@@ -224,7 +224,9 @@ int Game::play(const GameSettings& settings)
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
 	menu_.load(dialogueFont_);
+	menu_.setParty(settings_.party);
 	menu_.runPreviewSelfTest();
+	menu_.runStatusSelfTest();
 	field_.closeDialogue();
 	field_.setDebugTools(settings.debugMode);
 	mode_ = GameMode::Field;
@@ -393,7 +395,7 @@ int Game::play(const GameSettings& settings)
 			menu_.noteKeys(keys_);
 			const bool menuWasOpen = menu_.isOpen();
 			if (fieldIdle && menu_.isOpen())
-				menu_.updateOpen(keys_);
+				menu_.updateOpen(keys_, deltaSeconds);
 			else if (fieldIdle && menu_.tryOpenFromKeys(keys_))
 			{
 				field_.clearPlayerInput();

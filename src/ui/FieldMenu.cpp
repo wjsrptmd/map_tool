@@ -1,4 +1,5 @@
 #include "FieldMenu.hpp"
+#include "../battle/BattleSkills.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/KeyManager.hpp"
@@ -82,7 +83,7 @@ std::vector<const UiMenuItem*> FieldMenu::visibleItems() const
 	return items;
 }
 
-FieldMenu::MenuGeom FieldMenu::menuGeom() const
+FieldMenu::MenuGeom FieldMenu::buildMenuGeom() const
 {
 	const auto items = visibleItems();
 	float gaps = 0.f;
@@ -184,6 +185,7 @@ void FieldMenu::loadPreview(Live& live, const std::filesystem::path& file) const
 bool FieldMenu::load(const sf::Font& fallback)
 {
 	if (!resources_.load(fallback)) return false;
+	menuGeom_ = buildMenuGeom();
 	keyHints_ = resources_.showShortcuts;
 	shadeId_ = resources_.shadeDefault;
 	if (resources_.previewEnabled)
@@ -200,7 +202,7 @@ bool FieldMenu::load(const sf::Font& fallback)
 			Log::error(std::string("field menu preview rejected: ") + error.what());
 		}
 	}
-	const auto geom = menuGeom();
+	const auto& geom = menuGeom();
 	Log::info("field menu rect " + std::to_string(static_cast<int>(geom.panel.position.x)) + ","
 		+ std::to_string(static_cast<int>(geom.panel.position.y)) + " "
 		+ std::to_string(static_cast<int>(geom.panel.size.x)) + "x"
@@ -215,6 +217,201 @@ bool FieldMenu::load(const sf::Font& fallback)
 		if (!expected) Log::error("field menu default geometry drifted");
 	}
 	return true;
+}
+
+void FieldMenu::setParty(std::vector<PartyMember> party)
+{
+	party_ = std::move(party);
+}
+
+int FieldMenu::statusVisibleRows() const
+{
+	const auto panel = pageRect(UiScreen::Status);
+	const float top = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
+	const float bottom = panel.position.y + panel.size.y - resources_.padding - resources_.status.footerButton.y - resources_.sectionGap;
+	const float stride = resources_.status.rowHeight + resources_.rowGap;
+	if (!(stride > 0.f) || bottom <= top) return 1;
+	const int fit = static_cast<int>((bottom - top + resources_.rowGap) / stride);
+	return std::max(1, std::min(std::max(1, resources_.status.rowsPerPage), std::max(1, fit)));
+}
+
+FieldMenu::StatusListLayout FieldMenu::statusListLayout(sf::FloatRect panel) const
+{
+	StatusListLayout layout;
+	const float top = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
+	const int page = statusVisibleRows();
+	const float rowH = resources_.status.rowHeight;
+	const float gap = resources_.rowGap;
+	const float x = panel.position.x + resources_.padding;
+	const float width = panel.size.x - resources_.padding * 2.f;
+	const float buttonW = resources_.status.detailButton.x;
+	const float buttonH = resources_.status.detailButton.y;
+	const int count = static_cast<int>(party_.size());
+	for (int i = 0; i < page; ++i)
+	{
+		const int index = listScroll_ + i;
+		if (index >= count) break;
+		StatusRowGeom row;
+		row.index = index;
+		row.row = { { x, top + static_cast<float>(i) * (rowH + gap) }, { width, rowH } };
+		row.button = {
+			{ x + width - buttonW, row.row.position.y + (rowH - buttonH) * 0.5f },
+			resources_.status.detailButton
+		};
+		row.rule = i > 0;
+		layout.rows.push_back(row);
+	}
+	layout.footer = {
+		{ panel.position.x + panel.size.x - resources_.padding - resources_.status.footerButton.x,
+			panel.position.y + panel.size.y - resources_.padding - resources_.status.footerButton.y },
+		resources_.status.footerButton
+	};
+	return layout;
+}
+
+FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel) const
+{
+	StatusDetailLayout layout;
+	const float x = panel.position.x + resources_.padding;
+	const float width = panel.size.x - resources_.padding * 2.f;
+	const float top = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
+	const float tabsY = top + resources_.status.detailPortrait + resources_.titleGap;
+	const int tabCount = std::max(1, static_cast<int>(resources_.status.tabs.size()));
+	const float tabW = (width - resources_.buttonGap * static_cast<float>(tabCount - 1)) / static_cast<float>(tabCount);
+	for (int i = 0; i < static_cast<int>(resources_.status.tabs.size()); ++i)
+	{
+		layout.tabs.push_back({
+			{ x + static_cast<float>(i) * (tabW + resources_.buttonGap), tabsY },
+			{ tabW, resources_.buttonHeight }
+		});
+	}
+	layout.contentTop = tabsY + resources_.buttonHeight + resources_.titleGap;
+	layout.footer = {
+		{ panel.position.x + panel.size.x - resources_.padding - resources_.status.footerButton.x,
+			panel.position.y + panel.size.y - resources_.padding - resources_.status.footerButton.y },
+		resources_.status.footerButton
+	};
+	const float contentBottom = layout.footer.position.y - resources_.sectionGap;
+	const float listW = std::min(resources_.status.skillListWidth, width * 0.55f);
+	layout.skills = { { x, layout.contentTop }, { listW, std::max(0.f, contentBottom - layout.contentTop) } };
+	layout.info = {
+		{ x + listW + resources_.sectionGap, layout.contentTop },
+		{ std::max(0.f, width - listW - resources_.sectionGap), layout.skills.size.y }
+	};
+	const auto* member = statusMember();
+	const int count = member ? static_cast<int>(member->skills.size()) : 0;
+	const int page = std::max(1, resources_.status.skillsPerPage);
+	const float rowH = resources_.status.skillRowHeight;
+	for (int i = 0; i < page; ++i)
+	{
+		const int index = skillScroll_ + i;
+		if (index >= count) break;
+		const float y = layout.skills.position.y + 12.f + static_cast<float>(i) * (rowH + resources_.rowGap);
+		if (y + rowH > layout.skills.position.y + layout.skills.size.y - 8.f) break;
+		layout.skillRows.push_back({
+			{ layout.skills.position.x + 12.f, y },
+			{ std::max(0.f, layout.skills.size.x - 24.f), rowH }
+		});
+	}
+	return layout;
+}
+
+const PartyMember* FieldMenu::statusMember() const
+{
+	if (listIndex_ < 0 || listIndex_ >= static_cast<int>(party_.size())) return nullptr;
+	return &party_[static_cast<std::size_t>(listIndex_)];
+}
+
+bool FieldMenu::statusSkillsTab() const
+{
+	if (statusTab_ < 0 || statusTab_ >= static_cast<int>(resources_.status.tabs.size())) return false;
+	return resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id == "skills";
+}
+
+void FieldMenu::openStatusDetail(int index)
+{
+	if (screen_ != UiScreen::Status) return;
+	if (index < 0 || index >= static_cast<int>(party_.size())) return;
+	listIndex_ = index;
+	refreshSelection();
+	statusDetail_ = true;
+	statusTab_ = 0;
+	skillIndex_ = 0;
+	skillScroll_ = 0;
+	lastMoveId_.clear();
+	resources_.play("confirm");
+}
+
+std::string FieldMenu::classLabel(const PartyMember& member) const
+{
+	if (member.classId.empty()) return labelOf(resources_.labels, "unknown");
+	const auto found = resources_.status.classes.find(member.classId);
+	if (found != resources_.status.classes.end()) return found->second;
+	return member.classId;
+}
+
+std::string FieldMenu::poolText(bool profile, int current, int maximum) const
+{
+	if (!profile) return labelOf(resources_.labels, "unknown");
+	return fill(labelOf(resources_.status.labels, "pool"), {
+		{ "current", std::to_string(current) },
+		{ "max", std::to_string(maximum) }
+	});
+}
+
+float FieldMenu::gaugeRatio(bool profile, int current, int maximum) const
+{
+	if (!profile || maximum <= 0) return 0.f;
+	return std::clamp(static_cast<float>(current) / static_cast<float>(maximum), 0.f, 1.f);
+}
+
+std::string FieldMenu::gaugeLabel(const std::string& id) const
+{
+	for (const auto& gauge : resources_.status.gauges)
+		if (gauge.id == id) return gauge.label;
+	return id;
+}
+
+std::string FieldMenu::skillResource(const SkillDefinition& skill) const
+{
+	return gaugeLabel(skill.stamina ? "st" : "mp");
+}
+
+std::string FieldMenu::skillCostText(const SkillDefinition& skill) const
+{
+	return fill(labelOf(resources_.status.labels, "skillCost"), {
+		{ "resource", skillResource(skill) },
+		{ "cost", std::to_string(skill.cost) }
+	});
+}
+
+std::string FieldMenu::skillEffectText(const SkillDefinition& skill) const
+{
+	const auto exact = resources_.status.effects.find(skill.id);
+	if (exact != resources_.status.effects.end()) return exact->second;
+	const char* kind = "strike";
+	if (skill.effect == SkillEffect::Spell) kind = "spell";
+	else if (skill.effect == SkillEffect::Cover) kind = "cover";
+	const auto fallback = resources_.status.effectKinds.find(kind);
+	if (fallback != resources_.status.effectKinds.end()) return fallback->second;
+	return labelOf(resources_.labels, "unknown");
+}
+
+std::string FieldMenu::primaryLabel(PrimaryStat stat) const
+{
+	const char* key = "none";
+	switch (stat)
+	{
+	case PrimaryStat::Strength: key = "strength"; break;
+	case PrimaryStat::Agility: key = "agility"; break;
+	case PrimaryStat::Vitality: key = "vitality"; break;
+	case PrimaryStat::Endurance: key = "endurance"; break;
+	case PrimaryStat::Intelligence: key = "intelligence"; break;
+	case PrimaryStat::Willpower: key = "willpower"; break;
+	case PrimaryStat::None: break;
+	}
+	const auto found = resources_.status.primary.find(key);
+	return found == resources_.status.primary.end() ? labelOf(resources_.labels, "unknown") : found->second;
 }
 
 void FieldMenu::runPreviewSelfTest()
@@ -268,14 +465,13 @@ void FieldMenu::runPreviewSelfTest()
 	}
 }
 
-FieldMenu::Live FieldMenu::liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId) const
+const FieldMenu::Live& FieldMenu::liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId, Live& scratch) const
 {
 	if (resources_.previewEnabled && previewLoaded_) return preview_;
-	Live live;
-	live.chapter = maps.currentChapter();
-	live.map = maps.current().name;
-	if (characters.contains(playerId)) live.name = characters.character(playerId).name;
-	return live;
+	scratch.chapter = maps.currentChapter();
+	scratch.map = maps.current().name;
+	if (characters.contains(playerId)) scratch.name = characters.character(playerId).name;
+	return scratch;
 }
 
 int FieldMenu::statValue(const std::string& id) const
@@ -328,11 +524,17 @@ void FieldMenu::refreshSelection()
 	else if (screen_ == UiScreen::Equipment) count = static_cast<int>(equipmentItems().size());
 	else if (screen_ == UiScreen::Journal) count = resources_.previewEnabled && previewLoaded_ ? static_cast<int>(preview_.records.size()) : 0;
 	else if (screen_ == UiScreen::SaveLoad) count = 1;
+	else if (screen_ == UiScreen::Status)
+	{
+		if (statusDetail_) return;
+		count = static_cast<int>(party_.size());
+	}
 	if (count <= 0) { listIndex_ = 0; listScroll_ = 0; return; }
 	listIndex_ = std::clamp(listIndex_, 0, count - 1);
 	const int page = screen_ == UiScreen::Inventory ? resources_.inventory.rowsPerPage
 		: screen_ == UiScreen::Equipment ? resources_.equipment.rowsPerPage
-		: screen_ == UiScreen::Journal ? resources_.journal.rowsPerPage : 1;
+		: screen_ == UiScreen::Journal ? resources_.journal.rowsPerPage
+		: screen_ == UiScreen::Status ? statusVisibleRows() : 1;
 	if (listIndex_ < listScroll_) listScroll_ = listIndex_;
 	if (listIndex_ >= listScroll_ + page) listScroll_ = listIndex_ - page + 1;
 	listScroll_ = std::max(0, listScroll_);
@@ -371,7 +573,7 @@ std::string FieldMenu::hitId(sf::Vector2f point) const
 {
 	if (screen_ == UiScreen::Menu)
 	{
-		const auto geom = menuGeom();
+		const auto& geom = menuGeom();
 		if (!geom.rows.empty()
 			&& point.x >= geom.panel.position.x
 			&& point.x <= geom.panel.position.x + geom.panel.size.x)
@@ -398,7 +600,8 @@ std::string FieldMenu::hitId(sf::Vector2f point) const
 			}
 		}
 	}
-	const Live probe = resources_.previewEnabled && previewLoaded_ ? preview_ : Live{};
+	static const Live none;
+	const Live& probe = resources_.previewEnabled && previewLoaded_ ? preview_ : none;
 	std::string found;
 	for (const auto& hit : hits(probe))
 		if (hit.rect.contains(point)) found = hit.id;
@@ -419,6 +622,7 @@ int FieldMenu::listCount() const
 	if (screen_ == UiScreen::Inventory) return static_cast<int>(tabItems().size());
 	if (screen_ == UiScreen::Equipment) return static_cast<int>(equipmentItems().size());
 	if (screen_ == UiScreen::Journal && previewLoaded_) return static_cast<int>(preview_.records.size());
+	if (screen_ == UiScreen::Status && !statusDetail_) return static_cast<int>(party_.size());
 	return 0;
 }
 
@@ -458,8 +662,44 @@ void FieldMenu::focusPointer(const std::string& id)
 		playMove("list:" + std::to_string(listIndex_));
 		return;
 	}
-	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("shade:", 0) == 0
-		|| id == "back" || id == "action" || id == "save" || id == "load"
+	auto readIndex = [](const std::string& text, std::size_t from) -> int {
+		try { return std::stoi(text.substr(from)); }
+		catch (const std::exception&) { return -1; }
+	};
+	if (id.rfind("detail:", 0) == 0)
+	{
+		const int index = readIndex(id, 7);
+		if (index < 0 || index >= static_cast<int>(party_.size())) return;
+		if (index == listIndex_)
+		{
+			lastMoveId_ = id;
+			return;
+		}
+		listIndex_ = index;
+		refreshSelection();
+		playMove(id);
+		return;
+	}
+	if (id.rfind("skill:", 0) == 0)
+	{
+		const auto* member = statusMember();
+		const int count = member ? static_cast<int>(member->skills.size()) : 0;
+		const int index = readIndex(id, 6);
+		if (index < 0 || index >= count) return;
+		if (index == skillIndex_)
+		{
+			lastMoveId_ = id;
+			return;
+		}
+		skillIndex_ = index;
+		const int page = std::max(1, resources_.status.skillsPerPage);
+		if (skillIndex_ < skillScroll_) skillScroll_ = skillIndex_;
+		if (skillIndex_ >= skillScroll_ + page) skillScroll_ = skillIndex_ - page + 1;
+		playMove(id);
+		return;
+	}
+	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
+		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
 		|| id == "hints" || id == "yes" || id == "no";
 	if (pointed) playMove(id);
 	else lastMoveId_.clear();
@@ -471,6 +711,7 @@ void FieldMenu::openMenu()
 	returnTo_ = UiScreen::Closed;
 	confirm_ = false;
 	armed_.clear();
+	stopRepeat();
 	if (selectedId_.empty())
 	{
 		const auto items = visibleItems();
@@ -497,9 +738,14 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 		returnTo_ = UiScreen::Closed;
 	}
 	if (fromField) returnTo_ = UiScreen::Closed;
+	statusDetail_ = false;
+	statusTab_ = 0;
+	skillIndex_ = 0;
+	skillScroll_ = 0;
 	screen_ = next;
 	confirm_ = false;
 	armed_.clear();
+	stopRepeat();
 	lastMoveId_.clear();
 	restorePage(id);
 	resources_.play("open");
@@ -513,7 +759,17 @@ void FieldMenu::closeLayer()
 		resources_.play("back");
 		return;
 	}
+	if (screen_ == UiScreen::Status && statusDetail_)
+	{
+		statusDetail_ = false;
+		confirm_ = false;
+		armed_.clear();
+		lastMoveId_.clear();
+		resources_.play("back");
+		return;
+	}
 	rememberPage();
+	stopRepeat();
 	if (screen_ == UiScreen::Menu || returnTo_ == UiScreen::Closed) screen_ = UiScreen::Closed;
 	else screen_ = UiScreen::Menu;
 	confirm_ = false;
@@ -538,6 +794,11 @@ void FieldMenu::confirmCurrent()
 		openPage((*found)->id, false);
 		return;
 	}
+	if (screen_ == UiScreen::Status)
+	{
+		if (!statusDetail_) openStatusDetail(listIndex_);
+		return;
+	}
 	useSelected();
 }
 
@@ -555,6 +816,20 @@ void FieldMenu::moveSelection(int delta)
 		playMove(selectedId_);
 		return;
 	}
+	if (screen_ == UiScreen::Status && statusDetail_)
+	{
+		if (!statusSkillsTab()) return;
+		const auto* member = statusMember();
+		const int count = member ? static_cast<int>(member->skills.size()) : 0;
+		if (count <= 0) return;
+		const int before = skillIndex_;
+		skillIndex_ = std::clamp(skillIndex_ + delta, 0, count - 1);
+		const int page = std::max(1, resources_.status.skillsPerPage);
+		if (skillIndex_ < skillScroll_) skillScroll_ = skillIndex_;
+		if (skillIndex_ >= skillScroll_ + page) skillScroll_ = skillIndex_ - page + 1;
+		if (skillIndex_ != before) playMove("skill:" + std::to_string(skillIndex_));
+		return;
+	}
 	const int before = listIndex_;
 	listIndex_ += delta;
 	refreshSelection();
@@ -563,6 +838,16 @@ void FieldMenu::moveSelection(int delta)
 
 void FieldMenu::changeTab(int delta)
 {
+	if (screen_ == UiScreen::Status)
+	{
+		if (!statusDetail_ || resources_.status.tabs.empty()) return;
+		const int count = static_cast<int>(resources_.status.tabs.size());
+		const int next = std::clamp(statusTab_ + delta, 0, count - 1);
+		if (next == statusTab_) return;
+		statusTab_ = next;
+		playMove(resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id);
+		return;
+	}
 	if (screen_ != UiScreen::Inventory || resources_.inventory.tabs.empty()) return;
 	const int count = static_cast<int>(resources_.inventory.tabs.size());
 	const int next = std::clamp(tabIndex_ + delta, 0, count - 1);
@@ -618,7 +903,7 @@ void FieldMenu::useSelected()
 
 void FieldMenu::activate(const std::string& id)
 {
-	if (id == "back") { closeLayer(); return; }
+	if (id == "back" || id == "pageBack" || id == "toList") { closeLayer(); return; }
 	if (id == "no") { confirm_ = false; resources_.play("back"); return; }
 	if (id == "yes")
 	{
@@ -660,6 +945,43 @@ void FieldMenu::activate(const std::string& id)
 		listIndex_ = 0;
 		listScroll_ = 0;
 		playMove(id);
+		return;
+	}
+	if (id.rfind("detail:", 0) == 0)
+	{
+		try { openStatusDetail(std::stoi(id.substr(7))); }
+		catch (const std::exception&) {}
+		return;
+	}
+	if (id.rfind("stab:", 0) == 0)
+	{
+		try
+		{
+			const int index = std::stoi(id.substr(5));
+			if (index >= 0 && index < static_cast<int>(resources_.status.tabs.size()))
+			{
+				statusTab_ = index;
+				playMove(id);
+			}
+		}
+		catch (const std::exception&) {}
+		return;
+	}
+	if (id.rfind("skill:", 0) == 0)
+	{
+		try
+		{
+			const int index = std::stoi(id.substr(6));
+			const auto* member = statusMember();
+			const int count = member ? static_cast<int>(member->skills.size()) : 0;
+			if (index < 0 || index >= count) return;
+			skillIndex_ = index;
+			const int page = std::max(1, resources_.status.skillsPerPage);
+			if (skillIndex_ < skillScroll_) skillScroll_ = skillIndex_;
+			if (skillIndex_ >= skillScroll_ + page) skillScroll_ = skillIndex_ - page + 1;
+			playMove(id);
+		}
+		catch (const std::exception&) {}
 		return;
 	}
 	if (id == "action") { useSelected(); return; }
@@ -727,6 +1049,7 @@ bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 	}
 	if (screen_ == screenFor(item->id))
 	{
+		if (screen_ == UiScreen::Status) statusDetail_ = false;
 		closeLayer();
 		return true;
 	}
@@ -735,19 +1058,47 @@ bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 	return true;
 }
 
-void FieldMenu::updateOpen(const KeyManager& keys)
+bool FieldMenu::stepped(const KeyManager& keys, KeyAction action, float seconds)
+{
+	constexpr float firstDelay = 0.35f;
+	constexpr float interval = 0.08f;
+	auto& wait = repeatWait_[static_cast<std::size_t>(action)];
+	if (keys.pressed(action))
+	{
+		wait = firstDelay;
+		return true;
+	}
+	if (!keys.held(action))
+	{
+		wait = -1.f;
+		return false;
+	}
+	if (wait < 0.f) return false;
+	wait -= seconds;
+	if (wait > 0.f) return false;
+	wait = std::max(wait + interval, 0.001f);
+	return true;
+}
+
+void FieldMenu::stopRepeat()
+{
+	repeatWait_.fill(-1.f);
+}
+
+void FieldMenu::updateOpen(const KeyManager& keys, float seconds)
 {
 	if (!isOpen()) return;
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
-	if (keys.pressed(KeyAction::MoveUp)) moveSelection(-1);
-	if (keys.pressed(KeyAction::MoveDown)) moveSelection(1);
-	if (keys.pressed(KeyAction::MoveLeft)) changeTab(-1);
-	if (keys.pressed(KeyAction::MoveRight)) changeTab(1);
+	if (stepped(keys, KeyAction::MoveUp, seconds)) moveSelection(-1);
+	if (stepped(keys, KeyAction::MoveDown, seconds)) moveSelection(1);
+	if (stepped(keys, KeyAction::MoveLeft, seconds)) changeTab(-1);
+	if (stepped(keys, KeyAction::MoveRight, seconds)) changeTab(1);
 	if (keys.pressed(KeyAction::Interact)) confirmCurrent();
 }
 
 void FieldMenu::onFocusLost()
 {
+	stopRepeat();
 	armed_.clear();
 	hoverId_.clear();
 	lastMoveId_.clear();
@@ -766,7 +1117,7 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	if (!isOpen() || !available()) return false;
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
-		if (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
+		if (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal || screen_ == UiScreen::Status)
 			moveSelection(wheel->delta > 0.f ? -1 : 1);
 		return true;
 	}
@@ -875,6 +1226,183 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		}
 		add("hints", { { panel.position.x + resources_.padding, buttons + resources_.buttonHeight + resources_.sectionGap }, { panel.size.x - resources_.padding * 2.f, resources_.rowHeight } });
 	}
+	else if (screen_ == UiScreen::Status)
+	{
+		if (!statusDetail_)
+		{
+			const auto layout = statusListLayout(panel);
+			for (const auto& row : layout.rows) add("detail:" + std::to_string(row.index), row.row);
+			add("pageBack", layout.footer);
+		}
+		else
+		{
+			const auto layout = statusDetailLayout(panel);
+			for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
+				add("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
+			if (statusSkillsTab())
+			{
+				for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
+					add("skill:" + std::to_string(skillScroll_ + i), layout.skillRows[static_cast<std::size_t>(i)]);
+			}
+			add("toList", layout.footer);
+		}
+	}
 	return list;
+}
+
+void FieldMenu::runStatusSelfTest()
+{
+	if (!available()) return;
+	const auto savedParty = party_;
+	const auto savedScreen = screen_;
+	const auto savedReturn = returnTo_;
+	const int savedIndex = listIndex_;
+	const int savedScroll = listScroll_;
+	const bool savedDetail = statusDetail_;
+	const int savedTab = statusTab_;
+	const int savedSkill = skillIndex_;
+	const int savedSkillScroll = skillScroll_;
+	const auto savedPages = pageIndex_;
+	const auto savedPageScroll = pageScroll_;
+	auto restore = [&] {
+		party_ = savedParty;
+		screen_ = savedScreen;
+		returnTo_ = savedReturn;
+		listIndex_ = savedIndex;
+		listScroll_ = savedScroll;
+		statusDetail_ = savedDetail;
+		statusTab_ = savedTab;
+		skillIndex_ = savedSkill;
+		skillScroll_ = savedSkillScroll;
+		pageIndex_ = savedPages;
+		pageScroll_ = savedPageScroll;
+	};
+	bool ok = true;
+	auto expect = [&](bool condition, const char* message) {
+		if (condition) return;
+		ok = false;
+		Log::error(std::string("party status self-test: ") + message);
+	};
+	try
+	{
+		if (!savedParty.empty() && savedParty[0].id == "00000001" && savedParty[0].profile)
+		{
+			const auto& hero = savedParty[0];
+			expect(hero.hp == 40 && hero.maxHp == 40, "sample hp");
+			expect(hero.st == 12 && hero.maxSt == 12, "sample st");
+			expect(hero.mp == 6 && hero.maxMp == 6, "sample mp");
+			expect(hero.classId == "warrior" && classLabel(hero) == "전사", "sample class");
+			expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skill order");
+			expect(poolText(true, hero.hp, hero.maxHp) == "40/40", "sample hp text");
+			expect(poolText(true, hero.st, hero.maxSt) == "12/12", "sample st text");
+			expect(poolText(true, hero.mp, hero.maxMp) == "6/6", "sample mp text");
+			const auto* strike = findSkillDefinition("power_strike");
+			const auto* cover = findSkillDefinition("cover");
+			expect(strike && skillCostText(*strike) == "ST 4", "power strike cost");
+			expect(cover && skillCostText(*cover) == "ST 3", "cover cost");
+			expect(strike && skillEffectText(*strike) == "사거리 안의 적 하나에게 물리 피해를 준다.", "strike effect");
+			expect(cover && skillEffectText(*cover) == "다음 자기 턴까지 인접한 아군을 향한 공격 한 번을 대신 받는다. 발동 시 추가 소모는 없다.", "cover effect");
+			expect(strike && primaryLabel(strike->primary) == "힘", "strike primary");
+			expect(cover && primaryLabel(cover->primary) == "고정", "cover primary");
+		}
+
+		auto profile = [](const std::string& id, const std::string& classId, int hp, int maxHp, int st, int maxSt, int mp, int maxMp) {
+			PartyMember member;
+			member.id = id;
+			member.classId = classId;
+			member.profile = true;
+			member.hp = hp;
+			member.maxHp = maxHp;
+			member.st = st;
+			member.maxSt = maxSt;
+			member.mp = mp;
+			member.maxMp = maxMp;
+			member.strength = 1;
+			return member;
+		};
+		PartyMember wounded = profile("wounded", "archer", 18, 30, 4, 10, 1, 4);
+		wounded.skills = { "fireball" };
+		PartyMember emptyPool = profile("empty", "wizard", 10, 10, 0, 0, 0, 0);
+		PartyMember legacy;
+		legacy.id = "legacy";
+		party_ = { profile("first", "warrior", 40, 40, 12, 12, 6, 6), wounded, emptyPool, legacy };
+		expect(party_[0].id == "first" && party_[1].id == "wounded" && party_[2].id == "empty" && party_[3].id == "legacy", "member order");
+		expect(poolText(true, wounded.hp, wounded.maxHp) == "18/30", "partial current");
+		expect(wounded.hp == 18 && wounded.maxHp == 30, "current stays below max");
+		expect(poolText(true, emptyPool.st, emptyPool.maxSt) == "0/0", "zero st");
+		expect(poolText(true, emptyPool.mp, emptyPool.maxMp) == "0/0", "zero mp");
+		expect(gaugeRatio(true, 0, 0) == 0.f && gaugeRatio(true, emptyPool.mp, emptyPool.maxMp) == 0.f, "empty gauge");
+		expect(poolText(false, legacy.hp, legacy.maxHp) == labelOf(resources_.labels, "unknown"), "legacy numbers");
+		expect(classLabel(legacy) == labelOf(resources_.labels, "unknown"), "legacy class");
+		expect(gaugeRatio(true, 18, 30) > 0.5f && gaugeRatio(true, 18, 30) < 0.7f, "partial gauge");
+
+		screen_ = UiScreen::Status;
+		returnTo_ = UiScreen::Closed;
+		listScroll_ = 0;
+		listIndex_ = 0;
+		statusDetail_ = false;
+		auto rules = [&] {
+			int count = 0;
+			for (const auto& row : statusListLayout(pageRect(UiScreen::Status)).rows)
+				if (row.rule) ++count;
+			return count;
+		};
+		party_ = { party_.front() };
+		expect(statusListLayout(pageRect(UiScreen::Status)).rows.size() == 1 && rules() == 0, "single member has no divider");
+		party_ = { profile("a", "warrior", 1, 1, 0, 0, 0, 0), profile("b", "archer", 1, 2, 0, 0, 0, 0), profile("c", "wizard", 1, 3, 0, 0, 0, 0) };
+		const auto three = statusListLayout(pageRect(UiScreen::Status));
+		expect(three.rows.size() == 3 && rules() == 2 && !three.rows.front().rule && three.rows.back().rule, "dividers sit only between rows");
+
+		std::vector<PartyMember> many;
+		for (int i = 0; i < 6; ++i)
+		{
+			auto member = profile("m" + std::to_string(i), "warrior", 20, 40, 3, 12, 1, 6);
+			if (i == 5) member.skills = { "power_strike", "cover" };
+			many.push_back(std::move(member));
+		}
+		party_ = many;
+		const int hpBefore = party_[5].hp;
+		listIndex_ = 5;
+		listScroll_ = 2;
+		statusDetail_ = false;
+		screen_ = UiScreen::Status;
+		returnTo_ = UiScreen::Menu;
+		openStatusDetail(5);
+		expect(statusDetail_ && statusTab_ == 0 && listIndex_ == 5 && listScroll_ == 2, "detail opens on the stats tab");
+		expect(statusMember() && statusMember()->id == "m5", "opened member");
+		changeTab(1);
+		expect(statusSkillsTab() && listIndex_ == 5 && statusMember()->id == "m5", "skills tab keeps the member");
+		expect(skillIndex_ == 0, "first skill is selected");
+		moveSelection(1);
+		expect(skillIndex_ == 1 && statusMember()->skills[1] == "cover", "skill selection follows the member list");
+		changeTab(1);
+		expect(!statusSkillsTab() && statusMember()->id == "m5", "gear tab keeps the member");
+		closeLayer();
+		expect(!statusDetail_ && screen_ == UiScreen::Status && listIndex_ == 5 && listScroll_ == 2, "detail returns to the same row and scroll");
+		expect(party_[5].hp == hpBefore, "status view does not rewrite current");
+		statusDetail_ = true;
+		statusDetail_ = false;
+		closeLayer();
+		expect(screen_ == UiScreen::Menu, "status opened from the menu returns to the menu");
+		screen_ = UiScreen::Status;
+		returnTo_ = UiScreen::Closed;
+		statusDetail_ = false;
+		closeLayer();
+		expect(screen_ == UiScreen::Closed, "status opened from the field returns to the field");
+		screen_ = UiScreen::Status;
+		returnTo_ = UiScreen::Menu;
+		statusDetail_ = true;
+		statusDetail_ = false;
+		closeLayer();
+		expect(screen_ == UiScreen::Menu, "status shortcut closes the page instead of stopping on the list");
+
+		restore();
+		if (ok) Log::info("party status self-test passed");
+	}
+	catch (const std::exception& error)
+	{
+		restore();
+		Log::error(std::string("party status self-test failed: ") + error.what());
+	}
 }
 }

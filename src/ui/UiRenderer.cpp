@@ -5,6 +5,8 @@
 #include "../model/Character.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <unordered_map>
 
 namespace maptool
 {
@@ -31,10 +33,23 @@ std::vector<std::string> codepoints(const std::string& text)
 	return out;
 }
 
+// SFML 3.1 runs HarfBuzz shaping whenever a text's geometry is built, which costs milliseconds per string
+// with the Korean fonts. Shaped texts are kept and reused; only color and position change per draw.
+sf::Text& shapedText(const sf::Font& font, const std::string& text, unsigned size)
+{
+	static std::unordered_map<std::string, sf::Text> cache;
+	std::string key = std::to_string(reinterpret_cast<std::uintptr_t>(&font)) + ':' + std::to_string(size) + ':' + text;
+	auto found = cache.find(key);
+	if (found != cache.end()) return found->second;
+	if (cache.size() >= 4096) cache.clear();
+	found = cache.emplace(std::move(key), sf::Text(font, sf::String::fromUtf8(text.begin(), text.end()), size)).first;
+	(void)found->second.getLocalBounds();
+	return found->second;
+}
+
 float textWidth(const sf::Font& font, const std::string& text, unsigned size)
 {
-	sf::Text probe(font, sf::String::fromUtf8(text.begin(), text.end()), size);
-	return probe.getLocalBounds().size.x;
+	return shapedText(font, text, size).getLocalBounds().size.x;
 }
 
 std::string ellipsis(const sf::Font& font, const std::string& text, unsigned size, float width)
@@ -76,9 +91,21 @@ std::vector<std::string> wrapText(const sf::Font& font, const std::string& text,
 
 void drawText(sf::RenderTarget& target, const sf::Font& font, const std::string& text, unsigned size, sf::Vector2f position, sf::Color color)
 {
-	sf::Text shape(font, sf::String::fromUtf8(text.begin(), text.end()), size);
+	auto& shape = shapedText(font, text, size);
 	shape.setFillColor(color);
 	shape.setPosition(snap(position));
+	target.draw(shape);
+}
+
+void drawCenteredText(sf::RenderTarget& target, const sf::Font& font, const std::string& text, unsigned size, sf::FloatRect rect, sf::Color color)
+{
+	auto& shape = shapedText(font, text, size);
+	shape.setFillColor(color);
+	const auto bounds = shape.getLocalBounds();
+	shape.setPosition(snap({
+		rect.position.x + (rect.size.x - bounds.size.x) * 0.5f - bounds.position.x,
+		rect.position.y + (rect.size.y - bounds.size.y) * 0.5f - bounds.position.y
+	}));
 	target.draw(shape);
 }
 
@@ -193,6 +220,28 @@ UiScreen pageOf(const std::string& id)
 	if (id == "settings") return UiScreen::Settings;
 	return UiScreen::Closed;
 }
+
+bool memberAttribute(const PartyMember& member, const std::string& id, int& value)
+{
+	if (!member.profile) return false;
+	if (id == "str") value = member.strength;
+	else if (id == "agi") value = member.agility;
+	else if (id == "vit") value = member.vitality;
+	else if (id == "end") value = member.endurance;
+	else if (id == "int") value = member.intelligence;
+	else if (id == "wil") value = member.willpower;
+	else return false;
+	return true;
+}
+
+bool memberPool(const PartyMember& member, const std::string& id, int& current, int& maximum)
+{
+	if (!member.profile) return false;
+	if (id == "hp") { current = member.hp; maximum = member.maxHp; return true; }
+	if (id == "st") { current = member.st; maximum = member.maxSt; return true; }
+	if (id == "mp") { current = member.mp; maximum = member.maxMp; return true; }
+	return false;
+}
 }
 
 void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus) const
@@ -205,19 +254,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	view.setViewport(FieldViewTransform::fitViewport(target.getSize(), resources_.canvas));
 	target.setView(view);
 
-	const Live live = liveData(maps, characters, playerId);
-	auto liveStat = [&](const std::string& id) {
-		int value = 0;
-		const auto found = live.base.find(id);
-		if (found != live.base.end()) value = found->second;
-		for (const auto& item : live.items)
-		{
-			if (!item.equipped) continue;
-			const auto bonus = item.bonus.find(id);
-			if (bonus != item.bonus.end()) value += bonus->second;
-		}
-		return value;
-	};
+	Live scratch;
+	const Live& live = liveData(maps, characters, playerId, scratch);
 	const auto ink = resources_.color("ink").sf();
 	const auto gold = resources_.color("gold").sf();
 	const auto muted = resources_.color("muted").sf();
@@ -255,7 +293,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 
 	if (screen_ == UiScreen::Menu)
 	{
-		const auto geom = menuGeom();
+		const auto& geom = menuGeom();
 		drawPanel(target, resources_, "window", geom.panel);
 		drawText(target, resources_.font(), resources_.menuTitle, static_cast<unsigned>(resources_.fontTitle),
 			{ geom.panel.position.x + resources_.padding, geom.panel.position.y + resources_.padding }, gold);
@@ -290,6 +328,12 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	{
 		const auto panel = pageRect(screen_);
 		drawPanel(target, resources_, "window", panel);
+		if (screen_ == UiScreen::Status)
+		{
+			drawStatus(target, characters, panel);
+		}
+		else
+		{
 		drawText(target, resources_.font(), pageTitle(), static_cast<unsigned>(resources_.fontHeading),
 			{ panel.position.x + resources_.padding, panel.position.y + resources_.padding }, gold);
 		drawBack(panel);
@@ -357,6 +401,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 						if (gauge.id == id || gauge.max == id) return gauge.label;
 					for (const auto& stat : resources_.status.stats)
 						if (stat.id == id) return stat.label;
+					for (const auto& stat : resources_.status.aliases)
+						if (stat.id == id) return stat.label;
 					return id;
 				};
 				for (const auto& [stat, amount] : item->effect)
@@ -379,86 +425,6 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				else if (item->effect.empty() && item->category == "equipment")
 					actionLabel = item->equipped ? labelOf(resources_.inventory.labels, "unequip") : labelOf(resources_.inventory.labels, "equip");
 				drawText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), { action.position.x + 28.f, action.position.y + 20.f }, item->key ? muted : ink);
-			}
-		}
-		else if (screen_ == UiScreen::Status)
-		{
-			const float portrait = resources_.status.portraitSize;
-			sf::FloatRect portraitRect{ { panel.position.x + resources_.padding, body }, { portrait, portrait } };
-			bool drewPortrait = false;
-			if (characters.contains(playerId))
-			{
-				const auto& character = characters.character(playerId);
-				if (const auto* animation = character.findAnimation(resources_.status.animation, resources_.status.direction))
-				{
-					auto& texture = portraits_[animation->image.generic_string()];
-					if (texture.getSize().x == 0)
-						(void)texture.loadFromFile(animation->image);
-					if (texture.getSize().x > 0)
-					{
-					texture.setSmooth(false);
-					const int frames = std::max(1, animation->frames);
-					const int frameWidth = characters.config().frameWidth > 0 ? characters.config().frameWidth : static_cast<int>(texture.getSize().x) / frames;
-					const int frameHeight = characters.config().frameHeight > 0 ? characters.config().frameHeight : static_cast<int>(texture.getSize().y);
-					const int frame = std::clamp(resources_.status.frame, 0, frames - 1);
-					sf::IntRect crop = resources_.status.crop;
-					const bool cropFits = crop.size.x > 0 && crop.size.y > 0 && crop.position.x >= 0 && crop.position.y >= 0
-						&& crop.position.x + crop.size.x <= frameWidth && crop.position.y + crop.size.y <= frameHeight;
-					if (!cropFits) crop = { { 0, 0 }, { frameWidth, frameHeight } };
-					crop.position.x += frame * frameWidth;
-					sf::Sprite sprite(texture);
-					sprite.setTextureRect(crop);
-					sprite.setPosition(snap(portraitRect.position));
-					const float scale = std::min(portrait / static_cast<float>(crop.size.x), portrait / static_cast<float>(crop.size.y));
-					sprite.setScale({ scale, scale });
-					target.draw(sprite);
-					drewPortrait = texture.getSize().x > 0;
-					}
-				}
-			}
-			if (!drewPortrait)
-				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontSmall), portraitRect.position, muted);
-			const float infoX = panel.position.x + resources_.padding + portrait + resources_.sectionGap;
-			drawText(target, resources_.font(), live.name.empty() ? unknown : live.name, static_cast<unsigned>(resources_.fontHeading), { infoX, body }, ink);
-			const auto level = live.knownStats ? tokenFill(resources_.status.levelLabel, { { "value", std::to_string(liveStat("level")) } }) : unknown;
-			drawText(target, resources_.font(), level, static_cast<unsigned>(resources_.fontSmall), { infoX, body + 48.f }, gold);
-			float gaugeY = body + 96.f;
-			for (const auto& gauge : resources_.status.gauges)
-			{
-				drawText(target, resources_.font(), gauge.label, static_cast<unsigned>(resources_.fontSmall), { infoX, gaugeY }, muted);
-				const sf::FloatRect bar{ { infoX + 70.f, gaugeY + 8.f }, { panel.position.x + panel.size.x - resources_.padding - infoX - 70.f, resources_.status.gaugeHeight } };
-				sf::RectangleShape back(bar.size);
-				back.setPosition(snap(bar.position));
-				back.setFillColor(resources_.color("gaugeBack").sf());
-				target.draw(back);
-				if (live.knownStats)
-				{
-					const int current = liveStat(gauge.id);
-					const int maximum = liveStat(gauge.max);
-					if (maximum > 0)
-					{
-						const float ratio = std::clamp(static_cast<float>(current) / static_cast<float>(maximum), 0.f, 1.f);
-						sf::RectangleShape fill({ bar.size.x * ratio, bar.size.y });
-						fill.setPosition(snap(bar.position));
-						fill.setFillColor(resources_.color(gauge.color).sf());
-						target.draw(fill);
-					}
-					drawText(target, resources_.font(), std::to_string(current) + " / " + std::to_string(maximum), static_cast<unsigned>(resources_.fontHint), { infoX + 70.f, gaugeY + 24.f }, ink);
-				}
-				else
-					drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontHint), { infoX + 70.f, gaugeY + 24.f }, muted);
-				gaugeY += 64.f;
-			}
-			const int columns = std::max(1, resources_.status.columns);
-			const float columnWidth = (panel.size.x - resources_.padding * 2.f) / static_cast<float>(columns);
-			for (int i = 0; i < static_cast<int>(resources_.status.stats.size()); ++i)
-			{
-				const auto& stat = resources_.status.stats[static_cast<std::size_t>(i)];
-				const float x = panel.position.x + resources_.padding + static_cast<float>(i % columns) * columnWidth;
-				const float y = gaugeY + 24.f + static_cast<float>(i / columns) * 48.f;
-				drawText(target, resources_.font(), stat.label, static_cast<unsigned>(resources_.fontSmall), { x, y }, muted);
-				const auto value = live.knownStats ? std::to_string(liveStat(stat.id)) : unknown;
-				drawText(target, resources_.font(), value, static_cast<unsigned>(resources_.fontBody), { x + 140.f, y }, ink);
 			}
 		}
 		else if (screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
@@ -569,6 +535,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			drawText(target, resources_.font(), keyHints_ ? resources_.keyHintOn : resources_.keyHintOff, static_cast<unsigned>(resources_.fontSmall),
 				{ hints.position.x + hints.size.x - 120.f, hints.position.y + 30.f }, gold);
 		}
+		}
 	}
 
 	if (confirm_)
@@ -651,5 +618,298 @@ void FieldMenu::drawMenuFocus(sf::RenderTarget& target) const
 		if (row.id == selectedId_)
 			paintMenuRow(target, row.rect, *item, true);
 	target.setView(previous);
+}
+
+void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel) const
+{
+	const auto ink = resources_.color("ink").sf();
+	const auto gold = resources_.color("gold").sf();
+	const auto muted = resources_.color("muted").sf();
+	const auto onSelect = resources_.color("onSelect").sf();
+	const auto unknown = labelOf(resources_.labels, "unknown");
+	auto wash = [&](const std::string& id, sf::FloatRect rect) {
+		if (hoverId_ != id) return;
+		sf::RectangleShape mark({ snap(rect.size.x), snap(rect.size.y) });
+		mark.setPosition(snap(rect.position));
+		mark.setFillColor(resources_.color("hover").sf());
+		target.draw(mark);
+	};
+	auto drawClose = [&] {
+		const sf::FloatRect button{ { panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x, panel.position.y + resources_.padding }, resources_.backSize };
+		drawPanel(target, resources_, "key", button);
+		wash("back", button);
+		const auto label = keyHints_ ? cancelLabel_ : labelOf(resources_.labels, "close");
+		const auto width = textWidth(resources_.font(), label, static_cast<unsigned>(resources_.fontHint));
+		drawText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontHint),
+			{ button.position.x + (button.size.x - width) * 0.5f, button.position.y + 12.f }, gold);
+	};
+	auto drawFooter = [&](sf::FloatRect rect, const std::string& label, const std::string& id) {
+		drawPanel(target, resources_, "button", rect);
+		wash(id, rect);
+		const auto width = textWidth(resources_.font(), label, static_cast<unsigned>(resources_.fontSmall));
+		drawText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall),
+			{ rect.position.x + (rect.size.x - width) * 0.5f, rect.position.y + (rect.size.y - resources_.fontSmall) * 0.28f }, ink);
+	};
+	auto memberName = [&](const std::string& id) {
+		if (!characters.contains(id)) return unknown;
+		const auto& name = characters.character(id).name;
+		return name.empty() ? unknown : name;
+	};
+	auto paintPortrait = [&](const std::string& id, sf::FloatRect rect) {
+		sf::FloatRect border = rect;
+		border.position.x -= 6.f;
+		border.position.y -= 6.f;
+		border.size.x += 12.f;
+		border.size.y += 12.f;
+		drawPanel(target, resources_, "key", border);
+		if (!characters.contains(id)) return false;
+		const auto& character = characters.character(id);
+		const auto* animation = character.findAnimation(resources_.status.animation, resources_.status.direction);
+		if (!animation) return false;
+		auto& texture = portraits_[animation->image.generic_string()];
+		if (texture.getSize().x == 0) (void)texture.loadFromFile(animation->image);
+		if (texture.getSize().x == 0) return false;
+		texture.setSmooth(false);
+		const int frames = std::max(1, animation->frames);
+		const int frameWidth = characters.config().frameWidth > 0 ? characters.config().frameWidth : static_cast<int>(texture.getSize().x) / frames;
+		const int frameHeight = characters.config().frameHeight > 0 ? characters.config().frameHeight : static_cast<int>(texture.getSize().y);
+		const int frameIndex = std::clamp(resources_.status.frame, 0, frames - 1);
+		sf::IntRect crop = resources_.status.crop;
+		const bool cropFits = crop.size.x > 0 && crop.size.y > 0 && crop.position.x >= 0 && crop.position.y >= 0
+			&& crop.position.x + crop.size.x <= frameWidth && crop.position.y + crop.size.y <= frameHeight;
+		if (!cropFits) crop = { { 0, 0 }, { frameWidth, frameHeight } };
+		crop.position.x += frameIndex * frameWidth;
+		sf::Sprite sprite(texture);
+		sprite.setTextureRect(crop);
+		sprite.setPosition(snap(rect.position));
+		const float scale = std::min(rect.size.x / static_cast<float>(crop.size.x), rect.size.y / static_cast<float>(crop.size.y));
+		sprite.setScale({ scale, scale });
+		target.draw(sprite);
+		return true;
+	};
+	auto drawHeading = [&](const std::string& title) {
+		const float maxWidth = panel.size.x - resources_.padding * 2.f - resources_.backSize.x - 96.f;
+		const auto shown = ellipsis(resources_.font(), title, static_cast<unsigned>(resources_.fontHeading), std::max(40.f, maxWidth));
+		const float x = panel.position.x + resources_.padding;
+		const float y = panel.position.y + resources_.padding;
+		drawText(target, resources_.font(), shown, static_cast<unsigned>(resources_.fontHeading), { x, y }, gold);
+		const float textW = textWidth(resources_.font(), shown, static_cast<unsigned>(resources_.fontHeading));
+		const float mark = 22.f;
+		const float markX = x + textW + 16.f;
+		drawIcon(target, resources_, "diamond", { { markX, y + 8.f }, { mark, mark } }, gold);
+		const float lineX = markX + mark + 12.f;
+		const float lineEnd = panel.position.x + panel.size.x - resources_.padding - resources_.backSize.x - 16.f;
+		if (lineEnd > lineX)
+		{
+			sf::RectangleShape line({ lineEnd - lineX, resources_.ruleWidth });
+			line.setPosition(snap({ lineX, y + 18.f }));
+			line.setFillColor(gold);
+			target.draw(line);
+		}
+		drawClose();
+	};
+
+	if (!statusDetail_)
+	{
+		drawHeading(resources_.status.title);
+		const auto layout = statusListLayout(panel);
+		if (party_.empty())
+			drawText(target, resources_.font(), labelOf(resources_.status.labels, "empty"), static_cast<unsigned>(resources_.fontBody),
+				{ panel.position.x + resources_.padding, panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap }, muted);
+		const int gauges = std::max(1, static_cast<int>(resources_.status.gauges.size()));
+		for (const auto& row : layout.rows)
+		{
+			if (row.rule)
+			{
+				sf::RectangleShape line({ row.row.size.x, resources_.ruleWidth });
+				line.setPosition(snap({ row.row.position.x, row.row.position.y - resources_.rowGap * 0.5f }));
+				line.setFillColor(resources_.color("rule").sf());
+				target.draw(line);
+			}
+			const auto& member = party_[static_cast<std::size_t>(row.index)];
+			const bool selected = row.index == listIndex_;
+			const float portrait = resources_.status.portraitSize;
+			const sf::FloatRect face{ { row.row.position.x, row.row.position.y + (row.row.size.y - portrait) * 0.5f }, { portrait, portrait } };
+			if (!paintPortrait(member.id, face))
+				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontSmall), face.position, muted);
+			const float nameX = face.position.x + portrait + resources_.sectionGap;
+			const float nameY = face.position.y + 8.f;
+			drawText(target, resources_.font(), ellipsis(resources_.font(), memberName(member.id), static_cast<unsigned>(resources_.fontBody), resources_.status.nameWidth),
+				static_cast<unsigned>(resources_.fontBody), { nameX, nameY }, ink);
+			drawText(target, resources_.font(), ellipsis(resources_.font(), classLabel(member), static_cast<unsigned>(resources_.fontSmall), resources_.status.nameWidth),
+				static_cast<unsigned>(resources_.fontSmall), { nameX, nameY + 40.f }, muted);
+			const float gaugesX = nameX + resources_.status.nameWidth;
+			const float gaugesW = std::max(0.f, row.button.position.x - resources_.sectionGap - gaugesX);
+			const float slot = gaugesW / static_cast<float>(gauges);
+			const float barW = std::max(0.f, slot - 18.f);
+			const float gaugeY = row.row.position.y + (row.row.size.y - (resources_.fontSmall + resources_.status.gaugeHeight + 10.f)) * 0.5f;
+			for (int i = 0; i < static_cast<int>(resources_.status.gauges.size()); ++i)
+			{
+				const auto& gauge = resources_.status.gauges[static_cast<std::size_t>(i)];
+				const float x = gaugesX + static_cast<float>(i) * slot;
+				int current = 0;
+				int maximum = 0;
+				const bool known = memberPool(member, gauge.id, current, maximum);
+				const auto value = known ? poolText(true, current, maximum) : unknown;
+				drawText(target, resources_.font(), gauge.label, static_cast<unsigned>(resources_.fontSmall), { x, gaugeY }, muted);
+				const float valueW = textWidth(resources_.font(), value, static_cast<unsigned>(resources_.fontSmall));
+				drawText(target, resources_.font(), value, static_cast<unsigned>(resources_.fontSmall), { x + std::max(0.f, barW - valueW), gaugeY }, known ? ink : muted);
+				if (barW > 0.f)
+				{
+					const sf::FloatRect bar{ { x, gaugeY + resources_.fontSmall + 6.f }, { barW, resources_.status.gaugeHeight } };
+					sf::RectangleShape back(bar.size);
+					back.setPosition(snap(bar.position));
+					back.setFillColor(resources_.color("gaugeBack").sf());
+					target.draw(back);
+					const float ratio = known ? gaugeRatio(true, current, maximum) : 0.f;
+					if (ratio > 0.f)
+					{
+						sf::RectangleShape fill({ bar.size.x * ratio, bar.size.y });
+						fill.setPosition(snap(bar.position));
+						fill.setFillColor(resources_.color(gauge.color).sf());
+						target.draw(fill);
+					}
+				}
+			}
+			drawPanel(target, resources_, selected ? "selected" : "button", row.button);
+			wash("detail:" + std::to_string(row.index), row.button);
+			drawCenteredText(target, resources_.font(), labelOf(resources_.status.labels, "detail"), static_cast<unsigned>(resources_.fontSmall),
+				row.button, selected ? onSelect : ink);
+		}
+		drawFooter(layout.footer, labelOf(resources_.status.labels, "back"), "pageBack");
+		return;
+	}
+
+	const auto* member = statusMember();
+	std::string tabLabel;
+	if (statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size()))
+		tabLabel = resources_.status.tabs[static_cast<std::size_t>(statusTab_)].label;
+	const auto name = member ? memberName(member->id) : unknown;
+	drawHeading(fill(labelOf(resources_.status.labels, "memberTitle"), { { "name", name }, { "tab", tabLabel } }));
+	const auto layout = statusDetailLayout(panel);
+	const float headerY = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
+	const float portrait = resources_.status.detailPortrait;
+	const sf::FloatRect face{ { panel.position.x + resources_.padding, headerY }, { portrait, portrait } };
+	if (!member || !paintPortrait(member->id, face))
+		drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontSmall), face.position, muted);
+	if (member)
+	{
+		const auto klass = classLabel(*member);
+		const float chipW = textWidth(resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall)) + 36.f;
+		const sf::FloatRect chip{ { face.position.x + portrait + resources_.sectionGap, headerY + 52.f }, { chipW, 42.f } };
+		drawPanel(target, resources_, "key", chip);
+		drawText(target, resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall), { chip.position.x + 18.f, chip.position.y + 8.f }, muted);
+	}
+	for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
+	{
+		const auto& tab = resources_.status.tabs[static_cast<std::size_t>(i)];
+		const bool selected = i == statusTab_;
+		drawPanel(target, resources_, selected ? "selected" : "button", layout.tabs[static_cast<std::size_t>(i)]);
+		if (!selected) wash("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
+		const auto width = textWidth(resources_.font(), tab.label, static_cast<unsigned>(resources_.fontSmall));
+		const auto& rect = layout.tabs[static_cast<std::size_t>(i)];
+		drawText(target, resources_.font(), tab.label, static_cast<unsigned>(resources_.fontSmall),
+			{ rect.position.x + (rect.size.x - width) * 0.5f, rect.position.y + 20.f }, selected ? onSelect : ink);
+	}
+
+	const std::string tabId = statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size())
+		? resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id : std::string{};
+	const float contentX = panel.position.x + resources_.padding;
+	const float contentW = panel.size.x - resources_.padding * 2.f;
+	if (!member)
+		drawText(target, resources_.font(), labelOf(resources_.status.labels, "empty"), static_cast<unsigned>(resources_.fontBody), { contentX, layout.contentTop }, muted);
+	else if (tabId == "skills")
+	{
+		drawPanel(target, resources_, "inset", layout.skills);
+		drawPanel(target, resources_, "inset", layout.info);
+		if (member->skills.empty())
+			drawText(target, resources_.font(), labelOf(resources_.status.labels, "emptySkills"), static_cast<unsigned>(resources_.fontBody),
+				{ layout.skills.position.x + 24.f, layout.skills.position.y + 24.f }, muted);
+		for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
+		{
+			const int index = skillScroll_ + i;
+			if (index < 0 || index >= static_cast<int>(member->skills.size())) break;
+			const auto& rect = layout.skillRows[static_cast<std::size_t>(i)];
+			const bool selected = index == skillIndex_;
+			if (selected) drawPanel(target, resources_, "selected", rect);
+			else wash("skill:" + std::to_string(index), rect);
+			const auto* skill = findSkillDefinition(member->skills[static_cast<std::size_t>(index)]);
+			const auto skillName = skill ? std::string(skill->label) : member->skills[static_cast<std::size_t>(index)];
+			const auto cost = skill ? skillCostText(*skill) : unknown;
+			const float costW = textWidth(resources_.font(), cost, static_cast<unsigned>(resources_.fontSmall));
+			drawText(target, resources_.font(), ellipsis(resources_.font(), skillName, static_cast<unsigned>(resources_.fontBody), rect.size.x - costW - 48.f),
+				static_cast<unsigned>(resources_.fontBody), { rect.position.x + 16.f, rect.position.y + 16.f }, selected ? onSelect : ink);
+			drawText(target, resources_.font(), cost, static_cast<unsigned>(resources_.fontSmall),
+				{ rect.position.x + rect.size.x - 16.f - costW, rect.position.y + 18.f }, selected ? onSelect : muted);
+		}
+		if (!member->skills.empty())
+		{
+			const int index = std::clamp(skillIndex_, 0, static_cast<int>(member->skills.size()) - 1);
+			const auto* skill = findSkillDefinition(member->skills[static_cast<std::size_t>(index)]);
+			float lineY = layout.info.position.y + 20.f;
+			const float textX = layout.info.position.x + 24.f;
+			const float textW = std::max(40.f, layout.info.size.x - 48.f);
+			if (!skill)
+				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontBody), { textX, lineY }, muted);
+			else
+			{
+				drawText(target, resources_.font(), skill->label, static_cast<unsigned>(resources_.fontHeading), { textX, lineY }, ink);
+				lineY += 52.f;
+				const std::string lines[] = {
+					fill(labelOf(resources_.status.labels, "costLine"), { { "resource", skillResource(*skill) }, { "cost", std::to_string(skill->cost) } }),
+					fill(labelOf(resources_.status.labels, "rangeLine"), { { "range", std::to_string(skill->range) } }),
+					fill(labelOf(resources_.status.labels, "primaryLine"), { { "stat", primaryLabel(skill->primary) } })
+				};
+				for (const auto& line : lines)
+				{
+					drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { textX, lineY }, muted);
+					lineY += resources_.fontSmall * resources_.lineHeight;
+				}
+				lineY += 12.f;
+				for (const auto& line : wrapText(resources_.font(), skillEffectText(*skill), static_cast<unsigned>(resources_.fontSmall), textW))
+				{
+					drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { textX, lineY }, ink);
+					lineY += resources_.fontSmall * resources_.lineHeight;
+				}
+			}
+		}
+	}
+	else if (tabId == "gear")
+		drawText(target, resources_.font(), labelOf(resources_.status.labels, "emptyGear"), static_cast<unsigned>(resources_.fontBody), { contentX, layout.contentTop }, muted);
+	else
+	{
+		const int columns = std::max(1, resources_.status.columns);
+		const float columnW = contentW / static_cast<float>(columns);
+		for (int i = 0; i < static_cast<int>(resources_.status.stats.size()); ++i)
+		{
+			const auto& stat = resources_.status.stats[static_cast<std::size_t>(i)];
+			const float x = contentX + static_cast<float>(i % columns) * columnW;
+			const float y = layout.contentTop + static_cast<float>(i / columns) * 52.f;
+			int value = 0;
+			const bool known = memberAttribute(*member, stat.id, value);
+			drawText(target, resources_.font(), stat.label, static_cast<unsigned>(resources_.fontSmall), { x, y }, muted);
+			drawText(target, resources_.font(), known ? std::to_string(value) : unknown, static_cast<unsigned>(resources_.fontBody), { x + 150.f, y }, known ? ink : muted);
+		}
+		const int rows = (static_cast<int>(resources_.status.stats.size()) + columns - 1) / columns;
+		float y = layout.contentTop + static_cast<float>(rows) * 52.f + 8.f;
+		for (const auto& gauge : resources_.status.gauges)
+		{
+			int current = 0;
+			int maximum = 0;
+			const bool known = memberPool(*member, gauge.id, current, maximum);
+			const auto line = fill(labelOf(resources_.status.labels, "resourceLine"), {
+				{ "label", gauge.label },
+				{ "current", known ? std::to_string(current) : unknown },
+				{ "max", known ? std::to_string(maximum) : unknown }
+			});
+			drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { contentX, y }, ink);
+			y += 40.f;
+		}
+		const auto regen = fill(labelOf(resources_.status.labels, "regenLine"), {
+			{ "value", member->profile ? std::to_string(member->stRegen) : unknown }
+		});
+		drawText(target, resources_.font(), regen, static_cast<unsigned>(resources_.fontSmall), { contentX, y }, ink);
+	}
+	drawFooter(layout.footer, labelOf(resources_.status.labels, "toList"), "toList");
 }
 }

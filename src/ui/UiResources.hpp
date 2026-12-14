@@ -53,19 +53,36 @@ struct UiInventory
 
 struct UiStatus
 {
-	sf::Vector2f window{ 808.f, 596.f };
-	float portraitSize = 180.f;
+	sf::Vector2f window{ 1280.f, 820.f };
+	std::string title = "파티 상태";
+	float portraitSize = 84.f;
+	float detailPortrait = 96.f;
 	std::string animation = "idle";
 	std::string direction = "front";
 	int frame = 0;
 	sf::IntRect crop{ { 0, 0 }, { 0, 0 } };
-	std::string levelLabel = "Lv. {value}";
+	float rowHeight = 118.f;
+	int rowsPerPage = 4;
+	float nameWidth = 210.f;
+	float gaugeHeight = 12.f;
+	sf::Vector2f detailButton{ 148.f, 58.f };
+	sf::Vector2f footerButton{ 188.f, 58.f };
+	float skillListWidth = 520.f;
+	float skillRowHeight = 64.f;
+	int skillsPerPage = 5;
+	int columns = 2;
 	struct Gauge { std::string id; std::string label; std::string max; std::string color; };
 	std::vector<Gauge> gauges;
-	float gaugeHeight = 12.f;
-	int columns = 2;
 	struct Stat { std::string id; std::string label; };
 	std::vector<Stat> stats;
+	std::vector<Stat> aliases;
+	struct Tab { std::string id; std::string label; };
+	std::vector<Tab> tabs;
+	std::unordered_map<std::string, std::string> classes;
+	std::unordered_map<std::string, std::string> primary;
+	std::unordered_map<std::string, std::string> effects;
+	std::unordered_map<std::string, std::string> effectKinds;
+	std::unordered_map<std::string, std::string> labels;
 };
 
 struct UiSimplePage

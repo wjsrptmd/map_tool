@@ -1,6 +1,9 @@
 #pragma once
 #include "UiResources.hpp"
+#include "../battle/BattleSkills.hpp"
+#include "../model/PartyMember.hpp"
 #include <SFML/Graphics.hpp>
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -13,6 +16,7 @@ namespace maptool
 class CharacterManager;
 class KeyManager;
 class MapManger;
+enum class KeyAction;
 
 enum class UiScreen
 {
@@ -64,6 +68,7 @@ class FieldMenu
 {
 public:
 	bool load(const sf::Font& fallback);
+	void setParty(std::vector<PartyMember> party);
 	bool available() const noexcept { return resources_.available(); }
 	bool isOpen() const noexcept { return screen_ != UiScreen::Closed; }
 
@@ -71,7 +76,7 @@ public:
 	void noteKeys(const KeyManager& keys);
 	bool tryOpenFromKeys(const KeyManager& keys);
 	bool onShortcut(sf::Keyboard::Key key, const KeyManager& keys);
-	void updateOpen(const KeyManager& keys);
+	void updateOpen(const KeyManager& keys, float seconds);
 	bool handleMouse(const sf::Event& event, sf::Vector2u window);
 	void trackPointer(sf::Vector2i pixel, sf::Vector2u window);
 	void flushPointerSound();
@@ -79,6 +84,7 @@ public:
 	void draw(sf::RenderTarget& target, const MapManger& maps, CharacterManager& characters, const std::string& playerId, bool paintMenuFocus = true) const;
 	void drawMenuFocus(sf::RenderTarget& target) const;
 	void runPreviewSelfTest();
+	void runStatusSelfTest();
 
 private:
 	struct SaveSlot
@@ -103,11 +109,41 @@ private:
 
 	struct MenuRow { sf::FloatRect rect; std::string id; bool rule = false; };
 	struct MenuGeom { sf::FloatRect panel; std::vector<MenuRow> rows; sf::FloatRect footer; bool hasFooter = false; };
-	MenuGeom menuGeom() const;
+	struct StatusRowGeom { sf::FloatRect row; sf::FloatRect button; bool rule = false; int index = 0; };
+	struct StatusListLayout { std::vector<StatusRowGeom> rows; sf::FloatRect footer; };
+	struct StatusDetailLayout
+	{
+		std::vector<sf::FloatRect> tabs;
+		sf::FloatRect skills;
+		sf::FloatRect info;
+		std::vector<sf::FloatRect> skillRows;
+		sf::FloatRect footer;
+		float contentTop = 0.f;
+	};
+	const MenuGeom& menuGeom() const { return menuGeom_; }
+	MenuGeom buildMenuGeom() const;
+	int statusVisibleRows() const;
+	StatusListLayout statusListLayout(sf::FloatRect panel) const;
+	StatusDetailLayout statusDetailLayout(sf::FloatRect panel) const;
+	const PartyMember* statusMember() const;
+	bool statusSkillsTab() const;
+	void openStatusDetail(int index);
+	std::string classLabel(const PartyMember& member) const;
+	std::string poolText(bool profile, int current, int maximum) const;
+	float gaugeRatio(bool profile, int current, int maximum) const;
+	std::string gaugeLabel(const std::string& id) const;
+	std::string skillResource(const SkillDefinition& skill) const;
+	std::string skillCostText(const SkillDefinition& skill) const;
+	std::string skillEffectText(const SkillDefinition& skill) const;
+	std::string primaryLabel(PrimaryStat stat) const;
+	void drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel) const;
 	sf::FloatRect pageRect(UiScreen screen) const;
 	std::vector<const UiMenuItem*> visibleItems() const;
 	std::vector<UiHit> hits(const Live& live) const;
-	Live liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId) const;
+	// Returns the preview copy when it is shown, otherwise fills scratch from the running game.
+	const Live& liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId, Live& scratch) const;
+	bool stepped(const KeyManager& keys, KeyAction action, float seconds);
+	void stopRepeat();
 	void openMenu();
 	void openPage(const std::string& id, bool fromField);
 	void closeLayer();
@@ -135,6 +171,9 @@ private:
 	std::string pageId(UiScreen screen) const;
 
 	UiResources resources_;
+	MenuGeom menuGeom_;
+	// Seconds until the next repeat for each move action. Negative means the press was not seen while open.
+	std::array<float, 4> repeatWait_{ -1.f, -1.f, -1.f, -1.f };
 	UiScreen screen_ = UiScreen::Closed;
 	UiScreen returnTo_ = UiScreen::Closed;
 	std::string selectedId_;
@@ -154,6 +193,11 @@ private:
 	std::unordered_map<std::string, int> pageScroll_;
 	Live preview_;
 	bool previewLoaded_ = false;
+	std::vector<PartyMember> party_;
+	bool statusDetail_ = false;
+	int statusTab_ = 0;
+	int skillIndex_ = 0;
+	int skillScroll_ = 0;
 	mutable std::unordered_map<std::string, sf::Texture> portraits_;
 	std::unordered_set<int> blockedLogged_;
 };
