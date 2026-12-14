@@ -35,13 +35,10 @@ public:
 	bool living(Team team) const;
 
 	MoveReach moveReach(BattleUnitId id) const;
-	std::vector<BattleUnitId> attackTargets(BattleUnitId id) const;
-	std::vector<BattleUnitId> skillTargets(BattleUnitId id, const std::string& skillId) const;
+	std::vector<BattleUnitId> attackTargets(BattleUnitId id, std::optional<Cell> from = std::nullopt) const;
+	std::vector<BattleUnitId> skillTargets(BattleUnitId id, const std::string& skillId, std::optional<Cell> from = std::nullopt) const;
 
 	CommandResult execute(const BattleCommand& command);
-
-	// Restores a unit to `pending.origin` after a confirmed move that has not yet acted.
-	bool revertMove(const PendingTurn& pending);
 
 	// Throws on failure. Used by debugMode self-check.
 	static void runSelfTests();
@@ -49,7 +46,7 @@ public:
 private:
 	CommandResult executeMove(const MoveCommand& command);
 	CommandResult executeAttack(const AttackCommand& command);
-	CommandResult executeWait(const WaitCommand& command);
+	CommandResult endUnitTurn(BattleUnitId id, bool defend);
 	CommandResult executeSkill(const SkillCommand& command);
 	void openPhase(Team team, CommandResult& result);
 	void afterCommand(CommandResult& result);

@@ -18,6 +18,7 @@ enum class KeyAction
     Interact,
     Cancel,
     ObjectDebug,
+    BattleCommandNext,
     Count
 };
 

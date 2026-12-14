@@ -13,19 +13,25 @@ const BattleUnit* findUnit(const std::vector<BattleUnit>& units, BattleUnitId id
 }
 }
 
+std::array<Cell, 4> BattleTargeting::meleeRange(Cell origin) noexcept
+{
+	return { origin + Cell{ 0, -1 }, origin + Cell{ 0, 1 }, origin + Cell{ -1, 0 }, origin + Cell{ 1, 0 } };
+}
+
 std::vector<BattleUnitId> BattleTargeting::meleeTargets(
 	const BattleBoard& board,
 	const std::vector<BattleUnit>& units,
-	BattleUnitId attackerId)
+	BattleUnitId attackerId,
+	std::optional<Cell> from)
 {
 	const BattleUnit* attacker = findUnit(units, attackerId);
 	if (!attacker || attacker->turnState == UnitTurnState::Defeated) return {};
+	const Cell origin = from.value_or(attacker->cell);
+	if (!board.inBounds(origin)) return {};
 
 	std::vector<BattleUnitId> targets;
-	constexpr Cell kDirs[4] = { {0, -1}, {0, 1}, {-1, 0}, {1, 0} };
-	for (const Cell step : kDirs)
+	for (const Cell next : meleeRange(origin))
 	{
-		const Cell next = attacker->cell + step;
 		const auto occ = board.occupant(next);
 		if (!occ) continue;
 		const BattleUnit* other = findUnit(units, *occ);

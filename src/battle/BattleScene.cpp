@@ -1,11 +1,23 @@
 #include "BattleScene.hpp"
+#include "../field/FieldView.hpp"
+#include "../ui/UiResources.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace maptool
 {
+namespace
+{
+sf::View hudView(sf::Vector2u window, sf::Vector2f canvas)
+{
+	sf::View view(canvas * 0.5f, canvas);
+	view.setViewport(FieldViewTransform::fitViewport(window, canvas));
+	return view;
+}
+}
 BattleScene::BattleScene(CharacterManager& characters)
 	: assets_(characters)
 	, controller_(assets_)
@@ -103,6 +115,56 @@ void BattleScene::cancelPrimary()
 {
 	pressing_ = false;
 	dragged_ = false;
+	hudPress_.reset();
+	hudPointer_.reset();
+}
+
+bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow& window, const UiResources& ui)
+{
+	if (!controller_.active() || pressing_) return false;
+	const auto hitAt = [&](sf::Vector2i pixel) {
+		const auto view = hudView(window.getSize(), ui.canvas);
+		if (!window.getViewport(view).contains(pixel)) return std::optional<BattleHudHit>{};
+		return renderer_.hudHit(controller_, ui, window.mapPixelToCoords(pixel, view));
+	};
+	if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
+	{
+		hudPointer_ = moved->position;
+		return hudPress_.has_value() || hitAt(moved->position).has_value();
+	}
+	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>())
+	{
+		if (pressed->button != sf::Mouse::Button::Left) return false;
+		hudPointer_ = pressed->position;
+		hudPress_ = hitAt(pressed->position);
+		return hudPress_.has_value();
+	}
+	if (const auto* released = event.getIf<sf::Event::MouseButtonReleased>())
+	{
+		if (released->button != sf::Mouse::Button::Left || !hudPress_) return false;
+		const auto armed = std::exchange(hudPress_, std::nullopt);
+		const auto hit = hitAt(released->position);
+		if (hit != armed) return true;
+		switch (hit->control)
+		{
+		case BattleHudControl::Attack: controller_.selectCommand(BattleMenuAction::Attack); break;
+		case BattleHudControl::SkillMenu: controller_.selectCommand(BattleMenuAction::Skill); break;
+		case BattleHudControl::Defend: controller_.selectCommand(BattleMenuAction::Defend); break;
+		case BattleHudControl::Skill: controller_.selectSkill(hit->skillIndex); break;
+		case BattleHudControl::Return: controller_.clickCell(std::nullopt, true); break;
+		case BattleHudControl::Surface: break;
+		}
+		hudPointer_ = released->position;
+		return true;
+	}
+	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
+	{
+		const auto hit = hitAt(wheel->position);
+		if (hit && controller_.inputState() == BattleInputState::ChoosingSkill && wheel->wheel == sf::Mouse::Wheel::Vertical)
+			controller_.moveSkillSelection(wheel->delta > 0.f ? -1 : 1);
+		return hit.has_value();
+	}
+	return false;
 }
 
 std::optional<Cell> BattleScene::cellAt(sf::Vector2f design, sf::Vector2f origin,
@@ -167,9 +229,22 @@ void BattleScene::draw(sf::RenderTarget& target, sf::Vector2f origin, const Batt
 	renderer_.draw(target, controller_, projection, origin);
 }
 
-void BattleScene::drawHud(sf::RenderTarget& target, const sf::Font* font, sf::Vector2f position) const
+void BattleScene::drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys)
 {
-	renderer_.drawHud(target, controller_, font, position);
+	const auto previous = target.getView();
+	const auto view = hudView(target.getSize(), ui.canvas);
+	target.setView(view);
+	std::optional<sf::Vector2f> pointer;
+	if (!pressing_ && hudPointer_ && target.getViewport(view).contains(*hudPointer_))
+		pointer = target.mapPixelToCoords(*hudPointer_, view);
+	const auto keyLabel = [&](KeyAction action) {
+		const auto name = KeyManager::keyName(keys.binding(action));
+		const auto found = ui.keyLabels.find(name);
+		return found == ui.keyLabels.end() ? name : found->second;
+	};
+	renderer_.drawHud(target, controller_, ui, fallback, keyLabel(KeyAction::Interact), keyLabel(KeyAction::Cancel),
+		keyLabel(KeyAction::BattleCommandNext), pointer);
+	target.setView(previous);
 }
 
 void BattleScene::leave()

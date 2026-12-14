@@ -1,8 +1,10 @@
 #include "BattleRenderer.hpp"
 #include "BattleCharacterAssets.hpp"
 #include "BattleController.hpp"
+#include "BattleTargeting.hpp"
 #include "../model/Character.hpp"
 #include "../model/MapFile.hpp"
+#include "../ui/UiResources.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
 #include <cmath>
@@ -390,22 +392,45 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			origin.y + ground.y - metrics.tileHeight * 0.25f
 		};
 	};
-	for (const Cell cell : battle.moveTiles().reachable)
+	if (battle.inputState() == BattleInputState::UnitCommand)
 	{
-		const float elev = static_cast<float>(board.at(cell).elevation);
-		const ProjectedPoint center = projection.project(static_cast<float>(cell.x), static_cast<float>(cell.y), elev);
-		const ProjectedPoint depth = markerDepth(static_cast<float>(cell.x), static_cast<float>(cell.y));
-		DiamondPayload move;
-		move.x = origin.x + center.x;
-		move.y = origin.y + center.y;
-		move.fill = overlay(sf::Color(60, 120, 220), 90);
-		move.outline = sf::Color(120, 180, 255);
-		move.outlineThickness = 1.f;
-		pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundOverlay, 200000 + cell.y * 100 + cell.x, move);
+		for (const Cell cell : battle.moveTiles().reachable)
+		{
+			if (board.occupant(cell) == battle.selected()) continue;
+			const float elev = static_cast<float>(board.at(cell).elevation);
+			const ProjectedPoint center = projection.project(static_cast<float>(cell.x), static_cast<float>(cell.y), elev);
+			const ProjectedPoint depth = markerDepth(static_cast<float>(cell.x), static_cast<float>(cell.y));
+			DiamondPayload move;
+			move.x = origin.x + center.x;
+			move.y = origin.y + center.y;
+			move.fill = overlay(sf::Color(60, 120, 220), 90);
+			move.outline = sf::Color(120, 180, 255);
+			move.outlineThickness = 1.f;
+			pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundOverlay, 200000 + cell.y * 100 + cell.x, move);
+		}
 	}
 
-	if (battle.inputState() == BattleInputState::ChoosingTarget
-		|| battle.inputState() == BattleInputState::UnitCommand)
+	const bool targeting = battle.inputState() == BattleInputState::ChoosingTarget;
+	const auto* meleeAttacker = targeting && battle.menuAction() == BattleMenuAction::Attack ? battle.selectedUnit() : nullptr;
+	if (meleeAttacker)
+	{
+		for (const Cell cell : BattleTargeting::meleeRange(meleeAttacker->cell))
+		{
+			if (!board.inBounds(cell)) continue;
+			const float x = static_cast<float>(cell.x);
+			const float y = static_cast<float>(cell.y);
+			const auto center = projection.project(x, y, static_cast<float>(board.at(cell).elevation));
+			const auto depth = markerDepth(x, y);
+			DiamondPayload range;
+			range.x = origin.x + center.x;
+			range.y = origin.y + center.y;
+			range.fill = sf::Color(230, 64, 64, 82);
+			range.outline = sf::Color(230, 64, 64, 165);
+			range.outlineThickness = 1.f;
+			pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundOverlay, 200000 + cell.y * 100 + cell.x, range);
+		}
+	}
+	if (targeting)
 	{
 		for (BattleUnitId id : battle.attackTargetIds())
 		{
@@ -418,9 +443,18 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			DiamondPayload attack;
 			attack.x = origin.x + center.x;
 			attack.y = origin.y + center.y;
-			attack.fill = overlay(sf::Color(200, 60, 60), 100);
-			attack.outline = sf::Color(255, 120, 120);
-			attack.outlineThickness = 1.f;
+			if (meleeAttacker)
+			{
+				attack.fill = sf::Color(230, 64, 64, 46);
+				attack.outline = sf::Color(255, 141, 141);
+				attack.outlineThickness = 2.f;
+			}
+			else
+			{
+				attack.fill = overlay(unit->team == Team::Player ? sf::Color(65, 162, 118) : sf::Color(200, 60, 60), 100);
+				attack.outline = unit->team == Team::Player ? sf::Color(140, 235, 190) : sf::Color(255, 120, 120);
+				attack.outlineThickness = 1.f;
+			}
 			pushDiamond(depth.y, depth.x, BattleDrawLayer::GroundOverlay,
 				300000 + static_cast<int>(id), attack);
 		}
@@ -437,7 +471,12 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		cursorDiamond.y = origin.y + center.y;
 		sf::Color focusFill{ 255, 220, 64, 72 };
 		sf::Color focusOutline{ 255, 230, 80 };
-		if (board.inBounds(cursor))
+		if (meleeAttacker && battle.targetUnit())
+		{
+			focusFill = sf::Color(230, 64, 64, 46);
+			focusOutline = sf::Color(255, 170, 170);
+		}
+		else if (board.inBounds(cursor))
 		{
 			if (const auto occupant = board.occupant(cursor))
 			{
@@ -487,27 +526,18 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	}
 
 	const auto& sheet = assets_.sheet();
-	for (const auto& unit : session.units())
+	auto drawUnit = [&](const BattleUnit& unit, const BattleUnitVisualState& visual, int stableId)
 	{
-		const BattleUnitVisualState* visual = battle.presentation().visual(unit.id);
-		if (!visual || !visual->visible) continue;
-
-		const int cellX = static_cast<int>(std::lround(visual->visualX));
-		const int cellY = static_cast<int>(std::lround(visual->visualY));
-		float elev = 0.f;
-		if (board.inBounds({ cellX, cellY }))
-			elev = static_cast<float>(board.at({ cellX, cellY }).elevation);
-
-		const ProjectedPoint foot = projection.project(visual->visualX, visual->visualY, elev);
-		const ProjectedPoint sortFoot = projection.project(visual->visualX, visual->visualY, 0.f);
+		const ProjectedPoint foot = projection.project(visual.visualX, visual.visualY, visual.elevation);
+		const ProjectedPoint sortFoot = projection.project(visual.visualX, visual.visualY, 0.f);
 		const float screenX = origin.x + foot.x;
 		const float screenY = origin.y + foot.y;
 
 		const ResolvedBattleAnimation resolved = assets_.resolveAnimation(
-			unit.actorDefinitionId, visual->pose, visual->direction);
+			unit.actorDefinitionId, visual.pose, visual.direction);
 		const Animation& animation = *resolved.animation;
 		const sf::Texture& texture = assets_.texture(animation);
-		const int frame = animationFrame(animation, visual->elapsed);
+		const int frame = animationFrame(animation, visual.elapsed);
 		const Character& body = assets_.character(unit.actorDefinitionId);
 
 		SpritePayload sprite;
@@ -526,13 +556,18 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		sprite.scaleY = 1.f;
 		const bool acted = unit.turnState == UnitTurnState::Acted;
 		const float dim = acted ? 0.72f : 1.f;
-		const std::uint8_t alpha = static_cast<std::uint8_t>(std::clamp(visual->alpha, 0.f, 255.f));
+		const std::uint8_t alpha = static_cast<std::uint8_t>(std::clamp(visual.alpha, 0.f, 255.f));
 		sprite.color = sf::Color(
 			static_cast<std::uint8_t>(255.f * dim),
 			static_cast<std::uint8_t>(255.f * dim),
 			static_cast<std::uint8_t>(255.f * dim),
 			alpha);
-		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, static_cast<int>(unit.id), sprite);
+		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, sprite);
+	};
+	for (const auto& unit : session.units())
+	{
+		const auto* visual = battle.presentation().visual(unit.id);
+		if (visual && visual->visible) drawUnit(unit, *visual, static_cast<int>(unit.id));
 	}
 
 	std::sort(items.begin(), items.end(), drawOrder);
@@ -571,19 +606,76 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	}
 }
 
-void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
-	sf::Vector2f position) const
+BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& battle, const UiResources& ui) const
 {
-	if (!font) return;
-	sf::Text status(*font, sf::String::fromUtf8(battle.statusLine().begin(), battle.statusLine().end()), 16);
-	status.setFillColor(sf::Color(240, 240, 240));
-	status.setPosition(position);
-	out.draw(status);
+	const auto& config = ui.battleHud;
+	const auto canvas = ui.canvas;
+	const float margin = std::min(config.margin, canvas.x * 0.08f);
+	const float gap = config.gap;
+	const float bottom = canvas.y - margin;
+	const auto centered = [&](sf::Vector2f size, float top) {
+		return sf::FloatRect{ { (canvas.x - size.x) * 0.5f, top }, size };
+	};
+	HudLayout layout;
+	layout.resourceRowHeight = static_cast<float>(ui.fontHint) + 22.f;
+	layout.phase = centered({ std::min(config.phase.x, canvas.x - 2.f * margin), config.phase.y }, margin);
+	const float cardContent = layout.resourceTop + 12.f;
+	const sf::Vector2f actor{ std::min(config.actor.x, canvas.x * 0.29f),
+		std::max(config.actor.y, cardContent + 3.f * layout.resourceRowHeight) };
+	const sf::Vector2f target{ std::min(config.target.x, canvas.x * 0.29f),
+		std::max(config.target.y, cardContent + layout.resourceRowHeight) };
+	layout.actor = { { margin, bottom - actor.y }, actor };
+	layout.target = { { canvas.x - margin - target.x, bottom - target.y }, target };
+	const float centerLimit = std::max(60.f, canvas.x - 2.f * (margin + gap + std::max(actor.x, target.x)));
+	const float commandCount = static_cast<float>(layout.commands.size());
+	const sf::Vector2f button{ std::clamp((centerLimit - (commandCount - 1.f) * gap) / commandCount, 1.f, config.command.x), config.command.y };
+	const float commandWidth = commandCount * button.x + (commandCount - 1.f) * gap;
+	const float commandY = bottom - 38.f - gap - button.y;
+	for (std::size_t i = 0; i < layout.commands.size(); ++i)
+		layout.commands[i] = { { (canvas.x - commandWidth) * 0.5f + i * (button.x + gap), commandY }, button };
+	layout.context = centered({ std::min(config.context.x, centerLimit), config.context.y }, commandY - gap - config.context.y);
+	layout.help = centered({ centerLimit, 38.f }, bottom - 38.f);
+	layout.returnButton = centered({ std::min(centerLimit, 240.f), button.y }, commandY);
 
-	const std::string helpUtf8 = "Click: select/confirm  |  Right click: cancel  |  Wheel: zoom";
-	sf::Text help(*font, sf::String::fromUtf8(helpUtf8.begin(), helpUtf8.end()), 14);
-	help.setFillColor(sf::Color(180, 180, 180));
-	help.setPosition({ position.x, position.y + 22.f });
-	out.draw(help);
+	if (battle.inputState() == BattleInputState::ChoosingSkill)
+	{
+		if (const auto* unit = battle.selectedUnit(); unit && !unit->skills.empty())
+		{
+			constexpr std::size_t maxRows = 5;
+			const std::size_t rows = std::min(unit->skills.size(), maxRows);
+			layout.firstSkill = battle.skillIndex() >= rows ? battle.skillIndex() - rows + 1 : 0;
+			const float rowHeight = 48.f;
+			const float height = rowHeight * static_cast<float>(rows) + 16.f;
+			layout.skills = centered({ std::min(centerLimit, 520.f), height }, layout.context.position.y - gap - height);
+			for (std::size_t i = 0; i < rows; ++i)
+				layout.skillRows.emplace_back(sf::Vector2f{ layout.skills.position.x + 8.f, layout.skills.position.y + 8.f + i * rowHeight },
+					sf::Vector2f{ layout.skills.size.x - 16.f, rowHeight });
+		}
+	}
+	return layout;
+}
+
+std::optional<BattleHudHit> BattleRenderer::hudHit(const BattleController& battle, const UiResources& ui, sf::Vector2f point) const
+{
+	const auto layout = hudLayout(battle, ui);
+	const auto state = battle.inputState();
+	for (std::size_t i = 0; i < layout.skillRows.size(); ++i)
+		if (layout.skillRows[i].contains(point)) return BattleHudHit{ BattleHudControl::Skill, layout.firstSkill + i };
+	if (state == BattleInputState::UnitCommand || state == BattleInputState::ChoosingSkill || state == BattleInputState::ChoosingTarget)
+	{
+		constexpr std::array controls{ BattleHudControl::Attack, BattleHudControl::SkillMenu, BattleHudControl::Defend };
+		for (std::size_t i = 0; i < controls.size(); ++i)
+			if (layout.commands[i].contains(point))
+				return BattleHudHit{ state == BattleInputState::UnitCommand ? controls[i] : BattleHudControl::Surface };
+	}
+	if (state == BattleInputState::BattleEnded && layout.returnButton.contains(point))
+		return BattleHudHit{ BattleHudControl::Return };
+	if (layout.phase.contains(point) || (state != BattleInputState::BattleEnded && layout.context.contains(point))
+		|| layout.help.contains(point)
+		|| (battle.selectedUnit() && layout.actor.contains(point))
+		|| (battle.targetUnit() && layout.target.contains(point))
+		|| layout.skills.contains(point))
+		return BattleHudHit{};
+	return std::nullopt;
 }
 }

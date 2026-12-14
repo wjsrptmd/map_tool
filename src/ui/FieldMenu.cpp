@@ -1064,7 +1064,8 @@ bool FieldMenu::shortcutBlocked(sf::Keyboard::Key key, const KeyManager& keys)
 {
 	for (std::size_t i = 0; i < static_cast<std::size_t>(KeyAction::Count); ++i)
 	{
-		if (keys.binding(static_cast<KeyAction>(i)) != key) continue;
+		const auto action = static_cast<KeyAction>(i);
+		if (action == KeyAction::BattleCommandNext || keys.binding(action) != key) continue;
 		if (blockedLogged_.insert(static_cast<int>(key)).second)
 			Log::warning(std::string("menu shortcut disabled, conflicts with ") + KeyManager::actionName(static_cast<KeyAction>(i)));
 		return true;

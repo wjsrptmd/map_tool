@@ -14,7 +14,7 @@ namespace
 constexpr int configVersion = 1;
 
 constexpr const char* actionNames[] = {
-    "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel", "objectDebug" };
+    "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel", "objectDebug", "battleCommandNext" };
 static_assert(sizeof(actionNames) / sizeof(actionNames[0]) == static_cast<std::size_t>(KeyAction::Count),
     "every KeyAction needs a name in key.config");
 
@@ -48,6 +48,7 @@ KeyManager::KeyManager()
     bind(KeyAction::Interact, sf::Keyboard::Key::Space);
     bind(KeyAction::Cancel, sf::Keyboard::Key::Escape);
     bind(KeyAction::ObjectDebug, sf::Keyboard::Key::F3);
+    bind(KeyAction::BattleCommandNext, sf::Keyboard::Key::Tab);
 }
 
 void KeyManager::bind(KeyAction action, sf::Keyboard::Key key)
@@ -124,6 +125,19 @@ void KeyManager::load(const std::filesystem::path& file)
             if (!key || *key == sf::Keyboard::Key::Unknown)
                 maptool::fail("keys." + item.key() + " has unknown key " + item.value().get<std::string>());
             chosen[found] = *key;
+        }
+        if (!root["keys"].contains(actionName(KeyAction::BattleCommandNext))
+            && std::find(chosen.begin(), chosen.end() - 1, chosen.back()) != chosen.end() - 1)
+        {
+            // Preserve existing bindings when reading a config written before the battle command shortcut.
+            using Key = sf::Keyboard::Key;
+            constexpr std::array alternatives{ Key::PageDown, Key::PageUp, Key::Home, Key::End, Key::F6, Key::F7, Key::F8 };
+            for (const auto key : alternatives)
+            {
+                if (std::find(chosen.begin(), chosen.end() - 1, key) != chosen.end() - 1) continue;
+                chosen.back() = key;
+                break;
+            }
         }
         for (std::size_t i = 0; i < chosen.size(); ++i)
             for (std::size_t j = i + 1; j < chosen.size(); ++j)

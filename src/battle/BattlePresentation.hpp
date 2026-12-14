@@ -16,6 +16,7 @@ struct BattleUnitVisualState
 	float elapsed = 0.f;
 	float visualX = 0.f;
 	float visualY = 0.f;
+	float elevation = 0.f;
 	float alpha = 255.f;
 	bool visible = true;
 };
@@ -28,6 +29,8 @@ public:
 
 	void begin(const BattleSession& session);
 	void update(float deltaSeconds, const BattleSession& session);
+	void showMovement(const BattleSession& session, BattleUnitId unit, const std::vector<Cell>& path, float progress);
+	void showAction(const BattleSession& session, const CommandResult& action, float elapsed);
 	void clear();
 
 	const BattleUnitVisualState* visual(BattleUnitId unitId) const noexcept;
@@ -36,6 +39,7 @@ public:
 private:
 	void syncFromSession(const BattleSession& session);
 	void validateAndInitUnit(const BattleUnit& unit);
+	BattleUnitVisualState* mutableVisual(BattleUnitId unitId) noexcept;
 
 	BattleCharacterAssets& assets_;
 	std::vector<BattleUnitVisualState> visuals_;

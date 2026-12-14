@@ -38,13 +38,19 @@ enum class BattleInputState
 {
 	FreeCursor,
 	UnitSelected,
-	ChoosingMove,
 	UnitCommand,
+	ChoosingSkill,
 	ChoosingTarget,
-	ConfirmingAction,
 	Animating,
 	EnemyThinking,
 	BattleEnded
+};
+
+enum class BattleMenuAction
+{
+	Attack,
+	Skill,
+	Defend
 };
 
 enum class BattleEventType
@@ -53,6 +59,7 @@ enum class BattleEventType
 	Damaged,
 	Defeated,
 	Waited,
+	Defended,
 	PhaseChanged,
 	BattleWon,
 	BattleLost
@@ -136,6 +143,7 @@ struct BattleUnit
 	std::vector<std::string> skills;
 	// Ally protected until this unit's next phase. One incoming attack, no extra ST.
 	std::optional<BattleUnitId> coverAlly;
+	bool defending = false;
 	UnitTurnState turnState = UnitTurnState::Ready;
 };
 
@@ -160,14 +168,6 @@ struct BattleEvent
 	Cell cell;
 };
 
-struct PendingTurn
-{
-	BattleUnitId unit = 0;
-	Cell origin;
-	std::string originalDirection = "down";
-	std::vector<Cell> selectedPath;
-};
-
 struct MoveCommand
 {
 	BattleUnitId unit = 0;
@@ -185,6 +185,11 @@ struct WaitCommand
 	BattleUnitId unit = 0;
 };
 
+struct DefendCommand
+{
+	BattleUnitId unit = 0;
+};
+
 // Confirmed skill. Cost and effect come from the shared definition. The caster must own skillId.
 struct SkillCommand
 {
@@ -193,7 +198,7 @@ struct SkillCommand
 	std::string skillId;
 };
 
-using BattleCommand = std::variant<MoveCommand, AttackCommand, WaitCommand, SkillCommand>;
+using BattleCommand = std::variant<MoveCommand, AttackCommand, WaitCommand, SkillCommand, DefendCommand>;
 
 struct CommandResult
 {
@@ -207,6 +212,19 @@ inline int manhattan(Cell a, Cell b) noexcept
 	const int dx = a.x < b.x ? b.x - a.x : a.x - b.x;
 	const int dy = a.y < b.y ? b.y - a.y : a.y - b.y;
 	return dx + dy;
+}
+
+inline bool coversAlly(const BattleUnit& guard, const BattleUnit& ally) noexcept
+{
+	return guard.coverAlly == ally.id && guard.turnState != UnitTurnState::Defeated
+		&& ally.turnState != UnitTurnState::Defeated && manhattan(guard.cell, ally.cell) == 1;
+}
+
+inline const char* battleDirection(Cell step) noexcept
+{
+	if (step.x > 0) return "right";
+	if (step.x < 0) return "left";
+	return step.y < 0 ? "up" : "down";
 }
 
 inline const char* teamName(Team team) noexcept

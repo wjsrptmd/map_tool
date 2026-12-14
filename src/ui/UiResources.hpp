@@ -100,6 +100,17 @@ struct UiShadeChoice
 	float detail = 0.38f;
 };
 
+struct UiBattleHud
+{
+	float margin = 36.f;
+	float gap = 12.f;
+	sf::Vector2f phase{ 440.f, 60.f };
+	sf::Vector2f actor{ 432.f, 200.f };
+	sf::Vector2f target{ 420.f, 122.f };
+	sf::Vector2f command{ 174.f, 62.f };
+	sf::Vector2f context{ 548.f, 48.f };
+};
+
 struct UiResources
 {
 	bool load(const sf::Font& fallback);
@@ -150,6 +161,7 @@ struct UiResources
 	UiSimplePage journal;
 	UiSimplePage saveLoad;
 	UiSimplePage settings;
+	UiBattleHud battleHud;
 	std::string shadeLabel = "배경 어둡기";
 	std::string shadeDefault = "medium";
 	std::vector<UiShadeChoice> shades;

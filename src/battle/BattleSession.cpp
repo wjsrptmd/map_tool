@@ -21,6 +21,13 @@ void expect(bool ok, const char* message)
 {
 	if (!ok) maptool::fail(std::string("battle self-test failed: ") + message);
 }
+
+int applyDefense(BattleUnit& unit, int damage)
+{
+	if (!unit.defending) return damage;
+	unit.defending = false;
+	return damage / 2 + damage % 2;
+}
 }
 
 namespace
@@ -264,7 +271,11 @@ void BattleSession::openPhase(Team team, CommandResult& result)
 
 	// The first phase of each side keeps the recorded current values. Later phases restore ST once.
 	for (auto& unit : units_)
-		if (unit.team == team) unit.coverAlly.reset();
+		if (unit.team == team)
+		{
+			unit.coverAlly.reset();
+			unit.defending = false;
+		}
 
 	bool& opened = team == Team::Player ? playerPhaseOpened_ : enemyPhaseOpened_;
 	if (!opened)
@@ -304,17 +315,19 @@ MoveReach BattleSession::moveReach(BattleUnitId id) const
 	return BattlePathfinder::reachable(board_, u->cell, u->base.move, u->id);
 }
 
-std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id) const
+std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id, std::optional<Cell> from) const
 {
-	return BattleTargeting::meleeTargets(board_, units_, id);
+	return BattleTargeting::meleeTargets(board_, units_, id, from);
 }
 
-std::vector<BattleUnitId> BattleSession::skillTargets(BattleUnitId id, const std::string& skillId) const
+std::vector<BattleUnitId> BattleSession::skillTargets(BattleUnitId id, const std::string& skillId, std::optional<Cell> from) const
 {
 	const BattleUnit* caster = unit(id);
 	const SkillDefinition* skill = findSkillDefinition(skillId);
 	if (!caster || !skill || caster->turnState == UnitTurnState::Defeated) return {};
 	if (std::find(caster->skills.begin(), caster->skills.end(), skillId) == caster->skills.end()) return {};
+	const Cell origin = from.value_or(caster->cell);
+	if (!board_.inBounds(origin)) return {};
 
 	std::vector<BattleUnitId> targets;
 	for (const BattleUnit& other : units_)
@@ -323,7 +336,7 @@ std::vector<BattleUnitId> BattleSession::skillTargets(BattleUnitId id, const std
 		const bool ally = other.team == caster->team;
 		if (skill->target == SkillTarget::Ally && !ally) continue;
 		if (skill->target == SkillTarget::Enemy && ally) continue;
-		const int distance = manhattan(caster->cell, other.cell);
+		const int distance = manhattan(origin, other.cell);
 		if (distance <= 0 || distance > skill->range) continue;
 		targets.push_back(other.id);
 	}
@@ -347,7 +360,7 @@ CommandResult BattleSession::execute(const BattleCommand& command)
 		if constexpr (std::is_same_v<T, MoveCommand>) return executeMove(cmd);
 		else if constexpr (std::is_same_v<T, AttackCommand>) return executeAttack(cmd);
 		else if constexpr (std::is_same_v<T, SkillCommand>) return executeSkill(cmd);
-		else return executeWait(cmd);
+		else return endUnitTurn(cmd.unit, std::is_same_v<T, DefendCommand>);
 	}, command);
 	if (result.ok) afterCommand(result);
 	return result;
@@ -396,13 +409,7 @@ CommandResult BattleSession::executeMove(const MoveCommand& command)
 	board_.moveOccupant(u->cell, command.destination);
 	u->cell = command.destination;
 	if (path.size() >= 2)
-	{
-		const Cell delta = path[path.size() - 1] - path[path.size() - 2];
-		if (delta.x > 0) u->direction = "right";
-		else if (delta.x < 0) u->direction = "left";
-		else if (delta.y > 0) u->direction = "down";
-		else if (delta.y < 0) u->direction = "up";
-	}
+		u->direction = battleDirection(path.back() - path[path.size() - 2]);
 	u->turnState = UnitTurnState::Moved;
 	result.ok = true;
 	result.events.push_back({ BattleEventType::Moved, u->id, std::nullopt, 0, u->cell });
@@ -441,7 +448,7 @@ CommandResult BattleSession::executeAttack(const AttackCommand& command)
 		return result;
 	}
 
-	const auto targets = BattleTargeting::meleeTargets(board_, units_, attacker->id);
+	const auto targets = attackTargets(attacker->id);
 	if (std::find(targets.begin(), targets.end(), target->id) == targets.end())
 	{
 		result.error = "target is out of melee range";
@@ -449,7 +456,7 @@ CommandResult BattleSession::executeAttack(const AttackCommand& command)
 	}
 
 	BattleUnit* recipient = interceptCover(*target, *attacker);
-	const int damage = BattleResolver::physicalDamage(*attacker, *recipient);
+	const int damage = applyDefense(*recipient, BattleResolver::physicalDamage(*attacker, *recipient));
 	recipient->hp = std::max(0, recipient->hp - damage);
 	result.ok = true;
 	result.events.push_back({ BattleEventType::Damaged, attacker->id, recipient->id, damage, recipient->cell });
@@ -462,7 +469,7 @@ CommandResult BattleSession::executeAttack(const AttackCommand& command)
 	else if (manhattan(attacker->cell, recipient->cell) == 1)
 	{
 		// Counter once if the defender still has melee reach (always true at dist 1).
-		const int counter = BattleResolver::physicalDamage(*recipient, *attacker);
+		const int counter = applyDefense(*attacker, BattleResolver::physicalDamage(*recipient, *attacker));
 		attacker->hp = std::max(0, attacker->hp - counter);
 		result.events.push_back({ BattleEventType::Damaged, recipient->id, attacker->id, counter, attacker->cell });
 		if (attacker->hp <= 0)
@@ -482,10 +489,7 @@ BattleUnit* BattleSession::interceptCover(BattleUnit& target, const BattleUnit& 
 {
 	for (BattleUnit& guard : units_)
 	{
-		if (!guard.coverAlly || *guard.coverAlly != target.id) continue;
-		if (guard.id == attacker.id || guard.id == target.id) continue;
-		if (guard.turnState == UnitTurnState::Defeated) continue;
-		if (manhattan(guard.cell, target.cell) != 1) continue;
+		if (guard.id == attacker.id || !coversAlly(guard, target)) continue;
 		guard.coverAlly.reset();
 		return &guard;
 	}
@@ -568,9 +572,10 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 
 	const int power = primaryValue(*caster, skill->primary);
 	BattleUnit* recipient = interceptCover(*target, *caster);
-	const int damage = skill->effect == SkillEffect::Spell
+	const int baseDamage = skill->effect == SkillEffect::Spell
 		? std::max(1, caster->base.magic + power - recipient->base.resistance)
 		: BattleResolver::physicalDamage(*caster, *recipient, power);
+	const int damage = applyDefense(*recipient, baseDamage);
 	recipient->hp = std::max(0, recipient->hp - damage);
 	result.ok = true;
 	result.events.push_back({ BattleEventType::Damaged, caster->id, recipient->id, damage, recipient->cell });
@@ -585,29 +590,30 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	return result;
 }
 
-CommandResult BattleSession::executeWait(const WaitCommand& command)
+CommandResult BattleSession::endUnitTurn(BattleUnitId id, bool defend)
 {
 	CommandResult result;
-	BattleUnit* u = unit(command.unit);
+	BattleUnit* u = unit(id);
 	if (!u)
 	{
 		result.error = "unknown unit";
 		return result;
 	}
-	if ((phase_ == BattlePhase::PlayerPhase && u->team != Team::Player)
-		|| (phase_ == BattlePhase::EnemyPhase && u->team != Team::Enemy))
+	const auto teamPhase = u->team == Team::Player ? BattlePhase::PlayerPhase : BattlePhase::EnemyPhase;
+	if ((defend || phase_ == BattlePhase::PlayerPhase || phase_ == BattlePhase::EnemyPhase) && phase_ != teamPhase)
 	{
-		result.error = "unit cannot wait in this phase";
+		result.error = defend ? "unit cannot defend in this phase" : "unit cannot wait in this phase";
 		return result;
 	}
 	if (u->turnState != UnitTurnState::Ready && u->turnState != UnitTurnState::Moved)
 	{
-		result.error = "unit cannot wait";
+		result.error = defend ? "unit cannot defend" : "unit cannot wait";
 		return result;
 	}
 	u->turnState = UnitTurnState::Acted;
+	u->defending = defend;
 	result.ok = true;
-	result.events.push_back({ BattleEventType::Waited, u->id, std::nullopt, 0, u->cell });
+	result.events.push_back({ defend ? BattleEventType::Defended : BattleEventType::Waited, u->id, std::nullopt, 0, u->cell });
 	return result;
 }
 
@@ -655,24 +661,6 @@ void BattleSession::afterCommand(CommandResult& result)
 {
 	checkEnd(result);
 	if (phase_ != BattlePhase::Finished) maybeAdvancePhase(result);
-}
-
-bool BattleSession::revertMove(const PendingTurn& pending)
-{
-	BattleUnit* u = unit(pending.unit);
-	if (!u || u->turnState == UnitTurnState::Defeated) return false;
-	if (u->turnState != UnitTurnState::Moved && u->turnState != UnitTurnState::Ready) return false;
-	if (u->cell != pending.origin)
-	{
-		if (!board_.inBounds(pending.origin)) return false;
-		if (board_.occupant(pending.origin) && board_.occupant(pending.origin) != u->id) return false;
-		board_.clear(u->cell);
-		u->cell = pending.origin;
-		board_.place(u->id, u->cell);
-	}
-	u->direction = pending.originalDirection;
-	u->turnState = UnitTurnState::Ready;
-	return true;
 }
 
 void BattleSession::runSelfTests()

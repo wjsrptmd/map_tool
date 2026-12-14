@@ -1,14 +1,27 @@
 #pragma once
 #include "BattleProjection.hpp"
 #include <SFML/Graphics.hpp>
+#include <array>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace maptool
 {
 class BattleCharacterAssets;
 class BattleController;
+struct UiResources;
+
+enum class BattleHudControl { Surface, Attack, SkillMenu, Defend, Skill, Return };
+
+struct BattleHudHit
+{
+	BattleHudControl control = BattleHudControl::Surface;
+	std::size_t skillIndex = 0;
+	bool operator==(const BattleHudHit&) const = default;
+};
 
 class BattleRenderer
 {
@@ -17,12 +30,23 @@ public:
 
 	void draw(sf::RenderTarget& out, const BattleController& battle,
 		const BattleProjection& projection, sf::Vector2f origin);
-	void drawHud(sf::RenderTarget& out, const BattleController& battle, const sf::Font* font,
-		sf::Vector2f position) const;
+	void drawHud(sf::RenderTarget& out, const BattleController& battle, const UiResources& ui, const sf::Font& fallback,
+		const std::string& selectKey, const std::string& cancelKey, const std::string& commandKey, std::optional<sf::Vector2f> pointer);
+	std::optional<BattleHudHit> hudHit(const BattleController& battle, const UiResources& ui, sf::Vector2f point) const;
 
 	BattleViewRect viewBounds(const BattleMapDefinition& map, const BattleViewMetrics& metrics) const;
 
 private:
+	struct HudLayout
+	{
+		static constexpr float resourceTop = 53.f;
+		float resourceRowHeight = 0.f;
+		sf::FloatRect phase, actor, target, context, help, returnButton, skills;
+		std::array<sf::FloatRect, 3> commands;
+		std::vector<sf::FloatRect> skillRows;
+		std::size_t firstSkill = 0;
+	};
+	HudLayout hudLayout(const BattleController& battle, const UiResources& ui) const;
 	const sf::Texture& tileTexture(const std::filesystem::path& image);
 	const sf::Texture& auxTexture(const std::string& name);
 	std::filesystem::path isoTilePath(const std::string& fileName) const;

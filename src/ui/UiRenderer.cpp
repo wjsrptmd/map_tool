@@ -1,6 +1,9 @@
 #include "FieldMenu.hpp"
 #include "../model/Localization.hpp"
 #include "../battle/SkillNames.hpp"
+#include "../battle/BattleCharacterAssets.hpp"
+#include "../battle/BattleController.hpp"
+#include "../battle/BattleRenderer.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
@@ -592,6 +595,323 @@ void FieldMenu::drawLanguageLoading(sf::RenderTarget& target) const
 	drawCenteredText(target, resources_.font(), localizedText("ui.settings.languageLoading", "언어를 불러오는 중…"),
 		static_cast<unsigned>(resources_.fontHeading), panel, resources_.color("ink").sf());
 	target.setView(previous);
+}
+
+void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& battle, const UiResources& ui,
+	const sf::Font& fallback, const std::string& selectKey, const std::string& cancelKey,
+	const std::string& commandKey, std::optional<sf::Vector2f> pointer)
+{
+	const auto layout = hudLayout(battle, ui);
+	const auto hover = pointer ? hudHit(battle, ui, *pointer) : std::nullopt;
+	const auto state = battle.inputState();
+	const auto& font = ui.available() ? ui.font() : fallback;
+	const auto color = [&](const std::string& key, sf::Color otherwise) {
+		return ui.available() && ui.colors.contains(key) ? ui.color(key).sf() : otherwise;
+	};
+	const auto ink = color("text", { 255, 247, 233 });
+	const auto gold = color("gold", { 244, 215, 144 });
+	const auto muted = color("secondary", { 214, 207, 192 });
+	const auto dark = color("onSelect", { 51, 36, 14 });
+	const auto hintSize = static_cast<unsigned>(ui.fontHint);
+	const auto smallSize = static_cast<unsigned>(ui.fontSmall);
+	const auto headingSize = static_cast<unsigned>(ui.fontHeading);
+	const auto panel = [&](const sf::FloatRect& rect, const char* style, bool selected = false) {
+		if (ui.available()) drawPanel(out, ui, selected ? "selected" : style, rect);
+		else
+		{
+			sf::RectangleShape base(rect.size);
+			base.setPosition(rect.position);
+			base.setFillColor(selected ? gold : sf::Color{ 25, 24, 23, 242 });
+			base.setOutlineColor(gold);
+			base.setOutlineThickness(-1.f);
+			out.draw(base);
+		}
+	};
+	const auto label = [&](const sf::FloatRect& rect, const std::string& text, unsigned size, sf::Color fill) {
+		drawCenteredText(out, font, ellipsis(font, text, size, rect.size.x - 26.f), size, rect, fill);
+	};
+	const auto button = [&](const sf::FloatRect& rect, const std::string& text, BattleHudHit hit, bool selected, bool enabled) {
+		panel(rect, "button", selected && enabled);
+		if (selected && !enabled)
+		{
+			sf::RectangleShape focus(rect.size - sf::Vector2f{ 10.f, 10.f });
+			focus.setPosition(rect.position + sf::Vector2f{ 5.f, 5.f });
+			focus.setFillColor(sf::Color::Transparent);
+			focus.setOutlineColor(muted);
+			focus.setOutlineThickness(-1.f);
+			out.draw(focus);
+		}
+		else if (enabled && hover && *hover == hit && !selected)
+		{
+			sf::RectangleShape glow(rect.size);
+			glow.setPosition(rect.position);
+			glow.setFillColor(color("hover", { 246, 206, 121, 27 }));
+			out.draw(glow);
+		}
+		label(rect, text, smallSize, !enabled ? color("disabled", { 163, 157, 145 }) : selected ? dark : ink);
+	};
+
+	std::string phase;
+	if (state == BattleInputState::BattleEnded)
+		phase = battle.outcome() == BattleController::Outcome::Victory
+			? localizedText("battle.victory", "승리") : localizedText("battle.defeat", "패배");
+	else
+	{
+		const auto round = tokenFill(localizedText("battle.hud.round", "{number}라운드"),
+			{ { "number", std::to_string(battle.session().round()) } });
+		phase = round + " · " + (battle.session().phase() == BattlePhase::EnemyPhase
+			? localizedText("battle.enemyPhase", "적군 페이즈") : localizedText("battle.playerPhase", "아군 페이즈"));
+	}
+	panel(layout.phase, "window");
+	label(layout.phase, phase, headingSize, gold);
+
+	const auto formatAmount = [](int value) {
+		auto digits = std::to_string(value);
+		const std::size_t sign = value < 0 ? 1 : 0;
+		for (std::size_t i = digits.size(); i > sign + 3;)
+		{
+			i -= 3;
+			digits.insert(i, 1, ',');
+		}
+		return digits;
+	};
+	enum class StatusEffect { Waiting, Cover };
+	struct StatusTooltip
+	{
+		StatusEffect effect;
+		sf::FloatRect card;
+		sf::FloatRect icon;
+		sf::Color tint;
+	};
+	std::optional<StatusTooltip> statusTooltip;
+	const auto unitCard = [&](const BattleUnit& unit, const sf::FloatRect& rect, bool showAll) {
+		panel(rect, "window");
+		constexpr float portraitTop = 48.f;
+		constexpr float barHeight = 8.f;
+		constexpr float barBottomGap = 7.f;
+		const float resourceRows = showAll ? 3.f : 1.f;
+		const float resourcesBottom = layout.resourceTop + resourceRows * layout.resourceRowHeight - barBottomGap;
+		const float resourceCenter = (layout.resourceTop + resourcesBottom) * 0.5f;
+		const float portraitBottom = rect.size.y - 14.f;
+		const float portrait = std::min({ 120.f, portraitBottom - portraitTop, rect.size.x * 0.28f });
+		const float portraitY = std::clamp(resourceCenter - portrait * 0.5f, portraitTop,
+			std::max(portraitTop, portraitBottom - portrait));
+		const sf::FloatRect portraitRect{ rect.position + sf::Vector2f{ 21.f, portraitY }, { portrait, portrait } };
+		panel(portraitRect, "inset");
+		const auto& animation = *assets_.resolveAnimation(unit.actorDefinitionId, "battle_idle", "down").animation;
+		const auto& sheet = assets_.sheet();
+		auto crop = ui.status.crop;
+		if (crop.position.x < 0 || crop.position.y < 0 || crop.size.x <= 0 || crop.size.y <= 0
+			|| crop.position.x + crop.size.x > sheet.frameWidth || crop.position.y + crop.size.y > sheet.frameHeight)
+			crop = { { 0, 0 }, { sheet.frameWidth, sheet.frameHeight } };
+		sf::Sprite face(assets_.texture(animation), crop);
+		const float scale = (portrait - 12.f) / static_cast<float>(std::max(crop.size.x, crop.size.y));
+		face.setScale({ scale, scale });
+		face.setPosition(portraitRect.position + (portraitRect.size - sf::Vector2f(crop.size) * scale) * 0.5f);
+		out.draw(face);
+
+		const float left = portraitRect.position.x + portrait + 16.f;
+		const float right = rect.position.x + rect.size.x - 20.f;
+		const auto& definition = assets_.character(unit.actorDefinitionId);
+		const auto& session = battle.session();
+		const auto* guardedAlly = unit.coverAlly ? session.unit(*unit.coverAlly) : nullptr;
+		const bool covered = (guardedAlly && coversAlly(unit, *guardedAlly))
+			|| std::any_of(session.units().begin(), session.units().end(), [&](const BattleUnit& guard) {
+				return coversAlly(guard, unit);
+			});
+		constexpr float statusSize = 22.f;
+		constexpr float statusGap = 7.f;
+		const int statusCount = static_cast<int>(unit.defending) + static_cast<int>(covered);
+		const float statusWidth = statusCount * (statusSize + statusGap);
+		const float nameLeft = portraitRect.position.x;
+		const float nameTop = rect.position.y + 19.f;
+		const auto name = ellipsis(font, localizedText("character." + unit.actorDefinitionId + ".name", definition.name),
+			smallSize, right - nameLeft - statusWidth);
+		drawText(out, font, name, smallSize, { nameLeft, nameTop }, ink);
+		float statusX = nameLeft + textWidth(font, name, smallSize) + statusGap;
+		const auto statusIcon = [&](StatusEffect effect, sf::Color tint, const auto& drawSymbol) {
+			const sf::Vector2f position{ statusX, nameTop + 3.f };
+			const sf::FloatRect icon{ position, { statusSize, statusSize } };
+			const bool highlighted = pointer && icon.contains(*pointer);
+			sf::RectangleShape frame(icon.size);
+			frame.setPosition(position);
+			frame.setFillColor(highlighted ? sf::Color{ 52, 45, 32 } : sf::Color{ 24, 24, 23, 230 });
+			frame.setOutlineColor(tint);
+			frame.setOutlineThickness(highlighted ? -2.f : -1.f);
+			out.draw(frame);
+			drawSymbol(position, tint);
+			if (highlighted) statusTooltip.emplace(StatusTooltip{ effect, rect, icon, tint });
+			statusX += statusSize + statusGap;
+		};
+		if (unit.defending)
+		{
+			statusIcon(StatusEffect::Waiting, gold, [&](sf::Vector2f position, sf::Color tint) {
+				sf::ConvexShape shield(5);
+				shield.setPoint(0, { 5.f, 5.f });
+				shield.setPoint(1, { 17.f, 5.f });
+				shield.setPoint(2, { 16.f, 13.f });
+				shield.setPoint(3, { 11.f, 17.f });
+				shield.setPoint(4, { 6.f, 13.f });
+				shield.setPosition(position);
+				shield.setFillColor(tint);
+				out.draw(shield);
+			});
+		}
+		if (covered)
+		{
+			statusIcon(StatusEffect::Cover, sf::Color{ 143, 207, 231 }, [&](sf::Vector2f position, sf::Color tint) {
+				sf::RectangleShape link({ 8.f, 8.f });
+				link.setFillColor(sf::Color::Transparent);
+				link.setOutlineColor(tint);
+				link.setOutlineThickness(-1.5f);
+				link.setPosition(position + sf::Vector2f{ 5.f, 5.f });
+				out.draw(link);
+				link.setPosition(position + sf::Vector2f{ 9.f, 9.f });
+				out.draw(link);
+			});
+		}
+		const float barWidth = std::max(0.f, right - left);
+		auto gauge = [&](const char* id, int value, int maximum, float y, sf::Color fill) {
+			drawText(out, font, id, hintSize, { left, y }, muted);
+			const std::string numbers = formatAmount(value) + " / " + formatAmount(maximum);
+			const float numberColumnWidth = std::max(0.f, barWidth - textWidth(font, id, hintSize) - 12.f);
+			const float naturalWidth = textWidth(font, numbers, hintSize);
+			const unsigned numberSize = naturalWidth > numberColumnWidth
+				? std::max(1u, static_cast<unsigned>(hintSize * numberColumnWidth / naturalWidth)) : hintSize;
+			const float numberWidth = textWidth(font, numbers, numberSize);
+			drawText(out, font, numbers, numberSize, { right - numberWidth, y + (hintSize - numberSize) * 0.5f }, ink);
+			sf::RectangleShape bar({ barWidth, barHeight });
+			bar.setPosition({ left, y + layout.resourceRowHeight - barBottomGap - barHeight });
+			bar.setFillColor(color("track", { 16, 16, 16 }));
+			out.draw(bar);
+			const float ratio = maximum > 0 ? std::clamp(static_cast<float>(value) / maximum, 0.f, 1.f) : 0.f;
+			bar.setSize({ barWidth * ratio, barHeight });
+			bar.setFillColor(fill);
+			out.draw(bar);
+		};
+		const float y = rect.position.y + layout.resourceTop;
+		gauge("HP", unit.hp, unit.base.maxHp, y, unit.team == Team::Enemy
+			? color("battleEnemyHp", { 225, 99, 89 }) : color("hp", { 121, 204, 161 }));
+		if (showAll)
+		{
+			gauge("ST", unit.st, unit.base.maxSt, y + layout.resourceRowHeight, color("st", { 227, 155, 85 }));
+			gauge("MP", unit.mp, unit.base.maxMp, y + 2.f * layout.resourceRowHeight, color("mp", { 125, 169, 232 }));
+		}
+	};
+	if (const auto* unit = battle.selectedUnit()) unitCard(*unit, layout.actor, true);
+	if (const auto* unit = battle.targetUnit()) unitCard(*unit, layout.target, false);
+
+	const bool commandMode = state == BattleInputState::UnitCommand || state == BattleInputState::ChoosingSkill
+		|| state == BattleInputState::ChoosingTarget;
+	const bool noTarget = state == BattleInputState::ChoosingTarget && battle.attackTargetIds().empty();
+	if (state == BattleInputState::BattleEnded)
+		button(layout.returnButton, battle.contextText(), { BattleHudControl::Return }, true, true);
+	else
+	{
+		panel(layout.context, "inset");
+		label(layout.context, battle.contextText(), hintSize, ink);
+	}
+	if (commandMode)
+	{
+		constexpr std::array controls{ BattleHudControl::Attack, BattleHudControl::SkillMenu, BattleHudControl::Defend };
+		const std::array names{ localizedText("battle.attack", "공격"), localizedText("battle.hud.skills", "기술"),
+			localizedText("battle.wait", "대기") };
+		for (std::size_t i = 0; i < controls.size(); ++i)
+		{
+			const auto action = static_cast<BattleMenuAction>(i);
+			button(layout.commands[i], names[i], { controls[i] }, battle.menuAction() == action, !noTarget && battle.actionAvailable(action));
+		}
+	}
+	if (!layout.skillRows.empty())
+	{
+		panel(layout.skills, "window");
+		const auto& skills = battle.selectedUnit()->skills;
+		for (std::size_t i = 0; i < layout.skillRows.size(); ++i)
+		{
+			const auto index = layout.firstSkill + i;
+			const auto& id = skills[index];
+			const auto* skill = findSkillDefinition(id);
+			const auto cost = skill ? std::string(skill->stamina ? "ST " : "MP ") + std::to_string(skill->cost) : std::string{};
+			button(layout.skillRows[i], skillDisplayName(id) + "   " + cost, { BattleHudControl::Skill, index },
+				index == battle.skillIndex(), battle.skillAvailable(id));
+		}
+	}
+	if (state != BattleInputState::Animating && state != BattleInputState::EnemyThinking)
+	{
+		const bool showCancel = state != BattleInputState::UnitCommand || battle.canDeselectUnit();
+		std::string help;
+		if (!noTarget) help = selectKey + " " + localizedText("battle.hud.select", "선택");
+		if (showCancel)
+		{
+			if (!help.empty()) help += "    ";
+			help += cancelKey + " " + localizedText("battle.hud.cancel", "취소");
+		}
+		if (state == BattleInputState::UnitCommand)
+			help = commandKey + " " + localizedText("battle.hud.nextCommand", "명령 전환") + "    " + help;
+		label(layout.help, help, hintSize, muted);
+	}
+	if (statusTooltip)
+	{
+		const auto& status = *statusTooltip;
+		const bool waiting = status.effect == StatusEffect::Waiting;
+		const auto title = waiting ? localizedText("battle.wait", "대기") : skillDisplayName("cover");
+		const auto effect = waiting
+			? localizedText("battle.hud.tooltip.waitEffect", "다음 피격 피해 50% 감소")
+			: localizedText("battle.hud.tooltip.coverEffect", "엄호 유닛이 인접한 아군 대신 한 번 피격됩니다");
+		const auto releaseOnHit = waiting
+			? localizedText("battle.hud.tooltip.waitOnHit", "피격 시 해제")
+			: localizedText("battle.hud.tooltip.coverOnHit", "엄호 발동 시 해제");
+		const auto releaseOnPhase = waiting
+			? localizedText("battle.hud.tooltip.waitOnPhase", "다음 자기 진영 페이즈 시작 시 해제")
+			: localizedText("battle.hud.tooltip.coverOnPhase", "엄호 유닛의 다음 페이즈 시작 시 해제");
+		constexpr float margin = 12.f;
+		constexpr float padding = 20.f;
+		constexpr float gap = 14.f;
+		const float maxTextWidth = std::max(1.f, std::min(500.f, ui.canvas.x - 2.f * (margin + padding)));
+		const float width = 2.f * padding + std::min(maxTextWidth, std::max({ 250.f,
+			textWidth(font, title, smallSize), textWidth(font, effect, smallSize),
+			textWidth(font, releaseOnHit, hintSize), textWidth(font, releaseOnPhase, hintSize) }));
+		const float bodyWidth = width - 2.f * padding;
+		const auto effectLines = wrapText(font, effect, smallSize, bodyWidth);
+		const auto hitLines = wrapText(font, releaseOnHit, hintSize, bodyWidth);
+		const auto phaseLines = wrapText(font, releaseOnPhase, hintSize, bodyWidth);
+		const float height = 2.f * padding + (smallSize + 8.f) * (1 + effectLines.size()) + 4.f
+			+ (hintSize + 6.f) * (hitLines.size() + phaseLines.size());
+		const float toRight = status.card.position.x + status.card.size.x + gap;
+		const float toLeft = status.card.position.x - gap - width;
+		const bool fitsRight = toRight + width <= ui.canvas.x - margin;
+		const bool fitsLeft = toLeft >= margin;
+		const float x = fitsRight ? toRight : fitsLeft ? toLeft
+			: std::clamp(status.icon.position.x, margin, std::max(margin, ui.canvas.x - margin - width));
+		const float top = fitsRight || fitsLeft ? status.icon.position.y - 8.f : status.card.position.y - height - gap;
+		const float y = std::clamp(top, margin, std::max(margin, ui.canvas.y - margin - height));
+		panel({ { x, y }, { width, height } }, "window");
+		if (fitsRight || fitsLeft)
+		{
+			const float edge = fitsRight ? x : x + width;
+			const float center = std::clamp(status.icon.position.y + status.icon.size.y * 0.5f, y + 18.f, y + height - 18.f);
+			sf::ConvexShape tip(3);
+			tip.setPoint(0, { edge, center - 6.f });
+			tip.setPoint(1, { edge + (fitsRight ? -9.f : 9.f), center });
+			tip.setPoint(2, { edge, center + 6.f });
+			tip.setFillColor(status.tint);
+			out.draw(tip);
+		}
+		float lineY = y + padding;
+		drawText(out, font, ellipsis(font, title, smallSize, bodyWidth), smallSize, { x + padding, lineY }, status.tint);
+		lineY += smallSize + 8.f;
+		const auto lines = [&](const std::vector<std::string>& content, unsigned size, float spacing, sf::Color fill) {
+			for (const auto& line : content)
+			{
+				drawText(out, font, line, size, { x + padding, lineY }, fill);
+				lineY += size + spacing;
+			}
+		};
+		lines(effectLines, smallSize, 8.f, ink);
+		lineY += 4.f;
+		lines(hitLines, hintSize, 6.f, muted);
+		lines(phaseLines, hintSize, 6.f, muted);
+	}
 }
 
 void FieldMenu::finishLanguageChange(bool applied, const sf::Font* languageFont)

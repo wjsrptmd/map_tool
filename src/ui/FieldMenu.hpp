@@ -71,6 +71,7 @@ public:
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
 	bool available() const noexcept { return resources_.available(); }
+	const UiResources& uiResources() const noexcept { return resources_; }
 	bool isOpen() const noexcept { return screen_ != UiScreen::Closed; }
 
 	void onFocusLost();

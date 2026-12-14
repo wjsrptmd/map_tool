@@ -29,13 +29,6 @@ sf::View battleZoomView(sf::Vector2u windowSize, const maptool::FieldViewConfig&
 	return view;
 }
 
-sf::View battleHudView(sf::Vector2u windowSize, const maptool::FieldViewConfig& fieldView)
-{
-	const sf::Vector2f design{ fieldView.designWidth, fieldView.designHeight };
-	sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
-	view.setViewport(maptool::FieldViewTransform::fitViewport(windowSize, design));
-	return view;
-}
 }
 
 namespace maptool
@@ -337,6 +330,8 @@ int Game::play(const GameSettings& settings)
 				if (event->is<sf::Event::KeyReleased>()) keys_.handle(*event);
 				continue;
 			}
+			else if (mode_ == GameMode::Battle && battle_.handleHudEvent(*event, window, menu_.uiResources()))
+				continue;
 			else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
 			{
 				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
@@ -436,9 +431,7 @@ int Game::play(const GameSettings& settings)
 			const sf::View previousView = window.getView();
 			window.setView(battleZoomView(window.getSize(), fieldView, field_.cameraZoom()));
 			battle_.draw(window, origin, metrics);
-			window.setView(battleHudView(window.getSize(), fieldView));
-			battle_.drawHud(window, &dialogueFont_,
-				{ fieldView.marginX, fieldView.designHeight - fieldView.marginY - 44.f });
+			battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 			window.setView(previousView);
 		}
 		else

@@ -52,6 +52,9 @@ public:
 	void update(float deltaSeconds, KeyManager& keys);
 	void hoverCell(std::optional<Cell> cell);
 	void clickCell(std::optional<Cell> cell, bool primary);
+	void selectCommand(BattleMenuAction action);
+	void selectSkill(std::size_t index);
+	void moveSkillSelection(int delta);
 	BattleInputState inputState() const noexcept { return inputState_; }
 	BattleSession& session() noexcept { return session_; }
 	const BattleSession& session() const noexcept { return session_; }
@@ -63,16 +66,24 @@ public:
 	std::optional<BattleUnitId> selected() const noexcept { return selected_; }
 	const MoveReach& moveTiles() const noexcept { return moveTiles_; }
 	const std::vector<BattleUnitId>& attackTargetIds() const noexcept { return attackTargetIds_; }
-	int commandIndex() const noexcept { return commandIndex_; }
-	const std::string& statusLine() const noexcept { return statusLine_; }
-	const PendingTurn* pending() const noexcept { return pending_ ? &*pending_ : nullptr; }
+	BattleMenuAction menuAction() const noexcept { return menuAction_; }
+	std::size_t skillIndex() const noexcept { return skillIndex_; }
+	const BattleUnit* selectedUnit() const;
+	bool canDeselectUnit() const;
+	const BattleUnit* targetUnit() const;
+	bool actionAvailable(BattleMenuAction action) const;
+	bool skillAvailable(const std::string& skillId) const;
+	std::string contextText() const;
 
 private:
-	void refreshStatus();
 	void moveCursor(Cell step);
 	void onInteract();
 	void onCancel();
 	void clearSelection();
+	void actOnTarget(Cell cell);
+	void moveTo(Cell cell);
+	void chooseTarget(std::string skillId);
+	void executeAction(const BattleCommand& command);
 	void beginAnimating(CommandResult result);
 	void finishAnimating();
 	void tickEnemy();
@@ -99,13 +110,15 @@ private:
 	Cell cursor_;
 	Cell focus_;
 	std::optional<BattleUnitId> selected_;
-	std::optional<PendingTurn> pending_;
+	std::vector<Cell> movementPath_;
+	std::optional<BattleSession> pendingMove_;
+	float movementElapsed_ = 0.f;
 	MoveReach moveTiles_;
 	std::vector<BattleUnitId> attackTargetIds_;
-	int commandIndex_ = 0; // attack, owned skills in party order, then wait
+	BattleMenuAction menuAction_ = BattleMenuAction::Attack;
+	std::size_t skillIndex_ = 0;
 	std::string commandSkill_;
 	CommandResult animating_;
 	float animTimer_ = 0.f;
-	std::string statusLine_;
 };
 }

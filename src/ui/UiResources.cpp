@@ -170,6 +170,23 @@ bool UiResources::load(const sf::Font& fallback)
 		const auto canvasSize = size2(config.at("canvas"), "canvas");
 		if (!(canvasSize.x > 0.f) || !(canvasSize.y > 0.f)) throw std::runtime_error("canvas size");
 		canvas = canvasSize;
+		if (const auto hud = config.find("battleHud"); hud != config.end())
+		{
+			battleHud.margin = hud->value("margin", battleHud.margin);
+			battleHud.gap = hud->value("gap", battleHud.gap);
+			const auto hudSize = [&](const char* key, sf::Vector2f fallback) {
+				if (!hud->contains(key)) return fallback;
+				const auto size = size2(hud->at(key), key);
+				return size.x >= 60.f && size.y >= 32.f ? size : fallback;
+			};
+			battleHud.phase = hudSize("phase", battleHud.phase);
+			battleHud.actor = hudSize("actor", battleHud.actor);
+			battleHud.target = hudSize("target", battleHud.target);
+			battleHud.command = hudSize("command", battleHud.command);
+			battleHud.context = hudSize("context", battleHud.context);
+			battleHud.margin = std::clamp(battleHud.margin, 8.f, std::max(8.f, canvas.x * 0.08f));
+			battleHud.gap = std::clamp(battleHud.gap, 4.f, 30.f);
+		}
 		for (auto it = config.at("colors").begin(); it != config.at("colors").end(); ++it)
 			colors.emplace(it.key(), parseColor(it.value().get<std::string>()));
 		if (!colors.contains("text") || !colors.contains("gold") || !colors.contains("dimmer"))
