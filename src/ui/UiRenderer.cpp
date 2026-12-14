@@ -646,9 +646,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	auto drawFooter = [&](sf::FloatRect rect, const std::string& label, const std::string& id) {
 		drawPanel(target, resources_, "button", rect);
 		wash(id, rect);
-		const auto width = textWidth(resources_.font(), label, static_cast<unsigned>(resources_.fontSmall));
-		drawText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall),
-			{ rect.position.x + (rect.size.x - width) * 0.5f, rect.position.y + (rect.size.y - resources_.fontSmall) * 0.28f }, ink);
+		drawCenteredText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall), rect, ink);
 	};
 	auto memberName = [&](const std::string& id) {
 		if (!characters.contains(id)) return unknown;
@@ -727,7 +725,6 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				target.draw(line);
 			}
 			const auto& member = party_[static_cast<std::size_t>(row.index)];
-			const bool selected = row.index == listIndex_;
 			const float portrait = resources_.status.portraitSize;
 			const sf::FloatRect face{ { row.row.position.x, row.row.position.y + (row.row.size.y - portrait) * 0.5f }, { portrait, portrait } };
 			if (!paintPortrait(member.id, face))
@@ -771,10 +768,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 					}
 				}
 			}
-			drawPanel(target, resources_, selected ? "selected" : "button", row.button);
-			wash("detail:" + std::to_string(row.index), row.button);
-			drawCenteredText(target, resources_.font(), labelOf(resources_.status.labels, "detail"), static_cast<unsigned>(resources_.fontSmall),
-				row.button, selected ? onSelect : ink);
+			drawFooter(row.button, labelOf(resources_.status.labels, "detail"), "detail:" + std::to_string(row.index));
 		}
 		drawFooter(layout.footer, labelOf(resources_.status.labels, "back"), "pageBack");
 		return;
