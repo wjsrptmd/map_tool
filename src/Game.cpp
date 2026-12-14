@@ -430,7 +430,7 @@ int Game::play(const GameSettings& settings)
 			const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
 			const sf::View previousView = window.getView();
 			window.setView(battleZoomView(window.getSize(), fieldView, field_.cameraZoom()));
-			battle_.draw(window, origin, metrics);
+			battle_.draw(window, origin, metrics, menu_.uiResources());
 			battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 			window.setView(previousView);
 		}

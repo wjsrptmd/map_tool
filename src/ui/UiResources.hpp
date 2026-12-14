@@ -1,4 +1,5 @@
 #pragma once
+#include "BattleUiStyle.hpp"
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
 #include <cstdint>
@@ -12,6 +13,7 @@ namespace maptool
 {
 struct UiColor
 {
+	static UiColor parse(const std::string& text);
 	std::uint8_t r = 255;
 	std::uint8_t g = 255;
 	std::uint8_t b = 255;
@@ -102,13 +104,14 @@ struct UiShadeChoice
 
 struct UiBattleHud
 {
-	float margin = 36.f;
-	float gap = 12.f;
-	sf::Vector2f phase{ 440.f, 60.f };
-	sf::Vector2f actor{ 432.f, 200.f };
-	sf::Vector2f target{ 420.f, 122.f };
-	sf::Vector2f command{ 174.f, 62.f };
-	sf::Vector2f context{ 548.f, 48.f };
+	float margin = 24.f;
+	float gap = 14.f;
+	sf::Vector2f phase{ 468.f, 58.f };
+	sf::Vector2f actor{ 536.f, 258.f };
+	sf::Vector2f target{ 514.f, 172.f };
+	sf::Vector2f command{ 188.f, 60.f };
+	sf::Vector2f context{ 524.f, 48.f };
+	BattleUiStyle style;
 };
 
 struct UiResources
@@ -187,6 +190,7 @@ struct UiResources
 	void play(const std::string& cue);
 
 private:
+	void loadBattleStyle(const std::filesystem::path& file);
 	bool ok_ = false;
 	const sf::Font* font_ = nullptr;
 	const sf::Font* languageFont_ = nullptr;

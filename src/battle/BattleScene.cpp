@@ -223,10 +223,10 @@ sf::Vector2f BattleScene::frameOrigin(sf::Vector2f viewCenter, const BattleViewM
 	return { viewCenter.x - foot.x + cameraPan_.x, viewCenter.y - foot.y + cameraPan_.y };
 }
 
-void BattleScene::draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics)
+void BattleScene::draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics, const UiResources& ui)
 {
 	BattleProjection projection(metrics);
-	renderer_.draw(target, controller_, projection, origin);
+	renderer_.draw(target, controller_, projection, origin, ui);
 }
 
 void BattleScene::drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys)

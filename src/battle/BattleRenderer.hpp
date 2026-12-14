@@ -12,6 +12,7 @@ namespace maptool
 {
 class BattleCharacterAssets;
 class BattleController;
+struct BattleUnit;
 struct UiResources;
 
 enum class BattleHudControl { Surface, Attack, SkillMenu, Defend, Skill, Return };
@@ -29,7 +30,7 @@ public:
 	explicit BattleRenderer(BattleCharacterAssets& assets);
 
 	void draw(sf::RenderTarget& out, const BattleController& battle,
-		const BattleProjection& projection, sf::Vector2f origin);
+		const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui);
 	void drawHud(sf::RenderTarget& out, const BattleController& battle, const UiResources& ui, const sf::Font& fallback,
 		const std::string& selectKey, const std::string& cancelKey, const std::string& commandKey, std::optional<sf::Vector2f> pointer);
 	std::optional<BattleHudHit> hudHit(const BattleController& battle, const UiResources& ui, sf::Vector2f point) const;
@@ -39,13 +40,13 @@ public:
 private:
 	struct HudLayout
 	{
-		static constexpr float resourceTop = 53.f;
-		float resourceRowHeight = 0.f;
-		sf::FloatRect phase, actor, target, context, help, returnButton, skills;
+		sf::FloatRect phase, actor, target, context, returnButton, skills;
+		sf::FloatRect commandHint, selectHint, cancelHint;
 		std::array<sf::FloatRect, 3> commands;
 		std::vector<sf::FloatRect> skillRows;
 		std::size_t firstSkill = 0;
 	};
+	static const BattleUnit* previewTarget(const BattleController& battle);
 	HudLayout hudLayout(const BattleController& battle, const UiResources& ui) const;
 	const sf::Texture& tileTexture(const std::filesystem::path& image);
 	const sf::Texture& auxTexture(const std::string& name);

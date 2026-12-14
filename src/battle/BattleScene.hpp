@@ -50,7 +50,7 @@ public:
 	std::optional<Cell> cellAt(sf::Vector2f design, sf::Vector2f origin,
 		const BattleViewMetrics& metrics = {}) const;
 	sf::Vector2f frameOrigin(sf::Vector2f viewCenter, const BattleViewMetrics& metrics = {}) const;
-	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics = {});
+	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics, const UiResources& ui);
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
 

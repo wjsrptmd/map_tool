@@ -42,8 +42,9 @@ json readJson(const std::filesystem::path& file)
 	if (!in) throw std::runtime_error("missing " + file.generic_string());
 	return json::parse(in);
 }
+}
 
-UiColor parseColor(const std::string& text)
+UiColor UiColor::parse(const std::string& text)
 {
 	if (text.size() != 7 && text.size() != 9) throw std::runtime_error("bad color " + text);
 	if (text[0] != '#') throw std::runtime_error("bad color " + text);
@@ -62,6 +63,8 @@ UiColor parseColor(const std::string& text)
 	return color;
 }
 
+namespace
+{
 sf::IntRect rect4(const json& value)
 {
 	if (!value.is_array() || value.size() != 4) throw std::runtime_error("expected [x, y, w, h]");
@@ -156,6 +159,7 @@ bool UiResources::load(const sf::Font& fallback)
 {
 	ok_ = false;
 	font_ = &fallback;
+	battleHud = {};
 	const auto root = projectDirectory() / "ui";
 	const auto configFile = root / "ui_config.json";
 	if (!std::filesystem::exists(configFile))
@@ -184,11 +188,11 @@ bool UiResources::load(const sf::Font& fallback)
 			battleHud.target = hudSize("target", battleHud.target);
 			battleHud.command = hudSize("command", battleHud.command);
 			battleHud.context = hudSize("context", battleHud.context);
-			battleHud.margin = std::clamp(battleHud.margin, 8.f, std::max(8.f, canvas.x * 0.08f));
+			battleHud.margin = std::max(0.f, battleHud.margin);
 			battleHud.gap = std::clamp(battleHud.gap, 4.f, 30.f);
 		}
 		for (auto it = config.at("colors").begin(); it != config.at("colors").end(); ++it)
-			colors.emplace(it.key(), parseColor(it.value().get<std::string>()));
+			colors.emplace(it.key(), UiColor::parse(it.value().get<std::string>()));
 		if (!colors.contains("text") || !colors.contains("gold") || !colors.contains("dimmer"))
 			throw std::runtime_error("colors missing text, gold, or dimmer");
 		if (!colors.contains("ink")) colors.emplace("ink", colors.at("text"));
@@ -487,6 +491,19 @@ bool UiResources::load(const sf::Font& fallback)
 			const auto size = texture->second.getSize();
 			if (panel.slice * 2 > static_cast<int>(size.x) || panel.slice * 2 > static_cast<int>(size.y))
 				Log::warning("ui panel slice exceeds " + id);
+		}
+		// Game-owned styling is independent of player preferences and language changes.
+		try
+		{
+			const auto hud = config.find("battleHud");
+			const bool explicitStyle = hud != config.end() && hud->contains("style");
+			const auto path = childPath(root, explicitStyle ? hud->at("style").get<std::string>() : "battle_ui.json");
+			if (!path) throw std::runtime_error("invalid battleHud.style path");
+			if (explicitStyle || std::filesystem::is_regular_file(*path)) loadBattleStyle(*path);
+		}
+		catch (const std::exception& error)
+		{
+			Log::warning(std::string("battle UI style rejected, using defaults: ") + error.what());
 		}
 		refreshText();
 		ok_ = true;

@@ -71,6 +71,7 @@
 | 파일 | 역할 |
 |---|---|
 | `resources/ui/ui_config.json` | UI 진입점. 캔버스, 글꼴, 색상, 9분할 프레임, 아이콘, 입력, 음원, 미리보기 설정 |
+| `battle_ui.json` | 전장 표시와 전투 HUD의 디자인. `ui_config.json`의 `battleHud.style`에서 파일 지정 |
 | `field_menu.json` | 제목, 앵커와 폭, 그룹 간격, 위치 표시, 항목 순서·활성 여부·단축키 |
 | `inventory.json`, `equipment.json`, `journal.json` | 탭, 목록과 설명 배치, 사용·착용·빈 상태 문구 |
 | `status.json` | 파티 목록과 멤버 상세, 초상화 크롭, 게이지, 능력치 라벨과 순서 |
@@ -81,6 +82,32 @@
 - 색상은 `#RRGGBB` 또는 `#RRGGBBAA`다. 프레임 PNG는 투명 중앙과 `slice` 경계를 사용하고, `pattern`은 `frames/grain.png`를 반복한다. 아이콘 및 초상화 크롭은 `[x, y, width, height]` 픽셀 단위다. 크롭이 프레임을 벗어나면 프레임 전체를 사용한다. 공용 글꼴은 필요하면 대화 글꼴로 대체한다.
 - 화면 전용 키는 `field_menu.items[].shortcut`에 둔다. 키 충돌 시 기존 게임 바인딩을 유지하고 충돌한 메뉴 키만 비활성화한다. `audio.enabled`는 열기·이동·확정·복귀 음원과 0~100 음량을 사용한다. `labels`의 중괄호 토큰은 실제 값으로 치환한다.
 - [왼쪽 필드 메뉴 시안](field_ui/menu.png) · [소지품 창 시안](field_ui/inventory.png)
+
+### 게임별 전투 UI 리소스
+
+전투 UI를 바꿀 때는 `resources/ui/ui_config.json`과 `resources/ui/battle_ui.json`을 함께 복사한다. 공용 폰트·아이콘·프레임을 포함한 `resources/ui/` 폴더를 기준으로 경로를 해석한다. 이 저장소의 `resources/`는 Git 추적에서 제외되므로 게임을 배포할 때 리소스도 따로 포함한다.
+
+- `ui_config.json`의 `battleHud`에서 패널·버튼 크기, 여백, 간격을 정한다. `style`은 UI 폴더 안의 상대 경로다. 예를 들어 `themes/winter.json`으로 바꾸면 그 파일을 읽는다. 생략하면 `battle_ui.json`을 찾는다.
+- 스타일 파일은 UTF-8 JSON이며 `version`은 1이다. 게임 시작 때 한 번 읽고, 변경 후 재시작하면 반영한다. 사용자 환경설정 메뉴와 `user_settings.json`은 이 파일을 읽거나 덮어쓰지 않는다.
+- 색상은 `#RRGGBB`, `#RRGGBBAA` 또는 `ui_config.json`의 `colors` 키를 쓴다. 마지막 두 자리는 투명도이며 `00`은 투명, `FF`는 불투명이다. 좌표 보정값은 `[x, y]`로, 양수는 오른쪽과 아래쪽으로 이동한다.
+
+| 바꿀 부분 | 스타일 파일의 키 | 적용 방법 |
+|---|---|---|
+| 유닛 머리 위 체력과 선택 화살표 | `unitHp`, `arrow` | `widthRatio`는 타일 폭 기준이다. `offset`은 전장 좌표 단위다. 화살표의 기준은 HP 막대 상단 중앙이며 `layers` 순서대로 그린다. 각각 `visible`로 표시 여부를 정한다. |
+| 격자, 이동·공격 범위, 마름모 커서 | `tiles` | `cursorAlly`와 `cursorEnemy`가 아군·적군 포커스다. `fill`은 내부색, `outline`은 선 색, `thickness`는 두께다. 음수는 안쪽, 양수는 바깥쪽 선이다. |
+| 패널 위치와 장식 | `layout`, `frame`, `gem`, `phase` | HUD 캔버스 단위로 배치한다. `actorOffset`, `targetOffset`, `commandOffset` 등은 기본 위치에 더한다. 마우스 클릭 영역도 같은 배치를 쓴다. |
+| 초상화와 이름 | `card`, `actor`, `target` | `actor`는 선택 유닛, `target`은 대상이다. `titleAbovePortrait`가 참이면 이름을 초상화 위에 왼쪽 정렬한다. `titleOffset`으로 조정한다. |
+| 자원과 상태 | `gauge`, `status`, `tooltip` | 게이지 색상, 높이, 수치 구분자, 상태 아이콘 크기와 툴팁 간격을 바꾼다. 자원명은 상태 화면의 번역 키 `ui.status.gauges.*`를 공유한다. |
+| 명령·안내·기술 | `command`, `context`, `hint`, `skills` | 버튼 글꼴 크기, 선택 테두리, 안내 배경, 단축키 위치와 기술 목록 행 수 등을 조정한다. |
+| 명령·상태 아이콘 | `icons` | `attack`, `skill`, `defend`는 명령 버튼, `wait`, `cover`는 상태 표시다. |
+
+초상화의 `animation`은 캐릭터의 동작 이름이며 기본은 `battle_idle`이다. `direction`은 `up`, `down`, `left`, `right` 중 하나다. `frameIndex`는 0부터 시작한다. 전투용 `crop`은 한 프레임에 대한 `[x, y, 너비, 높이]` 비율이다. 예를 들어 `[0.125, 0, 0.75, 0.75]`는 좌우를 각각 12.5% 자르고 위쪽 75%를 쓴다.
+
+아이콘의 `viewBox`는 정사각형 좌표계의 한 변 길이다. `paths`는 점을 순서대로 잇는 경로들의 배열이다. `stroke`가 양수면 선을 그리고 0이면 볼록 다각형을 채운다. 공용 이미지로 교체하려면 해당 아이콘에 `"sprite": "equipment"`처럼 `ui_config.json`의 `icons.regions`에 등록된 키를 넣는다. 유효한 이미지가 우선하며, 이미지가 없으면 경로를 쓴다.
+
+예를 들어 기존 파일에서 `tiles.move.fill`을 `"#55A0FF80"`으로 바꾸면 이동 칸이 반투명 파란색으로 바뀐다. `actor.titleOffset`을 `[8, -3]`으로 바꾸면 이름과 상태 표시가 오른쪽 8, 위쪽 3만큼 이동한다.
+
+잘못된 설정값은 로그에 기록하고 해당 항목의 기본값을 유지한다. 파일을 읽지 못하거나 버전이 맞지 않으면 기본 배치와 색상을 쓴다. 아이콘 경로가 없으면 명령은 글자로 표시하고, 화살표 레이어가 없으면 화살표를 그리지 않는다.
 
 <a id="party-status-assets"></a>
 ### 상태 화면 리소스
