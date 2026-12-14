@@ -177,7 +177,6 @@ private:
 	std::string poolText(bool profile, int current, int maximum) const;
 	float gaugeRatio(bool profile, int current, int maximum) const;
 	std::string gaugeLabel(const std::string& id) const;
-	std::string skillResource(const SkillDefinition& skill) const;
 	std::string skillCostText(const SkillDefinition& skill) const;
 	std::string skillEffectText(const SkillDefinition& skill) const;
 	std::string primaryLabel(PrimaryStat stat) const;

@@ -375,7 +375,6 @@ bool memberPool(const PartyMember& member, const std::string& id, int& current, 
 {
 	if (!member.profile) return false;
 	if (id == "hp") { current = member.hp; maximum = member.maxHp; return true; }
-	if (id == "st") { current = member.st; maximum = member.maxSt; return true; }
 	if (id == "mp") { current = member.mp; maximum = member.maxMp; return true; }
 	return false;
 }
@@ -1106,8 +1105,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		sf::Color tint;
 	};
 	std::optional<StatusTooltip> statusTooltip;
-	const auto unitCard = [&](const BattleUnit& unit, const sf::FloatRect& rect, bool showAll) {
-		const auto& portrait = showAll ? theme.actor : theme.target;
+	const auto unitCard = [&](const BattleUnit& unit, const sf::FloatRect& rect, bool rightSide) {
+		const auto& portrait = theme.actor;
 		drawUiFrame(out, frameStyle, rect, frameStyle.cardCut, trim, frameStyle.stroke);
 		const float inset = std::min(card.padding, rect.size.x * card.maxPaddingRatio);
 		const float portraitWidth = std::min(rect.size.x * portrait.widthRatio, rect.size.y);
@@ -1134,7 +1133,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		sf::Sprite face(assets_.texture(*pose.animation), crop);
 		const float scale = std::min(portraitRect.size.x / crop.size.x, portraitRect.size.y / crop.size.y);
 		face.setOrigin({ crop.size.x * 0.5f, static_cast<float>(crop.size.y) });
-		face.setScale({ pose.mirrored ? -scale : scale, scale });
+		face.setScale({ pose.mirrored != rightSide ? -scale : scale, scale });
 		face.setPosition(snap(portraitRect.position + sf::Vector2f{ portraitWidth * 0.5f, portraitRect.size.y }));
 		out.draw(face);
 		if (gem.showCorners)
@@ -1188,7 +1187,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		if (unit.defending) statusIcon(StatusEffect::Waiting, theme.status.wait, theme.icons.wait);
 		if (covered) statusIcon(StatusEffect::Cover, theme.status.cover, theme.icons.cover);
 
-		const float rowHeight = (rect.size.y - headerHeight - gaugeStyle.bottomPadding) / (showAll ? 3.f : 1.f);
+		const float rowHeight = (rect.size.y - headerHeight - gaugeStyle.bottomPadding) / 2.f;
 		const float barHeight = std::min(gaugeStyle.maxHeight, rowHeight * gaugeStyle.heightRatio);
 		const auto resourceName = [&](const char* id, const char* fallbackLabel) -> std::string {
 			for (const auto& entry : ui.status.gauges)
@@ -1196,10 +1195,9 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			return fallbackLabel;
 		};
 		const auto hp = resourceName("hp", "HP");
-		const auto st = resourceName("st", "ST");
 		const auto mp = resourceName("mp", "MP");
 		const float labelWidth = std::min(barWidth * 0.4f, std::max({ textWidth(font, hp, hintSize),
-			textWidth(font, st, hintSize), textWidth(font, mp, hintSize) }));
+			textWidth(font, mp, hintSize) }));
 		const float numberLeft = left + labelWidth + gaugeStyle.numberGap;
 		const auto gauge = [&](const std::string& id, int value, int maximum, int row, sf::Color fill) {
 			const float y = ruleY + rowHeight * row;
@@ -1225,14 +1223,13 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		};
 		const auto* visual = battle.presentation().visual(unit.id);
 		gauge(hp, visual ? visual->hp : unit.hp, unit.base.maxHp, 0, unit.team == Team::Enemy ? gaugeStyle.enemyHp : gaugeStyle.allyHp);
-		if (showAll)
+		if (unit.team == Team::Player)
 		{
-			gauge(st, unit.st, unit.base.maxSt, 1, gaugeStyle.st);
-			gauge(mp, unit.mp, unit.base.maxMp, 2, gaugeStyle.mp);
+			gauge(mp, unit.mp, unit.base.maxMp, 1, gaugeStyle.mp);
 		}
 	};
-	if (const auto* unit = battle.selectedUnit()) unitCard(*unit, layout.actor, true);
-	if (const auto* unit = previewTarget(battle)) unitCard(*unit, layout.target, false);
+	if (const auto* unit = battle.selectedUnit()) unitCard(*unit, layout.actor, false);
+	if (const auto* unit = previewTarget(battle)) unitCard(*unit, layout.target, true);
 
 	if (state == BattleInputState::BattleEnded)
 		button(layout.returnButton, battle.contextText(), { BattleHudControl::Return }, true, true);
@@ -1290,7 +1287,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			const auto index = layout.firstSkill + i;
 			const auto& id = skills[index];
 			const auto* skill = findSkillDefinition(id);
-			const auto cost = skill ? std::string(skill->stamina ? "ST " : "MP ") + std::to_string(skill->cost) : std::string{};
+			const auto cost = skill ? std::string("MP ") + std::to_string(skill->cost) : std::string{};
 			button(layout.skillRows[i], skillDisplayName(id) + "   " + cost, { BattleHudControl::Skill, index },
 				index == battle.skillIndex(), battle.skillAvailable(id));
 		}
@@ -1633,7 +1630,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				drawText(target, resources_.font(), skillDisplayName(skillId), static_cast<unsigned>(resources_.fontHeading), { textX, lineY }, ink);
 				lineY += 52.f;
 				const std::string lines[] = {
-					fill(labelOf(resources_.status.labels, "costLine"), { { "resource", skillResource(*skill) }, { "cost", std::to_string(skill->cost) } }),
+					fill(labelOf(resources_.status.labels, "costLine"), { { "resource", gaugeLabel("mp") }, { "cost", std::to_string(skill->cost) } }),
 					fill(labelOf(resources_.status.labels, "rangeLine"), { { "range", std::to_string(skill->range) } }),
 					fill(labelOf(resources_.status.labels, "primaryLine"), { { "stat", primaryLabel(skill->primary) } })
 				};
@@ -1683,7 +1680,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 			y += 40.f;
 		}
 		const auto regen = fill(labelOf(resources_.status.labels, "regenLine"), {
-			{ "value", member->profile ? std::to_string(member->stRegen) : unknown }
+			{ "value", member->profile ? std::to_string(member->mpRegen) : unknown }
 		});
 		drawText(target, resources_.font(), regen, static_cast<unsigned>(resources_.fontSmall), { contentX, y }, ink);
 	}

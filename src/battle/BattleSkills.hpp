@@ -24,7 +24,6 @@ struct SkillDefinition
 {
 	const char* id = "";
 	PrimaryStat primary = PrimaryStat::None;
-	bool stamina = true;
 	int cost = 0;
 	int range = 1;
 	SkillTarget target = SkillTarget::Enemy;

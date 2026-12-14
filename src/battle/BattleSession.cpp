@@ -44,8 +44,6 @@ BattleUnit makeUnit(BattleUnitId id, Team team, Cell cell, BattleStats stats, co
 	unit.direction = team == Team::Player ? "right" : "left";
 	unit.base = stats;
 	unit.hp = stats.maxHp;
-	unit.st = 0;
-	unit.stRegen = 0;
 	unit.mp = stats.maxMp;
 	unit.turnState = UnitTurnState::Ready;
 	return unit;
@@ -58,13 +56,11 @@ void applyProfile(BattleUnit& unit, const BattleParticipant& participant)
 	unit.classId = profile.classId;
 	unit.attributes = profile.attributes;
 	unit.base.maxHp = profile.maxHp;
-	unit.base.maxSt = profile.maxSt;
 	unit.base.maxMp = profile.maxMp;
 	unit.hp = profile.hp;
 	if (unit.hp == 0) unit.turnState = UnitTurnState::Defeated;
-	unit.st = profile.st;
-	unit.stRegen = profile.stRegen;
 	unit.mp = profile.mp;
+	unit.mpRegen = profile.mpRegen;
 	unit.skills = profile.skills;
 	std::string skillList;
 	for (const auto& skillId : profile.skills)
@@ -75,8 +71,6 @@ void applyProfile(BattleUnit& unit, const BattleParticipant& participant)
 	Log::info("battle unit " + participant.actorDefinitionId
 		+ " class " + profile.classId
 		+ " hp " + std::to_string(profile.hp) + "/" + std::to_string(profile.maxHp)
-		+ " st " + std::to_string(profile.st) + "/" + std::to_string(profile.maxSt)
-		+ " regen " + std::to_string(profile.stRegen)
 		+ " mp " + std::to_string(profile.mp) + "/" + std::to_string(profile.maxMp)
 		+ " skills " + skillList);
 }
@@ -122,10 +116,8 @@ BattleCombatProfile BattleSession::profileFrom(const PartyMember& member)
 	profile.attributes.willpower = member.willpower;
 	profile.hp = member.hp;
 	profile.maxHp = member.maxHp;
-	profile.st = member.st;
-	profile.maxSt = member.maxSt;
-	profile.stRegen = member.stRegen;
 	profile.mp = member.mp;
+	profile.mpRegen = member.mpRegen;
 	profile.maxMp = member.maxMp;
 	profile.skills = member.skills;
 	return profile;
@@ -146,11 +138,9 @@ void BattleSession::updatePartyResources(std::vector<PartyMember>& party) const
 			// ID-only members used battle defaults on their first encounter.
 			member.profile = true;
 			member.maxHp = unit.base.maxHp;
-			member.maxSt = unit.base.maxSt;
 			member.maxMp = unit.base.maxMp;
 		}
 		member.hp = unit.hp;
-		member.st = unit.st;
 		member.mp = unit.mp;
 	}
 	if (slot != party.size()) maptool::fail("battle party size mismatch");
@@ -296,7 +286,7 @@ void BattleSession::openPhase(Team team, CommandResult& result)
 		if (unit.team == team && unit.turnState != UnitTurnState::Defeated)
 			unit.turnState = UnitTurnState::Ready;
 
-	// The first phase of each side keeps the recorded current values. Later phases restore ST once.
+	// The first phase of each side keeps the recorded current values. Later phases restore MP once.
 	for (auto& unit : units_)
 		if (unit.team == team)
 		{
@@ -313,8 +303,8 @@ void BattleSession::openPhase(Team team, CommandResult& result)
 	for (auto& unit : units_)
 	{
 		if (unit.team != team || unit.turnState == UnitTurnState::Defeated) continue;
-		const int cap = std::max(0, unit.base.maxSt);
-		unit.st = std::min(cap, unit.st + std::max(0, unit.stRegen));
+		const int cap = std::max(0, unit.base.maxMp);
+		unit.mp += std::min(std::max(0, cap - unit.mp), std::max(0, unit.mpRegen));
 	}
 }
 
@@ -573,20 +563,14 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		result.error = "target is out of skill range";
 		return result;
 	}
-	if (skill->stamina && caster->st < skill->cost)
-	{
-		result.error = "not enough ST";
-		return result;
-	}
-	if (!skill->stamina && caster->mp < skill->cost)
+	if (caster->mp < skill->cost)
 	{
 		result.error = "not enough MP";
 		return result;
 	}
 
 	// Spend once the command is accepted. A later miss still keeps the cost.
-	if (skill->stamina) caster->st -= skill->cost;
-	else caster->mp -= skill->cost;
+	caster->mp -= skill->cost;
 
 	if (skill->effect == SkillEffect::Cover)
 	{
@@ -807,8 +791,7 @@ void BattleSession::runSelfTests()
 		expect(members[0].strength == 12 && members[0].agility == 8 && members[0].vitality == 11, "sample body stats");
 		expect(members[0].endurance == 10 && members[0].intelligence == 4 && members[0].willpower == 6, "sample mind stats");
 		expect(members[0].hp == 40 && members[0].maxHp == 40, "sample hp");
-		expect(members[0].st == 12 && members[0].maxSt == 12 && members[0].stRegen == 3, "sample st");
-		expect(members[0].mp == 6 && members[0].maxMp == 6, "sample mp");
+		expect(members[0].mp == 12 && members[0].maxMp == 12 && members[0].mpRegen == 3, "sample mp");
 
 		BattleParticipant ally;
 		ally.actorDefinitionId = members[0].id;
@@ -822,11 +805,10 @@ void BattleSession::runSelfTests()
 		expect(hero.attributes.strength == 12 && hero.attributes.vitality == 11 && hero.attributes.endurance == 10, "vit and end stored");
 		expect(hero.attributes.willpower == 6 && hero.attributes.intelligence == 4, "wil and int stored");
 		expect(hero.hp == 40 && hero.base.maxHp == 40, "encounter uses sample hp");
-		expect(hero.st == 12 && hero.base.maxSt == 12 && hero.stRegen == 3, "first turn keeps sample st");
-		expect(hero.mp == 6 && hero.base.maxMp == 6, "first turn keeps sample mp");
+		expect(hero.mp == 12 && hero.base.maxMp == 12 && hero.mpRegen == 3, "first turn keeps sample mp");
 		expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skills stay in order");
 		auto unowned = session.execute(SkillCommand{ hero.id, 2, "fireball" });
-		expect(!unowned.ok && hero.mp == 6 && hero.turnState == UnitTurnState::Ready, "sample warrior cannot cast an unowned spell");
+		expect(!unowned.ok && hero.mp == 12 && hero.turnState == UnitTurnState::Ready, "sample warrior cannot cast an unowned spell");
 	}
 	{
 		const auto mixed = readPartyMembers(nlohmann::json::parse(R"({
@@ -838,8 +820,7 @@ void BattleSession::runSelfTests()
 					"stats": { "str": 3, "agi": 5, "vit": 4, "end": 4, "int": 12, "wil": 9 },
 					"resources": {
 						"hp": { "current": 10, "max": 40 },
-						"st": { "current": 4, "max": 12, "regenPerTurn": 3 },
-						"mp": { "current": 1, "max": 6 }
+						"mp": { "current": 1, "max": 6, "regenPerTurn": 3 }
 					},
 					"skills": ["fireball"]
 				}
@@ -848,7 +829,7 @@ void BattleSession::runSelfTests()
 		expect(mixed.size() == 2 && !mixed[0].profile && mixed[0].id == "00000009", "string member keeps battle defaults");
 		expect(mixed[0].skills.empty(), "string member has no skills");
 		expect(mixed[1].profile && mixed[1].hp == 10 && mixed[1].maxHp == 40, "current below max is kept");
-		expect(mixed[1].st == 4 && mixed[1].mp == 1, "partial st and mp are kept");
+		expect(mixed[1].mp == 1, "partial mp are kept");
 		expect(mixed[1].skills.size() == 1 && mixed[1].skills[0] == "fireball", "spell owner keeps the spell id");
 
 		BattleParticipant plain;
@@ -860,29 +841,28 @@ void BattleSession::runSelfTests()
 		enemy.actorDefinitionId = "00000005";
 		BattleSession session = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 1);
 		session.beginPlayerPhase();
-		expect(session.unit(1)->hp == 20 && session.unit(1)->st == 0 && session.unit(1)->mp == 0, "string ally uses battle defaults");
+		expect(session.unit(1)->hp == 20 && session.unit(1)->mp == 0, "string ally uses battle defaults");
 		expect(session.unit(2)->hp == 10 && session.unit(2)->base.maxHp == 40, "object ally uses recorded hp");
-		expect(session.unit(2)->st == 4 && session.unit(2)->mp == 1, "first turn does not regen recorded resources");
+		expect(session.unit(2)->mp == 1, "first turn does not regen recorded resources");
 		expect(session.unit(1)->skills.empty() && session.unit(2)->skills.size() == 1, "only the object ally brings skills");
 		session.unit(2)->mp = 6;
 		session.unit(2)->cell = { 1, 1 };
 		session.rebuildOccupancy();
 		session.unit(2)->turnState = UnitTurnState::Ready;
 		auto spell = session.execute(SkillCommand{ 2, 3, "fireball" });
-		expect(spell.ok && session.unit(2)->mp == 3 && session.unit(2)->st == 4, "owned spell spends MP once");
+		expect(spell.ok && session.unit(2)->mp == 3, "owned spell spends MP once");
 		auto denied = session.execute(SkillCommand{ 1, 3, "fireball" });
 		expect(!denied.ok && session.unit(1)->mp == 0 && session.unit(1)->turnState == UnitTurnState::Ready, "string ally cannot cast the spell");
 		auto party = mixed;
 		session.unit(1)->hp = 0;
 		session.unit(2)->hp = 7;
-		session.unit(2)->st = 2;
 		session.updatePartyResources(party);
 		plain.profile = profileFrom(party[0]);
 		loaded.profile = profileFrom(party[1]);
 		auto next = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 2);
 		next.beginPlayerPhase();
 		expect(next.unit(1)->turnState == UnitTurnState::Defeated && next.unit(1)->hp == 0, "fallen ally stays down");
-		expect(next.unit(2)->hp == 7 && next.unit(2)->st == 2 && next.unit(2)->mp == 3, "resources carry across battles");
+		expect(next.unit(2)->hp == 7 && next.unit(2)->mp == 3, "resources carry across battles");
 		expect(next.unit(2)->base.maxHp == 40 && next.unit(2)->skills == mixed[1].skills, "party profile remains intact");
 	}
 	{
@@ -901,7 +881,7 @@ void BattleSession::runSelfTests()
 			"members": [{
 				"id": "00000001", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
-				"resources": { "hp": { "current": 1, "max": 0 }, "st": { "current": 0, "max": 0, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"resources": { "hp": { "current": 1, "max": 0 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": []
 			}]
 		})", "members[0]", "resources.hp.max");
@@ -909,15 +889,15 @@ void BattleSession::runSelfTests()
 			"members": [{
 				"id": "00000003", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
-				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": -1 }, "mp": { "current": 0, "max": 0 } },
+				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": -1 } },
 				"skills": []
 			}]
-		})", "id 00000003", "resources.st.regenPerTurn");
+		})", "id 00000003", "resources.mp.regenPerTurn");
 		reject(R"({
 			"members": [{
 				"id": "00000004", "classId": "wizard",
 				"stats": { "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
-				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": []
 			}]
 		})", "members[0]", "stats.str");
@@ -925,7 +905,7 @@ void BattleSession::runSelfTests()
 			"members": [{
 				"id": "00000001", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
-				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": ["power_strike", "power_strike"]
 			}]
 		})", "skills[1]", "duplicates power_strike");
@@ -933,7 +913,7 @@ void BattleSession::runSelfTests()
 			"members": [{
 				"id": "00000006", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
-				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 4, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": ["not_a_skill"]
 			}]
 		})", "id 00000006", "skills[0]");
@@ -941,7 +921,7 @@ void BattleSession::runSelfTests()
 			"members": [{
 				"id": "00000007", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
-				"resources": { "hp": { "current": 1, "max": 10 }, "st": { "current": 0, "max": 0, "regenPerTurn": 0 }, "mp": { "current": 0, "max": 0 } },
+				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": []
 			}]
 		})"), "party-test");
@@ -949,8 +929,6 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.unit(1)->st = 12;
-		session.unit(1)->base.maxSt = 12;
 		session.unit(1)->mp = 6;
 		session.unit(1)->base.maxMp = 6;
 		session.beginPlayerPhase();
@@ -961,46 +939,44 @@ void BattleSession::runSelfTests()
 		auto attack = session.execute(AttackCommand{ 1, 3 });
 		expect(attack.ok, "basic attack");
 		expect(session.unit(3)->hp < beforeHp, "basic attack deals damage");
-		expect(session.unit(1)->st == 12 && session.unit(1)->mp == 6, "basic attack spends no resources");
+		expect(session.unit(1)->mp == 6, "basic attack spends no resources");
 		expect(session.unit(1)->turnState == UnitTurnState::Acted, "basic attack still spends the action");
 	}
 	{
 		BattleSession session = makeTestBattle();
 		session.beginPlayerPhase();
-		session.unit(1)->st = 12;
 		session.unit(1)->mp = 6;
 		session.unit(1)->attributes.strength = 12;
 		session.unit(1)->cell = { 1, 3 };
 		session.rebuildOccupancy();
 		session.unit(1)->turnState = UnitTurnState::Ready;
 		auto unowned = session.execute(SkillCommand{ 1, 3, "power_strike" });
-		expect(!unowned.ok && session.unit(1)->st == 12 && session.unit(1)->turnState == UnitTurnState::Ready, "unowned ST skill is rejected");
+		expect(!unowned.ok && session.unit(1)->turnState == UnitTurnState::Ready, "unowned MP skill is rejected");
 		session.unit(1)->skills = { "power_strike" };
 		auto missed = session.execute(SkillCommand{ 1, 3, "power_strike" });
 		expect(!missed.ok, "skill out of range rejected");
-		expect(session.unit(1)->st == 12 && session.unit(1)->mp == 6, "rejected skill spends nothing");
+		expect(session.unit(1)->mp == 6, "rejected skill spends nothing");
 		expect(session.unit(1)->turnState == UnitTurnState::Ready, "rejected skill leaves the action");
 
-		session.unit(1)->st = 3;
+		session.unit(1)->mp = 3;
 		session.unit(1)->cell = { 5, 3 };
 		session.rebuildOccupancy();
 		auto poor = session.execute(SkillCommand{ 1, 3, "power_strike" });
-		expect(!poor.ok, "skill without enough ST rejected");
-		expect(session.unit(1)->st == 3 && session.unit(1)->turnState == UnitTurnState::Ready, "short ST is unchanged");
+		expect(!poor.ok, "skill without enough MP rejected");
+		expect(session.unit(1)->mp == 3 && session.unit(1)->turnState == UnitTurnState::Ready, "short MP is unchanged");
 
-		session.unit(1)->st = 12;
+		session.unit(1)->mp = 6;
 		auto strike = session.execute(SkillCommand{ 1, 3, "power_strike" });
-		expect(strike.ok, "ST skill confirmed");
-		expect(session.unit(1)->st == 8 && session.unit(1)->mp == 6, "ST skill spends ST once");
-		expect(session.unit(1)->turnState == UnitTurnState::Acted, "ST skill spends the action");
+		expect(strike.ok, "MP skill confirmed");
+		expect(session.unit(1)->mp == 2, "power strike spends MP once");
+		expect(session.unit(1)->turnState == UnitTurnState::Acted, "MP skill spends the action");
 		auto again = session.execute(SkillCommand{ 1, 3, "power_strike" });
-		expect(!again.ok && session.unit(1)->st == 8, "second skill does not spend again");
+		expect(!again.ok && session.unit(1)->mp == 2, "second skill does not spend again");
 	}
 	{
 		BattleSession session = makeTestBattle();
 		session.beginPlayerPhase();
 		session.unit(1)->mp = 2;
-		session.unit(1)->st = 12;
 		session.unit(1)->attributes.intelligence = 4;
 		session.unit(1)->skills = { "fireball" };
 		session.unit(1)->cell = { 4, 3 };
@@ -1008,7 +984,7 @@ void BattleSession::runSelfTests()
 		session.unit(1)->turnState = UnitTurnState::Ready;
 		auto poor = session.execute(SkillCommand{ 1, 3, "fireball" });
 		expect(!poor.ok, "spell without enough MP rejected");
-		expect(session.unit(1)->mp == 2 && session.unit(1)->st == 12, "short MP is unchanged");
+		expect(session.unit(1)->mp == 2, "short MP is unchanged");
 		expect(session.unit(1)->turnState == UnitTurnState::Ready, "rejected spell leaves the action");
 
 		session.unit(1)->mp = 6;
@@ -1016,43 +992,35 @@ void BattleSession::runSelfTests()
 		auto spell = session.execute(SkillCommand{ 1, 3, "fireball" });
 		expect(spell.ok, "MP spell confirmed");
 		expect(session.unit(3)->hp < beforeHp, "MP spell deals damage");
-		expect(session.unit(1)->mp == 3 && session.unit(1)->st == 12, "MP spell spends MP once");
+		expect(session.unit(1)->mp == 3, "MP spell spends MP once");
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.unit(1)->st = 11;
-		session.unit(1)->base.maxSt = 12;
-		session.unit(1)->stRegen = 3;
 		session.unit(1)->mp = 4;
+		session.unit(1)->mpRegen = 3;
 		session.unit(1)->base.maxMp = 6;
-		session.unit(2)->st = 1;
-		session.unit(2)->base.maxSt = 2;
-		session.unit(2)->stRegen = 3;
 		session.unit(2)->mp = 5;
-		session.unit(3)->st = 2;
-		session.unit(3)->base.maxSt = 6;
-		session.unit(3)->stRegen = 5;
+		session.unit(2)->base.maxMp = 12;
+		session.unit(2)->mpRegen = 3;
 		session.unit(3)->mp = 1;
+		session.unit(3)->base.maxMp = 6;
+		session.unit(3)->mpRegen = 3;
 		session.beginPlayerPhase();
-		expect(session.unit(1)->st == 11 && session.unit(1)->mp == 4, "opening phase keeps current ST and MP");
-		expect(session.unit(3)->st == 2 && session.unit(3)->mp == 1, "enemies wait for their own phase");
+		expect(session.unit(1)->mp == 4, "opening phase keeps current MP");
+		expect(session.unit(3)->mp == 1, "enemies wait for their own phase");
 		expect(session.execute(WaitCommand{ 1 }).ok && session.execute(WaitCommand{ 2 }).ok, "players finish the opening phase");
 		expect(session.phase() == BattlePhase::EnemyPhase, "enemy phase follows");
-		expect(session.unit(3)->st == 2, "first enemy phase does not regen");
 		expect(session.execute(WaitCommand{ 3 }).ok && session.execute(WaitCommand{ 4 }).ok, "enemies finish their first phase");
 		expect(session.phase() == BattlePhase::PlayerPhase && session.round() == 2, "second player phase");
-		expect(session.unit(1)->st == 12, "ST regen stops at max");
-		expect(session.unit(2)->st == 2, "ST regen of a smaller pool also stops at max");
-		expect(session.unit(1)->mp == 4 && session.unit(2)->mp == 5, "MP does not regen");
+		expect(session.unit(1)->mp == 6 && session.unit(2)->mp == 8, "MP regenerates once up to the maximum");
 		expect(session.execute(WaitCommand{ 1 }).ok && session.execute(WaitCommand{ 2 }).ok, "players finish the second phase");
-		expect(session.unit(3)->st == 6, "later enemy phase regens ST up to max");
-		expect(session.unit(3)->mp == 1, "enemy MP does not regen");
+		expect(session.unit(3)->mp == 4, "enemy MP regenerates on its own second phase");
 	}
 	{
 		BattleSession session = makeTestBattle();
 		session.beginPlayerPhase();
 		session.unit(1)->skills = { "cover" };
-		session.unit(1)->st = 12;
+		session.unit(1)->mp = 6;
 		session.unit(1)->cell = { 5, 3 };
 		session.unit(2)->cell = { 5, 4 };
 		session.unit(3)->cell = { 6, 4 };
@@ -1061,7 +1029,7 @@ void BattleSession::runSelfTests()
 		const int allyHp = session.unit(2)->hp;
 		const int guardHp = session.unit(1)->hp;
 		auto covered = session.execute(SkillCommand{ 1, 2, "cover" });
-		expect(covered.ok && session.unit(1)->st == 9, "cover spends ST once");
+		expect(covered.ok && session.unit(1)->mp == 3, "cover spends MP once");
 		expect(session.unit(1)->coverAlly && *session.unit(1)->coverAlly == 2, "cover remembers the ally");
 		expect(session.execute(WaitCommand{ 2 }).ok, "other ally waits");
 		expect(session.phase() == BattlePhase::EnemyPhase, "cover lasts into the enemy phase");

@@ -108,8 +108,7 @@ struct UiBattleHud
 	float margin = 24.f;
 	float gap = 14.f;
 	sf::Vector2f phase{ 468.f, 58.f };
-	sf::Vector2f actor{ 536.f, 258.f };
-	sf::Vector2f target{ 514.f, 172.f };
+	sf::Vector2f actor{ 400.f, 184.f };
 	sf::Vector2f command{ 188.f, 60.f };
 	sf::Vector2f context{ 524.f, 48.f };
 	BattleUiStyle style;

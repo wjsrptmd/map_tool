@@ -76,7 +76,6 @@ struct BattleStats
 	int speed = 1;
 	int move = 3;
 	int jump = 0;
-	int maxSt = 0;
 };
 
 // Kept on the unit for later growth. Resource maxima still come from party.json, not from these values.
@@ -108,10 +107,8 @@ struct BattleCombatProfile
 	CombatAttributes attributes;
 	int hp = 1;
 	int maxHp = 1;
-	int st = 0;
-	int maxSt = 0;
-	int stRegen = 0;
 	int mp = 0;
+	int mpRegen = 0;
 	int maxMp = 0;
 	std::vector<std::string> skills;
 };
@@ -137,11 +134,10 @@ struct BattleUnit
 	BattleStats base;
 	CombatAttributes attributes;
 	int hp = 1;
-	int st = 0;
-	int stRegen = 0;
 	int mp = 0;
+	int mpRegen = 0;
 	std::vector<std::string> skills;
-	// Ally protected until this unit's next phase. One incoming attack, no extra ST.
+	// Ally protected until this unit's next phase. One incoming attack, no extra MP.
 	std::optional<BattleUnitId> coverAlly;
 	bool defending = false;
 	UnitTurnState turnState = UnitTurnState::Ready;

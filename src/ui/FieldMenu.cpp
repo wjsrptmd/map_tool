@@ -387,15 +387,10 @@ std::string FieldMenu::gaugeLabel(const std::string& id) const
 	return id;
 }
 
-std::string FieldMenu::skillResource(const SkillDefinition& skill) const
-{
-	return gaugeLabel(skill.stamina ? "st" : "mp");
-}
-
 std::string FieldMenu::skillCostText(const SkillDefinition& skill) const
 {
 	return fill(labelOf(resources_.status.labels, "skillCost"), {
-		{ "resource", skillResource(skill) },
+		{ "resource", gaugeLabel("mp") },
 		{ "cost", std::to_string(skill.cost) }
 	});
 }
@@ -1699,8 +1694,7 @@ void FieldMenu::runStatusSelfTest()
 		{
 			const auto& hero = savedParty[0];
 			expect(hero.hp == 40 && hero.maxHp == 40, "sample hp");
-			expect(hero.st == 12 && hero.maxSt == 12, "sample st");
-			expect(hero.mp == 6 && hero.maxMp == 6, "sample mp");
+			expect(hero.mp == 12 && hero.maxMp == 12 && hero.mpRegen == 3, "sample mp");
 			expect(hero.classId == "warrior" && classLabel(hero) == resources_.status.classes.at("warrior"), "sample class");
 			expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skill order");
 			const auto* strike = findSkillDefinition("power_strike");
@@ -1713,26 +1707,24 @@ void FieldMenu::runStatusSelfTest()
 			expect(cover && primaryLabel(cover->primary) == resources_.status.primary.at("none"), "cover primary");
 		}
 
-		auto profile = [](const std::string& id, const std::string& classId, int hp, int maxHp, int st, int maxSt, int mp, int maxMp) {
+		auto profile = [](const std::string& id, const std::string& classId, int hp, int maxHp, int mp, int maxMp) {
 			PartyMember member;
 			member.id = id;
 			member.classId = classId;
 			member.profile = true;
 			member.hp = hp;
 			member.maxHp = maxHp;
-			member.st = st;
-			member.maxSt = maxSt;
 			member.mp = mp;
 			member.maxMp = maxMp;
 			member.strength = 1;
 			return member;
 		};
-		PartyMember wounded = profile("wounded", "archer", 18, 30, 4, 10, 1, 4);
+		PartyMember wounded = profile("wounded", "archer", 18, 30, 1, 4);
 		wounded.skills = { "fireball" };
-		PartyMember emptyPool = profile("empty", "wizard", 10, 10, 0, 0, 0, 0);
+		PartyMember emptyPool = profile("empty", "wizard", 10, 10, 0, 0);
 		PartyMember legacy;
 		legacy.id = "legacy";
-		party_ = { profile("first", "warrior", 40, 40, 12, 12, 6, 6), wounded, emptyPool, legacy };
+		party_ = { profile("first", "warrior", 40, 40, 6, 6), wounded, emptyPool, legacy };
 		expect(party_[0].id == "first" && party_[1].id == "wounded" && party_[2].id == "empty" && party_[3].id == "legacy", "member order");
 		const auto expectedPool = [&](int current, int maximum) {
 			return fill(labelOf(resources_.status.labels, "pool"),
@@ -1740,7 +1732,6 @@ void FieldMenu::runStatusSelfTest()
 		};
 		expect(poolText(true, wounded.hp, wounded.maxHp) == expectedPool(18, 30), "partial current");
 		expect(wounded.hp == 18 && wounded.maxHp == 30, "current stays below max");
-		expect(poolText(true, emptyPool.st, emptyPool.maxSt) == expectedPool(0, 0), "zero st");
 		expect(poolText(true, emptyPool.mp, emptyPool.maxMp) == expectedPool(0, 0), "zero mp");
 		expect(gaugeRatio(true, 0, 0) == 0.f && gaugeRatio(true, emptyPool.mp, emptyPool.maxMp) == 0.f, "empty gauge");
 		expect(poolText(false, legacy.hp, legacy.maxHp) == labelOf(resources_.labels, "unknown"), "legacy numbers");
@@ -1760,14 +1751,14 @@ void FieldMenu::runStatusSelfTest()
 		};
 		party_ = { party_.front() };
 		expect(statusListLayout(pageRect(UiScreen::Status)).rows.size() == 1 && rules() == 0, "single member has no divider");
-		party_ = { profile("a", "warrior", 1, 1, 0, 0, 0, 0), profile("b", "archer", 1, 2, 0, 0, 0, 0), profile("c", "wizard", 1, 3, 0, 0, 0, 0) };
+		party_ = { profile("a", "warrior", 1, 1, 0, 0), profile("b", "archer", 1, 2, 0, 0), profile("c", "wizard", 1, 3, 0, 0) };
 		const auto three = statusListLayout(pageRect(UiScreen::Status));
 		expect(three.rows.size() == 3 && rules() == 2 && !three.rows.front().rule && three.rows.back().rule, "dividers sit only between rows");
 
 		std::vector<PartyMember> many;
 		for (int i = 0; i < 6; ++i)
 		{
-			auto member = profile("m" + std::to_string(i), "warrior", 20, 40, 3, 12, 1, 6);
+			auto member = profile("m" + std::to_string(i), "warrior", 20, 40, 1, 6);
 			if (i == 5) member.skills = { "power_strike", "cover" };
 			many.push_back(std::move(member));
 		}

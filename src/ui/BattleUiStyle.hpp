@@ -118,18 +118,17 @@ struct BattleUiStyle
 
 	struct Portrait
 	{
-		float widthRatio = 0.36f;
+		float widthRatio = 0.30f;
 		std::string direction = "right";
 		std::string animation = "battle_idle";
 		int frameIndex = 0;
 		sf::FloatRect crop{ { 0.1875f, 0.f }, { 0.625f, 0.75f } };
 		bool titleAbovePortrait = true;
 		sf::Vector2f titleOffset{ 0.f, 0.f };
-		float headerPadding = 36.f;
+		float headerPadding = 26.f;
 		float barBottomGap = 5.f;
 	};
 	Portrait actor;
-	Portrait target{ 0.31f, "down", "battle_idle", 0, { { 0.0625f, 0.f }, { 0.875f, 1.f } }, false, {}, 42.f, 14.f };
 
 	struct Status
 	{
@@ -159,7 +158,6 @@ struct BattleUiStyle
 		float highlightHeight = 3.f;
 		sf::Color allyHp{ 119, 206, 64 };
 		sf::Color enemyHp{ 239, 73, 68 };
-		sf::Color st{ 244, 184, 57 };
 		sf::Color mp{ 86, 169, 243 };
 	} gauge;
 

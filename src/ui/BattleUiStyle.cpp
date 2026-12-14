@@ -122,8 +122,9 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("ruleHeight", style.card.ruleHeight);
 		s.read("ruleEnd", style.card.ruleEnd);
 	}
-	const auto loadPortrait = [&](const char* key, BattleUiStyle::Portrait& portrait) {
-		const auto s = root.child(key);
+	{
+		auto& portrait = style.actor;
+		const auto s = root.child("actor");
 		s.read("widthRatio", portrait.widthRatio, 0.01f, 0.8f);
 		const auto defaultDirection = portrait.direction;
 		s.read("direction", portrait.direction);
@@ -139,9 +140,7 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 			Log::warning(s.path + ": invalid direction " + portrait.direction);
 			portrait.direction = defaultDirection;
 		}
-	};
-	loadPortrait("actor", style.actor);
-	loadPortrait("target", style.target);
+	}
 	{
 		const auto s = root.child("status");
 		s.read("size", style.status.size, 1.f, 512.f);
@@ -169,7 +168,6 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("highlightHeight", style.gauge.highlightHeight);
 		s.read("allyHp", style.gauge.allyHp);
 		s.read("enemyHp", style.gauge.enemyHp);
-		s.read("st", style.gauge.st);
 		s.read("mp", style.gauge.mp);
 	}
 	{

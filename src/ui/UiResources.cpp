@@ -237,7 +237,6 @@ bool UiResources::load(const sf::Font& fallback)
 			};
 			battleHud.phase = hudSize("phase", battleHud.phase);
 			battleHud.actor = hudSize("actor", battleHud.actor);
-			battleHud.target = hudSize("target", battleHud.target);
 			battleHud.command = hudSize("command", battleHud.command);
 			battleHud.context = hudSize("context", battleHud.context);
 			battleHud.margin = std::max(0.f, battleHud.margin);

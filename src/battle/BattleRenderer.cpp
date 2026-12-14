@@ -621,17 +621,16 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	layout.phase = centered({ std::min(config.phase.x, canvas.x - 2.f * margin), config.phase.y }, margin);
 	offset(layout.phase, placement.phaseOffset);
 	const float minRow = ui.fontHint + placement.minRowPadding;
-	const auto minHeight = [&](const BattleUiStyle::Portrait& portrait, float rows) {
-		const float header = ui.fontSmall + std::max(placement.minHeaderPadding, portrait.headerPadding + style.gauge.bottomPadding);
-		return header + rows * std::max(minRow, ui.fontHint + style.gauge.maxHeight + portrait.barBottomGap);
-	};
-	const sf::Vector2f actor{ std::min(config.actor.x, canvas.x * placement.maxCardWidthRatio), std::max(config.actor.y, minHeight(style.actor, 3.f)) };
-	const sf::Vector2f target{ std::min(config.target.x, canvas.x * placement.maxCardWidthRatio), std::max(config.target.y, minHeight(style.target, 1.f)) };
-	layout.actor = { { margin, bottom - actor.y }, actor };
-	layout.target = { { canvas.x - margin - target.x, bottom - gap - target.y }, target };
+	const auto& portrait = style.actor;
+	const float header = ui.fontSmall + std::max(placement.minHeaderPadding, portrait.headerPadding + style.gauge.bottomPadding);
+	const float row = std::max(minRow, ui.fontHint + style.gauge.maxHeight + portrait.barBottomGap);
+	const sf::Vector2f cardSize{ std::min(config.actor.x, canvas.x * placement.maxCardWidthRatio),
+		std::max(config.actor.y, header + 2.f * row) };
+	layout.actor = { { margin, bottom - cardSize.y }, cardSize };
+	layout.target = { { canvas.x - margin - cardSize.x, bottom - cardSize.y }, cardSize };
 	offset(layout.actor, placement.actorOffset);
 	offset(layout.target, placement.targetOffset);
-	const float reserved = std::max(layout.actor.position.x + actor.x, canvas.x - layout.target.position.x);
+	const float reserved = std::max(layout.actor.position.x + cardSize.x, canvas.x - layout.target.position.x);
 	const float centerLimit = std::max(60.f, canvas.x - 2.f * (gap + reserved + std::abs(placement.commandOffset.x)));
 	const float commandCount = static_cast<float>(layout.commands.size());
 	const sf::Vector2f button{ std::clamp((centerLimit - (commandCount - 1.f) * gap) / commandCount, 1.f, config.command.x), config.command.y };

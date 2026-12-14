@@ -5,9 +5,9 @@ namespace maptool
 namespace
 {
 const SkillDefinition skills[] = {
-	{ "power_strike", PrimaryStat::Strength, true, 4, 1, SkillTarget::Enemy, SkillEffect::Strike },
-	{ "cover", PrimaryStat::None, true, 3, 1, SkillTarget::Ally, SkillEffect::Cover },
-	{ "fireball", PrimaryStat::Intelligence, false, 3, 3, SkillTarget::Enemy, SkillEffect::Spell },
+	{ "power_strike", PrimaryStat::Strength, 4, 1, SkillTarget::Enemy, SkillEffect::Strike },
+	{ "cover", PrimaryStat::None, 3, 1, SkillTarget::Ally, SkillEffect::Cover },
+	{ "fireball", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell },
 };
 }
 

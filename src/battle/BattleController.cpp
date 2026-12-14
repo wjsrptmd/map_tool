@@ -171,7 +171,7 @@ bool BattleController::skillAvailable(const std::string& skillId) const
 {
 	const auto* unit = selectedUnit();
 	const auto* skill = findSkillDefinition(skillId);
-	return unit && skill && (skill->stamina ? unit->st : unit->mp) >= skill->cost
+	return unit && skill && unit->mp >= skill->cost
 		&& !session_.skillTargets(unit->id, skillId).empty();
 }
 
@@ -189,7 +189,7 @@ std::string BattleController::contextText() const
 		const auto* skill = findSkillDefinition(commandSkill_);
 		const auto target = localizedText("battle.hud.chooseTarget", "대상을 선택하세요");
 		if (!skill) return target;
-		return skillDisplayName(commandSkill_) + " · " + (skill->stamina ? "ST " : "MP ") + std::to_string(skill->cost) + "  |  " + target;
+		return skillDisplayName(commandSkill_) + " · MP " + std::to_string(skill->cost) + "  |  " + target;
 	}
 	case BattleInputState::Animating:
 		if (movingUnit_) return localizedText("battle.executingMove", "이동 중");

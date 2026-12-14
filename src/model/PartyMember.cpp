@@ -88,14 +88,12 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 		const std::string statsPath = tag + " stats";
 		requireExact(member["stats"], { "str", "agi", "vit", "end", "int", "wil" }, statsPath);
 		const std::string resourcesPath = tag + " resources";
-		requireExact(member["resources"], { "hp", "st", "mp" }, resourcesPath);
+		requireExact(member["resources"], { "hp", "mp" }, resourcesPath);
 
 		const auto& hp = member["resources"]["hp"];
-		const auto& st = member["resources"]["st"];
 		const auto& mp = member["resources"]["mp"];
 		requireExact(hp, { "current", "max" }, resourcesPath + ".hp");
-		requireExact(st, { "current", "max", "regenPerTurn" }, resourcesPath + ".st");
-		requireExact(mp, { "current", "max" }, resourcesPath + ".mp");
+		requireExact(mp, { "current", "max", "regenPerTurn" }, resourcesPath + ".mp");
 
 		PartyMember loaded;
 		loaded.id = member["id"].get<std::string>();
@@ -116,15 +114,10 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 		loaded.hp = requireInt(hp, "current", resourcesPath + ".hp");
 		requireCurrent(loaded.hp, loaded.maxHp, resourcesPath + ".hp.current");
 
-		loaded.maxSt = requireInt(st, "max", resourcesPath + ".st");
-		if (loaded.maxSt < 0) fail(resourcesPath + ".st.max must be 0 or greater");
-		loaded.stRegen = requireInt(st, "regenPerTurn", resourcesPath + ".st");
-		if (loaded.stRegen < 0) fail(resourcesPath + ".st.regenPerTurn must be 0 or greater");
-		loaded.st = requireInt(st, "current", resourcesPath + ".st");
-		requireCurrent(loaded.st, loaded.maxSt, resourcesPath + ".st.current");
-
 		loaded.maxMp = requireInt(mp, "max", resourcesPath + ".mp");
 		if (loaded.maxMp < 0) fail(resourcesPath + ".mp.max must be 0 or greater");
+		loaded.mpRegen = requireInt(mp, "regenPerTurn", resourcesPath + ".mp");
+		if (loaded.mpRegen < 0) fail(resourcesPath + ".mp.regenPerTurn must be 0 or greater");
 		loaded.mp = requireInt(mp, "current", resourcesPath + ".mp");
 		requireCurrent(loaded.mp, loaded.maxMp, resourcesPath + ".mp.current");
 

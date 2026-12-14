@@ -19,10 +19,8 @@ struct PartyMember
 	int willpower = 0;
 	int hp = 0;
 	int maxHp = 1;
-	int st = 0;
-	int maxSt = 0;
-	int stRegen = 0;
 	int mp = 0;
+	int mpRegen = 0;
 	int maxMp = 0;
 	std::vector<std::string> skills;
 };
