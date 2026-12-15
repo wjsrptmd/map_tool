@@ -1,6 +1,6 @@
 # 리소스 규격과 제작 기준
 
-`resources/`는 게임 데이터, `prompts/`는 Cursor 참고 문서와 시안이다. **`resources/` 전체는 Git에서 추적하지 않는다.** 번역 카탈로그와 대화 파일도 로컬에서 관리한다. `tools/`의 파일은 로컬에서 확인한다. [코드 구현 기준](code.md) · [전투 규칙과 전용 리소스](battle_system.md)
+`resources/`는 게임 데이터, `prompts/`는 Cursor 참고 문서와 시안이다. **`resources/` 전체는 Git에서 추적하지 않는다.** 번역 카탈로그와 대화 파일도 로컬에서 관리한다. `tools/`의 파일은 로컬에서 확인한다. [개발 원칙](principles.md) · [코드 구현 기준](code.md) · [전투 규칙과 전용 리소스](battle_system.md)
 
 <a id="map-format"></a>
 ## 필드 맵·타일·높이

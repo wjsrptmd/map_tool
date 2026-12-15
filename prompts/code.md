@@ -1,6 +1,6 @@
 # 코드 구현 기준
 
-C++20, SFML 3, nlohmann/json, `maptool` 네임스페이스. `map_tool.sln`의 x64 구성으로 빌드한다. [리소스 규격과 UI 시안](resources.md) · [전투 시스템](battle_system.md)
+C++20, SFML 3, nlohmann/json, `maptool` 네임스페이스. `map_tool.sln`의 x64 구성으로 빌드한다. [개발 원칙](principles.md) · [리소스 규격과 UI 시안](resources.md) · [전투 시스템](battle_system.md)
 
 ## 필드 이동과 맵 전환
 
