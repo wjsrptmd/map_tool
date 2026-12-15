@@ -29,14 +29,14 @@
 
 - `resources/characters/character_info.json`은 전역 프레임 크기·기본 FPS·보간 설정과 `id`, `name`, `definition` 색인을 가진다. 각 `character.json`에는 식별자, 기본 상태·방향, `anchor`, `collisionRadius`, `animations`가 있다.
 - 애니메이션은 상태·방향별 `image`, `frames`, `fps`, `loop`를 사용한다. 현재 프레임은 64×64이고 시트는 가로로 이어 붙인다. 정지는 `frames: 1`, `fps: 0`이다. `frameAnchors`가 있으면 프레임 수와 맞추고 몸통 중심과 발바닥을 기준으로 한다. 생략하면 캐릭터 기본 앵커를 사용한다.
-- 필드 캐릭터는 작은 실루엣과 발 위치가 읽히는 픽셀아트를 사용한다. `idle/walk`의 앞·뒤 원본과 수평 반전으로 방향을 맞추고 실제 스프라이트가 향한 쪽을 확인한다. 제작용 원본과 캐릭터별 프롬프트는 해당 캐릭터의 자료 폴더를 참고한다.
+- 필드 캐릭터는 작은 실루엣과 발 위치가 읽히는 픽셀아트를 사용한다. `idle/walk`의 앞·뒤 원본과 수평 반전으로 방향을 맞추고 실제 스프라이트가 향한 쪽을 확인한다. 주인공 `00000001`은 [단비 원화와 동작 제작 기준](danbi_02_satchel.md#게임-적용)을 따른다. 캐릭터 폴더의 이전 남성 주인공 자료는 참고용으로 보관한다.
 - 챕터의 `character_placements.json`은 `playerStart`와 맵별 `actors`를 기록한다. 플레이어 ID와 시작 맵은 게임 설정, 플레이어 착지 칸과 방향은 배치 파일을 사용한다. NPC에는 `instanceId`, `characterId`, 맵 내부 `position`, 방향·상태·충돌·활성 여부·상호작용 ID 및 선택 `dialogueSetId`를 둔다.
 - NPC의 `move`는 양수 `speed`와 `route` 또는 `radius` 중 하나를 가진다. 경로는 최초 위치 기준 좌표이고 첫 점은 (0, 0), 연속한 점은 한 칸 인접해야 한다. `loop`가 참이면 끝과 처음도 인접해야 한다. 반경은 최초 위치 기준 맨해튼 거리이며 0이면 이동하지 않는다. `move`가 없으면 자동 이동하지 않는다.
 - 대화는 `resources/dialogues/korean/{dialogueSetId}/`의 `flow.json`과 다섯 자리 숫자 파일명인 UTF-8 대사로 구성한다. `start` 및 각 노드의 `next`는 존재하는 노드를 가리킨다. 한 상호작용은 반드시 `end`에 도달해야 하며 다음 상호작용은 그 노드의 `next`부터 재개한다. `next`가 없으면 시작으로 돌아간다.
 
 ## 민첩과 기본 공격 사거리
 
-전투 민첩은 파티 프로필의 `stats.agi`를 우선한다. 프로필이 없으면 `resources/config/combat.json`의 `characters`에 지정한 `agi`를 사용하고 생략하면 진영별 기본값을 사용한다. `agi`는 0 이상의 정수다. 현재 테스트 설정은 `start_member.json`의 루안 8, `combat.json`의 일반 고블린 7과 궁수 9다.
+전투 민첩은 파티 프로필의 `stats.agi`를 우선한다. 프로필이 없으면 `resources/config/combat.json`의 `characters`에 지정한 `agi`를 사용하고 생략하면 진영별 기본값을 사용한다. `agi`는 0 이상의 정수다. 현재 테스트 설정은 `start_member.json`의 단비 8, `combat.json`의 일반 고블린 7과 궁수 9다.
 
 `resources/config/combat.json` 버전 1에서 `defaults.ally`, `defaults.enemy`, `characters.{id}`에 `basicAttack`으로 적 대상 기술 ID를 지정한다. 캐릭터 설정을 우선하며 진영 기본값도 생략하면 `basic_melee`를 사용한다. 캐릭터에 사거리나 이동 후 공격 가능 여부를 지정하지 않는다.
 
@@ -44,6 +44,7 @@
 
 | 기술 ID | 사거리 | 이동 후 사용 | MP |
 |---|---:|---|---:|
+| `silver_stroke` | 1 | 가능 | 0 |
 | `basic_melee` | 1 | 가능 | 0 |
 | `basic_bow` | 3 | 불가 | 0 |
 | `power_strike` | 1 | 가능 | 4 |
@@ -178,4 +179,4 @@
 
 ## 스토리 문서
 
-[전체 줄거리와 1장 데모 설정](../resources/story.md)
+편집 원본은 [전체 줄거리와 종족별 재능](story.md), [1장 상세 시나리오](chapter1_story.md)다. 게임 리소스에 반영한 사본은 [전체 줄거리](../resources/story.md)와 [1장 상세 시나리오](../resources/chapter1_story.md)에서 확인할 수 있다.
