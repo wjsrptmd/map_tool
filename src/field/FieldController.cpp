@@ -897,7 +897,7 @@ void main()
 		service_.clearPlayerInput();
 		const auto& actor = characters_.actor(speaker);
 		dialogueSpeaker_ = speaker;
-		const auto name = localizedText("character." + actor.body.id + ".name", actor.body.name);
+		const auto name = localizedText("character." + actor.body.id + ".name");
 		dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
 		service_.faceTowardPlayer(speaker);
 		Log::info("dialogue open " + actor.instanceId + " set " + actor.dialogueSetId);

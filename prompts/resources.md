@@ -53,28 +53,13 @@
 <a id="party-data"></a>
 ## 공용 파티 데이터
 
-- `resources/config/party.json`의 `members`는 배치·표시 순서다. 첫 멤버 ID는 `game_config.json`의 `character.id`와 같아야 한다. 객체 멤버는 `id`, `classId`, `stats`, `resources`, `skills`를 가진다. 기존 문자열 ID도 같은 배열에 넣을 수 있다.
+- `resources/config/start_member.json`의 `members`는 배치·표시 순서다. 첫 멤버 ID는 `game_config.json`의 `character.id`와 같아야 한다. 객체 멤버는 `id`, `classId`, `stats`, `resources`, `skills`를 가진다. 기존 문자열 ID도 같은 배열에 넣을 수 있다.
 - `stats`는 `str`, `agi`, `vit`, `end`, `int`, `wil`이다. `resources.hp/st/mp` 각각에 `current`와 `max`를 두고, `st`에 `regenPerTurn`을 둔다. HP 최대치는 양수, ST·MP 최대치와 ST 회복량은 0 이상이며 현재치는 0부터 최대치까지다. 오류에는 멤버 ID 또는 인덱스와 필드 경로를 포함한다.
 - `skills`는 보유 기술 ID의 순서 있는 배열이며 빈 목록을 허용한다. [기술 정의와 검증 규칙](battle_system.md#능력치와-기술-정의)
 
 ### 기술명 리소스
 
-`resources/config/skill_names.json`은 상태 화면과 전투 메뉴가 공유하는 기본 한국어 기술명 파일이다. UTF-8로 저장한다. `version`은 정수 1이고, `names`는 기존 기술 ID를 비어 있지 않은 표시 이름에 대응시킨다. 언어별 이름이 있으면 `skill.{id}.name` 키를 우선 조회한다.
-
-```json
-{
-  "version": 1,
-  "names": {
-    "basic_melee": "일반 근접 공격",
-    "basic_bow": "일반 활 공격",
-    "power_strike": "강타",
-    "cover": "엄호",
-    "fireball": "화염구"
-  }
-}
-```
-
-`resources/`가 Git 제외 경로이므로 새 체크아웃에 파일이 없으면 위 내용으로 만든다. 비용·사거리·효과 등 전투 판정 데이터는 기존 기술 정의를 사용한다. [로딩 및 화면 연동](battle_system.md#기술명-json-연동)
+`resources/locales/{code}/skills.json`의 `skill.{id}.name`과 `skill.{id}.description`을 사용한다. 예를 들어 `skill.power_strike.name`은 한국어에서 강타, 영어에서 Power Strike다. 설명의 `{cost}`, `{range}`, `{power}`는 `combat.json`에서 읽은 수치로 치환한다. [상태 화면과 전투 메뉴의 이름 조회](battle_system.md#기술명-json-연동)
 
 ## 게임별 저장 설정
 
@@ -84,11 +69,36 @@
 
 ## 언어 리소스
 
-- `resources/locales/ko.json`과 `en.json`은 버전 1의 UTF-8 JSON이다. `strings`의 키는 `ui.menu.inventory`, `ui.status.labels.detail`, `skill.power_strike.name`처럼 화면·항목 ID로 정한다. 번역할 때 `{name}`, `{cost}`, `{current}` 같은 치환 토큰을 보존한다.
-- 카탈로그에는 선택적으로 `font`에 `resources/fonts/` 안의 TTF 또는 OTF 파일명을 지정할 수 있다. 파일을 열지 못하면 게임 기본 글꼴 후보를 사용한다. 한국어 대체 문구도 표시할 수 있는 글꼴을 사용한다.
-- 대화는 `ko → dialogues/korean/`, `en → dialogues/english/`에 연결한다. 두 언어는 대화 세트 ID와 노드 ID를 공유한다. 번역 세트가 없거나 읽을 수 없으면 해당 세트를 한국어로 읽는다.
-- `resources/config/user_settings.json`은 환경 설정에서 저장하는 로컬 파일이다. 버전 1과 `language`를 저장하고 다음 시작 시 선택을 복원한다. 파일이 없거나 언어 값이 유효하지 않으면 한국어로 실행한다. 게임 안에서 언어를 바꾸면 로딩 창 뒤에서 카탈로그, 기술명, 글꼴과 현재 챕터에서 로드한 대화 세트를 갱신한다.
-- 새 체크아웃에서 언어 기능을 확인할 때는 기존 게임 리소스와 함께 로컬 번역 카탈로그와 대화 파일을 별도로 복사한다.
+`resources/locales/languages.json`의 `default`에 기본 언어 코드를 지정한다. `languages`의 각 항목은 `code`, 언어 선택 화면에 표시할 `name`, `dialogueFolder`를 가진다. 새 언어를 추가할 때 이 목록에 등록하고 `locales/{code}/`의 번역 파일과 `dialogues/{dialogueFolder}/`의 대화 세트를 준비한다. 현재 기본 언어는 `ko`다.
+
+언어 폴더 바로 아래의 모든 JSON 파일을 파일명 순으로 합친다. 파일은 UTF-8, `version` 1, `strings` 객체를 사용한다. 선택 항목 `font`에는 `resources/fonts/`에 있는 TTF 또는 OTF 파일명을 지정한다. 한 언어에 서로 다른 글꼴을 중복 지정할 수 없다.
+
+```json
+{
+  "version": 1,
+  "strings": {
+    "skill.fireball.name": "화염구",
+    "skill.fireball.description": "MP {cost}를 소모해 {range}칸 이내의 적 하나에게 마법 피해를 줍니다."
+  }
+}
+```
+
+| 파일 | 용도 및 키 예시 |
+|---|---|
+| `common.json` | 공통 버튼, 키 이름, 미리보기 표시 |
+| `ui.json` | 필드 메뉴와 상태 화면 등 `ui.menu.title` |
+| `system.json` | 게임 제목, 저장 슬롯, 환경 설정 |
+| `battle.json` | 전투 명령과 상태 설명 |
+| `skills.json` | 일반 공격 및 기술의 이름과 설명 |
+| `characters.json` | `character.00000001.name` |
+| `classes.json` | `class.warrior.name`, `stat.agi.name` |
+| `items.json` | 소지품과 장비의 `item.{id}.name`, `item.{id}.description` 및 수첩의 `journal.{id}.title`, `journal.{id}.body` |
+| `maps.json` | `map.{chapter}.{y}_{x}`로 필드, 메뉴, 저장 목록에서 같은 지역명을 조회 |
+
+- 표시 문구는 번역 카탈로그에서 관리한다. 캐릭터 색인과 정의의 `name`에는 같은 번역 키를 쓴다. 맵 헤더와 UI의 이름·라벨에도 키를 기록한다.
+- 번역할 때 `{name}`, `{current}` 등의 토큰과 각 토큰의 개수를 보존한다. 순서는 바꿀 수 있다. 빈 문구나 토큰 불일치는 해당 항목을 제외하고 기본 언어를 조회한다. 기본 언어에도 없으면 키를 표시하고 로그를 남긴다. 같은 언어의 중복 키나 잘못된 JSON은 카탈로그 로드를 거절한다.
+- `resources/config/user_settings.json`은 선택 언어를 저장한다. 선택한 카탈로그를 읽거나 설정을 저장하지 못하면 이전 언어를 유지한다. 대화는 각 언어의 폴더에서 동일한 세트 ID와 노드 ID를 사용하고 누락된 세트는 기본 언어에서 읽는다.
+- `resources/`는 Git 제외 경로다. 새 체크아웃과 배포에는 갱신된 UI, 맵, 캐릭터, 언어 파일을 함께 포함한다.
 
 ## 필드 메뉴 리소스
 

@@ -1,5 +1,6 @@
 #include "FieldMenu.hpp"
 #include "../battle/BattleSkills.hpp"
+#include "../battle/SkillNames.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
@@ -426,7 +427,7 @@ std::string FieldMenu::classLabel(const PartyMember& member) const
 	if (member.classId.empty()) return labelOf(resources_.labels, "unknown");
 	const auto found = resources_.status.classes.find(member.classId);
 	if (found != resources_.status.classes.end()) return found->second;
-	return member.classId;
+	return localizedText("class." + member.classId + ".name");
 }
 
 std::string FieldMenu::poolText(bool profile, int current, int maximum) const
@@ -461,14 +462,12 @@ std::string FieldMenu::skillCostText(const SkillDefinition& skill) const
 
 std::string FieldMenu::skillEffectText(const SkillDefinition& skill) const
 {
-	const auto exact = resources_.status.effects.find(skill.id);
-	if (exact != resources_.status.effects.end()) return exact->second;
 	const char* kind = "strike";
 	if (skill.effect == SkillEffect::Spell) kind = "spell";
 	else if (skill.effect == SkillEffect::Cover) kind = "cover";
-	const auto fallback = resources_.status.effectKinds.find(kind);
-	if (fallback != resources_.status.effectKinds.end()) return fallback->second;
-	return labelOf(resources_.labels, "unknown");
+	const auto text = localizedText("skill." + skill.id + ".description", resources_.status.effectKinds.at(kind));
+	return fill(text, { { "cost", std::to_string(skill.cost) }, { "range", std::to_string(skill.range) },
+		{ "power", std::to_string(skill.power) } });
 }
 
 std::string FieldMenu::primaryLabel(PrimaryStat stat) const
@@ -541,9 +540,7 @@ void FieldMenu::runPreviewSelfTest()
 
 std::string FieldMenu::mapLabel(const MapManger& maps) const
 {
-	const auto mapKey = "map." + std::to_string(maps.currentChapter()) + "." + std::to_string(maps.currentMapY())
-		+ "_" + std::to_string(maps.currentMapX());
-	return localizedText(mapKey, maps.current().name);
+	return localizedText(mapNameKey(maps.currentChapter(), maps.currentMapX(), maps.currentMapY()));
 }
 
 const FieldMenu::Live& FieldMenu::liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId, Live& scratch) const
@@ -552,7 +549,7 @@ const FieldMenu::Live& FieldMenu::liveData(const MapManger& maps, CharacterManag
 	scratch.chapter = maps.currentChapter();
 	scratch.map = mapLabel(maps);
 	if (characters.contains(playerId))
-		scratch.name = localizedText("character." + playerId + ".name", characters.character(playerId).name);
+		scratch.name = localizedText("character." + playerId + ".name");
 	return scratch;
 }
 
@@ -1354,7 +1351,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		if (keys.held(KeyAction::Interact)) capturedKey_ = keys.binding(KeyAction::Interact);
 		if (saveKeyBindings(keys, defaultKeys_))
 		{
-			keySettingsMessage_ = localizedText("ui.settings.keys.resetDone", "기본 키 설정으로 초기화했습니다.");
+			keySettingsMessage_ = localizedText("ui.settings.keys.resetDone");
 			resources_.play("confirm");
 		}
 		stopRepeat();
@@ -1397,7 +1394,7 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	for (const auto& choice : resources_.shades)
 		shade.buttons.push_back({ "shade:" + choice.id, choice.label, choice.id == shadeId_, {} });
 	auto& language = layout.groups[1];
-	language.title = localizedText("ui.settings.language", "언어");
+	language.title = localizedText("ui.settings.language");
 	for (const auto& choice : availableLanguages())
 		language.buttons.push_back({ "language:" + std::string(choice.code), std::string(choice.name), choice.code == activeLanguage().code, {} });
 
@@ -1477,7 +1474,7 @@ bool FieldMenu::saveKeyBindings(KeyManager& keys, KeyManager updated)
 	catch (const std::exception& error)
 	{
 		Log::error(std::string("key settings save failed: ") + error.what());
-		keySettingsMessage_ = localizedText("ui.settings.keys.saveError", "키 설정을 저장하지 못했습니다.");
+		keySettingsMessage_ = localizedText("ui.settings.keys.saveError");
 		return false;
 	}
 }
@@ -1511,14 +1508,14 @@ bool FieldMenu::handleKeyCapture(const sf::Event& event, KeyManager& keys)
 	{
 		const auto other = static_cast<KeyAction>(i);
 		if (other == action || keys.binding(other) != key) continue;
-		keySettingsMessage_ = localizedText("ui.settings.keys.conflict", "이미 사용 중인 키입니다.");
+		keySettingsMessage_ = localizedText("ui.settings.keys.conflict");
 		return true;
 	}
 	if (action != KeyAction::BattleCommandNext
 		&& std::any_of(resources_.menuItems.begin(), resources_.menuItems.end(),
 			[key](const UiMenuItem& item) { return item.enabled && !menuKeyAction(item.id) && item.key == key; }))
 	{
-		keySettingsMessage_ = localizedText("ui.settings.keys.conflict", "이미 사용 중인 키입니다.");
+		keySettingsMessage_ = localizedText("ui.settings.keys.conflict");
 		return true;
 	}
 	if (key != keys.binding(action))
@@ -1529,7 +1526,7 @@ bool FieldMenu::handleKeyCapture(const sf::Event& event, KeyManager& keys)
 	}
 
 	capturingKey_ = false;
-	keySettingsMessage_ = localizedText("ui.settings.keys.saved", "키 설정을 저장했습니다.");
+	keySettingsMessage_ = localizedText("ui.settings.keys.saved");
 	resources_.play("confirm");
 	return true;
 }
@@ -1778,6 +1775,29 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		}
 	}
 	return list;
+}
+
+void FieldMenu::runLanguageSelfTest()
+{
+	const auto original = activeLanguage().code;
+	const auto check = [&](const std::string& code) {
+		if (!switchLanguage(code, false)) fail("language self-test could not switch to " + code);
+		resources_.refreshText();
+		if (resources_.menuTitle != localizedText("ui.menu.title")
+			|| resources_.saveLoad.labels.at("summary") != localizedText("ui.saveLoad.labels.summary"))
+			fail("stale menu translation: " + code);
+		for (const auto& member : party_)
+			for (const auto& id : member.skills)
+			{
+				const auto* skill = findSkillDefinition(id);
+				if (!skill || skillDisplayName(id) != localizedText("skill." + id + ".name")
+					|| skillEffectText(*skill).find('{') != std::string::npos)
+					fail("unresolved skill description: " + id);
+			}
+	};
+	for (const auto& language : availableLanguages()) check(language.code);
+	check(original);
+	Log::info("language switch self-tests passed");
 }
 
 void FieldMenu::runStatusSelfTest()

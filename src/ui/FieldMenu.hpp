@@ -110,6 +110,7 @@ public:
 	void finishLanguageChange(bool applied, const sf::Font* languageFont);
 	void runPreviewSelfTest();
 	void runStatusSelfTest();
+	void runLanguageSelfTest();
 
 private:
 	struct Live

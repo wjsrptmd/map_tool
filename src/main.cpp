@@ -1,5 +1,4 @@
 ﻿#include "Game.hpp"
-#include "battle/SkillNames.hpp"
 #include "battle/BattleSkills.hpp"
 #include "util/Log.hpp"
 #include "model/MapFile.hpp"
@@ -126,7 +125,6 @@ namespace
 		settings.party = maptool::loadInitialParty(configDir);
 		if (settings.party.front().id != settings.characterId)
 			maptool::fail("party members[0] must match character.id");
-		maptool::loadSkillNames(configDir / "skill_names.json");
 		return settings;
 	}
 }

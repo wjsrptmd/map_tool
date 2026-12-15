@@ -196,27 +196,27 @@ std::string BattleController::contextText() const
 		{
 			const auto* basic = findSkillDefinition(unit->base.basicAttack);
 			if (basic && !basic->canAttackAfterMove)
-				return localizedText("battle.hud.noAttackAfterMove", "이동 후에는 기본 공격을 할 수 없습니다");
+				return localizedText("battle.hud.noAttackAfterMove");
 		}
-		return moveTiles_.reachable.size() > 1 ? localizedText("battle.hud.chooseMoveOrAction", "이동할 칸이나 행동을 선택하세요")
-			: localizedText("battle.hud.chooseAction", "행동을 선택하세요");
-	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill", "기술을 선택하세요");
+		return moveTiles_.reachable.size() > 1 ? localizedText("battle.hud.chooseMoveOrAction")
+			: localizedText("battle.hud.chooseAction");
+	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill");
 	case BattleInputState::ChoosingTarget:
 	{
-		if (attackTargetIds_.empty()) return localizedText("battle.hud.noAttackTarget", "공격 범위에 대상이 없습니다");
+		if (attackTargetIds_.empty()) return localizedText("battle.hud.noAttackTarget");
 		const auto* skill = findSkillDefinition(commandSkill_);
-		const auto target = localizedText("battle.hud.chooseTarget", "대상을 선택하세요");
+		const auto target = localizedText("battle.hud.chooseTarget");
 		if (!skill) return target;
-		return skillDisplayName(commandSkill_) + " · MP " + std::to_string(skill->cost) + "  |  " + target;
+		return skillDisplayName(commandSkill_) + " · " + localizedText("ui.status.gauges.mp") + " " + std::to_string(skill->cost) + "  |  " + target;
 	}
 	case BattleInputState::Animating:
-		if (movingUnit_) return localizedText("battle.executingMove", "이동 중");
+		if (movingUnit_) return localizedText("battle.executingMove");
 		if (showingDefend_)
-			return localizedText("battle.hud.waiting", "대기 중");
-		return localizedText("battle.hud.acting", "행동 중");
-	case BattleInputState::EnemyThinking: return localizedText("battle.enemyThinking", "적 행동 중");
-	case BattleInputState::BattleEnded: return localizedText("battle.hud.return", "필드 복귀");
-	default: return localizedText("battle.hud.chooseUnit", "화살표가 표시된 아군을 선택하세요");
+			return localizedText("battle.hud.waiting");
+		return localizedText("battle.hud.acting");
+	case BattleInputState::EnemyThinking: return localizedText("battle.enemyThinking");
+	case BattleInputState::BattleEnded: return localizedText("battle.hud.return");
+	default: return localizedText("battle.hud.chooseUnit");
 	}
 }
 

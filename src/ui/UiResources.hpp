@@ -83,7 +83,6 @@ struct UiStatus
 	std::vector<Tab> tabs;
 	std::unordered_map<std::string, std::string> classes;
 	std::unordered_map<std::string, std::string> primary;
-	std::unordered_map<std::string, std::string> effects;
 	std::unordered_map<std::string, std::string> effectKinds;
 	std::unordered_map<std::string, std::string> labels;
 };
@@ -189,12 +188,11 @@ struct UiResources
 
 private:
 	void loadBattleStyle(const std::filesystem::path& file);
+	std::unordered_map<std::string, std::string> textKeys_;
 	bool ok_ = false;
 	const sf::Font* font_ = nullptr;
 	const sf::Font* languageFont_ = nullptr;
 	sf::Font ownedFont_;
-	std::unordered_map<std::string, std::string> defaultText_;
-	std::unordered_map<std::string, std::unordered_map<std::string, std::string>> saveLoadTranslations_;
 	std::unordered_map<std::string, sf::Texture> frames_;
 	std::optional<sf::Texture> iconSheet_;
 	std::optional<sf::Texture> grain_;

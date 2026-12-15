@@ -1,5 +1,6 @@
 #include "SaveService.hpp"
 #include "../util/Log.hpp"
+#include "../model/Localization.hpp"
 #include <nlohmann/json.hpp>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -187,6 +188,7 @@ void SaveService::runSelfTests()
 		fs::rename(external, legacy);
 		fs::copy_file(legacy / "slot-01.json.bak", legacy / "slot-02.json.bak");
 		SaveService migrated(resources);
+		expect(migrated.slots()[0].summary.value().mapName == "map.1.0_0", "old map name resolved by coordinates");
 		expect(migrated.load(1, false).party.front().hp == 7 && migrated.load(1, true).party.front().hp == 10,
 			"primary and backup migrate together");
 		expect(migrated.slots()[1].status == SlotStatus::Damaged && migrated.slots()[1].hasBackup
@@ -235,6 +237,8 @@ SaveRecord SaveService::read(const fs::path& file) const
 		|| requiredText(display.at("savedAt")) != timestamp)
 		throw std::runtime_error("invalid save summary");
 	record.worldMap = cell(player.at("worldMap"), (std::numeric_limits<int>::min)());
+	// Version 1 saves can contain a literal name from an earlier language.
+	record.summary.mapName = mapNameKey(record.summary.chapter, record.worldMap.x, record.worldMap.y);
 	record.tile = cell(player.at("tile"));
 	record.characterId = requiredText(player.at("characterId"));
 	record.direction = requiredText(player.at("direction"));

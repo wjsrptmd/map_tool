@@ -4,7 +4,6 @@
 #include "battle/FieldBattle.hpp"
 #include "battle/BattleProjection.hpp"
 #include "battle/BattleSession.hpp"
-#include "battle/SkillNames.hpp"
 #include "field/FieldView.hpp"
 #include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
@@ -97,7 +96,6 @@ void Game::applyLanguage(const Language& language, sf::RenderWindow& window)
 		return;
 	}
 	dialogues_ = std::move(*nextDialogues);
-	loadSkillNames(projectDirectory() / "config" / "skill_names.json");
 	if (!loadDialogueFont())
 		Log::warning("language updated, keeping the previously loaded font");
 	const bool languageFontLoaded = !localizedFont().empty() && dialogueFontPath_ == localizedFont();
@@ -124,7 +122,7 @@ SaveRecord Game::captureSave() const
 	const auto& player = characters_.actor(service_.player());
 	SaveRecord record;
 	record.summary.chapter = maps_.currentChapter();
-	record.summary.mapName = maps_.current().name;
+	record.summary.mapName = mapNameKey(record.summary.chapter, maps_.currentMapX(), maps_.currentMapY());
 	record.worldMap = { maps_.currentMapX(), maps_.currentMapY() };
 	record.tile = service_.playerCell();
 	record.characterId = player.body.id;
@@ -389,6 +387,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		SaveService::runSelfTests();
 		menu_.runPreviewSelfTest();
 		menu_.runStatusSelfTest();
+		menu_.runLanguageSelfTest();
 		ObjectManager::runSelfTests();
 		objects_.runFieldMovementTests(maps_, service_);
 		maps_.runSlopeTests();

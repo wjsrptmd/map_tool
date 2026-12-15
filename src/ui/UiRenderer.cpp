@@ -575,7 +575,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		{
 			const auto& footer = geom.footer;
 			drawRule(target, resources_, footer.position.x, footer.position.x + footer.size.x, footer.position.y);
-			const auto mapName = live.map.empty() ? labelOf(resources_.labels, "unknown") : live.map;
+			const auto mapName = live.preview ? mapLabel(maps) : live.map;
 			const float icon = resources_.iconSize;
 			const float offset = resources_.rowInset + icon + resources_.iconGap;
 			drawIcon(target, resources_, "location", { footer.position + sf::Vector2f{ resources_.rowInset, (footer.size.y - icon) * 0.5f },
@@ -627,7 +627,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				if (index == listIndex_) drawPanel(target, resources_, "selected", row);
 				const auto* item = rows[static_cast<std::size_t>(index)];
 				const auto count = tokenFill(labelOf(resources_.inventory.labels, "quantity"), { { "count", std::to_string(item->count) } });
-				drawListLabel(target, resources_, row, item->name, index == listIndex_ ? onSelect : ink, count, muted, item->icon);
+				drawListLabel(target, resources_, row, localizedText(item->name), index == listIndex_ ? onSelect : ink, count, muted, item->icon);
 			}
 			if (!rows.empty() && listIndex_ >= 0 && listIndex_ < static_cast<int>(rows.size()))
 			{
@@ -635,9 +635,9 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const float detailX = panel.position.x + resources_.padding + resources_.inventory.listWidth + resources_.sectionGap;
 				const float detailW = panel.position.x + panel.size.x - resources_.padding - detailX;
 				drawIcon(target, resources_, item->icon, { { detailX, listY }, { resources_.inventory.detailIconSize, resources_.inventory.detailIconSize } }, gold);
-				drawText(target, resources_.font(), item->name, static_cast<unsigned>(resources_.fontHeading), { detailX, listY + resources_.inventory.detailIconSize + 16.f }, ink);
+				drawText(target, resources_.font(), localizedText(item->name), static_cast<unsigned>(resources_.fontHeading), { detailX, listY + resources_.inventory.detailIconSize + 16.f }, ink);
 				float lineY = listY + resources_.inventory.detailIconSize + 64.f;
-				for (const auto& line : wrapText(resources_.font(), item->description, static_cast<unsigned>(resources_.fontSmall), detailW))
+				for (const auto& line : wrapText(resources_.font(), localizedText(item->description), static_cast<unsigned>(resources_.fontSmall), detailW))
 				{
 					drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { detailX, lineY }, muted);
 					lineY += resources_.fontSmall * resources_.lineHeight;
@@ -697,10 +697,10 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				{
 					const auto* item = gear[static_cast<std::size_t>(index)];
 					const auto equipped = item->equipped ? labelOf(resources_.inventory.labels, "equipped") : std::string{};
-					drawListLabel(target, resources_, row, item->name, index == listIndex_ ? onSelect : ink, equipped, gold, item->icon);
+					drawListLabel(target, resources_, row, localizedText(item->name), index == listIndex_ ? onSelect : ink, equipped, gold, item->icon);
 				}
 				else
-					drawListLabel(target, resources_, row, live.records[static_cast<std::size_t>(index)].title,
+					drawListLabel(target, resources_, row, localizedText(live.records[static_cast<std::size_t>(index)].title),
 						index == listIndex_ ? onSelect : ink, {}, muted);
 			}
 			if (equipment && listIndex_ >= 0 && listIndex_ < static_cast<int>(gear.size()))
@@ -717,10 +717,10 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const auto& record = live.records[static_cast<std::size_t>(listIndex_)];
 				const float textX = panel.position.x + resources_.padding + width + resources_.sectionGap;
 				const float textW = panel.position.x + panel.size.x - resources_.padding - textX;
-				const auto place = tokenFill(labelOf(labels, "chapter"), { { "chapter", std::to_string(live.chapter) }, { "map", live.map } });
+				const auto place = tokenFill(labelOf(labels, "chapter"), { { "chapter", std::to_string(live.chapter) }, { "map", live.preview ? mapLabel(maps) : live.map } });
 				drawText(target, resources_.font(), place, static_cast<unsigned>(resources_.fontSmall), { textX, body }, gold);
 				float lineY = body + 40.f;
-				for (const auto& line : wrapText(resources_.font(), record.body, static_cast<unsigned>(resources_.fontSmall), textW))
+				for (const auto& line : wrapText(resources_.font(), localizedText(record.body), static_cast<unsigned>(resources_.fontSmall), textW))
 				{
 					drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { textX, lineY }, ink);
 					lineY += resources_.fontSmall * resources_.lineHeight;
@@ -730,7 +730,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				{
 					std::string heldName = record.itemId;
 					for (const auto& item : live.items)
-						if (item.id == record.itemId) heldName = item.name;
+						if (item.id == record.itemId) heldName = localizedText(item.name);
 					drawText(target, resources_.font(), tokenFill(labelOf(labels, "item"), { { "name", heldName } }), static_cast<unsigned>(resources_.fontSmall), { textX, lineY + 8.f }, gold);
 				}
 			}
@@ -769,7 +769,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 								{ { x + width - dateWidth, rect.position.y }, { dateWidth, half } }, selected ? onSelect : muted);
 							detail = fill(labelOf(labels, "summary"), {
 								{ "chapter", std::to_string(slot.summary->chapter) },
-								{ "map", slot.summary->mapName }
+								{ "map", localizedText(slot.summary->mapName) }
 							});
 						}
 						drawLeftText(target, resources_.font(), ellipsis(resources_.font(), detail, small, width), small,
@@ -799,10 +799,6 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			const auto layout = keySettingsLayout();
 			const auto& font = resources_.font();
 			const auto size = static_cast<unsigned>(resources_.fontSmall);
-			const char* labels[] = { "위로 이동", "아래로 이동", "왼쪽으로 이동", "오른쪽으로 이동",
-				"선택 · 상호작용", "취소 · 메뉴", "오브젝트 디버그", "전투 명령 전환",
-				"소지품", "상태", "장비", "여행 수첩" };
-			static_assert(std::size(labels) == static_cast<std::size_t>(KeyAction::Count));
 			for (std::size_t i = 0; i < layout.rows.size(); ++i)
 			{
 				const auto& row = layout.rows[i];
@@ -815,7 +811,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const sf::FloatRect name{ row.rect.position + sf::Vector2f{ inset, 0.f },
 					{ row.rect.size.x - keyWidth - inset * 3.f, row.rect.size.y } };
 				const auto prefix = action >= KeyAction::Inventory ? "ui.menu." : "ui.settings.keys.";
-				const auto label = localizedText(std::string(prefix) + KeyManager::actionName(action), labels[i]);
+				const auto label = localizedText(std::string(prefix) + KeyManager::actionName(action));
 				drawLeftText(target, font, label, size, name, selected ? onSelect : ink);
 				const float height = resources_.keySize.y;
 				const sf::FloatRect cap{ row.rect.position + sf::Vector2f{ row.rect.size.x - keyWidth - inset, (row.rect.size.y - height) * 0.5f },
@@ -823,17 +819,17 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				drawPanel(target, resources_, "key", cap);
 				const auto key = KeyManager::keyName(keys.binding(action));
 				const auto display = labelOf(resources_.keyLabels, key);
-				const auto value = selected && capturingKey_ ? localizedText("ui.settings.keys.press", "키 입력 대기") : display;
+				const auto value = selected && capturingKey_ ? localizedText("ui.settings.keys.press") : display;
 				drawCenteredText(target, font, value, static_cast<unsigned>(resources_.fontHint), cap, gold);
 			}
 			const auto message = !keySettingsMessage_.empty() ? keySettingsMessage_ : capturingKey_
-				? localizedText("ui.settings.keys.capture", "새 키를 누르세요. 취소 키를 누르면 입력을 취소합니다.")
-				: localizedText("ui.settings.keys.help", "변경할 키를 선택하세요.");
+				? localizedText("ui.settings.keys.capture")
+				: localizedText("ui.settings.keys.help");
 			drawLeftText(target, font, message, static_cast<unsigned>(resources_.fontHint), layout.message, muted);
 			const bool resetSelected = keySettingsRow_ == static_cast<int>(KeyAction::Count);
 			drawPanel(target, resources_, resetSelected ? "selected" : "button", layout.reset);
 			if (!resetSelected) wash("resetKeys", layout.reset);
-			drawCenteredText(target, font, localizedText("ui.settings.keys.reset", "초기화"), size, layout.reset, resetSelected ? onSelect : ink);
+			drawCenteredText(target, font, localizedText("ui.settings.keys.reset"), size, layout.reset, resetSelected ? onSelect : ink);
 		}
 		else if (screen_ == UiScreen::Settings)
 		{
@@ -861,7 +857,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				}
 			}
 			if (languageChangeFailed_)
-				drawText(target, resources_.font(), localizedText("ui.settings.languageError", "언어를 변경하지 못했습니다."),
+				drawText(target, resources_.font(), localizedText("ui.settings.languageError"),
 					static_cast<unsigned>(resources_.fontHint), layout.message, muted);
 		}
 		}
@@ -875,7 +871,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		drawPanel(target, resources_, "window", layout.panel);
 		const char* savePrompt = confirmation_ == Confirmation::Save ? "overwritePrompt"
 			: confirmation_ == Confirmation::LoadBackup ? "loadBackupPrompt" : "restorePrompt";
-		const auto message = quitting ? localizedText("ui.menu.quitPrompt", "게임을 종료할까요?")
+		const auto message = quitting ? localizedText("ui.menu.quitPrompt")
 			: labelOf(resources_.saveLoad.labels, savePrompt);
 		const auto& panel = layout.panel;
 		const sf::FloatRect prompt{ panel.position, { panel.size.x, panel.size.y - resources_.buttonHeight - resources_.padding } };
@@ -893,9 +889,9 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			if (!selected) wash(id, bounds);
 			drawCenteredText(target, resources_.font(), label, static_cast<unsigned>(resources_.fontSmall), bounds, selected ? onSelect : ink);
 		};
-		button("no", layout.cancel, quitting ? localizedText("ui.menu.quitCancel", "취소") : labelOf(resources_.saveLoad.labels, "no"),
+		button("no", layout.cancel, quitting ? localizedText("ui.menu.quitCancel") : labelOf(resources_.saveLoad.labels, "no"),
 			!confirmButtonSelected_);
-		button("yes", layout.accept, quitting ? localizedText("ui.menu.quitConfirm", "종료") : labelOf(resources_.saveLoad.labels, "yes"),
+		button("yes", layout.accept, quitting ? localizedText("ui.menu.quitConfirm") : labelOf(resources_.saveLoad.labels, "yes"),
 			confirmButtonSelected_);
 	}
 	target.setView(previous);
@@ -914,7 +910,7 @@ void FieldMenu::drawLanguageLoading(sf::RenderTarget& target) const
 	const sf::Vector2f size{ 520.f, 144.f };
 	const sf::FloatRect panel{ (resources_.canvas - size) * 0.5f, size };
 	drawPanel(target, resources_, "window", panel);
-	drawCenteredText(target, resources_.font(), localizedText("ui.settings.languageLoading", "언어를 불러오는 중…"),
+	drawCenteredText(target, resources_.font(), localizedText("ui.settings.languageLoading"),
 		static_cast<unsigned>(resources_.fontHeading), panel, resources_.color("ink").sf());
 	target.setView(previous);
 }
@@ -1116,7 +1112,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			drawUiGem(out, gem, phaseCenter + sf::Vector2f{ side * (layout.phase.size.x * 0.5f - phaseStyle.endInset), 0.f },
 				phaseStyle.endRadius, gem.inner);
 		const auto phase = battle.outcome() == BattleController::Outcome::Victory
-			? localizedText("battle.victory", "승리") : localizedText("battle.defeat", "패배");
+			? localizedText("battle.victory") : localizedText("battle.defeat");
 		label(layout.phase, phase, headingSize, gold);
 	}
 
@@ -1198,7 +1194,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		const float statusWidth = statusCount * (statusSize + statusGap);
 		const float nameLeft = titleLeft + card.nameInset;
 		const unsigned nameSize = static_cast<unsigned>(card.nameFontSize);
-		const auto name = ellipsis(font, localizedText("character." + unit.actorDefinitionId + ".name", body.name),
+		const auto name = ellipsis(font, localizedText("character." + unit.actorDefinitionId + ".name"),
 			nameSize, right - nameLeft - statusWidth);
 		const float nameWidth = textWidth(font, name, nameSize);
 		drawCenteredText(out, font, name, nameSize, { { nameLeft, titleY - headerHeight * 0.5f }, { nameWidth, headerHeight } }, ink);
@@ -1283,8 +1279,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	{
 		constexpr std::array controls{ BattleHudControl::Attack, BattleHudControl::SkillMenu, BattleHudControl::Defend };
 		const std::array symbols{ &theme.icons.attack, &theme.icons.skill, &theme.icons.defend };
-		const std::array names{ localizedText("battle.attack", "공격"), localizedText("battle.hud.skills", "기술"),
-			localizedText("battle.wait", "대기") };
+		const std::array names{ localizedText("battle.attack"), localizedText("battle.hud.skills"),
+			localizedText("battle.wait") };
 		for (std::size_t i = 0; i < controls.size(); ++i)
 		{
 			const auto action = static_cast<BattleMenuAction>(i);
@@ -1321,7 +1317,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			const auto index = layout.firstSkill + i;
 			const auto& id = skills[index];
 			const auto* skill = findSkillDefinition(id);
-			const auto cost = skill ? std::string("MP ") + std::to_string(skill->cost) : std::string{};
+			const auto cost = skill ? tokenFill(localizedText("ui.status.labels.skillCost"),
+				{ { "resource", localizedText("ui.status.gauges.mp") }, { "cost", std::to_string(skill->cost) } }) : std::string{};
 			button(layout.skillRows[i], skillDisplayName(id) + "   " + cost, { BattleHudControl::Skill, index },
 				index == battle.skillIndex(), battle.skillAvailable(id));
 		}
@@ -1338,23 +1335,23 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		alignedText({ rect.position + sf::Vector2f{ textX, 0.f }, { rect.size.x - textX - hint.rightPadding, rect.size.y } },
 			text, hintSize, ink);
 	};
-	shortcut(layout.commandHint, commandKey, localizedText("battle.hud.nextCommand", "명령 전환"));
-	shortcut(layout.selectHint, selectKey, localizedText("battle.hud.select", "선택"));
-	shortcut(layout.cancelHint, cancelKey, localizedText("battle.hud.cancel", "취소"));
+	shortcut(layout.commandHint, commandKey, localizedText("battle.hud.nextCommand"));
+	shortcut(layout.selectHint, selectKey, localizedText("battle.hud.select"));
+	shortcut(layout.cancelHint, cancelKey, localizedText("battle.hud.cancel"));
 	if (statusTooltip)
 	{
 		const auto& status = *statusTooltip;
 		const bool waiting = status.effect == StatusEffect::Waiting;
-		const auto title = waiting ? localizedText("battle.wait", "대기") : localizedText("battle.hud.tooltip.coverTitle", "엄호");
+		const auto title = waiting ? localizedText("battle.wait") : localizedText("battle.hud.tooltip.coverTitle");
 		const auto effect = waiting
-			? localizedText("battle.hud.tooltip.waitEffect", "다음 피격 피해 50% 감소")
-			: localizedText("battle.hud.tooltip.coverEffect", "엄호 유닛이 인접한 아군 대신 한 번 피격됩니다");
+			? localizedText("battle.hud.tooltip.waitEffect")
+			: localizedText("battle.hud.tooltip.coverEffect");
 		const auto releaseOnHit = waiting
-			? localizedText("battle.hud.tooltip.waitOnHit", "피격 시 해제")
-			: localizedText("battle.hud.tooltip.coverOnHit", "엄호 발동 시 해제");
+			? localizedText("battle.hud.tooltip.waitOnHit")
+			: localizedText("battle.hud.tooltip.coverOnHit");
 		const auto releaseOnPhase = waiting
-			? localizedText("battle.hud.tooltip.waitOnPhase", "자신의 다음 턴 시작 시 해제")
-			: localizedText("battle.hud.tooltip.coverOnPhase", "엄호 유닛의 다음 턴 시작 시 해제");
+			? localizedText("battle.hud.tooltip.waitOnPhase")
+			: localizedText("battle.hud.tooltip.coverOnPhase");
 		const auto& tooltip = theme.tooltip;
 		const float margin = tooltip.margin;
 		const float padding = tooltip.padding;
@@ -1415,6 +1412,7 @@ void FieldMenu::finishLanguageChange(bool applied, const sf::Font* languageFont)
 	shapedTextCache().clear();
 	resources_.setLanguageFont(languageFont);
 	resources_.refreshText();
+	keySettingsMessage_.clear();
 	resources_.play("confirm");
 }
 
@@ -1490,8 +1488,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	};
 	auto memberName = [&](const std::string& id) {
 		if (!characters.contains(id)) return unknown;
-		const auto& name = characters.character(id).name;
-		return localizedText("character." + id + ".name", name.empty() ? unknown : name);
+		return localizedText("character." + id + ".name");
 	};
 	auto paintPortrait = [&](const std::string& id, sf::FloatRect rect) {
 		sf::FloatRect border = rect;

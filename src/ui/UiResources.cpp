@@ -174,9 +174,10 @@ void UiResources::play(const std::string& cue)
 
 void UiResources::refreshText()
 {
+	// Keep the resource key when the display text changes across language switches.
 	const auto translate = [&](const std::string& key, std::string& text) {
-		const auto original = defaultText_.try_emplace(key, text).first;
-		text = localizedText(key, original->second);
+		const auto& source = textKeys_.try_emplace(key, text.empty() ? key : text).first->second;
+		text = localizedText(source);
 	};
 	const auto translateMap = [&](const std::string& prefix, auto& strings) {
 		for (auto& [id, text] : strings) translate(prefix + id, text);
@@ -190,32 +191,16 @@ void UiResources::refreshText()
 	translateMap("ui.inventory.labels.", inventory.labels);
 	translate("ui.status.title", status.title);
 	translateRows("ui.status.gauges.", status.gauges);
-	translateRows("ui.status.stats.", status.stats);
+	for (auto& row : status.stats) translate("stat." + row.id + ".name", row.label);
 	translateRows("ui.status.aliases.", status.aliases);
 	translateRows("ui.status.tabs.", status.tabs);
-	translateMap("ui.status.classes.", status.classes);
+	for (auto& [id, name] : status.classes) translate("class." + id + ".name", name);
 	translateMap("ui.status.primary.", status.primary);
-	translateMap("ui.status.effects.", status.effects);
 	translateMap("ui.status.effectKinds.", status.effectKinds);
 	translateMap("ui.status.labels.", status.labels);
 	translateMap("ui.equipment.labels.", equipment.labels);
 	translateMap("ui.journal.labels.", journal.labels);
-	const auto saveTranslations = saveLoadTranslations_.find(activeLanguage().code);
-	for (auto& [id, text] : saveLoad.labels)
-	{
-		const auto key = "ui.saveLoad.labels." + id;
-		const auto original = defaultText_.try_emplace(key, text).first;
-		if (saveTranslations != saveLoadTranslations_.end())
-		{
-			const auto selected = saveTranslations->second.find(id);
-			if (selected != saveTranslations->second.end())
-			{
-				text = selected->second;
-				continue;
-			}
-		}
-		text = localizedText(key, original->second);
-	}
+	translateMap("ui.saveLoad.labels.", saveLoad.labels);
 	translate("ui.settings.shade.label", shadeLabel);
 	translateRows("ui.settings.shade.", shades);
 	translateMap("ui.common.", labels);
@@ -225,6 +210,7 @@ void UiResources::refreshText()
 bool UiResources::load(const sf::Font& fallback)
 {
 	ok_ = false;
+	textKeys_.clear();
 	font_ = &fallback;
 	battleHud = {};
 	const auto root = projectDirectory() / "ui";
@@ -361,7 +347,6 @@ bool UiResources::load(const sf::Font& fallback)
 		{
 			UiMenuItem keySettings;
 			keySettings.id = "keySettings";
-			keySettings.label = "키 설정";
 			keySettings.group = "system";
 			keySettings.icon = "keySettings";
 			const auto settingsRow = std::find_if(menuItems.begin(), menuItems.end(), [](const UiMenuItem& item) { return item.id == "settings"; });
@@ -371,7 +356,6 @@ bool UiResources::load(const sf::Font& fallback)
 		{
 			UiMenuItem quit;
 			quit.id = "quit";
-			quit.label = "종료하기";
 			quit.group = "system";
 			quit.icon = "back";
 			menuItems.push_back(std::move(quit));
@@ -462,7 +446,6 @@ bool UiResources::load(const sf::Font& fallback)
 			throw std::runtime_error("status.tabs");
 		status.classes = statusJson.contains("classes") ? stringMap(statusJson.at("classes")) : decltype(status.classes){};
 		status.primary = stringMap(statusJson.at("primary"));
-		status.effects = stringMap(statusJson.at("effects"));
 		status.effectKinds = stringMap(statusJson.at("effectKinds"));
 		status.labels = stringMap(statusJson.at("labels"));
 		for (const char* key : { "none", "strength", "agility", "vitality", "endurance", "intelligence", "willpower" })
@@ -480,27 +463,10 @@ bool UiResources::load(const sf::Font& fallback)
 		};
 		simple("equipment", equipment);
 		simple("journal", journal);
-		const auto savePage = simple("saveLoad", saveLoad);
-		// Older resource bundles only have labels for preview saves.
-		for (const auto& [id, label] : std::initializer_list<std::pair<const char*, const char*>>{
-			{ "summary", "챕터 {chapter} · {map}" },
-			{ "damaged", "기록을 읽을 수 없습니다." }, { "loadBackup", "이전 기록 불러오기" },
-			{ "restorePrompt", "선택한 기록으로 현재 진행을 바꿀까요?" },
-			{ "loadBackupPrompt", "선택한 슬롯의 이전 기록으로 현재 진행을 바꿀까요?" },
-			{ "saveDone", "기록을 저장했습니다." }, { "restoreDone", "기록을 불러왔습니다." },
-			{ "saveFailed", "저장하지 못했습니다. 다시 시도해 주세요." },
-			{ "loadFailed", "기록을 불러오지 못했습니다. 현재 진행을 계속할 수 있습니다." },
-			{ "unavailable", "저장 기능을 사용할 수 없습니다." }
-		})
-			saveLoad.labels.try_emplace(id, label);
-		saveLoadTranslations_.clear();
-		if (savePage.contains("labelsEn")) saveLoadTranslations_.emplace("en", stringMap(savePage.at("labelsEn")));
-		if (const auto translations = savePage.find("translations"); translations != savePage.end())
-		{
-			if (!translations->is_object()) throw std::runtime_error("saveLoad.translations must be an object");
-			for (const auto& entry : translations->items())
-				saveLoadTranslations_.insert_or_assign(entry.key(), stringMap(entry.value()));
-		}
+		simple("saveLoad", saveLoad);
+		for (const auto* id : { "summary", "damaged", "loadBackup", "restorePrompt", "loadBackupPrompt",
+			"saveDone", "restoreDone", "saveFailed", "loadFailed", "unavailable" })
+			saveLoad.labels.try_emplace(id);
 		const json settingsJson = loadPage("settings");
 		settings.window = size2(settingsJson.at("window"), "settings.window");
 		shadeLabel = settingsJson.at("shade").at("label").get<std::string>();
