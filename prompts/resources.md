@@ -34,6 +34,22 @@
 - NPC의 `move`는 양수 `speed`와 `route` 또는 `radius` 중 하나를 가진다. 경로는 최초 위치 기준 좌표이고 첫 점은 (0, 0), 연속한 점은 한 칸 인접해야 한다. `loop`가 참이면 끝과 처음도 인접해야 한다. 반경은 최초 위치 기준 맨해튼 거리이며 0이면 이동하지 않는다. `move`가 없으면 자동 이동하지 않는다.
 - 대화는 `resources/dialogues/korean/{dialogueSetId}/`의 `flow.json`과 다섯 자리 숫자 파일명인 UTF-8 대사로 구성한다. `start` 및 각 노드의 `next`는 존재하는 노드를 가리킨다. 한 상호작용은 반드시 `end`에 도달해야 하며 다음 상호작용은 그 노드의 `next`부터 재개한다. `next`가 없으면 시작으로 돌아간다.
 
+## 민첩과 기본 공격 사거리
+
+전투 민첩은 파티 프로필의 `stats.agi`를 우선한다. 프로필이 없으면 `resources/config/combat.json`의 `characters`에 지정한 `agi`를 사용하고 생략하면 진영별 기본값을 사용한다. `agi`는 0 이상의 정수다. 현재 테스트 설정은 `start_member.json`의 루안 8, `combat.json`의 일반 고블린 7과 궁수 9다.
+
+`resources/config/combat.json` 버전 1에서 `defaults.ally`, `defaults.enemy`, `characters.{id}`에 `basicAttack`으로 적 대상 기술 ID를 지정한다. 캐릭터 설정을 우선하며 진영 기본값도 생략하면 `basic_melee`를 사용한다. 캐릭터에 사거리나 이동 후 공격 가능 여부를 지정하지 않는다.
+
+기본 공격과 보유 기술은 모두 `skills.{id}`에 정의한다. `range`는 1 이상의 정수, `cost`는 0 이상의 MP 비용이며, `canAttackAfterMove`는 불리언으로 생략하면 `true`다. `false`인 기술은 이동하지 않은 턴에만 쓸 수 있다. `primary`를 생략하면 `none`이다.
+
+| 기술 ID | 사거리 | 이동 후 사용 | MP |
+|---|---:|---|---:|
+| `basic_melee` | 1 | 가능 | 0 |
+| `basic_bow` | 3 | 불가 | 0 |
+| `power_strike` | 1 | 가능 | 4 |
+| `cover` | 1 | 가능 | 3 |
+| `fireball` | 3 | 불가 | 3 |
+
 <a id="party-data"></a>
 ## 공용 파티 데이터
 
@@ -49,6 +65,8 @@
 {
   "version": 1,
   "names": {
+    "basic_melee": "일반 근접 공격",
+    "basic_bow": "일반 활 공격",
     "power_strike": "강타",
     "cover": "엄호",
     "fireball": "화염구"
@@ -87,7 +105,7 @@
 `field_ui.json`과 `battle_ui.json`에서 녹색 보석 두 종류를 독립적으로 설정한다. 기본값은 둘 다 `false`다.
 
 - `gem.showCorners`는 필드 창·대화창과 전투 상태 카드 모서리의 보석을 제어한다.
-- `gem.showAccent`는 필드의 지역명 나침반 중앙, 메뉴 선택 행과 구분선, 로딩 표시, 전투의 아군 페이즈 중앙 보석을 제어한다. 금색 장식과 적군 페이즈의 빨간 보석은 유지된다.
+- `gem.showAccent`는 필드의 지역명 나침반 중앙, 메뉴 선택 행과 구분선, 로딩 표시를 제어한다. 금색 장식은 유지된다.
 - `gem.visible`을 끄면 해당 화면의 보석을 색상과 관계없이 모두 숨긴다.
 
 ### 게임별 필드 UI 리소스
@@ -115,7 +133,7 @@
 |---|---|---|
 | 유닛 머리 위 체력과 선택 화살표 | `unitHp`, `arrow` | `widthRatio`는 타일 폭 기준이다. `offset`은 전장 좌표 단위다. 화살표의 기준은 HP 막대 상단 중앙이며 `layers` 순서대로 그린다. 각각 `visible`로 표시 여부를 정한다. |
 | 격자, 이동·공격 범위, 마름모 커서 | `tiles` | `cursorAlly`와 `cursorEnemy`가 아군·적군 포커스다. `fill`은 내부색, `outline`은 선 색, `thickness`는 두께다. 음수는 안쪽, 양수는 바깥쪽 선이다. |
-| 패널 위치와 장식 | `layout`, `frame`, `gem`, `phase` | HUD 캔버스 단위로 배치한다. `actorOffset`, `targetOffset`, `commandOffset` 등은 기본 위치에 더한다. 마우스 클릭 영역도 같은 배치를 쓴다. |
+| 패널 위치와 장식 | `layout`, `frame`, `gem`, `phase` | HUD 캔버스 단위로 배치한다. `phase`는 전투 종료 시 승패 표시에서만 사용한다. `actorOffset`, `targetOffset`, `commandOffset` 등은 기본 위치에 더한다. 마우스 클릭 영역도 같은 배치를 쓴다. |
 | 초상화와 이름 | `card`, `actor`, `target` | `actor`는 선택 유닛, `target`은 대상이다. `titleAbovePortrait`가 참이면 이름을 초상화 위에 왼쪽 정렬한다. `titleOffset`으로 조정한다. |
 | 자원과 상태 | `gauge`, `status`, `tooltip` | 게이지 색상, 높이, 수치 구분자, 상태 아이콘 크기와 툴팁 간격을 바꾼다. 자원명은 상태 화면의 번역 키 `ui.status.gauges.*`를 공유한다. |
 | 명령·안내·기술 | `command`, `context`, `hint`, `skills` | 버튼 글꼴 크기, 선택 테두리, 안내 배경, 단축키 위치와 기술 목록 행 수 등을 조정한다. |

@@ -29,6 +29,7 @@ struct SkillDefinition
 	SkillTarget target = SkillTarget::Enemy;
 	SkillEffect effect = SkillEffect::Strike;
 	int power = 0;
+	bool canAttackAfterMove = true;
 };
 
 void loadCombatConfig(const std::filesystem::path& file);

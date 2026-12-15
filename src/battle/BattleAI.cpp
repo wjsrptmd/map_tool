@@ -3,143 +3,110 @@
 #include "BattleResolver.hpp"
 #include "BattleSession.hpp"
 #include "BattleTargeting.hpp"
+#include "BattleSkills.hpp"
+#include <algorithm>
 #include <limits>
 
 namespace maptool
 {
 namespace
 {
-std::int64_t scoreAttack(const BattleUnit& attacker, const BattleUnit& target)
+std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacker, const BattleUnit& selected,
+	const SkillDefinition& skill)
 {
-	const int damage = BattleResolver::physicalDamage(attacker, target);
+	const auto& target = session.damageRecipient(selected, attacker);
+	const int raw = BattleResolver::skillDamage(attacker, target, skill);
+	const int damage = target.defending ? raw / 2 + raw % 2 : raw;
 	std::int64_t score = static_cast<std::int64_t>(damage) * 10;
 	if (damage >= target.hp) score += 1000;
-	const int counter = BattleResolver::physicalDamage(target, attacker);
-	score -= static_cast<std::int64_t>(counter) * 6;
+	if (skill.id == attacker.base.basicAttack && BattleTargeting::canCounter(attacker.cell, target, target.hp - damage))
+		score -= static_cast<std::int64_t>(BattleResolver::physicalDamage(target, attacker)) * 6;
 	return score;
 }
 
-const BattleUnit* nearestEnemy(const BattleSession& session, const BattleUnit& self)
+// Seek an actual firing position even if the first step leads away from the target.
+BattleCommand approach(const BattleSession& session, const BattleUnit& actor,
+	const std::vector<const SkillDefinition*>& attacks)
 {
-	const BattleUnit* best = nullptr;
-	int bestDist = std::numeric_limits<int>::max();
-	for (const auto& other : session.units())
+	if (attacks.empty() || actor.base.move <= 0) return WaitCommand{ actor.id };
+	const auto& board = session.board();
+	const MoveReach route = BattlePathfinder::reachable(board, actor.cell,
+		std::numeric_limits<int>::max(), actor.id, actor.base.move);
+	int bestCost = std::numeric_limits<int>::max();
+	Cell goal = actor.cell;
+	for (const Cell cell : route.reachable)
 	{
-		if (other.team == self.team || other.turnState == UnitTurnState::Defeated) continue;
-		const int dist = manhattan(self.cell, other.cell);
-		if (!best || dist < bestDist
-			|| (dist == bestDist && (other.id < best->id
-				|| (other.id == best->id && (other.cell.y < best->cell.y
-					|| (other.cell.y == best->cell.y && other.cell.x < best->cell.x))))))
-		{
-			best = &other;
-			bestDist = dist;
-		}
+		const int cost = route.costSoFar.at(BattlePathfinder::key(cell, board.width()));
+		if (cost >= bestCost) continue;
+		if (std::none_of(attacks.begin(), attacks.end(), [&](const auto* skill) {
+			return !BattleTargeting::targetsInRange(board, session.units(), actor, *skill, cell).empty();
+		})) continue;
+		bestCost = cost;
+		goal = cell;
 	}
-	return best;
+	const auto path = BattlePathfinder::reconstructPath(route, actor.cell, goal, board.width());
+	Cell destination = actor.cell;
+	for (const Cell cell : path)
+	{
+		if (route.costSoFar.at(BattlePathfinder::key(cell, board.width())) > actor.base.move) break;
+		destination = cell;
+	}
+	if (destination == actor.cell) return WaitCommand{ actor.id };
+	return MoveCommand{ actor.id, destination };
 }
 }
 
 std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 {
 	if (session.phase() != BattlePhase::EnemyPhase) return std::nullopt;
+	const BattleUnit* actor = session.unit(session.activeId());
+	if (!actor || actor->team != Team::Enemy) return std::nullopt;
 
-	const BattleUnit* actor = nullptr;
-	for (const auto& unit : session.units())
-	{
-		if (unit.team != Team::Enemy || unit.turnState == UnitTurnState::Defeated) continue;
-		if (unit.turnState == UnitTurnState::Ready || unit.turnState == UnitTurnState::Moved)
-		{
-			if (!actor || unit.id < actor->id) actor = &unit;
-		}
-	}
-	if (!actor) return std::nullopt;
-
-	if (actor->turnState == UnitTurnState::Moved)
-	{
-		const auto targets = session.attackTargets(actor->id);
-		if (!targets.empty())
-		{
-			BattleUnitId bestTarget = targets.front();
-			auto bestScore = std::numeric_limits<std::int64_t>::min();
-			for (BattleUnitId id : targets)
-			{
-				const BattleUnit* target = session.unit(id);
-				if (!target) continue;
-				const auto score = scoreAttack(*actor, *target);
-				if (score > bestScore || (score == bestScore && id < bestTarget))
-				{
-					bestScore = score;
-					bestTarget = id;
-				}
-			}
-			return AttackCommand{ actor->id, bestTarget };
-		}
-		return WaitCommand{ actor->id };
-	}
-
-	// Ready: evaluate move+attack candidates.
-	const MoveReach reach = session.moveReach(actor->id);
-	struct Candidate
-	{
-		Cell destination;
-		std::optional<BattleUnitId> target;
-		std::int64_t score = std::numeric_limits<std::int64_t>::min();
+	std::vector<const SkillDefinition*> attacks;
+	const auto consider = [&](const std::string& id) {
+		const auto* skill = session.usableSkill(actor->id, id);
+		if (skill && skill->target == SkillTarget::Enemy) attacks.push_back(skill);
 	};
-	Candidate best;
-	bool found = false;
+	consider(actor->base.basicAttack);
+	for (const auto& id : actor->skills)
+		if (id != actor->base.basicAttack) consider(id);
 
+	const bool moved = actor->turnState == UnitTurnState::Moved;
+	MoveReach reach;
+	if (moved) reach.reachable.push_back(actor->cell);
+	else reach = session.moveReach(actor->id);
+
+	std::optional<BattleUnitId> bestTarget;
+	const SkillDefinition* bestSkill = nullptr;
+	Cell bestCell = actor->cell;
+	auto bestScore = std::numeric_limits<std::int64_t>::min();
+	BattleUnit candidate = *actor;
 	for (const Cell dest : reach.reachable)
 	{
-		BattleUnit ghost = *actor;
-		ghost.cell = dest;
-		// Temporary occupancy: treat destination as free of other units (reach already ensures that).
-		std::vector<BattleUnit> snapshot = session.units();
-		for (auto& u : snapshot)
-			if (u.id == actor->id) u.cell = dest;
-
-		BattleBoard temp = session.board();
-		temp.clearOccupants();
-		for (const auto& u : snapshot)
-			if (u.turnState != UnitTurnState::Defeated) temp.place(u.id, u.cell);
-
-		const auto targets = BattleTargeting::meleeTargets(temp, snapshot, actor->id);
-		if (targets.empty())
+		candidate.cell = dest;
+		for (const auto* skill : attacks)
 		{
-			const BattleUnit* prey = nearestEnemy(session, ghost);
-			int score = -10000;
-			if (prey) score = -manhattan(dest, prey->cell) * 3;
-			if (!found || score > best.score
-				|| (score == best.score && (dest.y < best.destination.y
-					|| (dest.y == best.destination.y && dest.x < best.destination.x))))
+			for (const auto id : session.skillTargets(actor->id, skill->id, dest))
 			{
-				best = { dest, std::nullopt, score };
-				found = true;
-			}
-			continue;
-		}
-
-		for (BattleUnitId id : targets)
-		{
-			const BattleUnit* target = session.unit(id);
-			if (!target) continue;
-			auto score = scoreAttack(ghost, *target);
-			score -= manhattan(dest, target->cell); // tiny preference already in attack
-			if (!found || score > best.score
-				|| (score == best.score && (dest.y < best.destination.y
-					|| (dest.y == best.destination.y && dest.x < best.destination.x)
-					|| (dest == best.destination && id < best.target.value_or(id)))))
-			{
-				best = { dest, id, score };
-				found = true;
+				const auto score = scoreAttack(session, candidate, *session.unit(id), *skill);
+				// Current cell and basic attack come first on equal scores.
+				if (!bestTarget || score > bestScore || (score == bestScore && dest == bestCell && skill == bestSkill && id < *bestTarget))
+				{
+					bestTarget = id;
+					bestSkill = skill;
+					bestCell = dest;
+					bestScore = score;
+				}
 			}
 		}
 	}
-
-	if (!found) return WaitCommand{ actor->id };
-	if (best.destination != actor->cell)
-		return MoveCommand{ actor->id, best.destination };
-	if (best.target) return AttackCommand{ actor->id, *best.target };
-	return WaitCommand{ actor->id };
+	if (bestCell != actor->cell) return MoveCommand{ actor->id, bestCell };
+	if (bestTarget)
+	{
+		if (bestSkill->id == actor->base.basicAttack) return AttackCommand{ actor->id, *bestTarget };
+		return SkillCommand{ actor->id, *bestTarget, bestSkill->id };
+	}
+	if (moved) return WaitCommand{ actor->id };
+	return approach(session, *actor, attacks);
 }
 }

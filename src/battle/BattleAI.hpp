@@ -9,7 +9,7 @@ class BattleSession;
 class BattleAI
 {
 public:
-	// Picks one Move then Attack/Wait for a Ready enemy unit. Deterministic tie-break: unitId, y, x.
+	// Prefer an immediate attack on equal scores, then use reach order and target ID.
 	static std::optional<BattleCommand> nextCommand(BattleSession& session);
 };
 }

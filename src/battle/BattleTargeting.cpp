@@ -1,43 +1,32 @@
 #include "BattleTargeting.hpp"
 #include "BattleBoard.hpp"
+#include "BattleSkills.hpp"
 
 namespace maptool
 {
-namespace
+bool BattleTargeting::inAttackRange(Cell origin, Cell target, int range) noexcept
 {
-const BattleUnit* findUnit(const std::vector<BattleUnit>& units, BattleUnitId id)
-{
-	for (const auto& unit : units)
-		if (unit.id == id) return &unit;
-	return nullptr;
-}
+	const int distance = manhattan(origin, target);
+	return distance > 0 && distance <= range;
 }
 
-std::array<Cell, 4> BattleTargeting::meleeRange(Cell origin) noexcept
+bool BattleTargeting::canCounter(Cell origin, const BattleUnit& recipient, int remainingHp) noexcept
 {
-	return { origin + Cell{ 0, -1 }, origin + Cell{ 0, 1 }, origin + Cell{ -1, 0 }, origin + Cell{ 1, 0 } };
+	return remainingHp > 0 && manhattan(origin, recipient.cell) == 1;
 }
 
-std::vector<BattleUnitId> BattleTargeting::meleeTargets(
-	const BattleBoard& board,
-	const std::vector<BattleUnit>& units,
-	BattleUnitId attackerId,
-	std::optional<Cell> from)
+std::vector<BattleUnitId> BattleTargeting::targetsInRange(const BattleBoard& board,
+	const std::vector<BattleUnit>& units, const BattleUnit& caster, const SkillDefinition& skill, Cell origin)
 {
-	const BattleUnit* attacker = findUnit(units, attackerId);
-	if (!attacker || attacker->turnState == UnitTurnState::Defeated) return {};
-	const Cell origin = from.value_or(attacker->cell);
 	if (!board.inBounds(origin)) return {};
 
 	std::vector<BattleUnitId> targets;
-	for (const Cell next : meleeRange(origin))
+	for (const auto& other : units)
 	{
-		const auto occ = board.occupant(next);
-		if (!occ) continue;
-		const BattleUnit* other = findUnit(units, *occ);
-		if (!other || other->turnState == UnitTurnState::Defeated) continue;
-		if (other->team == attacker->team) continue;
-		targets.push_back(other->id);
+		if (other.id == caster.id || other.turnState == UnitTurnState::Defeated) continue;
+		if ((other.team == caster.team) != (skill.target == SkillTarget::Ally)) continue;
+		if (inAttackRange(origin, other.cell, skill.range) && board.occupant(other.cell) == other.id)
+			targets.push_back(other.id);
 	}
 	return targets;
 }

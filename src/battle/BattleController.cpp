@@ -9,6 +9,12 @@
 
 namespace maptool
 {
+namespace
+{
+constexpr float kEnemyThinkSeconds = 0.25f;
+constexpr float kMoveTilesPerSecond = 7.f;
+}
+
 BattleController::BattleController(BattleCharacterAssets& assets)
 	: assets_(assets)
 	, presentation_(assets)
@@ -18,14 +24,20 @@ BattleController::BattleController(BattleCharacterAssets& assets)
 void BattleController::beginSession(BattleSession session)
 {
 	session_ = std::move(session);
-	session_.beginPlayerPhase();
+	session_.beginBattle();
 	active_ = true;
 	outcome_ = Outcome::None;
 	clearSelection();
 	pendingSession_.reset();
 	movingUnit_.reset();
 	enemyThinkTimer_ = 0.f;
-	cursor_ = session_.unit(1) ? session_.unit(1)->cell : Cell{};
+	if (session_.phase() == BattlePhase::EnemyPhase)
+	{
+		inputState_ = BattleInputState::EnemyThinking;
+		enemyThinkTimer_ = kEnemyThinkSeconds;
+	}
+	const auto* actor = session_.unit(session_.activeId());
+	cursor_ = actor ? actor->cell : Cell{};
 	focus_ = cursor_;
 	presentation_.begin(session_);
 }
@@ -165,15 +177,14 @@ bool BattleController::actionAvailable(BattleMenuAction action) const
 {
 	const auto* unit = selectedUnit();
 	if (!unit) return false;
+	if (action == BattleMenuAction::Attack) return session_.usableSkill(unit->id, unit->base.basicAttack) != nullptr;
 	return action != BattleMenuAction::Skill || !unit->skills.empty();
 }
 
 bool BattleController::skillAvailable(const std::string& skillId) const
 {
 	const auto* unit = selectedUnit();
-	const auto* skill = findSkillDefinition(skillId);
-	return unit && skill && unit->mp >= skill->cost
-		&& !session_.skillTargets(unit->id, skillId).empty();
+	return unit && !session_.skillTargets(unit->id, skillId).empty();
 }
 
 std::string BattleController::contextText() const
@@ -181,6 +192,12 @@ std::string BattleController::contextText() const
 	switch (inputState_)
 	{
 	case BattleInputState::UnitCommand:
+		if (const auto* unit = selectedUnit(); unit && unit->turnState == UnitTurnState::Moved)
+		{
+			const auto* basic = findSkillDefinition(unit->base.basicAttack);
+			if (basic && !basic->canAttackAfterMove)
+				return localizedText("battle.hud.noAttackAfterMove", "이동 후에는 기본 공격을 할 수 없습니다");
+		}
 		return moveTiles_.reachable.size() > 1 ? localizedText("battle.hud.chooseMoveOrAction", "이동할 칸이나 행동을 선택하세요")
 			: localizedText("battle.hud.chooseAction", "행동을 선택하세요");
 	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill", "기술을 선택하세요");
@@ -199,7 +216,7 @@ std::string BattleController::contextText() const
 		return localizedText("battle.hud.acting", "행동 중");
 	case BattleInputState::EnemyThinking: return localizedText("battle.enemyThinking", "적 행동 중");
 	case BattleInputState::BattleEnded: return localizedText("battle.hud.return", "필드 복귀");
-	default: return localizedText("battle.hud.chooseUnit", "아군을 선택하세요");
+	default: return localizedText("battle.hud.chooseUnit", "화살표가 표시된 아군을 선택하세요");
 	}
 }
 
@@ -250,12 +267,6 @@ void BattleController::moveCursor(Cell step)
 	focus_ = cursor_;
 }
 
-namespace
-{
-constexpr float kEnemyThinkSeconds = 0.25f;
-constexpr float kMoveTilesPerSecond = 7.f;
-}
-
 void BattleController::beginAnimating(BattleSession next, const CommandResult& result)
 {
 	animationDuration_ = presentation_.prepareAction(session_, result);
@@ -276,10 +287,18 @@ void BattleController::finishAnimating()
 		movementPath_.clear();
 		moveTiles_ = {};
 		menuAction_ = BattleMenuAction::Attack;
+		if (!actionAvailable(menuAction_))
+		{
+			const auto& skills = selectedUnit()->skills;
+			menuAction_ = std::any_of(skills.begin(), skills.end(), [&](const auto& id) { return skillAvailable(id); })
+				? BattleMenuAction::Skill : BattleMenuAction::Defend;
+		}
 		inputState_ = BattleInputState::UnitCommand;
 		return;
 	}
 	clearSelection();
+	if (const auto* actor = session_.unit(session_.activeId()))
+		cursor_ = focus_ = actor->cell;
 	if (session_.phase() == BattlePhase::Finished)
 	{
 		if (!session_.living(Team::Enemy)) outcome_ = Outcome::Victory;
@@ -396,15 +415,8 @@ void BattleController::tickEnemy()
 	auto command = BattleAI::nextCommand(session_);
 	if (!command)
 	{
-		// Safety: if AI finds nothing but phase is enemy, wait on first ready enemy.
-		for (const auto& unit : session_.units())
-		{
-			if (unit.team == Team::Enemy && (unit.turnState == UnitTurnState::Ready || unit.turnState == UnitTurnState::Moved))
-			{
-				command = WaitCommand{ unit.id };
-				break;
-			}
-		}
+		if (const auto* actor = session_.unit(session_.activeId()); actor && actor->team == Team::Enemy)
+			command = WaitCommand{ actor->id };
 	}
 	if (!command)
 	{
@@ -478,7 +490,7 @@ void BattleController::onInteract()
 		const auto occ = session_.board().occupant(cursor_);
 		if (!occ) return;
 		const BattleUnit* unit = session_.unit(*occ);
-		if (!unit || unit->team != Team::Player) return;
+		if (!unit || unit->id != session_.activeId() || unit->team != Team::Player) return;
 		if (unit->turnState != UnitTurnState::Ready && unit->turnState != UnitTurnState::Moved) return;
 		selected_ = unit->id;
 		moveTiles_ = session_.moveReach(unit->id);
@@ -569,11 +581,82 @@ void BattleController::runAnimationSelfTests()
 	map.elevations.assign(map.height, std::vector<int>(map.width, 0));
 	map.playerSpawns = { { 1, 0 } };
 	map.enemySpawns = { { 2, 0 } };
+	{
+		BattleCombatProfile leader;
+		leader.hp = leader.maxHp = 20;
+		leader.attributes.agility = 10;
+		auto fieldMap = map;
+		fieldMap.enemySpawns.push_back({ 1, 1 });
+		probe.startFieldEncounter({ { "00000001", {}, leader } },
+			{ { "00000005", "field_actor" }, { "00000006", {} } }, fieldMap, {}, { 1, 0 }, { 2, 0 });
+		auto& battle = probe.session_;
+		for (const auto& unit : battle.units())
+			Log::info("battle self-test actor " + unit.actorDefinitionId + " basicAttack " + unit.base.basicAttack);
+		expect(probe.encounterEnemyInstanceIds() == std::vector<std::string>{ "field_actor" },
+			"only the field actor counts for defeat records");
+		battle.unit(2)->hp = battle.unit(3)->hp = 1;
+		expect(battle.execute(AttackCommand{ 1, 2 }).ok && battle.phase() == BattlePhase::EnemyPhase,
+			"second enemy keeps battle active");
+		expect(battle.execute(WaitCommand{ 3 }).ok, "remaining enemy can act");
+		const auto last = battle.execute(AttackCommand{ 1, 3 });
+		expect(last.ok && battle.phase() == BattlePhase::Finished
+			&& std::any_of(last.events.begin(), last.events.end(), [](const auto& event) {
+				return event.type == BattleEventType::BattleWon;
+			}), "victory after both enemies fall");
+		probe.leave();
+	}
+	{
+		auto opening = map;
+		opening.enemySpawns.push_back({ 4, 0 });
+		auto mixed = BattleSession::makeEncounter({ { "00000001", {} } },
+			{ { "00000005", "field_actor" }, { "00000006", {} } }, opening, 1);
+		mixed.unit(1)->attributes.agility = 8;
+		mixed.unit(2)->attributes.agility = 7;
+		mixed.unit(3)->attributes.agility = 9;
+		mixed.unit(3)->base.basicAttack = "basic_bow";
+		probe.beginSession(std::move(mixed));
+		auto& battle = probe.session_;
+		const auto playEnemy = [&](BattleUnitId id) {
+			expect(battle.activeId() == id && probe.inputState_ == BattleInputState::EnemyThinking, "AI follows agility");
+			const int before = battle.unit(1)->hp;
+			for (int step = 0; step < 8 && battle.activeId() == id; ++step)
+				probe.update(kEnemyThinkSeconds + probe.animationDuration_, keys);
+			expect(battle.unit(1)->hp < before, "enemy actively attacks");
+		};
+		playEnemy(3);
+		expect(battle.activeId() == 1 && probe.inputState_ == BattleInputState::FreeCursor, "player acts between enemies");
+		probe.executeAction(WaitCommand{ 1 });
+		probe.update(probe.animationDuration_, keys);
+		playEnemy(2);
+		expect(battle.activeId() == 3 && battle.round() == 2, "fast archer acts again");
+		probe.leave();
+	}
 	const auto begin = [&] {
-		probe.beginSession(BattleSession::makeEncounter({ BattleParticipant{ "00000001", {} } },
-			{ BattleParticipant{ "00000005", {} } }, map, 1));
+		auto session = BattleSession::makeEncounter({ BattleParticipant{ "00000001", {} } },
+			{ BattleParticipant{ "00000005", {} } }, map, 1);
+		session.unit(1)->attributes.agility = 10;
+		probe.beginSession(std::move(session));
 	};
 
+	begin();
+	{
+		auto& hero = *probe.session_.unit(1);
+		hero.base.basicAttack = "basic_bow";
+		hero.skills = { "fireball", "power_strike" };
+		hero.mp = hero.base.maxMp = 6;
+		probe.onInteract();
+		expect(probe.actionAvailable(BattleMenuAction::Attack) && probe.skillAvailable("fireball"),
+			"stationary attack and spell enabled");
+		probe.moveTo({ 2, 1 });
+		probe.update(probe.animationDuration_, keys);
+		expect(!probe.actionAvailable(BattleMenuAction::Attack) && !probe.skillAvailable("fireball"),
+			"bow and stationary spell disabled in menu after movement");
+		probe.selectCommand(BattleMenuAction::Attack);
+		expect(probe.inputState_ == BattleInputState::UnitCommand, "disabled attack cannot enter targeting");
+		expect(probe.skillAvailable("power_strike") && probe.menuAction_ == BattleMenuAction::Skill,
+			"mobile skill remains selectable after bow movement");
+		expect(probe.actionAvailable(BattleMenuAction::Defend), "defend still available after movement");
+	}
 	begin();
 	const int heroHp = probe.session_.unit(1)->hp;
 	const int goblinHp = probe.session_.unit(2)->hp;

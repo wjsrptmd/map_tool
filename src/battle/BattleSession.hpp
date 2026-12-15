@@ -11,6 +11,7 @@
 namespace maptool
 {
 struct PartyMember;
+struct SkillDefinition;
 
 class BattleSession
 {
@@ -34,14 +35,17 @@ public:
 	BattleUnit* unit(BattleUnitId id);
 	const BattleUnit* unit(BattleUnitId id) const;
 
-	void beginPlayerPhase();
-	bool teamActed(Team team) const;
+	void beginBattle();
+	BattleUnitId activeId() const noexcept { return activeId_; }
 	bool living(Team team) const;
 
 	MoveReach moveReach(BattleUnitId id) const;
+	const SkillDefinition* usableSkill(BattleUnitId id, const std::string& skillId,
+		std::optional<Cell> from = std::nullopt) const;
 	std::vector<BattleUnitId> attackTargets(BattleUnitId id, std::optional<Cell> from = std::nullopt) const;
 	std::vector<BattleUnitId> skillTargets(BattleUnitId id, const std::string& skillId, std::optional<Cell> from = std::nullopt) const;
 
+	const BattleUnit& damageRecipient(const BattleUnit& target, const BattleUnit& attacker) const;
 	CommandResult execute(const BattleCommand& command);
 
 	// Throws on failure. Used by debugMode self-check.
@@ -49,13 +53,11 @@ public:
 
 private:
 	CommandResult executeMove(const MoveCommand& command);
-	CommandResult executeAttack(const AttackCommand& command);
 	CommandResult endUnitTurn(BattleUnitId id, bool defend);
 	CommandResult executeSkill(const SkillCommand& command);
-	void openPhase(Team team, CommandResult& result);
+	void startNextTurn(CommandResult& result);
 	void afterCommand(CommandResult& result);
 	void checkEnd(CommandResult& result);
-	void maybeAdvancePhase(CommandResult& result);
 	void setPhase(BattlePhase phase, CommandResult& result);
 	void rebuildOccupancy();
 	BattleUnit& requireLiving(BattleUnitId id, Team expected);
@@ -64,11 +66,10 @@ private:
 	BattleBoard board_;
 	std::vector<BattleUnit> units_;
 	BattlePhase phase_ = BattlePhase::Starting;
+	BattleUnitId activeId_ = 0;
 	int round_ = 1;
 	BattleUnitId nextId_ = 1;
 	std::string mapId_;
 	std::uint64_t battleRandomSeed_ = 0;
-	bool playerPhaseOpened_ = false;
-	bool enemyPhaseOpened_ = false;
 };
 }

@@ -2,6 +2,7 @@
 #include "BattleCharacterAssets.hpp"
 #include "BattleController.hpp"
 #include "BattleTargeting.hpp"
+#include "BattleSkills.hpp"
 #include "../model/Character.hpp"
 #include "../model/MapFile.hpp"
 #include "../ui/UiResources.hpp"
@@ -408,12 +409,17 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 
-	const auto* meleeAttacker = targeting && battle.menuAction() == BattleMenuAction::Attack ? battle.selectedUnit() : nullptr;
-	if (meleeAttacker)
+	const auto* attackerUnit = targeting && battle.menuAction() == BattleMenuAction::Attack ? battle.selectedUnit() : nullptr;
+	if (attackerUnit)
 	{
-		for (const Cell cell : BattleTargeting::meleeRange(meleeAttacker->cell))
+		const Cell origin = attackerUnit->cell;
+		const auto* skill = session.usableSkill(attackerUnit->id, attackerUnit->base.basicAttack);
+		const int range = skill ? std::min(skill->range, board.width() + board.height()) : 0;
+		for (int y = std::max(0, origin.y - range); y <= std::min(board.height() - 1, origin.y + range); ++y)
+		for (int x = std::max(0, origin.x - range); x <= std::min(board.width() - 1, origin.x + range); ++x)
 		{
-			if (!board.inBounds(cell)) continue;
+			const Cell cell{ x, y };
+			if (!BattleTargeting::inAttackRange(origin, cell, range)) continue;
 			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x, tiles.attackRange);
 		}
 	}
@@ -423,7 +429,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		{
 			const auto* unit = session.unit(id);
 			if (!unit) continue;
-			const auto& tile = meleeAttacker ? tiles.attackTarget : unit->team == Team::Player ? tiles.skillAlly : tiles.skillEnemy;
+			const auto& tile = attackerUnit ? tiles.attackTarget : unit->team == Team::Player ? tiles.skillAlly : tiles.skillEnemy;
 			markCell(unit->cell, BattleDrawLayer::GroundOverlay, 300000 + static_cast<int>(id), tile);
 		}
 	}
@@ -444,7 +450,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		{
 			if (const auto* unit = session.unit(*occupant))
 				tile = unit->team == Team::Player ? &tiles.cursorAlly : &tiles.cursorEnemy;
-			if (meleeAttacker && battle.targetUnit()) tile = &tiles.cursorAttack;
+			if (attackerUnit && battle.targetUnit()) tile = &tiles.cursorAttack;
 		}
 		markCell(cursor, BattleDrawLayer::GroundMarker, 400002, *tile);
 	}
@@ -553,7 +559,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 	for (const auto& marker : markers)
-		drawUnitMarker(out, *marker.unit, marker.hp, marker.foot, marker.anchorY, metrics, marker.unit == selected, style);
+		drawUnitMarker(out, *marker.unit, marker.hp, marker.foot, marker.anchorY, metrics, marker.unit->id == session.activeId(), style);
 }
 
 const BattleUnit* BattleRenderer::previewTarget(const BattleController& battle)
@@ -582,8 +588,11 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 		rect.position.y = std::clamp(rect.position.y, 0.f, std::max(0.f, canvas.y - rect.size.y));
 	};
 	HudLayout layout;
-	layout.phase = centered({ std::min(config.phase.x, canvas.x - 2.f * margin), config.phase.y }, margin);
-	offset(layout.phase, placement.phaseOffset);
+	if (state == BattleInputState::BattleEnded)
+	{
+		layout.phase = centered({ std::min(config.phase.x, canvas.x - 2.f * margin), config.phase.y }, margin);
+		offset(layout.phase, placement.phaseOffset);
+	}
 	const float minRow = ui.fontHint + placement.minRowPadding;
 	const auto& portrait = style.actor;
 	const float header = ui.fontSmall + std::max(placement.minHeaderPadding, portrait.headerPadding + style.gauge.bottomPadding);

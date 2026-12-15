@@ -1108,34 +1108,16 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		label(rect, text, smallSize, !enabled ? color("disabled", { 163, 157, 145 }) : selected ? dark : ink);
 	};
 
-	const auto phaseCenter = layout.phase.position + layout.phase.size * 0.5f;
-	drawUiFrame(out, frameStyle, layout.phase, layout.phase.size.y * frameStyle.phaseCutRatio, trim, frameStyle.stroke);
-	for (float side : { -1.f, 1.f })
-		drawUiGem(out, gem, phaseCenter + sf::Vector2f{ side * (layout.phase.size.x * 0.5f - phaseStyle.endInset), 0.f },
-			phaseStyle.endRadius, gem.inner);
 	if (state == BattleInputState::BattleEnded)
 	{
+		const auto phaseCenter = layout.phase.position + layout.phase.size * 0.5f;
+		drawUiFrame(out, frameStyle, layout.phase, layout.phase.size.y * frameStyle.phaseCutRatio, trim, frameStyle.stroke);
+		for (float side : { -1.f, 1.f })
+			drawUiGem(out, gem, phaseCenter + sf::Vector2f{ side * (layout.phase.size.x * 0.5f - phaseStyle.endInset), 0.f },
+				phaseStyle.endRadius, gem.inner);
 		const auto phase = battle.outcome() == BattleController::Outcome::Victory
 			? localizedText("battle.victory", "승리") : localizedText("battle.defeat", "패배");
 		label(layout.phase, phase, headingSize, gold);
-	}
-	else
-	{
-		const auto round = tokenFill(localizedText("battle.hud.round", "{number}라운드"),
-			{ { "number", std::to_string(battle.session().round()) } });
-		const bool enemy = battle.session().phase() == BattlePhase::EnemyPhase;
-		const auto side = enemy ? localizedText("battle.enemyPhase", "적군 페이즈") : localizedText("battle.playerPhase", "아군 페이즈");
-		const bool showCenter = gem.visible && (enemy || gem.showAccent) && phaseStyle.centerRadius > 0.f;
-		const float gap = showCenter ? phaseStyle.textGap : phaseStyle.textGap * 0.5f;
-		const float available = std::max(1.f, layout.phase.size.x - 2.f * (phaseStyle.padding + gap));
-		const auto size = fitSize(round + side, headingSize, available);
-		const float roundW = textWidth(font, round, size);
-		const float sideW = textWidth(font, side, size);
-		const float split = phaseCenter.x + (roundW - sideW) * 0.5f;
-		drawCenteredText(out, font, round, size, { { split - gap - roundW, layout.phase.position.y }, { roundW, layout.phase.size.y } }, ink);
-		if (showCenter)
-			drawUiGem(out, gem, { split, phaseCenter.y }, phaseStyle.centerRadius, enemy ? gem.enemy : gem.accent);
-		drawCenteredText(out, font, side, size, { { split + gap, layout.phase.position.y }, { sideW, layout.phase.size.y } }, ink);
 	}
 
 	const auto formatAmount = [&](int value) {
@@ -1371,8 +1353,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			? localizedText("battle.hud.tooltip.waitOnHit", "피격 시 해제")
 			: localizedText("battle.hud.tooltip.coverOnHit", "엄호 발동 시 해제");
 		const auto releaseOnPhase = waiting
-			? localizedText("battle.hud.tooltip.waitOnPhase", "다음 자기 진영 페이즈 시작 시 해제")
-			: localizedText("battle.hud.tooltip.coverOnPhase", "엄호 유닛의 다음 페이즈 시작 시 해제");
+			? localizedText("battle.hud.tooltip.waitOnPhase", "자신의 다음 턴 시작 시 해제")
+			: localizedText("battle.hud.tooltip.coverOnPhase", "엄호 유닛의 다음 턴 시작 시 해제");
 		const auto& tooltip = theme.tooltip;
 		const float margin = tooltip.margin;
 		const float padding = tooltip.padding;

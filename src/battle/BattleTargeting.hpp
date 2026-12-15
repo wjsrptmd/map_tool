@@ -1,21 +1,20 @@
 #pragma once
 #include "BattleTypes.hpp"
-#include <array>
+#include <optional>
 #include <vector>
 
 namespace maptool
 {
 class BattleBoard;
+struct SkillDefinition;
 
 class BattleTargeting
 {
 public:
-	static std::array<Cell, 4> meleeRange(Cell origin) noexcept;
-	// Phase-1 melee: manhattan distance == 1, enemy only, no friendly fire.
-	static std::vector<BattleUnitId> meleeTargets(
-		const BattleBoard& board,
-		const std::vector<BattleUnit>& units,
-		BattleUnitId attackerId,
-		std::optional<Cell> from = std::nullopt);
+	static bool inAttackRange(Cell origin, Cell target, int range) noexcept;
+	static bool canCounter(Cell origin, const BattleUnit& recipient, int remainingHp) noexcept;
+	// Geometry only, also used to plan an attack on a future turn.
+	static std::vector<BattleUnitId> targetsInRange(const BattleBoard& board,
+		const std::vector<BattleUnit>& units, const BattleUnit& caster, const SkillDefinition& skill, Cell origin);
 };
 }

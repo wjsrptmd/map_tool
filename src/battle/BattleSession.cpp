@@ -1,5 +1,6 @@
 #include "BattleSession.hpp"
 #include "BattleProjection.hpp"
+#include "BattleAI.hpp"
 #include "BattleResolver.hpp"
 #include "BattleSkills.hpp"
 #include "BattleTargeting.hpp"
@@ -43,6 +44,7 @@ BattleUnit makeUnit(BattleUnitId id, Team team, Cell cell, BattleStats stats, co
 	unit.cell = cell;
 	unit.direction = team == Team::Player ? "right" : "left";
 	unit.base = stats;
+	unit.attributes.agility = stats.agility;
 	unit.hp = stats.maxHp;
 	unit.mp = stats.maxMp;
 	unit.turnState = UnitTurnState::Ready;
@@ -73,21 +75,6 @@ void applyProfile(BattleUnit& unit, const BattleParticipant& participant)
 		+ " hp " + std::to_string(profile.hp) + "/" + std::to_string(profile.maxHp)
 		+ " mp " + std::to_string(profile.mp) + "/" + std::to_string(profile.maxMp)
 		+ " skills " + skillList);
-}
-
-int primaryValue(const BattleUnit& unit, PrimaryStat stat)
-{
-	switch (stat)
-	{
-	case PrimaryStat::Strength: return unit.attributes.strength;
-	case PrimaryStat::Agility: return unit.attributes.agility;
-	case PrimaryStat::Vitality: return unit.attributes.vitality;
-	case PrimaryStat::Endurance: return unit.attributes.endurance;
-	case PrimaryStat::Intelligence: return unit.attributes.intelligence;
-	case PrimaryStat::Willpower: return unit.attributes.willpower;
-	case PrimaryStat::None: break;
-	}
-	return 0;
 }
 
 BattleMapDefinition partyTestMap()
@@ -273,47 +260,41 @@ void BattleSession::rebuildOccupancy()
 			board_.place(unit.id, unit.cell);
 }
 
-void BattleSession::beginPlayerPhase()
+void BattleSession::beginBattle()
 {
 	CommandResult ignored;
-	openPhase(Team::Player, ignored);
+	startNextTurn(ignored);
 }
 
-void BattleSession::openPhase(Team team, CommandResult& result)
+void BattleSession::startNextTurn(CommandResult& result)
 {
-	setPhase(team == Team::Player ? BattlePhase::PlayerPhase : BattlePhase::EnemyPhase, result);
-	for (auto& unit : units_)
-		if (unit.team == team && unit.turnState != UnitTurnState::Defeated)
-			unit.turnState = UnitTurnState::Ready;
-
-	// The first phase of each side keeps the recorded current values. Later phases restore MP once.
-	for (auto& unit : units_)
-		if (unit.team == team)
-		{
-			unit.coverAlly.reset();
-			unit.defending = false;
-		}
-
-	bool& opened = team == Team::Player ? playerPhaseOpened_ : enemyPhaseOpened_;
-	if (!opened)
+	// Units stay in participant order, including when agility ties.
+	BattleUnit* next = nullptr;
+	for (auto& candidate : units_)
 	{
-		opened = true;
+		if (candidate.turnState != UnitTurnState::Ready) continue;
+		if (!next || candidate.attributes.agility > next->attributes.agility)
+			next = &candidate;
+	}
+	if (!next)
+	{
+		if (!living(Team::Enemy) || !living(Team::Player))
+		{
+			checkEnd(result);
+			return;
+		}
+		++round_;
+		for (auto& candidate : units_)
+			if (candidate.turnState != UnitTurnState::Defeated) candidate.turnState = UnitTurnState::Ready;
+		startNextTurn(result);
 		return;
 	}
-	for (auto& unit : units_)
-	{
-		if (unit.team != team || unit.turnState == UnitTurnState::Defeated) continue;
-		const int cap = std::max(0, unit.base.maxMp);
-		unit.mp += std::min(std::max(0, cap - unit.mp), std::max(0, unit.mpRegen));
-	}
-}
-
-bool BattleSession::teamActed(Team team) const
-{
-	for (const auto& unit : units_)
-		if (unit.team == team && unit.turnState != UnitTurnState::Defeated && unit.turnState != UnitTurnState::Acted)
-			return false;
-	return true;
+	activeId_ = next->id;
+	next->coverAlly.reset();
+	next->defending = false;
+	if (round_ > 1)
+		next->mp += std::min(std::max(0, next->base.maxMp - next->mp), std::max(0, next->mpRegen));
+	setPhase(next->team == Team::Player ? BattlePhase::PlayerPhase : BattlePhase::EnemyPhase, result);
 }
 
 bool BattleSession::living(Team team) const
@@ -328,36 +309,35 @@ MoveReach BattleSession::moveReach(BattleUnitId id) const
 {
 	const BattleUnit* u = unit(id);
 	if (!u || u->turnState == UnitTurnState::Defeated) return {};
-	if (u->turnState != UnitTurnState::Ready) return {};
+	if (id != activeId_ || u->turnState != UnitTurnState::Ready) return {};
 	return BattlePathfinder::reachable(board_, u->cell, u->base.move, u->id);
 }
 
 std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id, std::optional<Cell> from) const
 {
-	return BattleTargeting::meleeTargets(board_, units_, id, from);
+	const auto* actor = unit(id);
+	return actor ? skillTargets(id, actor->base.basicAttack, from) : std::vector<BattleUnitId>{};
+}
+
+const SkillDefinition* BattleSession::usableSkill(BattleUnitId id, const std::string& skillId, std::optional<Cell> from) const
+{
+	const auto* caster = unit(id);
+	if (!caster || id != activeId_ || (caster->turnState != UnitTurnState::Ready && caster->turnState != UnitTurnState::Moved))
+		return nullptr;
+	if (skillId != caster->base.basicAttack && std::find(caster->skills.begin(), caster->skills.end(), skillId) == caster->skills.end())
+		return nullptr;
+	const auto* skill = findSkillDefinition(skillId);
+	if (!skill || caster->mp < skill->cost) return nullptr;
+	const bool moved = caster->turnState == UnitTurnState::Moved || (from && *from != caster->cell);
+	return moved && !skill->canAttackAfterMove ? nullptr : skill;
 }
 
 std::vector<BattleUnitId> BattleSession::skillTargets(BattleUnitId id, const std::string& skillId, std::optional<Cell> from) const
 {
-	const BattleUnit* caster = unit(id);
-	const SkillDefinition* skill = findSkillDefinition(skillId);
-	if (!caster || !skill || caster->turnState == UnitTurnState::Defeated) return {};
-	if (std::find(caster->skills.begin(), caster->skills.end(), skillId) == caster->skills.end()) return {};
-	const Cell origin = from.value_or(caster->cell);
-	if (!board_.inBounds(origin)) return {};
-
-	std::vector<BattleUnitId> targets;
-	for (const BattleUnit& other : units_)
-	{
-		if (other.id == caster->id || other.turnState == UnitTurnState::Defeated) continue;
-		const bool ally = other.team == caster->team;
-		if (skill->target == SkillTarget::Ally && !ally) continue;
-		if (skill->target == SkillTarget::Enemy && ally) continue;
-		const int distance = manhattan(origin, other.cell);
-		if (distance <= 0 || distance > skill->range) continue;
-		targets.push_back(other.id);
-	}
-	return targets;
+	const auto* skill = usableSkill(id, skillId, from);
+	if (!skill) return {};
+	const auto& caster = *unit(id);
+	return BattleTargeting::targetsInRange(board_, units_, caster, *skill, from.value_or(caster.cell));
 }
 
 BattleUnit& BattleSession::requireLiving(BattleUnitId id, Team expected)
@@ -374,8 +354,15 @@ CommandResult BattleSession::execute(const BattleCommand& command)
 	CommandResult result = std::visit([&](const auto& cmd) -> CommandResult
 	{
 		using T = std::decay_t<decltype(cmd)>;
+		const auto actor = [&] {
+			if constexpr (std::is_same_v<T, AttackCommand>) return cmd.attacker;
+			else if constexpr (std::is_same_v<T, SkillCommand>) return cmd.caster;
+			else return cmd.unit;
+		}();
+		if (!activeId_ || actor != activeId_) return { false, "not this unit's turn", {} };
 		if constexpr (std::is_same_v<T, MoveCommand>) return executeMove(cmd);
-		else if constexpr (std::is_same_v<T, AttackCommand>) return executeAttack(cmd);
+		else if constexpr (std::is_same_v<T, AttackCommand>)
+			return executeSkill({ cmd.attacker, cmd.target, unit(cmd.attacker)->base.basicAttack });
 		else if constexpr (std::is_same_v<T, SkillCommand>) return executeSkill(cmd);
 		else return endUnitTurn(cmd.unit, std::is_same_v<T, DefendCommand>);
 	}, command);
@@ -433,84 +420,18 @@ CommandResult BattleSession::executeMove(const MoveCommand& command)
 	return result;
 }
 
-CommandResult BattleSession::executeAttack(const AttackCommand& command)
+const BattleUnit& BattleSession::damageRecipient(const BattleUnit& target, const BattleUnit& attacker) const
 {
-	CommandResult result;
-	if (phase_ != BattlePhase::PlayerPhase && phase_ != BattlePhase::EnemyPhase)
-	{
-		result.error = "cannot attack outside a team phase";
-		return result;
-	}
-	BattleUnit* attacker = unit(command.attacker);
-	BattleUnit* target = unit(command.target);
-	if (!attacker || !target)
-	{
-		result.error = "unknown attacker or target";
-		return result;
-	}
-	if ((phase_ == BattlePhase::PlayerPhase && attacker->team != Team::Player)
-		|| (phase_ == BattlePhase::EnemyPhase && attacker->team != Team::Enemy))
-	{
-		result.error = "attacker cannot act in this phase";
-		return result;
-	}
-	if (attacker->turnState != UnitTurnState::Ready && attacker->turnState != UnitTurnState::Moved)
-	{
-		result.error = "attacker cannot act";
-		return result;
-	}
-	if (target->turnState == UnitTurnState::Defeated)
-	{
-		result.error = "target is already defeated";
-		return result;
-	}
-
-	const auto targets = attackTargets(attacker->id);
-	if (std::find(targets.begin(), targets.end(), target->id) == targets.end())
-	{
-		result.error = "target is out of melee range";
-		return result;
-	}
-
-	BattleUnit* recipient = interceptCover(*target, *attacker);
-	const int damage = applyDefense(*recipient, BattleResolver::physicalDamage(*attacker, *recipient));
-	recipient->hp = std::max(0, recipient->hp - damage);
-	result.ok = true;
-	result.events.push_back({ BattleEventType::Damaged, attacker->id, recipient->id, damage, recipient->cell });
-	if (recipient->hp <= 0)
-	{
-		recipient->turnState = UnitTurnState::Defeated;
-		board_.clear(recipient->cell);
-		result.events.push_back({ BattleEventType::Defeated, attacker->id, recipient->id, 0, recipient->cell });
-	}
-	else if (manhattan(attacker->cell, recipient->cell) == 1)
-	{
-		// Counter once if the defender still has melee reach (always true at dist 1).
-		const int counter = applyDefense(*attacker, BattleResolver::physicalDamage(*recipient, *attacker));
-		attacker->hp = std::max(0, attacker->hp - counter);
-		result.events.push_back({ BattleEventType::Damaged, recipient->id, attacker->id, counter, attacker->cell });
-		if (attacker->hp <= 0)
-		{
-			attacker->turnState = UnitTurnState::Defeated;
-			board_.clear(attacker->cell);
-			result.events.push_back({ BattleEventType::Defeated, target->id, attacker->id, 0, attacker->cell });
-		}
-	}
-
-	if (attacker->turnState != UnitTurnState::Defeated)
-		attacker->turnState = UnitTurnState::Acted;
-	return result;
+	for (const auto& guard : units_)
+		if (guard.id != attacker.id && coversAlly(guard, target)) return guard;
+	return target;
 }
 
 BattleUnit* BattleSession::interceptCover(BattleUnit& target, const BattleUnit& attacker)
 {
-	for (BattleUnit& guard : units_)
-	{
-		if (guard.id == attacker.id || !coversAlly(guard, target)) continue;
-		guard.coverAlly.reset();
-		return &guard;
-	}
-	return &target;
+	BattleUnit* recipient = unit(damageRecipient(target, attacker).id);
+	if (recipient != &target) recipient->coverAlly.reset();
+	return recipient;
 }
 
 CommandResult BattleSession::executeSkill(const SkillCommand& command)
@@ -545,27 +466,16 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		return result;
 	}
 
-	const SkillDefinition* skill = findSkillDefinition(command.skillId);
+	const auto* skill = usableSkill(caster->id, command.skillId);
 	if (!skill)
 	{
-		result.error = "unknown skill";
+		result.error = "skill unavailable for this unit, movement state or MP";
 		return result;
 	}
-	if (std::find(caster->skills.begin(), caster->skills.end(), skill->id) == caster->skills.end())
-	{
-		result.error = "caster does not have this skill";
-		return result;
-	}
-
-	const auto targets = skillTargets(caster->id, skill->id);
+	const auto targets = BattleTargeting::targetsInRange(board_, units_, *caster, *skill, caster->cell);
 	if (std::find(targets.begin(), targets.end(), target->id) == targets.end())
 	{
-		result.error = "target is out of skill range";
-		return result;
-	}
-	if (caster->mp < skill->cost)
-	{
-		result.error = "not enough MP";
+		result.error = "invalid target or out of skill range";
 		return result;
 	}
 
@@ -581,12 +491,8 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		return result;
 	}
 
-	const auto power = static_cast<std::int64_t>(primaryValue(*caster, skill->primary)) + skill->power;
 	BattleUnit* recipient = interceptCover(*target, *caster);
-	const int baseDamage = skill->effect == SkillEffect::Spell
-		? static_cast<int>(std::clamp<std::int64_t>(caster->base.magic + power - recipient->base.resistance, 1,
-			(std::numeric_limits<int>::max)()))
-		: BattleResolver::physicalDamage(*caster, *recipient, power);
+	const int baseDamage = BattleResolver::skillDamage(*caster, *recipient, *skill);
 	const int damage = applyDefense(*recipient, baseDamage);
 	recipient->hp = std::max(0, recipient->hp - damage);
 	result.ok = true;
@@ -596,6 +502,18 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		recipient->turnState = UnitTurnState::Defeated;
 		board_.clear(recipient->cell);
 		result.events.push_back({ BattleEventType::Defeated, caster->id, recipient->id, 0, recipient->cell });
+	}
+	else if (skill->id == caster->base.basicAttack && BattleTargeting::canCounter(caster->cell, *recipient, recipient->hp))
+	{
+		const int counter = applyDefense(*caster, BattleResolver::physicalDamage(*recipient, *caster));
+		caster->hp = std::max(0, caster->hp - counter);
+		result.events.push_back({ BattleEventType::Damaged, recipient->id, caster->id, counter, caster->cell });
+		if (caster->hp <= 0)
+		{
+			caster->turnState = UnitTurnState::Defeated;
+			board_.clear(caster->cell);
+			result.events.push_back({ BattleEventType::Defeated, recipient->id, caster->id, 0, caster->cell });
+		}
 	}
 	if (caster->turnState != UnitTurnState::Defeated)
 		caster->turnState = UnitTurnState::Acted;
@@ -652,34 +570,127 @@ void BattleSession::checkEnd(CommandResult& result)
 	}
 }
 
-void BattleSession::maybeAdvancePhase(CommandResult& result)
-{
-	if (phase_ == BattlePhase::Finished || phase_ == BattlePhase::Victory || phase_ == BattlePhase::Defeat)
-		return;
-
-	if (phase_ == BattlePhase::PlayerPhase && teamActed(Team::Player))
-	{
-		openPhase(Team::Enemy, result);
-		return;
-	}
-	if (phase_ == BattlePhase::EnemyPhase && teamActed(Team::Enemy))
-	{
-		++round_;
-		openPhase(Team::Player, result);
-	}
-}
-
 void BattleSession::afterCommand(CommandResult& result)
 {
 	checkEnd(result);
-	if (phase_ != BattlePhase::Finished) maybeAdvancePhase(result);
+	if (phase_ == BattlePhase::Finished)
+	{
+		activeId_ = 0;
+		return;
+	}
+	const auto* actor = unit(activeId_);
+	if (actor && actor->turnState != UnitTurnState::Moved) startNextTurn(result);
 }
 
 void BattleSession::runSelfTests()
 {
 	{
+		auto session = makeTestBattle();
+		auto& enemy = *session.unit(3);
+		enemy.cell = { 4, 3 };
+		enemy.base.move = 1;
+		enemy.attributes.agility = 10;
+		session.unit(1)->cell = { 2, 3 };
+		session.rebuildOccupancy();
+		session.beginBattle();
+		const auto move = BattleAI::nextCommand(session);
+		expect(move && std::holds_alternative<MoveCommand>(*move) && session.execute(*move).ok,
+			"enemy pursues around a wall");
+		expect(enemy.cell == Cell{ 4, 2 } && session.activeId() == 3, "detour keeps moving unit active");
+		const auto wait = BattleAI::nextCommand(session);
+		expect(wait && std::holds_alternative<WaitCommand>(*wait) && session.execute(*wait).ok
+			&& session.activeId() == 1, "out of range after moving ends turn");
+	}
+	{
+		auto session = makeTestBattle();
+		session.unit(4)->attributes.agility = 9;
+		session.unit(3)->attributes.agility = 5;
+		session.beginBattle();
+		expect(session.activeId() == 4 && !session.execute(WaitCommand{ 3 }).ok, "fastest enemy acts alone");
+		expect(session.execute(WaitCommand{ 4 }).ok && session.activeId() == 1, "agility tie uses participant order");
+		expect(!session.execute(WaitCommand{ 2 }).ok && session.moveReach(2).reachable.empty(), "inactive ally cannot act");
+		expect(session.execute(WaitCommand{ 1 }).ok && session.activeId() == 3, "enemy before slower ally");
+		expect(session.execute(WaitCommand{ 3 }).ok && session.activeId() == 2, "slower ally finishes cycle");
+		expect(session.execute(WaitCommand{ 2 }).ok && session.activeId() == 4, "fastest unit acts again");
+	}
+	for (int distance = 1; distance <= 4; ++distance)
+	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
+		auto& hero = *session.unit(1);
+		hero.cell = { 5, 4 - distance };
+		session.rebuildOccupancy();
+		expect((!session.attackTargets(1).empty()) == (distance == 1), "default reach is one");
+		hero.base.basicAttack = "basic_bow";
+		const int hp = hero.hp;
+		const auto result = session.execute(AttackCommand{ 1, 3 });
+		expect(result.ok == (distance <= 3), "basic attack uses Manhattan range");
+		expect((hero.hp < hp) == (distance == 1), "counter only at distance one");
+	}
+	{
+		auto session = makeTestBattle();
+		auto& hero = *session.unit(1);
+		hero.base.basicAttack = "basic_bow";
+		hero.skills = { "fireball", "power_strike", "cover" };
+		hero.mp = 6;
+		session.unit(3)->cell = { 2, 2 };
+		session.rebuildOccupancy();
+		session.beginBattle();
+		expect(!session.skillTargets(1, "fireball").empty(), "stationary spell allowed");
+		expect(session.execute(MoveCommand{ 1, { 2, 3 } }).ok, "move before skill");
+		expect(!session.execute(SkillCommand{ 1, 3, "fireball" }).ok && hero.mp == 6,
+			"restricted spell preserves MP");
+		expect(!session.execute(SkillCommand{ 1, 3, "basic_bow" }).ok, "skill command cannot bypass bow restriction");
+		expect(session.execute(SkillCommand{ 1, 3, "power_strike" }).ok && hero.mp == 2,
+			"mobile skill remains usable with a stationary basic attack");
+	}
+	{
+		auto session = makeTestBattle();
+		auto& enemy = *session.unit(3);
+		enemy.attributes.agility = 10;
+		enemy.base.basicAttack = "basic_bow";
+		enemy.skills = { "fireball", "power_strike" };
+		enemy.mp = 6;
+		session.unit(1)->cell = { 4, 3 };
+		session.rebuildOccupancy();
+		session.beginBattle();
+		expect(session.execute(MoveCommand{ 3, { 5, 3 } }).ok, "mixed attacker repositions");
+		const auto action = BattleAI::nextCommand(session);
+		const auto* skill = action ? std::get_if<SkillCommand>(&*action) : nullptr;
+		expect(skill && skill->skillId == "power_strike" && session.execute(*action).ok && enemy.mp == 2,
+			"AI can use a mobile skill after moving with a stationary basic attack");
+	}
+	for (int distance : { 3, 4 })
+	{
+		BattleSession session = makeTestBattle();
+		auto& archer = *session.unit(3);
+		archer.base.basicAttack = "basic_bow";
+		archer.base.move = 1;
+		session.unit(1)->cell = { 6 - distance, 1 };
+		archer.cell = { 6, 1 };
+		session.rebuildOccupancy();
+		session.beginBattle();
+		session.execute(WaitCommand{ 1 });
+		session.execute(WaitCommand{ 2 });
+		auto command = BattleAI::nextCommand(session);
+		if (distance == 4)
+		{
+			expect(command && std::holds_alternative<MoveCommand>(*command), "AI moves into range");
+			expect(session.execute(*command).ok, "AI move succeeds");
+			command = BattleAI::nextCommand(session);
+			expect(command && std::holds_alternative<WaitCommand>(*command), "bow waits after repositioning");
+			expect(session.attackTargets(3).empty() && !session.execute(AttackCommand{ 3, 1 }).ok, "no shot after moving");
+			expect(session.execute(*command).ok && !archer.defending, "moving alone grants no defense");
+			for (BattleUnitId id : { 4, 1, 2 }) expect(session.execute(WaitCommand{ id }).ok, "cycle to next shot");
+			command = BattleAI::nextCommand(session);
+		}
+		expect(command && std::holds_alternative<AttackCommand>(*command), "AI fires from range three");
+		expect(manhattan(archer.cell, session.unit(1)->cell) == 3, "AI keeps firing position");
+		expect(session.execute(*command).ok && archer.hp == archer.base.maxHp, "AI shot without counter");
+	}
+	{
+		BattleSession session = makeTestBattle();
+		session.beginBattle();
 		expect(session.phase() == BattlePhase::PlayerPhase, "player phase start");
 		const BattleUnit& hero = *session.unit(1);
 		const MoveReach reach = session.moveReach(hero.id);
@@ -688,7 +699,7 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		auto moved = session.execute(MoveCommand{ 1, { 2, 3 } });
 		expect(moved.ok, "hero move");
 		expect(session.unit(1)->turnState == UnitTurnState::Moved, "moved state");
@@ -700,7 +711,7 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		// Place hero next to enemy by direct setup.
 		session.unit(1)->cell = { 5, 3 };
 		session.rebuildOccupancy();
@@ -711,7 +722,7 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		session.unit(3)->hp = 1;
 		session.unit(3)->base.defense = 0;
 		session.unit(1)->cell = { 5, 3 };
@@ -725,7 +736,7 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		session.unit(3)->hp = 0;
 		session.unit(3)->turnState = UnitTurnState::Defeated;
 		session.unit(4)->hp = 0;
@@ -808,7 +819,7 @@ void BattleSession::runSelfTests()
 		BattleParticipant enemy;
 		enemy.actorDefinitionId = "00000005";
 		BattleSession session = makeEncounter({ ally }, { enemy }, partyTestMap(), 1);
-		session.beginPlayerPhase();
+		session.beginBattle();
 		const BattleUnit& hero = *session.unit(1);
 		expect(hero.classId == "warrior", "class stored on the unit");
 		expect(hero.attributes.strength == 12 && hero.attributes.vitality == 11 && hero.attributes.endurance == 10, "vit and end stored");
@@ -849,7 +860,9 @@ void BattleSession::runSelfTests()
 		BattleParticipant enemy;
 		enemy.actorDefinitionId = "00000005";
 		BattleSession session = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 1);
-		session.beginPlayerPhase();
+		session.unit(1)->attributes.agility = 4;
+		session.unit(3)->attributes.agility = 3;
+		session.beginBattle();
 		expect(session.unit(1)->hp == 20 && session.unit(1)->mp == 0, "string ally uses battle defaults");
 		expect(session.unit(2)->hp == 10 && session.unit(2)->base.maxHp == 40, "object ally uses recorded hp");
 		expect(session.unit(2)->mp == 1, "first turn does not regen recorded resources");
@@ -869,7 +882,7 @@ void BattleSession::runSelfTests()
 		plain.profile = profileFrom(party[0]);
 		loaded.profile = profileFrom(party[1]);
 		auto next = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 2);
-		next.beginPlayerPhase();
+		next.beginBattle();
 		expect(next.unit(1)->turnState == UnitTurnState::Defeated && next.unit(1)->hp == 0, "fallen ally stays down");
 		expect(next.unit(2)->hp == 7 && next.unit(2)->mp == 3, "resources carry across battles");
 		expect(next.unit(2)->base.maxHp == 40 && next.unit(2)->skills == mixed[1].skills, "party profile remains intact");
@@ -940,7 +953,7 @@ void BattleSession::runSelfTests()
 		BattleSession session = makeTestBattle();
 		session.unit(1)->mp = 6;
 		session.unit(1)->base.maxMp = 6;
-		session.beginPlayerPhase();
+		session.beginBattle();
 		session.unit(1)->cell = { 5, 3 };
 		session.rebuildOccupancy();
 		session.unit(1)->turnState = UnitTurnState::Ready;
@@ -953,7 +966,7 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		session.unit(1)->mp = 6;
 		session.unit(1)->attributes.strength = 12;
 		session.unit(1)->cell = { 1, 3 };
@@ -984,7 +997,7 @@ void BattleSession::runSelfTests()
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		session.unit(1)->mp = 2;
 		session.unit(1)->attributes.intelligence = 4;
 		session.unit(1)->skills = { "fireball" };
@@ -1014,20 +1027,21 @@ void BattleSession::runSelfTests()
 		session.unit(3)->mp = 1;
 		session.unit(3)->base.maxMp = 6;
 		session.unit(3)->mpRegen = 3;
-		session.beginPlayerPhase();
+		session.beginBattle();
 		expect(session.unit(1)->mp == 4, "opening phase keeps current MP");
 		expect(session.unit(3)->mp == 1, "enemies wait for their own phase");
 		expect(session.execute(WaitCommand{ 1 }).ok && session.execute(WaitCommand{ 2 }).ok, "players finish the opening phase");
 		expect(session.phase() == BattlePhase::EnemyPhase, "enemy phase follows");
 		expect(session.execute(WaitCommand{ 3 }).ok && session.execute(WaitCommand{ 4 }).ok, "enemies finish their first phase");
 		expect(session.phase() == BattlePhase::PlayerPhase && session.round() == 2, "second player phase");
-		expect(session.unit(1)->mp == 6 && session.unit(2)->mp == 8, "MP regenerates once up to the maximum");
-		expect(session.execute(WaitCommand{ 1 }).ok && session.execute(WaitCommand{ 2 }).ok, "players finish the second phase");
+		expect(session.unit(1)->mp == 6 && session.unit(2)->mp == 5, "only the current unit regenerates MP");
+		expect(session.execute(WaitCommand{ 1 }).ok && session.unit(2)->mp == 8, "second ally regenerates at turn start");
+		expect(session.execute(WaitCommand{ 2 }).ok, "second ally waits");
 		expect(session.unit(3)->mp == 4, "enemy MP regenerates on its own second phase");
 	}
 	{
 		BattleSession session = makeTestBattle();
-		session.beginPlayerPhase();
+		session.beginBattle();
 		session.unit(1)->skills = { "cover" };
 		session.unit(1)->mp = 6;
 		session.unit(1)->cell = { 5, 3 };

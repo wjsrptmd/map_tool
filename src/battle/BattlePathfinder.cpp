@@ -17,7 +17,8 @@ struct Node
 };
 }
 
-MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int movePoints, std::optional<BattleUnitId> mover)
+MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int movePoints, std::optional<BattleUnitId> mover,
+	std::optional<int> maxStepCost)
 {
 	MoveReach result;
 	if (!board.inBounds(origin) || movePoints < 0) return result;
@@ -46,17 +47,17 @@ MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int
 			if (!board.canTraverse(current.cell, next)) continue;
 
 			const int stepCost = board.traversalCost(current.cell, next);
-			if (stepCost < 1) continue;
+			if (stepCost < 1 || stepCost > movePoints - current.cost || (maxStepCost && stepCost > *maxStepCost)) continue;
 			const int nextCost = current.cost + stepCost;
-			if (nextCost > movePoints) continue;
 			const int nextKey = key(next, width);
 			const auto existing = result.costSoFar.find(nextKey);
 			if (existing != result.costSoFar.end() && nextCost >= existing->second) continue;
 
+			const bool discovered = existing == result.costSoFar.end();
 			result.costSoFar[nextKey] = nextCost;
 			result.cameFrom[nextKey] = current.cell;
 			open.push({ next, nextCost });
-			if (std::find(result.reachable.begin(), result.reachable.end(), next) == result.reachable.end())
+			if (discovered)
 				result.reachable.push_back(next);
 		}
 	}
