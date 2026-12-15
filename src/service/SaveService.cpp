@@ -1,4 +1,5 @@
 #include "SaveService.hpp"
+#include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -104,7 +105,114 @@ SaveService::SaveService(const fs::path& resources)
 		gameId_ = integer(config.at("gameId"), 1);
 		slotCount_ = integer(config.at("slots"), 1);
 	}
-	directory_ = resources / "saves" / std::to_string(gameId_);
+	const auto game = std::to_string(gameId_);
+	directory_ = resources.parent_path() / "saves" / game;
+	migrateSlots(resources / "saves" / game);
+}
+
+void SaveService::migrateSlots(const fs::path& legacy) const
+{
+	std::error_code error;
+	if (!fs::is_directory(legacy, error)) return;
+	for (int index = 0; index < slotCount_; ++index)
+	{
+		const auto file = slotPath(index + 1);
+		const auto backup = slotPath(index + 1, true);
+		const auto oldFile = legacy / file.filename();
+		const auto oldBackup = legacy / backup.filename();
+		try
+		{
+			const bool hasFile = fs::is_regular_file(oldFile);
+			const bool hasBackup = fs::is_regular_file(oldBackup);
+			if (!hasFile && !hasBackup) continue;
+			fs::create_directories(directory_);
+			const SlotLock lock(file.wstring() + L".lock");
+			// Never mix a legacy backup with a different external slot.
+			if (fs::exists(file) || fs::exists(backup))
+			{
+				Log::warning("kept conflicting legacy slot in " + oldFile.generic_string());
+				continue;
+			}
+			// MoveFileW fails if the destination appears after the existence check.
+			if (hasFile && !MoveFileW(oldFile.c_str(), file.c_str()))
+				throw std::system_error(GetLastError(), std::system_category(), "cannot move save");
+			if (hasBackup && !MoveFileW(oldBackup.c_str(), backup.c_str()))
+			{
+				const auto reason = GetLastError();
+				if (hasFile && !MoveFileW(file.c_str(), oldFile.c_str()))
+					Log::warning("primary moved but backup remains at " + oldBackup.generic_string());
+				throw std::system_error(reason, std::system_category(), "cannot move backup");
+			}
+			Log::info("migrated save slot to " + file.generic_string());
+		}
+		catch (const std::exception& e)
+		{
+			Log::warning("save migration failed for " + oldFile.generic_string() + ": " + e.what());
+		}
+	}
+}
+
+void SaveService::runSelfTests()
+{
+	const auto root = fs::temp_directory_path() / std::format("map_tool_save_test_{}_{}", GetCurrentProcessId(), GetTickCount64());
+	if (!fs::create_directory(root)) throw std::runtime_error("cannot create isolated save test directory");
+	const auto expect = [](bool ok, const char* message) {
+		if (!ok) throw std::runtime_error(std::string("save self-test failed: ") + message);
+	};
+	try
+	{
+		const auto resources = root / "resources";
+		const auto config = resources / "config" / "save_config.json";
+		const auto configure = [&](int game) {
+			fs::create_directories(config.parent_path());
+			std::ofstream out(config);
+			out.exceptions(std::ios::badbit | std::ios::failbit);
+			out << json{ { "gameId", game }, { "slots", 3 } };
+			out.close();
+		};
+		configure(1);
+		SaveRecord record;
+		record.summary = { 1, "test map", {} };
+		record.characterId = "leader";
+		record.direction = "down";
+		record.party.push_back({ "leader", 10, 2 });
+		SaveService first(resources);
+		first.save(1, record, false);
+		record.party.front().hp = 7;
+		first.save(1, record, true);
+		const auto external = root / "saves" / "1";
+		const auto legacy = resources / "saves" / "1";
+		expect(fs::is_regular_file(external / "slot-01.json") && !fs::exists(legacy), "new files outside resources");
+		fs::create_directories(legacy.parent_path());
+		fs::rename(external, legacy);
+		fs::copy_file(legacy / "slot-01.json.bak", legacy / "slot-02.json.bak");
+		SaveService migrated(resources);
+		expect(migrated.load(1, false).party.front().hp == 7 && migrated.load(1, true).party.front().hp == 10,
+			"primary and backup migrate together");
+		expect(migrated.slots()[1].status == SlotStatus::Damaged && migrated.slots()[1].hasBackup
+			&& migrated.load(2, true).party.front().hp == 10, "recover a backup without primary");
+		expect(fs::is_empty(legacy), "legacy files moved");
+		fs::copy_file(external / "slot-01.json.bak", legacy / "slot-01.json");
+		expect(SaveService(resources).load(1, false).party.front().hp == 7 && fs::exists(legacy / "slot-01.json"),
+			"conflicting legacy slot preserved separately");
+		fs::rename(resources, root / "old_bundle");
+		configure(2);
+		SaveService second(resources);
+		expect(second.slots()[0].status == SlotStatus::Empty, "different game has empty slots");
+		record.party.front().hp = 4;
+		second.save(1, record, false);
+		configure(1);
+		expect(SaveService(resources).load(1, false).party.front().hp == 7 && second.load(1, false).party.front().hp == 4,
+			"resource replacement keeps games separate");
+	}
+	catch (...)
+	{
+		std::error_code ignored;
+		fs::remove_all(root, ignored);
+		throw;
+	}
+	fs::remove_all(root);
+	Log::info("save migration and game isolation self-tests passed");
 }
 
 fs::path SaveService::slotPath(int slot, bool backup) const

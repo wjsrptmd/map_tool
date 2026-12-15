@@ -76,6 +76,12 @@
 
 `resources/`가 Git 제외 경로이므로 새 체크아웃에 파일이 없으면 위 내용으로 만든다. 비용·사거리·효과 등 전투 판정 데이터는 기존 기술 정의를 사용한다. [로딩 및 화면 연동](battle_system.md#기술명-json-연동)
 
+## 게임별 저장 설정
+
+`resources/config/save_config.json`은 `gameId`와 `slots`를 양의 정수로 지정한다. 설정 파일이 없으면 게임 ID 1과 슬롯 3개를 사용한다. 서로 다른 게임은 별도 ID를 지정하고, 같은 게임의 업데이트에서는 ID를 유지한다.
+
+프로젝트 루트에서 `resources/`와 `saves/`는 같은 단계에 둔다. 예를 들어 게임 ID 1의 첫 슬롯은 `saves/1/slot-01.json`, 백업은 `saves/1/slot-01.json.bak`이다. 개인 저장 파일은 Git과 배포용 리소스 묶음에서 제외한다. [이전 및 복구 동작](code.md#저장과-불러오기)
+
 ## 언어 리소스
 
 - `resources/locales/ko.json`과 `en.json`은 버전 1의 UTF-8 JSON이다. `strings`의 키는 `ui.menu.inventory`, `ui.status.labels.detail`, `skill.power_strike.name`처럼 화면·항목 ID로 정한다. 번역할 때 `{name}`, `{cost}`, `{current}` 같은 치환 토큰을 보존한다.

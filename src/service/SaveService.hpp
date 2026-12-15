@@ -48,10 +48,12 @@ class SaveService
 public:
 	explicit SaveService(const std::filesystem::path& resources);
 	std::vector<SaveSlotInfo> slots() const;
+	static void runSelfTests();
 	SaveRecord load(int slot, bool backup) const;
 	void save(int slot, const SaveRecord& record, bool overwrite, bool preserveBackup = false) const;
 
 private:
+	void migrateSlots(const std::filesystem::path& legacy) const;
 	std::filesystem::path slotPath(int slot, bool backup = false) const;
 	SaveRecord read(const std::filesystem::path& file) const;
 	std::optional<SaveRecord> validRecord(const std::filesystem::path& file) const;

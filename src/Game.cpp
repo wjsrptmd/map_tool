@@ -386,6 +386,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	mode_ = GameMode::Field;
 	if (demoSelfTest)
 	{
+		SaveService::runSelfTests();
 		menu_.runPreviewSelfTest();
 		menu_.runStatusSelfTest();
 		ObjectManager::runSelfTests();
