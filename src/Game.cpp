@@ -229,10 +229,11 @@ bool Game::handleSaveRequest(const SaveRequest& request)
 
 void Game::startContactBattle(const CharacterService::FieldBattleContact& contact)
 {
+	const auto& enemy = characters_.actor(contact.enemyInstance);
 	if (std::none_of(settings_.party.begin(), settings_.party.end(),
 		[](const PartyMember& member) { return !member.profile || member.hp > 0; }))
 	{
-		field_.grantContactGrace(characters_.actor(contact.enemyInstance).instanceId);
+		field_.grantContactGrace(enemy.instanceId);
 		return;
 	}
 	field_.closeDialogue();
@@ -264,12 +265,14 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 	request.ally = contact.ally;
 	request.enemy = contact.enemy;
 	request.allyCount = static_cast<int>(settings_.party.size());
-	request.enemyCount = 1;
+	request.enemyCount = enemy.party.empty() ? 1 : 0;
+	for (const auto& member : enemy.party) request.enemyCount += member.count;
 	request.standable = enterable;
 	const auto layout = planFieldBattle(request);
 	if (!layout)
 	{
 		Log::error("field battle refused at " + std::to_string(contact.contact.x) + "," + std::to_string(contact.contact.y));
+		field_.grantContactGrace(enemy.instanceId);
 		return;
 	}
 
@@ -284,8 +287,15 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 		if (member.profile) ally.profile = BattleSession::profileFrom(member);
 		allies.push_back(std::move(ally));
 	}
-	const auto& enemy = characters_.actor(contact.enemyInstance);
 	std::vector<BattleParticipant> enemies{ { enemy.body.id, enemy.instanceId } };
+	enemies.reserve(layout->enemyCells.size());
+	for (std::size_t i = 0; i < enemy.party.size(); ++i)
+	{
+		const auto& member = enemy.party[i];
+		const int first = i == 0 ? 1 : 0; // The first party member already represents the field actor.
+		for (int j = first; j < member.count; ++j)
+			enemies.push_back({ member.characterId, {} });
+	}
 	auto definition = bakeFieldBattle(*layout, maps_, objects_, enterable);
 	battle_.startFieldEncounter(allies, enemies, std::move(definition), layout->origin, contact.ally, contact.enemy);
 	mode_ = GameMode::Battle;

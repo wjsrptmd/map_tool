@@ -3,8 +3,10 @@
 #include "../model/MapFile.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <queue>
 #include <initializer_list>
 #include <sstream>
@@ -284,6 +286,7 @@ void CharacterService::enterMap()
             spawn.collision = actor.collision;
             spawn.interactionId = actor.interactionId;
             spawn.dialogueSetId = actor.dialogueSetId;
+            spawn.party = actor.party;
             spawn.chapter = chapter;
             spawn.mapX = mapX;
             spawn.mapY = mapY;
@@ -782,7 +785,7 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const
         {
             const auto actorWhere = mapWhere + ".actors[" + std::to_string(actorIndex++) + "]";
             requireFields(actorValue, {"instanceId", "characterId", "position", "direction", "state", "collision", "enabled", "interactionId"},
-                {"dialogueSetId"}, actorWhere);
+                {"dialogueSetId", "party"}, actorWhere);
             PlacedActor actor;
             actor.instanceId = requireText(actorValue, "instanceId", actorWhere);
             if (instances.contains(actor.instanceId))
@@ -796,6 +799,32 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const
             actor.enabled = requireBool(actorValue, "enabled", actorWhere);
             actor.interactionId = requireText(actorValue, "interactionId", actorWhere);
             if (actorValue.contains("dialogueSetId")) actor.dialogueSetId = requireText(actorValue, "dialogueSetId", actorWhere);
+            if (const auto party = actorValue.find("party"); party != actorValue.end())
+            {
+                if (!party->is_array() || party->empty())
+                    maptool::fail(actorWhere + ".party must be a non-empty array");
+                int total = 0;
+                std::unordered_set<std::string> memberIds;
+                for (const auto& member : *party)
+                {
+                    const auto memberWhere = actorWhere + ".party[" + std::to_string(actor.party.size()) + "]";
+                    requireFields(member, {"characterId", "count"}, memberWhere);
+                    const auto id = requireText(member, "characterId", memberWhere);
+                    const auto& count = member.at("count");
+                    if (!count.is_number_integer() || (count.is_number_unsigned()
+                        ? count.get<std::uint64_t>() == 0 : count.get<std::int64_t>() <= 0))
+                        maptool::fail(memberWhere + ".count must be a positive integer");
+                    const auto amount = count.get<std::uint64_t>();
+                    if (amount > static_cast<std::uint64_t>((std::numeric_limits<int>::max)() - total))
+                        maptool::fail(memberWhere + ".count makes the party too large");
+                    if (!memberIds.insert(id).second)
+                        maptool::fail(memberWhere + ".characterId repeats " + id + "; use count instead");
+                    if (actor.party.empty() && id != actor.characterId)
+                        maptool::fail(memberWhere + ".characterId must match the field actor");
+                    total += static_cast<int>(amount);
+                    actor.party.push_back({id, static_cast<int>(amount)});
+                }
+            }
             map.actors.push_back(std::move(actor));
         }
         placed.maps.push_back(std::move(map));
@@ -831,6 +860,9 @@ void CharacterService::validate(const std::map<int, PlacedChapter>& chapters, in
                 const auto where = chapterWhere + ".maps[" + std::to_string(i) + "].actors[" + std::to_string(j) + "]";
                 if (!characters_.contains(actor.characterId))
                     maptool::fail(where + ".characterId is unknown");
+                for (std::size_t member = 0; member < actor.party.size(); ++member)
+                    if (!characters_.contains(actor.party[member].characterId))
+                        maptool::fail(where + ".party[" + std::to_string(member) + "].characterId is unknown");
                 if (!isDirection(actor.direction))
                     maptool::fail(where + ".direction is not a direction");
                 try

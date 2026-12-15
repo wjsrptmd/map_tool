@@ -82,6 +82,7 @@ private:
         bool enabled = false;
         std::string interactionId;
         std::string dialogueSetId;
+        std::vector<ActorPartyMember> party;
     };
     struct PlacedMap
     {

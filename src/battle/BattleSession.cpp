@@ -228,6 +228,7 @@ BattleSession BattleSession::makeEncounter(
 			: ally.instanceId;
 		BattleUnit spawned = makeUnit(
 			session.nextId_++, Team::Player, map.playerSpawns[i], battleStatsFor(Team::Player, ally.actorDefinitionId), instance, ally.actorDefinitionId);
+		spawned.instanceId = ally.instanceId;
 		applyProfile(spawned, ally);
 		session.units_.push_back(std::move(spawned));
 	}
@@ -240,6 +241,7 @@ BattleSession BattleSession::makeEncounter(
 			: enemy.instanceId;
 		BattleUnit spawned = makeUnit(
 			session.nextId_++, Team::Enemy, map.enemySpawns[i], battleStatsFor(Team::Enemy, enemy.actorDefinitionId), instance, enemy.actorDefinitionId);
+		spawned.instanceId = enemy.instanceId;
 		applyProfile(spawned, enemy);
 		session.units_.push_back(std::move(spawned));
 	}

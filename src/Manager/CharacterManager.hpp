@@ -7,6 +7,12 @@
 
 namespace maptool
 {
+struct ActorPartyMember
+{
+    std::string characterId;
+    int count = 1;
+};
+
 struct ActorSpawn
 {
     std::string instanceId;
@@ -19,6 +25,7 @@ struct ActorSpawn
     int mapY = 0;
     std::string state;
     std::string direction;
+    std::vector<ActorPartyMember> party;
 };
 
 struct CharacterConfig
@@ -47,6 +54,7 @@ public:
         int x = 0;
         int y = 0;
         Character body;
+        std::vector<ActorPartyMember> party;
     };
 
     CharacterManager();

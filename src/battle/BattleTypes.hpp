@@ -124,6 +124,7 @@ struct BattleParticipant
 struct BattleUnit
 {
 	BattleUnitId id = 0;
+	// Only populated when the unit has a corresponding field actor.
 	std::string instanceId;
 	std::string actorDefinitionId;
 	std::string combatDefinitionId;
