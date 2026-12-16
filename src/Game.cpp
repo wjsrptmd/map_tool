@@ -322,47 +322,44 @@ void Game::refreshStory()
 	storyMap_ = { maps_.currentMapX(), maps_.currentMapY() };
 	std::vector<const StoryEvent*> markers;
 	field_.setSceneTint(sf::Color::Transparent);
+	std::string backdrop;
 	int index = 0;
 	for (const auto& scene : story_.scenes)
 	{
 		const bool show = scene.map == storyMap_
 			&& (scene.when.empty() || state_.flags.contains(scene.when))
 			&& (scene.unless.empty() || !state_.flags.contains(scene.unless));
+		if (show && !scene.backdrop.empty()) backdrop = scene.backdrop;
 		if (show && scene.tint[3])
 			field_.setSceneTint({ scene.tint[0], scene.tint[1], scene.tint[2], scene.tint[3] });
 		for (const auto& extra : scene.extras)
 		{
 			ActorSpawn actor;
 			actor.instanceId = "scene:" + std::to_string(++index);
-			characters_.dismissByInstanceId(actor.instanceId);
-			if (!show) continue;
-			actor.chapter = maps_.currentChapter();
-			actor.mapX = storyMap_.x;
-			actor.mapY = storyMap_.y;
-			actor.state = "idle";
 			actor.direction = extra.direction;
-			characters_.appear(extra.actor, extra.tile.x, extra.tile.y, actor);
+			service_.syncStoryNpc(extra.actor, extra.tile, actor, show);
 		}
 	}
 	for (const auto& event : story_.events)
 	{
-		const auto instance = "story:" + event.id;
-		if (!event.actor.empty()) characters_.dismissByInstanceId(instance);
-		if (event.automatic || event.point.map != storyMap_ || !state_.available(event)) continue;
-		markers.push_back(&event);
+		const bool visible = !event.automatic && event.point.map == storyMap_ && state_.available(event);
+		if (visible) markers.push_back(&event);
 		if (event.actor.empty()) continue;
 		ActorSpawn actor;
-		actor.instanceId = instance;
-		actor.chapter = maps_.currentChapter();
-		actor.mapX = storyMap_.x;
-		actor.mapY = storyMap_.y;
+		actor.instanceId = event.actorInstanceId();
 		actor.collision = true;
-		actor.state = "idle";
 		actor.direction = "down";
-		characters_.appear(event.actor, event.point.tile.x, event.point.tile.y, actor);
+		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible);
 	}
-	field_.setStoryMarkers(std::move(markers), state_.progress.objective);
+	field_.setInterior(backdrop);
+	field_.setStoryMarkers(std::move(markers));
 	menu_.setStory(state_);
+}
+
+float Game::battleZoom() const
+{
+	const float scale = running_ ? story_.battles.at(running_->battle).zoom : 1.f;
+	return field_.cameraZoom() * scale;
 }
 
 void Game::startStoryBattle()
@@ -379,8 +376,17 @@ void Game::startStoryBattle()
 	}
 	for (const auto& id : battle.enemies) enemies.push_back({ id, {} });
 	battle_.startEncounterWithSeed(allies, enemies, state_.progress.history.size() + 1, battle.arena);
+	battle_.setOpening(battle.opening);
 	keys_.reset();
 	mode_ = GameMode::Battle;
+}
+
+void Game::showBattleCue(OpeningCue cue)
+{
+	if (cue == OpeningCue::None || !running_) return;
+	const auto& b = story_.battles.at(running_->battle);
+	battle_.cancelPrimary();
+	field_.showStory(cue == OpeningCue::Cast ? b.cast : b.afterCast, state_);
 }
 
 void Game::finishStoryBattle(bool won)
@@ -410,6 +416,7 @@ void Game::finishStoryBattle(bool won)
 void Game::updateStory()
 {
 	if (!story_.enabled() || field_.dialogueOpen() || maps_.loading() || mode_ == GameMode::Battle) return;
+	if (field_.transitioning() && !field_.readyToEnter()) return;
 	if (storyMap_ != Cell{ maps_.currentMapX(), maps_.currentMapY() }) refreshStory();
 	if (!running_)
 	{
@@ -417,7 +424,7 @@ void Game::updateStory()
 		for (const auto& e : story_.events)
 		{
 			if (running_ || !state_.available(e) || e.point.map != storyMap_) continue;
-			const auto d = service_.playerCell() - e.point.tile;
+			const auto d = service_.playerCell() - field_.storyTile(e);
 			const bool near = std::abs(d.x) + std::abs(d.y) <= 1;
 			if (&e == retry_ && !near) retry_ = nullptr;
 			if (e.automatic || (e.onEnter && near && &e != retry_)) running_ = &e;
@@ -427,6 +434,12 @@ void Game::updateStory()
 		retry_ = nullptr;
 		keys_.reset();
 		Log::info("story start " + running_->id);
+		if (!running_->sound.empty()) menu_.playSound(running_->sound);
+		if (running_->door())
+		{
+			field_.beginDoorFade();
+			return;
+		}
 		field_.showStory(running_->lines, state_, running_->options);
 		if (field_.dialogueOpen())
 		{
@@ -446,6 +459,11 @@ void Game::updateStory()
 	{
 		maps_.setCurrentMap(to->map.x, to->map.y);
 		service_.arrive(to->tile);
+		if (running_->door())
+		{
+			characters_.at(service_.player()).idle(running_->doorFacing);
+			field_.finishDoorFade();
+		}
 		maps_.follow(camera_.focus(maps_, to->tile));
 	}
 	Log::info("story finished " + running_->id);
@@ -605,13 +623,19 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 					battle_.cancelPrimary();
 				field_.clearHover();
 			}
-			else if (ignoreLoadingInput)
+			else if (ignoreLoadingInput || field_.transitioning())
 			{
 				if (event->is<sf::Event::KeyReleased>()) keys_.handle(*event);
 				continue;
 			}
 			else if (mode_ == GameMode::Field && menu_.handleKeyCapture(*event, keys_))
 				continue;
+			else if (mode_ == GameMode::Battle && field_.dialogueOpen())
+			{
+				if (const auto* press = event->getIf<sf::Event::MouseButtonPressed>())
+					field_.onMousePress(press->button, press->position, window.getSize());
+				else keys_.handle(*event);
+			}
 			else if (mode_ == GameMode::Battle && battle_.handleHudEvent(*event, window, menu_.uiResources()))
 				continue;
 			else if (mode_ == GameMode::Field && !maps_.loading() && !field_.dialogueOpen() && !menu_.isOpen()
@@ -644,7 +668,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 					const BattleViewMetrics metrics;
 					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
 					const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
-					const sf::View view = battleZoomView(window.getSize(), fieldView, field_.cameraZoom());
+					const sf::View view = battleZoomView(window.getSize(), fieldView, battleZoom());
 					const sf::Vector2f world = window.mapPixelToCoords(mouse->position, view);
 					if (mouse->button == sf::Mouse::Button::Left)
 						battle_.pressPrimary(world, battle_.cellAt(world, origin, metrics));
@@ -671,7 +695,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				{
 					const BattleViewMetrics metrics;
 					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
-					const sf::View view = battleZoomView(window.getSize(), fieldView, field_.cameraZoom());
+					const sf::View view = battleZoomView(window.getSize(), fieldView, battleZoom());
 					const sf::Vector2f world = window.mapPixelToCoords(moved->position, view);
 					if (battle_.panning())
 						battle_.dragPrimary(world);
@@ -708,8 +732,14 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 
 		if (mode_ == GameMode::Battle)
 		{
-			battle_.update(deltaSeconds, keys_);
-			if (!battle_.active()) returnFromBattle();
+			if (field_.dialogueOpen())
+				field_.update(deltaSeconds, keys_);
+			else
+			{
+				battle_.update(deltaSeconds, keys_);
+				showBattleCue(battle_.takeOpeningCue());
+				if (!battle_.active()) returnFromBattle();
+			}
 		}
 
 		if (mode_ == GameMode::Battle)
@@ -718,9 +748,10 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
 			const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
 			const sf::View previousView = window.getView();
-			window.setView(battleZoomView(window.getSize(), fieldView, field_.cameraZoom()));
+			window.setView(battleZoomView(window.getSize(), fieldView, battleZoom()));
 			battle_.draw(window, origin, metrics, menu_.uiResources());
-			battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
+			if (field_.dialogueOpen()) field_.drawDialogue(window, menu_.uiResources().fieldStyle);
+			else battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 			window.setView(previousView);
 		}
 		else
@@ -753,7 +784,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			if (!restored && !(fieldIdle && menu_.isOpen()))
 			{
 				const bool wasTalking = mode_ == GameMode::Dialogue;
-				if (!running_ || field_.dialogueOpen()) field_.update(deltaSeconds, keys_);
+				if (!running_ || field_.dialogueOpen() || field_.transitioning()) field_.update(deltaSeconds, keys_);
 				mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
 				// Closing a defeat notice or regular conversation must not also activate a nearby event.
 				if (!wasTalking || running_) updateStory();
@@ -766,7 +797,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			if (mode_ != GameMode::Battle)
 			{
 				field_.draw(window, menu_.uiResources().fieldStyle);
-				if (!menu_.isOpen() && !field_.dialogueOpen() && !maps_.loading())
+				if (!menu_.isOpen() && !field_.dialogueOpen() && !maps_.loading() && !field_.transitioning())
 					menu_.drawHud(window, maps_, sf::Mouse::getPosition(window));
 				if (fieldIdle && menu_.isOpen())
 				{

@@ -63,7 +63,9 @@ private:
 	void returnFromBattle();
 	void refreshStory();
 	void updateStory();
+	float battleZoom() const;
 	void startStoryBattle();
+	void showBattleCue(OpeningCue cue);
 	void finishStoryBattle(bool won);
 	void testStory(sf::RenderWindow& window);
 	int play(const GameSettings& settings, bool demoSelfTest);

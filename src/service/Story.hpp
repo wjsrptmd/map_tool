@@ -1,5 +1,7 @@
 #pragma once
 #include "../model/PartyMember.hpp"
+#include "../model/Character.hpp"
+#include "../battle/BattleTypes.hpp"
 #include "../manager/MapManger.hpp"
 #include <array>
 #include <set>
@@ -28,6 +30,7 @@ struct StoryLine
 	std::string text;
 	std::string when;
 	std::string unless;
+	std::string effect;
 };
 
 struct StoryPoint
@@ -44,8 +47,14 @@ struct StoryEvent
 	bool repeat = false;
 	bool automatic = false;
 	bool onEnter = false;
+	// Clickable area in sprite pixels relative to the interaction tile.
+	std::optional<std::array<int, 4>> hit;
+	std::string doorFacing;
+	std::optional<Animation> disguise;
+	bool door() const { return !doorFacing.empty(); }
 	StoryPoint point;
 	std::string label;
+	std::string sound;
 	std::string actor;
 	std::vector<StoryLine> lines;
 	std::array<std::string, 2> options;
@@ -58,13 +67,19 @@ struct StoryEvent
 	std::string invite;
 	bool depart = false;
 	bool rest = false;
+
+	std::string actorInstanceId() const { return "story:" + id; }
 };
 
 struct StoryBattle
 {
 	std::string arena;
+	float zoom = 1.f;
 	std::vector<std::string> enemies;
 	std::vector<std::string> allies;
+	BattleOpening opening;
+	std::vector<StoryLine> cast;
+	std::vector<StoryLine> afterCast;
 	std::vector<StoryLine> victory;
 };
 
@@ -81,6 +96,7 @@ struct StoryScene
 	std::string unless;
 	std::array<std::uint8_t, 4> tint{};
 	std::vector<Extra> extras;
+	std::string backdrop;
 };
 
 // Only committed decisions are persisted. Derive inventory, flags and roster by replaying them.

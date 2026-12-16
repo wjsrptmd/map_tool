@@ -35,6 +35,7 @@ struct SkillDefinition
 	SkillEffect effect = SkillEffect::Strike;
 	int power = 0;
 	bool canAttackAfterMove = true;
+	Projectile projectile = Projectile::None;
 };
 
 void loadCombatConfig(const std::filesystem::path& file);

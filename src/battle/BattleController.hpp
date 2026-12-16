@@ -49,6 +49,9 @@ public:
 	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept { return encounterEnemyInstanceIds_; }
 	void leave();
 	void runAnimationSelfTests();
+	void setOpening(const BattleOpening& opening);
+	const BattleOpening& opening() const noexcept { return opening_; }
+	OpeningCue takeOpeningCue() noexcept;
 
 	void update(float deltaSeconds, KeyManager& keys);
 	void hoverCell(std::optional<Cell> cell);
@@ -77,6 +80,9 @@ public:
 	std::string contextText() const;
 
 private:
+	BattleOpening opening_;
+	OpeningCue openingCue_ = OpeningCue::None;
+	bool castingOpening_ = false;
 	void moveCursor(Cell step);
 	void onInteract();
 	void onCancel();

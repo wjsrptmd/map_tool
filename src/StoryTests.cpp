@@ -1,4 +1,6 @@
 #include "Game.hpp"
+#include "battle/BattleResolver.hpp"
+#include "battle/BattleSkills.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
 #include <chrono>
@@ -8,13 +10,53 @@
 namespace maptool
 {
 // Drive the real selection, movement, animation, AI, result and exit paths.
-void BattleScene::playTestEncounter(bool expectDefeat)
+void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show)
 {
 	auto& session = controller_.session();
 	KeyManager keys;
 	if (expectDefeat)
 		for (const auto& unit : session.units())
 			if (unit.team == Team::Player) session.unit(unit.id)->hp = 1;
+	const auto opening = controller_.opening();
+	if (!opening.skill.empty())
+	{
+		const auto id = session.activeId();
+		const auto actor = *session.unit(id);
+		const auto targets = session.skillTargets(id, opening.skill);
+		if (targets.empty() || !controller_.moveTiles().reachable.empty()
+			|| controller_.actionAvailable(BattleMenuAction::Defend) || controller_.actionAvailable(BattleMenuAction::Attack))
+			fail("invalid guided turn");
+		const auto target = *session.unit(targets.front());
+		const auto slot = std::find(actor.skills.begin(), actor.skills.end(), opening.skill) - actor.skills.begin();
+		const auto choose = [&] {
+			controller_.selectCommand(BattleMenuAction::Skill);
+			controller_.selectSkill(static_cast<std::size_t>(slot));
+			if (controller_.inputState() != BattleInputState::ChoosingTarget) fail("cannot select opening skill");
+		};
+		choose();
+		clickCell(std::nullopt, false);
+		if (session.unit(id)->skills != actor.skills || session.unit(id)->mp != actor.mp)
+			fail("cancel changed opening skill");
+		choose();
+		clickCell(target.cell, true);
+		const auto& skill = *findSkillDefinition(opening.replacement.empty() ? opening.skill : opening.replacement);
+		if (takeOpeningCue() != OpeningCue::Cast || session.unit(id)->skills.at(slot) != skill.id)
+			fail("wrong opening skill at cast");
+		show(OpeningCue::Cast);
+		controller_.update(.50f, keys);
+		if (skill.projectile != Projectile::None)
+		{
+			const auto& shot = controller_.presentation().projectile();
+			if (!shot || shot->kind != skill.projectile || shot->target != target.id) fail("missing opening projectile");
+			show(OpeningCue::None);
+		}
+		controller_.update(10.f, keys);
+		if (takeOpeningCue() != OpeningCue::AfterCast || session.unit(id)->mp != actor.mp - skill.cost
+			|| session.unit(target.id)->hp != std::max(0, target.hp - BattleResolver::skillDamage(actor, target, skill)))
+			fail("opening spell damage or cost mismatch");
+		show(OpeningCue::AfterCast);
+	}
+	bool healed = false;
 	for (int i = 0; i < 600 && active(); ++i)
 	{
 		const auto state = controller_.inputState();
@@ -33,6 +75,20 @@ void BattleScene::playTestEncounter(bool expectDefeat)
 		if (state == BattleInputState::FreeCursor || state == BattleInputState::UnitSelected)
 			clickCell(actor.cell, true);
 		else if (expectDefeat) controller_.selectCommand(BattleMenuAction::Defend);
+		else if (!healed && !actor.skills.empty() && findSkillDefinition(actor.skills.front())->effect == SkillEffect::Heal
+			&& !session.skillTargets(id, actor.skills.front()).empty())
+		{
+			const auto ally = *session.unit(session.skillTargets(id, actor.skills.front()).front());
+			const auto& skill = *findSkillDefinition(actor.skills.front());
+			const auto previousMp = actor.mp;
+			controller_.selectCommand(BattleMenuAction::Skill);
+			controller_.selectSkill(0);
+			clickCell(ally.cell, true);
+			controller_.update(10.f, keys);
+			if (session.unit(ally.id)->hp != std::min(ally.base.maxHp, ally.hp + skill.power) || session.unit(id)->mp != previousMp - skill.cost)
+				fail("healing skill did not restore HP");
+			healed = true;
+		}
 		else if (auto targets = session.attackTargets(id); !targets.empty())
 		{
 			controller_.selectCommand(BattleMenuAction::Attack);
@@ -59,6 +115,23 @@ void BattleScene::playTestEncounter(bool expectDefeat)
 	if (active() || outcome() != expected) fail("unexpected story battle outcome on " + session.mapId());
 }
 
+// Click visible characters and ground points without relying on a text label.
+// Distant events still exercise pathfinding when the test camera cannot see them.
+bool FieldController::testApproachStory(const StoryEvent& event)
+{
+	auto point = storyFoot(event);
+	if (event.hit)
+	{
+		const auto box = storyBounds(event);
+		point = box.position + box.size * .5f;
+	}
+	else if (!event.actor.empty()) point.y -= 26.f * view_.worldDrawScale();
+	if (!view_.playArea().contains(point)) return approachStory(event);
+	onMousePress(sf::Mouse::Button::Left, sf::Vector2i(point), sf::Vector2u(view_.designSize()));
+	clearHover();
+	return approaching_ == &event;
+}
+
 void Game::testStory(sf::RenderWindow& window)
 {
 	namespace fs = std::filesystem;
@@ -83,6 +156,22 @@ void Game::testStory(sf::RenderWindow& window)
 					return actual.id == saved.id && actual.hp == saved.hp && actual.mp == saved.mp;
 				})) fail("story save did not round-trip");
 	};
+	const auto checkSpeaker = [&](const StoryEvent& e) {
+		const auto* npc = characters_.findByInstanceId(e.actorInstanceId());
+		const auto tile = field_.storyTile(e);
+		const auto d = service_.playerCell() - tile;
+		const auto facing = d.x > 0 ? "right" : d.x < 0 ? "left" : d.y > 0 ? "down" : "up";
+		if (!npc || npc->body.state != "idle" || manhattan(service_.playerCell(), tile) != 1
+			|| npc->body.direction != facing) fail("speaker did not stop and face player " + e.id);
+	};
+	const auto fieldPreview = [&](const std::string& name) {
+		const auto dir = projectDirectory().parent_path() / "tmp" / "story-preview";
+		fs::create_directories(dir);
+		sf::Texture picture(window.getSize());
+		picture.update(window);
+		if (!picture.copyToImage().saveToFile(dir / (name + ".png"))) fail("cannot save story preview");
+	};
+	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
 		for (const auto& step : steps)
 		{
@@ -90,26 +179,79 @@ void Game::testStory(sf::RenderWindow& window)
 			const auto it = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) { return e.id == id; });
 			if (it == story_.events.end() || !state_.available(*it) || it->point.map != storyMap_)
 				fail("unavailable story event " + id);
-			if (!it->automatic && !field_.approachStory(*it)) fail("no route to " + id);
+			const auto* npc = characters_.findByInstanceId(it->actorInstanceId());
+			const bool walkingTest = !clickedWalker && it->repeat && npc && npc->body.movement;
+			if (walkingTest)
+			{
+				// The actor already occupies its next tile but is still drawn near the old one.
+				float x, y, along;
+				for (int tick = 0; tick < 120; ++tick)
+				{
+					service_.advanceNpcs(.05f);
+					if (service_.slide(npc->instance, x, y, along) && along >= .15f && along <= .4f)
+					{
+						clickedWalker = true;
+						break;
+					}
+				}
+				if (!clickedWalker) fail("could not click walking resident " + id);
+				window.clear();
+				field_.draw(window, menu_.uiResources().fieldStyle);
+				fieldPreview("resident_walk");
+			}
+			const bool keyboard = step.value("keyboard", false);
+			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			const auto before = state_.flags;
 			bool lose = step.value("lose", false);
 			bool ended = false;
+			bool spoke = false;
+			std::size_t dialogueTick = 0;
 			for (int tick = 0; tick < 600; ++tick)
 			{
 				keys_.reset();
+				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
 				if (mode_ == GameMode::Battle)
 				{
 					const BattleViewMetrics metrics;
+					const auto previousView = window.getView();
+					auto view = previousView;
+					view.zoom(1.f / battleZoom());
+					window.setView(view);
 					window.clear();
 					battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics), metrics, menu_.uiResources());
 					battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
+					const auto snapshot = [&](const std::string& name) {
+						if (lose || !step.value("preview", false)) return;
+						const auto dir = projectDirectory().parent_path() / "tmp" / "story-preview";
+						fs::create_directories(dir);
+						sf::Texture frame(window.getSize());
+						frame.update(window);
+						if (!frame.copyToImage().saveToFile(dir / (name + ".png"))) fail("battle preview failed");
+					};
+					snapshot(id + "_opening");
 					window.display();
-					battle_.playTestEncounter(lose);
+					battle_.playTestEncounter(lose, [&](OpeningCue cue) {
+						showBattleCue(cue);
+						do
+						{
+							window.clear();
+							battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics), metrics, menu_.uiResources());
+							field_.drawDialogue(window, menu_.uiResources().fieldStyle);
+							if (cue == OpeningCue::None) snapshot(id);
+							if (field_.dialogueOpen())
+							{
+								keys_.reset();
+								keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
+								field_.update(.05f, keys_);
+							}
+						} while (field_.dialogueOpen());
+					});
+					window.setView(previousView);
 					returnFromBattle();
 					if (lose)
 					{
 						field_.closeDialogue();
-						if (state_.flags != before || !field_.approachStory(*it)) fail("cannot retry " + id);
+						if (state_.flags != before || !field_.testApproachStory(*it)) fail("cannot retry " + id);
 						lose = false;
 						continue;
 					}
@@ -129,9 +271,28 @@ void Game::testStory(sf::RenderWindow& window)
 					updateStory();
 				}
 				if (running_ && running_ != &*it) fail("unexpected event " + running_->id + " on route to " + id);
-				const bool repeated = it->repeat && !field_.dialogueOpen() && !service_.playerGliding()
+				if (running_ == &*it && field_.dialogueOpen() && !it->actor.empty() && !it->onEnter)
+				{
+					checkSpeaker(*it);
+					if (walkingTest && !spoke)
+					{
+						window.clear();
+						field_.draw(window, menu_.uiResources().fieldStyle);
+						fieldPreview("resident_talk");
+					}
+					spoke = true;
+				}
+				if (running_ == &*it && field_.dialogueOpen() && it->actor.empty()) spoke = true;
+				if (it->disguise.has_value() && field_.dialogueOpen() && ++dialogueTick == 3)
+				{
+					window.clear();
+					field_.draw(window, menu_.uiResources().fieldStyle);
+					fieldPreview("mapmaker_naru");
+				}
+				const bool repeated = it->repeat && !field_.dialogueOpen() && !service_.playerGliding() && !field_.transitioning()
 					&& (it->destination ? storyMap_ == it->destination->map && service_.playerCell() == it->destination->tile
-						: manhattan(service_.playerCell(), it->point.tile) <= 1);
+						: (it->lines.empty() || spoke)
+							&& manhattan(service_.playerCell(), field_.storyTile(*it)) <= 1);
 				if (!running_ && (state_.flags.contains(id) || repeated))
 				{
 					ended = true;
@@ -139,29 +300,64 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 			}
 			if (!ended || lose || (it->repeat && before != state_.flags)) fail("story step did not finish " + id);
+			if (it->door() && characters_.actor(service_.player()).body.direction != it->doorFacing)
+				fail("wrong facing after door " + id);
 			if (step.value("save", false)) roundTrip();
 			window.clear();
 			field_.draw(window, menu_.uiResources().fieldStyle);
 			menu_.drawHud(window, maps_, {});
-			if (step.value("preview", false))
-			{
-				const auto directory = projectDirectory().parent_path() / "tmp" / "story-preview";
-				fs::create_directories(directory);
-				sf::Texture picture(window.getSize());
-				picture.update(window);
-				if (!picture.copyToImage().saveToFile(directory / (std::to_string(state_.progress.history.size()) + ".png")))
-					fail("cannot save story preview");
-			}
+			if (step.contains("capture")) fieldPreview(step.at("capture").get<std::string>());
+			if (step.value("preview", false)) fieldPreview(std::to_string(state_.progress.history.size()));
 			window.display();
 		}
 	};
 	play(script.at("common"));
 	const auto branch = captureSave();
+	// Exercise keyboard interaction from each accessible side before the residents move.
+	for (const auto& e : story_.events)
+	{
+		const auto* npc = characters_.findByInstanceId(e.actorInstanceId());
+		if (!npc || !npc->body.movement || !e.repeat) continue;
+		for (const Cell step : { Cell{0, -1}, Cell{1, 0}, Cell{0, 1}, Cell{-1, 0} })
+		{
+			const auto here = field_.storyTile(e) + step;
+			if (!service_.standable(here, service_.player())) continue;
+			service_.relocate(service_.player(), here);
+			if (field_.storyInteraction(true) != &e) fail("keyboard interaction missed " + e.id);
+			checkSpeaker(e);
+		}
+	}
+	service_.relocate(service_.player(), branch.tile);
+	std::map<int, Cell> origins;
+	for (const auto& a : characters_.actors())
+		if ((a.instanceId.starts_with("story:") || a.instanceId.starts_with("scene:"))
+			&& a.body.movement && a.body.movement->radius && *a.body.movement->radius > 0)
+			origins.emplace(a.instance, Cell{a.x, a.y});
+	std::set<int> moved;
+	for (int tick = 0; tick < 240 && !origins.empty(); ++tick)
+	{
+		service_.advanceNpcs(.05f);
+		for (const auto& [instance, origin] : origins)
+		{
+			const auto& npc = characters_.actor(instance);
+			const int range = manhattan(origin, {npc.x, npc.y});
+			if (range > *npc.body.movement->radius) fail("resident outside range " + npc.instanceId);
+			if (range > 0) moved.insert(instance);
+		}
+	}
+	if (moved.size() != origins.size()) fail("resident never walked");
+	Log::info("resident range and facing self-tests passed for " + std::to_string(moved.size()) + " residents");
 	for (const auto& test : script.at("branches"))
 	{
 		restoreSave(branch);
 		play(test.at("steps"));
 		roundTrip();
+		if (test.contains("items") && state_.items != test.at("items").get<std::vector<std::string>>())
+			fail("wrong story items after reload");
+		if (test.contains("skills"))
+			for (std::size_t i = 0; i < settings_.party.size(); ++i)
+				if (settings_.party[i].skills != test.at("skills").at(i).get<std::vector<std::string>>())
+					fail("wrong skills after reload");
 		const auto expected = test.at("party").get<std::vector<std::string>>();
 		if (!std::equal(expected.begin(), expected.end(), settings_.party.begin(), settings_.party.end(),
 			[](const auto& id, const auto& member) { return id == member.id; })) fail("wrong departure roster");

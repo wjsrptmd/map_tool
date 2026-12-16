@@ -8,6 +8,15 @@ namespace maptool
 class BattleCharacterAssets;
 class BattleSession;
 
+struct ProjectileVisual
+{
+	Projectile kind;
+	BattleUnitId source;
+	BattleUnitId target;
+	float progress;
+	float fade;
+};
+
 struct BattleUnitVisualState
 {
 	BattleUnitId unitId = 0;
@@ -37,6 +46,7 @@ public:
 	void showAction(float elapsed);
 	void clear();
 
+	const std::optional<ProjectileVisual>& projectile() const noexcept { return projectile_; }
 	const BattleUnitVisualState* visual(BattleUnitId unitId) const noexcept;
 	const std::vector<BattleUnitVisualState>& visuals() const noexcept { return visuals_; }
 
@@ -54,6 +64,7 @@ private:
 		float impact;
 		float attackEnd;
 		float hurtEnd;
+		Projectile projectile;
 	};
 
 	void syncFromSession(const BattleSession& session);
@@ -63,6 +74,7 @@ private:
 	BattleCharacterAssets& assets_;
 	std::vector<BattleUnitVisualState> visuals_;
 	std::vector<HitCue> hits_;
+	std::optional<ProjectileVisual> projectile_;
 	float idleElapsed_ = 0.f;
 };
 }

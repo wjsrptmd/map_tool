@@ -482,6 +482,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 
 	// Spend once the command is accepted. A later miss still keeps the cost.
 	caster->mp -= skill->cost;
+	result.projectile = skill->projectile;
 
 	if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
 	{

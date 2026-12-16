@@ -23,6 +23,9 @@ BattleController::BattleController(BattleCharacterAssets& assets)
 
 void BattleController::beginSession(BattleSession session)
 {
+	opening_ = {};
+	openingCue_ = OpeningCue::None;
+	castingOpening_ = false;
 	session_ = std::move(session);
 	session_.beginBattle();
 	active_ = true;
@@ -40,6 +43,33 @@ void BattleController::beginSession(BattleSession session)
 	cursor_ = actor ? actor->cell : Cell{};
 	focus_ = cursor_;
 	presentation_.begin(session_);
+}
+
+void BattleController::setOpening(const BattleOpening& opening)
+{
+	if (opening.skill.empty()) return;
+	const auto* actor = session_.unit(session_.activeId());
+	if (!actor || actor->team != Team::Player || actor->actorDefinitionId != opening.actor
+		|| std::find(actor->skills.begin(), actor->skills.end(), opening.skill) == actor->skills.end()
+		|| session_.skillTargets(actor->id, opening.skill).empty())
+		maptool::fail("unplayable opening on " + session_.mapId());
+	opening_ = opening;
+	for (const auto& enemy : session_.units())
+		if (enemy.team == Team::Enemy)
+		{
+			const auto delta = actor->cell - enemy.cell;
+			session_.unit(enemy.id)->direction = battleDirection(std::abs(delta.y) > std::abs(delta.x)
+				? Cell{ 0, delta.y } : Cell{ delta.x, 0 });
+		}
+	presentation_.update(0.f, session_);
+	onInteract();
+}
+
+OpeningCue BattleController::takeOpeningCue() noexcept
+{
+	const auto cue = openingCue_;
+	openingCue_ = OpeningCue::None;
+	return cue;
 }
 
 std::uint64_t BattleController::nextEncounterSeed()
@@ -163,7 +193,7 @@ const BattleUnit* BattleController::selectedUnit() const
 bool BattleController::canDeselectUnit() const
 {
 	const auto* unit = selectedUnit();
-	return !unit || unit->turnState != UnitTurnState::Moved;
+	return opening_.skill.empty() && (!unit || unit->turnState != UnitTurnState::Moved);
 }
 
 const BattleUnit* BattleController::targetUnit() const
@@ -178,6 +208,7 @@ bool BattleController::actionAvailable(BattleMenuAction action) const
 {
 	const auto* unit = selectedUnit();
 	if (!unit) return false;
+	if (!opening_.skill.empty()) return action == BattleMenuAction::Skill;
 	if (action == BattleMenuAction::Attack) return session_.usableSkill(unit->id, unit->base.basicAttack) != nullptr;
 	return action != BattleMenuAction::Skill || !unit->skills.empty();
 }
@@ -185,11 +216,14 @@ bool BattleController::actionAvailable(BattleMenuAction action) const
 bool BattleController::skillAvailable(const std::string& skillId) const
 {
 	const auto* unit = selectedUnit();
+	if (!opening_.skill.empty() && opening_.skill != skillId) return false;
 	return unit && !session_.skillTargets(unit->id, skillId).empty();
 }
 
 std::string BattleController::contextText() const
 {
+	if (!opening_.skill.empty() && inputState_ == BattleInputState::UnitCommand)
+		return localizedText(opening_.hint);
 	switch (inputState_)
 	{
 	case BattleInputState::UnitCommand:
@@ -279,6 +313,11 @@ void BattleController::beginAnimating(BattleSession next, const CommandResult& r
 
 void BattleController::finishAnimating()
 {
+	if (castingOpening_)
+	{
+		openingCue_ = OpeningCue::AfterCast;
+		castingOpening_ = false;
+	}
 	session_ = std::move(*pendingSession_);
 	pendingSession_.reset();
 	const bool playerMoved = movingUnit_ && movingUnit_ == selected_ && session_.phase() == BattlePhase::PlayerPhase;
@@ -316,7 +355,7 @@ void BattleController::finishAnimating()
 
 void BattleController::moveTo(Cell cell)
 {
-	if (selected_) beginMovement(MoveCommand{ *selected_, cell }, moveTiles_);
+	if (selected_ && opening_.skill.empty()) beginMovement(MoveCommand{ *selected_, cell }, moveTiles_);
 }
 
 bool BattleController::beginMovement(const MoveCommand& command, const MoveReach& reach)
@@ -346,11 +385,35 @@ bool BattleController::beginMovement(const MoveCommand& command, const MoveReach
 void BattleController::executeAction(const BattleCommand& command)
 {
 	BattleSession next = session_;
-	const auto result = next.execute(command);
+	auto actual = command;
+	if (!opening_.skill.empty())
+	{
+		auto* cast = std::get_if<SkillCommand>(&actual);
+		if (!cast || cast->skillId != opening_.skill || cast->caster != session_.activeId()) return;
+		if (!opening_.replacement.empty())
+		{
+			// Apply only the new spell on a trial session. Cancelling or losing never edits the field party.
+			auto& slots = next.unit(cast->caster)->skills;
+			std::replace(slots.begin(), slots.end(), opening_.skill, opening_.replacement);
+			cast->skillId = opening_.replacement;
+		}
+	}
+	const auto result = next.execute(actual);
 	if (!result.ok)
 	{
 		Log::warning("battle action rejected: " + result.error);
 		return;
+	}
+	if (!opening_.skill.empty())
+	{
+		if (!opening_.replacement.empty())
+		{
+			auto& slots = session_.unit(session_.activeId())->skills;
+			std::replace(slots.begin(), slots.end(), opening_.skill, opening_.replacement);
+		}
+		opening_ = {};
+		openingCue_ = OpeningCue::Cast;
+		castingOpening_ = true;
 	}
 	beginAnimating(std::move(next), result);
 }
@@ -494,8 +557,8 @@ void BattleController::onInteract()
 		if (!unit || unit->id != session_.activeId() || unit->team != Team::Player) return;
 		if (unit->turnState != UnitTurnState::Ready && unit->turnState != UnitTurnState::Moved) return;
 		selected_ = unit->id;
-		moveTiles_ = session_.moveReach(unit->id);
-		menuAction_ = BattleMenuAction::Attack;
+		moveTiles_ = opening_.skill.empty() ? session_.moveReach(unit->id) : MoveReach{};
+		menuAction_ = opening_.skill.empty() ? BattleMenuAction::Attack : BattleMenuAction::Skill;
 		inputState_ = BattleInputState::UnitCommand;
 		return;
 	}

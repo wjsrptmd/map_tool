@@ -49,10 +49,17 @@ public:
 	void adjustCameraZoomBySteps(int steps);
 	void clearPlayerInput();
 	void closeDialogue();
-	void setStoryMarkers(std::vector<const StoryEvent*> markers, const std::string& objective);
+	void drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style);
+	void setStoryMarkers(std::vector<const StoryEvent*> markers);
+	void setInterior(const std::string& backdrop);
+	void beginDoorFade();
+	bool transitioning() const { return doorFadeOut_ || doorOpacity_ > 0.f; }
+	bool readyToEnter() const { return doorFadeOut_ && doorOpacity_ >= 1.f; }
+	void finishDoorFade();
 	void setSceneTint(sf::Color tint) { sceneTint_ = tint; }
+	Cell storyTile(const StoryEvent& event) const;
 	const StoryEvent* storyInteraction(bool interact);
-	bool approachStory(const StoryEvent& event);
+	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const std::array<std::string, 2>& options = {});
 	int selectedOption() const { return option_; }
@@ -102,8 +109,13 @@ private:
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void showDialogueLine();
-	void drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style);
 	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
+	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
+	const CharacterManager::Actor* storyActor(const StoryEvent& event) const;
+	sf::Vector2f storyFoot(const StoryEvent& event) const;
+	sf::FloatRect storyBounds(const StoryEvent& event) const;
+	const StoryEvent* hotspotAt(sf::Vector2f point) const;
+	bool approachStory(const StoryEvent& event);
 	bool clickStory(sf::Vector2f design, std::optional<Cell> cell);
 	enum class HoverFocus
 	{
@@ -148,11 +160,20 @@ private:
 	std::deque<Cell> clickPath_;
 	std::optional<ClickFollow> clickFollow_;
 	std::optional<Cell> hoverCell_;
+	std::optional<sf::Vector2f> pointer_;
+	std::optional<int> backdropIndex_;
+	FieldCameraState interiorCamera_{};
+	float outdoorZoom_ = 1.f;
+	bool doorFadeOut_ = false;
+	float doorOpacity_ = 0.f;
+	std::string revealedActor_;
 	// After a map transition, ignore still-held move keys until they are all released
 	// so the player remains on the entry boundary instead of walking off it immediately.
 	bool ignoreHeldMove_ = false;
 	bool dialogueOpen_ = false;
 	std::string dialogueLine_;
+	std::string dialogueEffect_;
+	float blackoutLeft_ = 0.f;
 	sf::String dialogueName_;
 	sf::String dialogueWrapped_;
 	unsigned dialogueWrappedSize_ = 0;
@@ -160,8 +181,6 @@ private:
 	bool dialogueLastLine_ = false;
 	int dialogueSpeaker_ = -1;
 	std::vector<const StoryEvent*> markers_;
-	std::vector<sf::FloatRect> markerRects_;
-	std::string objective_;
 	sf::Color sceneTint_ = sf::Color::Transparent;
 	const StoryEvent* approaching_ = nullptr;
 	std::deque<StoryLine> storyLines_;

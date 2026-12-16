@@ -27,7 +27,8 @@ public:
     void advancePlayer(float seconds, Cell desired);
     void clearPlayerInput();
     void arrive(Cell cell);
-    void advanceNpcs(float seconds);
+    void advanceNpcs(float seconds, int waitingForPlayer = -1);
+    void syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible);
     bool slide(int instance, float& x, float& y, float& along) const;
     bool slide(const std::string& instanceId, float& x, float& y, float& along) const;
     Cell playerCell() const;
@@ -117,6 +118,7 @@ private:
     };
 
     void validate(const std::map<int, PlacedChapter>& chapters, int chapter, std::optional<Cell> startMap, const std::string& characterId);
+    void spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn);
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
     bool beginPlayerStep(Cell step);

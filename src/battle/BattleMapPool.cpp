@@ -401,7 +401,7 @@ BattleMapPool::BattleMapPool()
 		const auto& id = item.key();
 		const auto mapWhere = where + " maps." + id;
 		if (id.empty()) maptool::fail(mapWhere + " id is empty");
-		requireObjectKeys(item.value(), { "path", "tags" }, mapWhere);
+		requireObjectKeys(item.value(), { "path", "tags", "fieldTiles", "props" }, mapWhere);
 		if (!item.value().contains("path") || !item.value()["path"].is_string() || item.value()["path"].get<std::string>().empty())
 			maptool::fail(mapWhere + " path is required");
 		if (!item.value().contains("tags") || !item.value()["tags"].is_array())
@@ -422,8 +422,23 @@ BattleMapPool::BattleMapPool()
 		const auto mapPath = fileInsideBattles(battlesRoot, entry.path, mapWhere);
 		auto definition = loadMapFile(mapPath, id, fieldCatalog);
 		definition.terrainImages = terrainImages;
-		for (auto& [tile, path] : definition.tileImages)
-			if (const auto image = tileImages.find(tile); image != tileImages.end()) path = image->second;
+		if (!item.value().value("fieldTiles", false))
+			for (auto& [tile, path] : definition.tileImages)
+				if (const auto image = tileImages.find(tile); image != tileImages.end()) path = image->second;
+		// Scenery uses the same render queue and foot coordinates as field encounters.
+		// Traversal is still defined entirely by the map's blocked cells.
+		for (const auto& prop : item.value().value("props", nlohmann::json::array()))
+		{
+			requireObjectKeys(prop, { "image", "at", "anchor" }, mapWhere);
+			const auto cell = readCell(prop.at("at"), mapWhere, definition.width, definition.height);
+			const auto image = fileInsideBattles(battlesRoot, prop.at("image").get<std::string>(), mapWhere);
+			const auto& anchor = prop.at("anchor");
+			if (!anchor.is_array() || anchor.size() != 2) maptool::fail(mapWhere + " expected prop anchor [x,y]");
+			const float x = static_cast<float>(cell.x);
+			const float y = static_cast<float>(cell.y);
+			definition.props.push_back({ image, anchor.at(0).get<float>(), anchor.at(1).get<float>(),
+				x, y, static_cast<float>(definition.elevations[cell.y][cell.x]), x, y });
+		}
 		entry.definition = std::make_shared<const BattleMapDefinition>(std::move(definition));
 		maps_.emplace(id, std::move(entry));
 	}

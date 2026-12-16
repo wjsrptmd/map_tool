@@ -50,11 +50,54 @@ namespace maptool
 		fadeMapX_ = -1;
 		fadeMapY_ = -1;
 		ignoreHeldMove_ = false;
+		doorFadeOut_ = false;
+		doorOpacity_ = 0.f;
+	}
+
+	void FieldController::setInterior(const std::string& backdrop)
+	{
+		if (backdrop.empty())
+		{
+			if (backdropIndex_) view_.setCameraZoom(outdoorZoom_);
+			backdropIndex_.reset();
+			return;
+		}
+		const auto& instances = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		const auto found = std::find_if(instances.begin(), instances.end(),
+			[&](const auto& item) { return item.objectId == backdrop; });
+		if (found == instances.end()) fail("missing room backdrop " + backdrop);
+		const auto& info = objects_.object(backdrop);
+		const auto& part = info.renderParts.front();
+		const auto size = sf::Vector2f(objectTexture(part.image).getSize());
+		const auto play = view_.playArea().size;
+		if (!backdropIndex_) outdoorZoom_ = view_.cameraZoom();
+		backdropIndex_ = static_cast<int>(found - instances.begin());
+		// Fit the whole cutaway, including the walls and the steps outside the floor.
+		view_.setCameraZoom(std::min(play.x / size.x, play.y / size.y) * .97f);
+		const auto foot = view_.projection().project(found->position.x + info.sortAnchor.x,
+			found->position.y + info.sortAnchor.y);
+		interiorCamera_ = { foot.x + size.x * .5f - part.visualAnchor.pixelX,
+			foot.y + size.y * .5f - part.visualAnchor.pixelY };
+	}
+
+	void FieldController::beginDoorFade()
+	{
+		clearPlayerInput();
+		clearHover();
+		doorFadeOut_ = true;
+		doorOpacity_ = 0.f;
+	}
+
+	void FieldController::finishDoorFade()
+	{
+		doorFadeOut_ = false;
+		ignoreHeldMove_ = true;
 	}
 
 	void FieldController::setCameraZoom(float zoom)
 	{
-		view_.setCameraZoom(zoom);
+		if (backdropIndex_) outdoorZoom_ = zoom;
+		else view_.setCameraZoom(zoom);
 	}
 
 	void FieldController::setOcclusionFade(std::uint8_t alpha, float fadeSpeed)
@@ -99,7 +142,7 @@ namespace maptool
 
 	void FieldController::adjustCameraZoomBySteps(int steps)
 	{
-		if (steps == 0) return;
+		if (steps == 0 || backdropIndex_) return;
 		constexpr float kStep = 0.4f;
 		constexpr float kMinZoom = 0.4f;
 		constexpr float kMaxZoom = 8.f;
@@ -139,6 +182,7 @@ namespace maptool
 	void FieldController::clearHover()
 	{
 		hoverCell_.reset();
+		pointer_.reset();
 	}
 
 	std::optional<CharacterService::FieldBattleContact> FieldController::pollBattleContact()
@@ -298,6 +342,7 @@ namespace maptool
 
 	FieldCameraState FieldController::currentCamera() const
 	{
+		if (backdropIndex_) return interiorCamera_;
 		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
 		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
 		for (const auto& actor : characters_.actors())
@@ -397,9 +442,18 @@ namespace maptool
 		}
 	}
 
+	const Animation* FieldController::disguiseFor(const CharacterManager::Actor& actor) const
+	{
+		if (actor.player || revealedActor_ == actor.instanceId) return nullptr;
+		for (const auto* e : markers_)
+			if (e->disguise && e->actorInstanceId() == actor.instanceId) return &*e->disguise;
+		return nullptr;
+	}
+
 	void FieldController::drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera)
 	{
+		const auto* disguise = disguiseFor(actor);
 		const auto& sheet = characters_.config();
 		const auto& body = actor.body;
 		const ResolvedFacing facing = resolveLogicalFacing(body.direction);
@@ -407,7 +461,7 @@ namespace maptool
 		if (!body.findAnimation(pose, facing.key))
 			maptool::fail("character " + body.id + " missing diagonal pose " + pose + "/" + facing.key
 				+ " (expected sprites/" + pose + "/{front,back}.png)");
-		const auto& animation = body.animation(pose, facing.key);
+		const auto& animation = disguise ? *disguise : body.animation(pose, facing.key);
 		float along = 0.f;
 		const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
 		int frame = animationFrame(animation, body.elapsed);
@@ -425,7 +479,7 @@ namespace maptool
 		sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
 		const auto anchor = animation.anchorForFrame(frame, body.anchor);
 		sprite.setOrigin({ anchor.x, anchor.y });
-		sprite.setScale({ (facing.mirrored ? -zoom : zoom), zoom });
+		sprite.setScale({ (!disguise && facing.mirrored ? -zoom : zoom), zoom });
 		sprite.setPosition({ screenX, screenY });
 		out.draw(sprite);
 
@@ -713,8 +767,16 @@ void main()
 		std::vector<WorldDraw> items;
 		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
 
-		// Flat ground is the backdrop. Raised cells participate in world depth ordering.
-		for (int mapY = 0; mapY < map.height; ++mapY)
+		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		if (backdropIndex_)
+		{
+			sf::RectangleShape voidArea(design);
+			voidArea.setFillColor({ 22, 15, 20 });
+			out.draw(voidArea);
+			drawObject(out, mapObjects.at(*backdropIndex_), 0, camera, 255, std::nullopt);
+		}
+		// A cutaway replaces the visible ground but keeps the same tile grid and collision rules.
+		for (int mapY = 0; !backdropIndex_ && mapY < map.height; ++mapY)
 		{
 			for (int mapX = 0; mapX < map.width; ++mapX)
 			{
@@ -736,9 +798,9 @@ void main()
 		if (hoverCell_ && map.elevationAt(hoverCell_->x, hoverCell_->y) == 0) drawHoverTile(out, camera);
 
 		std::optional<IsoPoint> playerFoot;
-		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
 		{
+			if (backdropIndex_ == index) continue;
 			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
 			const auto& info = objects_.object(instance.objectId);
 			const int partCount = static_cast<int>(info.renderParts.size());
@@ -769,7 +831,8 @@ void main()
 			if (actor.player)
 				playerFoot = view_.projection().project(tileX, tileY, map.surfaceHeight(tileX, tileY));
 			WorldDraw item;
-			item.sortY = foot.y;
+			// A hint under furniture belongs on the floor until the speaker comes into view.
+			item.sortY = disguiseFor(actor) ? std::numeric_limits<float>::lowest() : foot.y;
 			item.sortX = foot.x;
 			item.kind = 1;
 			item.id = actor.instanceId;
@@ -819,6 +882,26 @@ void main()
 			}
 			out.draw(border);
 			out.draw(shade);
+		}
+		if (playerFoot && (dialogueEffect_ == "stars" || dialogueEffect_ == "healing"))
+		{
+			const bool stars = dialogueEffect_ == "stars";
+			const auto center = view_.designFromWorld(*playerFoot, camera)
+				- sf::Vector2f(0.f, 24.f * view_.worldDrawScale());
+			const auto color = stars ? sf::Color(255, 218, 99) : sf::Color(152, 255, 217);
+			const float t = dialogueBobSeconds_;
+			for (int i = 0; i < 6; ++i)
+			{
+				const float phase = t * 1.8f + i * 1.04719755f;
+				const auto p = center + sf::Vector2f(std::cos(phase) * 25.f,
+					stars ? std::sin(phase) * 13.f : 15.f - std::fmod(phase * 6.f, 38.f)) * view_.worldDrawScale();
+				sf::CircleShape light(11.f, 12);
+				light.setOrigin({ 11.f, 11.f });
+				light.setPosition(p);
+				light.setFillColor({ color.r, color.g, color.b, 46 });
+				out.draw(light);
+				drawUiStar(out, p, 5.f + 2.f * std::cos(phase * 2.f), color);
+			}
 		}
 		if (objectDebug_) drawObjectDebug(out, camera);
 		out.setView(previousView);
@@ -1209,7 +1292,7 @@ void main()
 	void FieldController::onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize)
 	{
 		if (button != sf::Mouse::Button::Left) return;
-		if (maps_.loading()) return;
+		if (maps_.loading() || transitioning() || blackoutLeft_ > 0.f) return;
 		if (dialogueOpen_)
 		{
 			if (dialogueLastLine_ && option_ >= 0)
@@ -1274,12 +1357,13 @@ void main()
 
 	void FieldController::onMouseMove(sf::Vector2i pixel, sf::Vector2u windowSize)
 	{
-		if (dialogueOpen_ || maps_.loading())
+		if (dialogueOpen_ || maps_.loading() || transitioning())
 		{
 			clearHover();
 			return;
 		}
-		hoverCell_ = pixelToCell(pixel, windowSize);
+		pointer_ = view_.windowToDesign(pixel, windowSize);
+		hoverCell_ = pointer_ && hotspotAt(*pointer_) ? std::nullopt : pixelToCell(pixel, windowSize);
 	}
 
 	void FieldController::onMouseWheel(float delta)
@@ -1301,7 +1385,8 @@ void main()
 		const int chapter = maps_.currentChapter();
 		const int mapX = maps_.currentMapX();
 		const int mapY = maps_.currentMapY();
-		bool interactable = hoverInteractableObject(cell);
+		bool interactable = hoverInteractableObject(cell) || std::any_of(markers_.begin(), markers_.end(),
+			[this, cell](const StoryEvent* event) { return storyTile(*event) == cell; });
 		for (const auto& actor : characters_.actors())
 		{
 			if (actor.player) continue;
@@ -1363,11 +1448,11 @@ void main()
 		out.draw(focus);
 	}
 
-	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers, const std::string& objective)
+	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers)
 	{
 		markers_ = std::move(markers);
-		markerRects_.clear();
-		objective_ = objective;
+		revealedActor_.clear();
+		clearHover();
 		approaching_ = nullptr;
 	}
 
@@ -1385,26 +1470,59 @@ void main()
 		if (!storyLines_.empty()) showDialogueLine();
 	}
 
+	const CharacterManager::Actor* FieldController::storyActor(const StoryEvent& event) const
+	{
+		return event.actor.empty() ? nullptr : characters_.findByInstanceId(event.actorInstanceId());
+	}
+
+	Cell FieldController::storyTile(const StoryEvent& event) const
+	{
+		const auto* actor = storyActor(event);
+		return actor ? Cell{ actor->x, actor->y } : event.point.tile;
+	}
+
+	sf::Vector2f FieldController::storyFoot(const StoryEvent& event) const
+	{
+		const auto tile = storyTile(event);
+		float x = float(tile.x), y = float(tile.y), along = 0.f;
+		if (!event.actor.empty()) service_.slide(event.actorInstanceId(), x, y, along);
+		return view_.designFromWorld(view_.projection().project(x, y, maps_.current().surfaceHeight(x, y)), currentCamera());
+	}
+
+	sf::FloatRect FieldController::storyBounds(const StoryEvent& event) const
+	{
+		const auto& box = event.hit.value();
+		const float zoom = view_.worldDrawScale();
+		return { storyFoot(event) + sf::Vector2f(float(box[0]), float(box[1])) * zoom,
+			sf::Vector2f(float(box[2]), float(box[3])) * zoom };
+	}
+
+	const StoryEvent* FieldController::hotspotAt(sf::Vector2f point) const
+	{
+		for (const auto* e : markers_)
+			if (e->hit && storyBounds(*e).contains(point)) return e;
+		return nullptr;
+	}
+
 	bool FieldController::clickStory(sf::Vector2f design, std::optional<Cell> cell)
 	{
-		for (std::size_t i = 0; i < markerRects_.size(); ++i)
-			if (markerRects_[i].contains(design))
-			{
-				approachStory(*markers_[i]);
-				return true;
-			}
-		for (std::size_t i = 0; i < markers_.size(); ++i)
+		// Hit-test the rendered figure first. Its destination can be a full tile ahead of its feet.
+		for (const auto* event : markers_)
 		{
-			const auto* event = markers_[i];
-			const Cell tile = event->point.tile;
-			if (cell != tile)
-			{
-				if (event->actor.empty()) continue;
-				const auto world = view_.projection().project(float(tile.x), float(tile.y),
-					float(maps_.current().elevationAt(tile.x, tile.y)));
-				const auto delta = (design - view_.designFromWorld(world, currentCamera())) / view_.worldDrawScale();
-				if (std::abs(delta.x) > 18.f || delta.y > 0 || delta.y < -56.f) continue;
-			}
+			if (event->actor.empty()) continue;
+			const auto delta = (design - storyFoot(*event)) / view_.worldDrawScale();
+			if (std::abs(delta.x) > 18.f || delta.y > 0 || delta.y < -56.f) continue;
+			approachStory(*event);
+			return true;
+		}
+		if (const auto* target = hotspotAt(design))
+		{
+			approachStory(*target);
+			return true;
+		}
+		for (const auto* event : markers_)
+		{
+			if ((event->hit && !event->door()) || cell != storyTile(*event)) continue;
 			approachStory(*event);
 			return true;
 		}
@@ -1415,9 +1533,10 @@ void main()
 	{
 		clearPlayerInput();
 		const auto here = service_.playerCell();
-		const auto target = bestApproachCell(here, event.point.tile);
+		const auto target = event.door() ? std::optional<Cell>(storyTile(event)) : bestApproachCell(here, storyTile(event));
 		if (!target) return false;
 		clickPath_ = findClickPath(here, *target);
+		if (*target != here && clickPath_.empty()) return false;
 		approaching_ = &event;
 		return true;
 	}
@@ -1428,10 +1547,27 @@ void main()
 		const auto here = service_.playerCell();
 		for (const auto* e : markers_)
 		{
-			const auto delta = here - e->point.tile;
-			if (std::abs(delta.x) + std::abs(delta.y) > 1) continue;
 			if (!interact && e != approaching_) continue;
-			service_.facePlayerToward(e->point.tile);
+			const auto tile = storyTile(*e);
+			const bool near = manhattan(here, tile) <= 1;
+			const auto* actor = storyActor(*e);
+			float x, y, along;
+			if (actor && service_.slide(actor->instance, x, y, along))
+			{
+				// Accept a key press beside a resident who has just stepped away.
+				const Cell visible{ int(std::round(x)), int(std::round(y)) };
+				if (!near && manhattan(here, visible) > 1) continue;
+				if (interact) approachStory(*e);
+				return nullptr;
+			}
+			if (!near) continue;
+			if (e->door() && here != tile)
+			{
+				if (interact) approachStory(*e);
+				return nullptr;
+			}
+			if (actor) service_.faceTowardPlayer(actor->instance);
+			service_.facePlayerToward(tile);
 			clearPlayerInput();
 			return e;
 		}
@@ -1441,7 +1577,7 @@ void main()
 	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style)
 	{
 		const bool choosing = dialogueOpen_ && dialogueLastLine_ && option_ >= 0;
-		if (!choosing && (dialogueOpen_ || (markers_.empty() && objective_.empty()))) return;
+		if (!choosing && (dialogueOpen_ || markers_.empty())) return;
 		const auto design = view_.designSize();
 		const auto previous = out.getView();
 		sf::View view(design * 0.5f, design);
@@ -1471,33 +1607,32 @@ void main()
 		}
 		else
 		{
-			markerRects_.clear();
+			if (const auto* target = pointer_ ? hotspotAt(*pointer_) : nullptr)
+			{
+				const auto box = storyBounds(*target);
+				const auto center = box.position + box.size * .5f;
+				sf::VertexArray glow(sf::PrimitiveType::TriangleFan, 26);
+				glow[0] = { center, { 255, 218, 122, 128 } };
+				for (int n = 0; n <= 24; ++n)
+				{
+					const auto a = n * 6.2831853f / 24.f;
+					glow[n + 1] = { center + sf::Vector2f(std::cos(a) * box.size.x, std::sin(a) * box.size.y) * .65f,
+						{ 255, 195, 96, 0 } };
+				}
+				out.draw(glow, sf::BlendAdd);
+			}
+			// Only unoccupied story tiles need a visible interaction point.
 			const auto camera = currentCamera();
 			for (const auto* e : markers_)
 			{
+				if (!e->actor.empty() || e->hit) continue;
 				const Cell tile = e->point.tile;
 				const auto world = view_.projection().project(float(tile.x), float(tile.y),
 					float(maps_.current().elevationAt(tile.x, tile.y)));
 				const auto foot = view_.designFromWorld(world, camera);
-				const float lift = (e->actor.empty() ? 24.f : 68.f) * view_.worldDrawScale();
-				const auto label = localizedText(e->label);
-				sf::Text text(dialogueFont_, sf::String::fromUtf8(label.begin(), label.end()), 25);
-				const float w = std::clamp(text.getLocalBounds().size.x + 48.f, 112.f, 350.f);
-				const float x = std::clamp(foot.x, 34.f + w / 2, design.x - 34.f - w / 2);
-				const float y = std::clamp(foot.y - lift, 162.f, design.y - 120.f);
-				sf::FloatRect rect{ { x - w / 2, y - 48.f }, { w, 48.f } };
-				for (const auto& other : markerRects_)
-					if (rect.findIntersection(other)) rect.position.y = other.position.y + (y < design.y / 2 ? 54.f : -54.f);
-				markerRects_.push_back(rect);
-				caption(e->label, rect, !e->repeat);
-				const sf::Vector2f pin{ x, rect.position.y + 49.f };
-				const auto color = e->repeat ? sf::Color(153, 228, 222) : style.selectedText;
-				drawUiStar(out, pin, 9.f, color);
-				if (std::abs(foot.x - x) < 2.f && std::abs(foot.y - lift - y) < 2.f)
-					drawUiStar(out, foot, 7.f, color);
+				if (view_.playArea().contains(foot))
+					drawUiStar(out, foot, 7.f, e->repeat ? sf::Color(153, 228, 222) : style.selectedText);
 			}
-			if (!objective_.empty())
-				caption(objective_, { { design.x * .2f, design.y - 88.f }, { design.x * .6f, 56.f } }, false);
 		}
 		out.setView(previous);
 	}
@@ -1507,14 +1642,22 @@ void main()
 		if (!storyLines_.empty())
 		{
 			const auto& line = storyLines_.front();
+			for (const auto& actor : characters_.actors())
+			{
+				if (actor.player || actor.body.name != line.speaker) continue;
+				if (disguiseFor(actor)) revealedActor_ = actor.instanceId;
+				if (actor.body.movement) service_.faceTowardPlayer(actor.instance);
+			}
 			const auto name = line.speaker.empty() ? std::string{} : localizedText(line.speaker);
 			dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
 			dialogueLine_ = localizedText(line.text);
+			if (line.effect != dialogueEffect_) dialogueBobSeconds_ = 0.f;
+			dialogueEffect_ = line.effect;
+			blackoutLeft_ = dialogueEffect_ == "blackout" ? 2.f : 0.f;
 			storyLines_.pop_front();
 			dialogueLastLine_ = storyLines_.empty();
 			dialogueWrappedSize_ = 0;
 			dialogueOpen_ = true;
-			dialogueBobSeconds_ = 0.f;
 			return;
 		}
 		const auto& actor = characters_.actor(dialogueSpeaker_);
@@ -1532,6 +1675,8 @@ void main()
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
 		storyLines_.clear();
+		dialogueEffect_.clear();
+		blackoutLeft_ = 0.f;
 		dialogueLine_.clear();
 		dialogueWrapped_.clear();
 		dialogueWrappedSize_ = 0;
@@ -1546,6 +1691,15 @@ void main()
 		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
 		view.setViewport(FieldViewTransform::fitViewport(out.getSize(), design));
 		out.setView(view);
+		if (blackoutLeft_ > 0.f)
+		{
+			const float opacity = std::clamp(std::min(2.f - blackoutLeft_, blackoutLeft_) * 2.f, 0.f, 1.f);
+			sf::RectangleShape fade(design);
+			fade.setFillColor({ 0, 0, 0, static_cast<std::uint8_t>(255.f * opacity) });
+			out.draw(fade);
+			out.setView(previousView);
+			return;
+		}
 		const auto& d = style.dialogue;
 		const auto& frame = style.window;
 		const auto box = dialogueBox(maps_, d);
@@ -1616,6 +1770,17 @@ void main()
 
 	void FieldController::update(float deltaSeconds, KeyManager& keys)
 	{
+		if (transitioning())
+		{
+			const float step = deltaSeconds / .2f;
+			doorOpacity_ = std::clamp(doorOpacity_ + (doorFadeOut_ ? step : -step), 0.f, 1.f);
+			return;
+		}
+		if (blackoutLeft_ > 0.f)
+		{
+			blackoutLeft_ = std::max(0.f, blackoutLeft_ - deltaSeconds);
+			return;
+		}
 		if (dialogueOpen_ && dialogueLastLine_ && option_ >= 0)
 		{
 			if (keys.pressed(KeyAction::MoveLeft) || keys.pressed(KeyAction::MoveUp)) option_ = 0;
@@ -1690,6 +1855,7 @@ void main()
 					if (!maps_.canStep(here, next) || !service_.standable(next, service_.player()))
 					{
 						if (clickFollow_) refreshFollowPath();
+						else if (approaching_) approachStory(*approaching_);
 						else
 						{
 							const Cell goal = clickPath_.back();
@@ -1709,7 +1875,13 @@ void main()
 		service_.advancePlayer(deltaSeconds, desired);
 		if (maps_.loading()) clearClickMove();
 		else if (!dialogueOpen_ && clickFollow_ && !clickFollow_->enemy) tryStartFollowInteraction();
-		if (!dialogueOpen_) service_.advanceNpcs(deltaSeconds);
+		// Game resolves the interaction immediately after this update. Keep nearby
+		// residents on their current tile until the key press has been handled.
+		if (!dialogueOpen_ && (markers_.empty() || !keys.pressed(KeyAction::Interact)))
+		{
+			const auto* waiting = approaching_ ? storyActor(*approaching_) : nullptr;
+			service_.advanceNpcs(deltaSeconds, waiting ? waiting->instance : -1);
+		}
 		characters_.advance(deltaSeconds);
 		updateObjectFade(deltaSeconds);
 	}
@@ -1724,6 +1896,15 @@ void main()
 		drawWorld(out);
 		drawDialogue(out, style);
 		drawStory(out, style);
+		if (transitioning())
+		{
+			const auto old = out.getView();
+			out.setView(out.getDefaultView());
+			sf::RectangleShape fade(out.getView().getSize());
+			fade.setFillColor({ 10, 7, 12, static_cast<std::uint8_t>(doorOpacity_ * 255.f) });
+			out.draw(fade);
+			out.setView(old);
+		}
 	}
 
 }

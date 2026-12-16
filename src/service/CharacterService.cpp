@@ -268,19 +268,6 @@ void CharacterService::enterMap()
                 Log::warning("npc already present " + actor.instanceId);
                 continue;
             }
-            const MovementDefinition* definition = characters_.movement(actor.characterId);
-            // Re-entering a map always restores the placement pose and patrol timers.
-            if (definition)
-            {
-                NpcMovementState state;
-                state.origin = actor.position;
-                state.position = actor.position;
-                state.direction = actor.direction;
-                state.pause = standing(*definition);
-                motions_.insert_or_assign(actor.instanceId, std::move(state));
-            }
-            else
-                motions_.erase(actor.instanceId);
             ActorSpawn spawn;
             spawn.instanceId = actor.instanceId;
             spawn.collision = actor.collision;
@@ -292,12 +279,60 @@ void CharacterService::enterMap()
             spawn.mapY = mapY;
             spawn.state = actor.state;
             spawn.direction = actor.direction;
-            characters_.appear(actor.characterId, actor.position.x, actor.position.y, spawn);
+            spawnNpc(actor.characterId, actor.position, actor.position, spawn);
             ++spawned;
         }
     }
     Log::info("enter map " + std::to_string(chapter) + " " + std::to_string(mapX) + "," + std::to_string(mapY)
         + " npcs " + std::to_string(spawned));
+}
+
+void CharacterService::spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn)
+{
+    characters_.appear(id, position.x, position.y, spawn);
+    if (const auto* move = characters_.movement(id))
+    {
+        NpcMovementState state;
+        state.origin = origin;
+        state.position = state.departed = position;
+        state.direction = spawn.direction;
+        state.pause = standing(*move);
+        motions_.insert_or_assign(spawn.instanceId, std::move(state));
+    }
+    else motions_.erase(spawn.instanceId);
+}
+
+void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible)
+{
+    if (!visible)
+    {
+        motions_.erase(spawn.instanceId);
+        characters_.dismissByInstanceId(spawn.instanceId);
+        return;
+    }
+    // A conversation refreshes the story, but the same resident keeps walking from here.
+    if (characters_.hasInstanceId(spawn.instanceId)) return;
+    spawn.chapter = maps_.currentChapter();
+    spawn.mapX = maps_.currentMapX();
+    spawn.mapY = maps_.currentMapY();
+    spawn.state = "idle";
+    Cell position = origin;
+    if (const auto* move = characters_.movement(id))
+    {
+        spawn.collision = true;
+        // On reload the player may be standing where the resident originally spawned.
+        if (move->radius && *move->radius > 0 && occupied(origin, -1))
+        {
+            for (const Cell step : { Cell{0, -1}, Cell{1, 0}, Cell{0, 1}, Cell{-1, 0} })
+            {
+                const Cell next = origin + step;
+                if (!standable(next, -1) || !maps_.canStep(origin, next)) continue;
+                position = next;
+                break;
+            }
+        }
+    }
+    spawnNpc(id, origin, position, spawn);
 }
 
 void CharacterService::setPlayerSpeed(float tilesPerSecond)
@@ -729,7 +764,11 @@ void CharacterService::faceTowardPlayer(int npc)
     }
     body.idle(facing);
     // Keeps later idle() calls in advanceNpcs from turning the NPC back.
-    if (const auto found = motions_.find(actor.instanceId); found != motions_.end()) found->second.direction = facing;
+    if (const auto found = motions_.find(actor.instanceId); found != motions_.end())
+    {
+        found->second.direction = facing;
+        found->second.elapsed = 0.f;
+    }
     Log::info("npc " + actor.instanceId + " faces the player " + facing);
 }
 
@@ -942,7 +981,7 @@ void CharacterService::validate(const std::map<int, PlacedChapter>& chapters, in
     }
 }
 
-void CharacterService::advanceNpcs(float seconds)
+void CharacterService::advanceNpcs(float seconds, int waitingForPlayer)
 {
     if (seconds <= 0.f || maps_.loading()) return;
     const int chapter = maps_.currentChapter();
@@ -990,6 +1029,12 @@ void CharacterService::advanceNpcs(float seconds)
             state.elapsed += seconds;
         }
 
+        // Finish a step already in progress, then wait for the approaching player.
+        if (actor.instance == waitingForPlayer)
+        {
+            state.elapsed = 0.f;
+            continue;
+        }
         const bool chaser = canChase(actor);
         if (chaser && player_ >= 0)
         {
@@ -1086,20 +1131,26 @@ void CharacterService::advanceNpcs(float seconds)
         {
             if (definition.radius)
             {
-                const Cell directions[] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
-                destination = Cell{actor.x, actor.y} + directions[std::uniform_int_distribution<int>(0, 3)(random_)];
-                const Cell offset = destination - state.origin;
-                if (std::abs(offset.x) + std::abs(offset.y) > *definition.radius)
+                const Cell here{actor.x, actor.y};
+                Cell candidates[4];
+                int count = 0;
+                for (const Cell step : { Cell{0, -1}, Cell{0, 1}, Cell{-1, 0}, Cell{1, 0} })
                 {
-                    Log::warning("npc " + actor.instanceId + " stays at " + std::to_string(actor.x) + "," + std::to_string(actor.y)
-                        + " because " + std::to_string(destination.x) + "," + std::to_string(destination.y)
-                        + " is outside radius " + std::to_string(*definition.radius));
+                    const Cell next = here + step;
+                    if (manhattan(next, state.origin) > *definition.radius
+                        || !standable(next, actor.instance) || !maps_.canStep(here, next)
+                        || std::find(reserved.begin(), reserved.end(), next) != reserved.end()) continue;
+                    candidates[count++] = next;
+                }
+                if (!count)
+                {
                     state.walkRemaining = 0.f;
                     state.pause = state.aggro ? aggroStepPause(aggro) : standing(definition);
                     state.elapsed = 0.f;
                     characters_.at(actor.instance).idle(state.direction);
                     continue;
                 }
+                destination = candidates[std::uniform_int_distribution<int>(0, count - 1)(random_)];
             }
             else
             {

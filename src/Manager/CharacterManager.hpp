@@ -69,7 +69,8 @@ public:
     const MovementDefinition* movement(const std::string& id);
     const AggroDefinition* aggro(const std::string& id);
     int appear(const std::string& id, int x, int y, const ActorSpawn& spawn);
-    bool hasInstanceId(const std::string& id) const;
+    const Actor* findByInstanceId(const std::string& id) const;
+    bool hasInstanceId(const std::string& id) const { return findByInstanceId(id) != nullptr; }
     void dismissOthers();
     // Removes one spawned actor by instanceId. No-op when the id is missing.
     void dismissByInstanceId(const std::string& instanceId);

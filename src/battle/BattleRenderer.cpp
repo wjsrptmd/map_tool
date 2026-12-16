@@ -18,6 +18,59 @@ namespace maptool
 {
 namespace
 {
+// Draw in screen space between projected hands and the target, including on slopes.
+void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, const ProjectileVisual& shot)
+{
+	const auto line = aim - hand;
+	const bool star = shot.kind == Projectile::Star;
+	const auto alpha = [&](float opacity) { return static_cast<std::uint8_t>(opacity * shot.fade); };
+	const auto glow = [&](sf::Vector2f center, float radius, sf::Color color) {
+		sf::CircleShape circle(radius, 16);
+		circle.setOrigin({ radius, radius });
+		circle.setPosition(center);
+		circle.setFillColor(color);
+		out.draw(circle);
+	};
+	const auto head = hand + line * shot.progress;
+	const float tail = std::min(shot.progress, star ? 0.95f : 0.34f);
+	const int count = std::max(1, static_cast<int>(line.length() * tail));
+	for (int i = 0; i < count; ++i)
+	{
+		const float f = static_cast<float>(i) / count;
+		const auto p = head - line * (tail * (1.f - f));
+		glow(p, 0.7f + f * (star ? 1.5f : 3.8f), { 255, star ? std::uint8_t(192) : std::uint8_t(99), 18, alpha(135.f * f) });
+		if (star) glow(p, 0.5f + f, { 255, 244, 152, alpha(180.f * f) });
+	}
+	glow(head, 15.f, { 255, 181, 18, alpha(50) });
+	if (star)
+	{
+		// Use triangles so the five inward corners remain crisp.
+		for (const float scale : { 1.f, 0.75f })
+		{
+			sf::VertexArray fan(sf::PrimitiveType::TriangleFan, 12);
+			fan[0] = { head, { 255, 255, 234, alpha(255) } };
+			for (int i = 0; i <= 10; ++i)
+			{
+				const float angle = (i - 2.5f) * 0.62831853f;
+				const float r = (i % 2 ? 5.4f : 12.f) * scale;
+				const auto edge = scale == 1.f ? sf::Color(212, 128, 10, alpha(255)) : sf::Color(255, 236, 70, alpha(255));
+				fan[i + 1] = { head + sf::Vector2f(std::cos(angle), std::sin(angle)) * r, edge };
+			}
+			out.draw(fan);
+		}
+	}
+	else
+	{
+		glow(head, 8.f, { 249, 79, 14, alpha(255) });
+		glow(head, 6.f, { 255, 162, 22, alpha(255) });
+		glow(head, 4.f, { 255, 247, 147, alpha(255) });
+		if (shot.progress >= 1.f)
+			for (int i = -1; i <= 1; ++i)
+				glow(head + sf::Vector2f(i * 7.f, (shot.fade - 1.f) * 25.f), 8.f - shot.fade * 4.f,
+					{ 248, 251, 255, alpha(172) });
+	}
+}
+
 enum class BattleDrawLayer
 {
 	CliffFace,
@@ -557,6 +610,18 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			states.texture = quad->texture;
 			out.draw(quad->verts, 4, sf::PrimitiveType::TriangleStrip, states);
 		}
+	}
+	if (const auto& shot = battle.presentation().projectile())
+	{
+		auto point = [&](BattleUnitId id, float height) {
+			const auto& v = *battle.presentation().visual(id);
+			const auto foot = projection.project(v.visualX, v.visualY, v.elevation);
+			return origin + sf::Vector2f(foot.x, foot.y - height);
+		};
+		auto hand = point(shot->source, 22.f);
+		const auto aim = point(shot->target, 18.f);
+		hand.x += aim.x < hand.x ? -10.f : 10.f;
+		drawProjectile(out, hand, aim, *shot);
 	}
 	for (const auto& marker : markers)
 		drawUnitMarker(out, *marker.unit, marker.hp, marker.foot, marker.anchorY, metrics, marker.unit->id == session.activeId(), style);

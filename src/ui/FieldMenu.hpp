@@ -88,6 +88,7 @@ public:
 	void finishSaveRequest(const SaveRequest& request, bool succeeded);
 	void tickSaveNotice(float seconds) noexcept;
 	bool available() const noexcept { return resources_.available(); }
+	void playSound(const std::string& cue) { resources_.play(cue); }
 	const UiResources& uiResources() const noexcept { return resources_; }
 	bool isOpen() const noexcept { return screen_ != UiScreen::Closed; }
 

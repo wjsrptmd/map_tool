@@ -10,6 +10,19 @@ namespace maptool
 {
 using BattleUnitId = std::uint32_t;
 
+enum class Projectile { None, Fire, Star };
+
+// An optional first-turn instruction from the encounter definition.
+struct BattleOpening
+{
+	std::string actor;
+	std::string skill;
+	std::string replacement;
+	std::string hint;
+};
+
+enum class OpeningCue { None, Cast, AfterCast };
+
 enum class Team
 {
 	Player,
@@ -211,6 +224,7 @@ struct CommandResult
 	bool ok = false;
 	std::string error;
 	std::vector<BattleEvent> events;
+	Projectile projectile = Projectile::None;
 };
 
 inline int manhattan(Cell a, Cell b) noexcept

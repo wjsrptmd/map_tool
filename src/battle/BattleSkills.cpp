@@ -120,7 +120,7 @@ SkillDefinition readSkill(const std::string& id, const json& value)
 {
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
-	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove" }, field);
+	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "projectile" }, field);
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
 	const auto effect = skillEffects.find(value.at("effect").get<std::string>());
 	if (primary == primaryStats.end()) throw std::runtime_error(field + ".primary is unknown");
@@ -135,8 +135,13 @@ SkillDefinition readSkill(const std::string& id, const json& value)
 		throw std::runtime_error(field + ".canAttackAfterMove must be a boolean");
 	const bool ally = cover || effect->second == SkillEffect::Heal || effect->second == SkillEffect::Empower
 		|| effect->second == SkillEffect::Haste;
+	const auto visual = value.value("projectile", "");
+	Projectile projectile = Projectile::None;
+	if (visual == "fire") projectile = Projectile::Fire;
+	else if (visual == "star") projectile = Projectile::Star;
+	else if (!visual.empty()) throw std::runtime_error(field + ".projectile is unknown");
 	return { id, primary->second, cost, range, ally ? SkillTarget::Ally : SkillTarget::Enemy,
-		effect->second, power, value.value("canAttackAfterMove", true) };
+		effect->second, power, value.value("canAttackAfterMove", true), projectile };
 }
 }
 

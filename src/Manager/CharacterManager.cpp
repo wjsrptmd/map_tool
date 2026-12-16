@@ -303,12 +303,12 @@ int CharacterManager::appear(const std::string& id, int x, int y, const ActorSpa
     return instance;
 }
 
-bool CharacterManager::hasInstanceId(const std::string& id) const
+const CharacterManager::Actor* CharacterManager::findByInstanceId(const std::string& id) const
 {
-    if (id.empty()) return false;
+    if (id.empty()) return nullptr;
     for (const auto& actor : actors_)
-        if (actor.instanceId == id) return true;
-    return false;
+        if (actor.instanceId == id) return &actor;
+    return nullptr;
 }
 
 void CharacterManager::dismissOthers()

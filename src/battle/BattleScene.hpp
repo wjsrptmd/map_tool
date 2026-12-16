@@ -8,6 +8,7 @@
 #include "../manager/KeyManager.hpp"
 #include <SFML/Graphics.hpp>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,6 +22,8 @@ public:
 	explicit BattleScene(CharacterManager& characters);
 
 	void setSpeed(float speed);
+	void setOpening(const BattleOpening& opening) { controller_.setOpening(opening); }
+	OpeningCue takeOpeningCue() noexcept { return controller_.takeOpeningCue(); }
 	float speed() const noexcept { return speed_; }
 
 	void startEncounter(
@@ -54,7 +57,7 @@ public:
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
 	void runAnimationSelfTests();
-	void playTestEncounter(bool expectDefeat);
+	void playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show);
 
 	bool active() const noexcept;
 	BattleController::Outcome outcome() const noexcept;

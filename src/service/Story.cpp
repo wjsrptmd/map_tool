@@ -1,5 +1,6 @@
 #include "Story.hpp"
 #include "../battle/BattleMapPool.hpp"
+#include "../battle/BattleSkills.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
@@ -34,7 +35,7 @@ std::vector<StoryLine> lines(const json& rows)
 	std::vector<StoryLine> result;
 	for (const auto& row : rows)
 		result.push_back({ row.value("speaker", ""), row.at("text").get<std::string>(),
-			row.value("when", ""), row.value("unless", "") });
+			row.value("when", ""), row.value("unless", ""), row.value("effect", "") });
 	return result;
 }
 }
@@ -89,6 +90,8 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				context = "battle " + id;
 				auto& b = battles[id];
 				b.arena = row.at("arena").get<std::string>();
+				b.zoom = row.value("zoom", 1.f);
+				if (b.zoom < .5f || b.zoom > 3.f) fail("invalid story battle zoom");
 				b.allies = row.at("allies").get<Ids>();
 				b.enemies = row.at("enemies").get<Ids>();
 				const auto& arena = pool.map(b.arena);
@@ -96,6 +99,27 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					|| b.enemies.size() > arena.enemySpawns.size()) fail("invalid spawn count");
 				for (const auto& ally : b.allies) profile(ally);
 				for (const auto& enemy : b.enemies) characters.character(enemy);
+				if (row.contains("opening"))
+				{
+					const auto& opening = row.at("opening");
+					auto& o = b.opening;
+					o.actor = opening.at("actor").get<std::string>();
+					o.skill = opening.at("skill").get<std::string>();
+					o.replacement = opening.value("replacement", "");
+					o.hint = opening.at("hint").get<std::string>();
+					const auto* skill = findSkillDefinition(o.skill);
+					if (!skill || std::count(b.allies.begin(), b.allies.end(), o.actor) != 1)
+						fail("invalid opening actor or skill");
+					if (!o.replacement.empty())
+					{
+						const auto* next = findSkillDefinition(o.replacement);
+						if (!next || next->target != skill->target || next->range < skill->range
+							|| next->cost > skill->cost || next->id == skill->id)
+							fail("incompatible opening replacement");
+					}
+					b.cast = lines(opening.value("cast", json::array()));
+					b.afterCast = lines(opening.value("afterCast", json::array()));
+				}
 				b.victory = lines(row.value("victory", json::array()));
 			}
 		}
@@ -112,7 +136,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			const auto trigger = row.value("trigger", "interact");
 			e.automatic = trigger == "auto";
 			e.onEnter = trigger == "area";
-			if (!e.automatic && !e.onEnter && trigger != "interact") fail("unknown trigger");
+			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door") fail("unknown trigger");
 			e.point.map = cell(row.at("map"));
 			if (!e.automatic)
 			{
@@ -123,6 +147,36 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			}
 			e.lines = lines(row.value("lines", json::array()));
 			if (row.contains("to")) e.destination = readPoint(row.at("to"), maps);
+			if (row.contains("hit"))
+			{
+				const auto& hit = row.at("hit");
+				if (!hit.is_array() || hit.size() != 4 || e.automatic || e.onEnter) fail("invalid interaction rectangle");
+				const auto rect = hit.get<std::array<int, 4>>();
+				if (rect[2] <= 0 || rect[3] <= 0) fail("empty interaction rectangle");
+				e.hit = rect;
+			}
+			if (trigger == "door")
+			{
+				e.doorFacing = row.at("facing").get<std::string>();
+				if (e.doorFacing != "up" && e.doorFacing != "down" && e.doorFacing != "left" && e.doorFacing != "right")
+					fail("invalid arrival direction");
+				if (!e.repeat || !e.destination || !e.hit || !e.lines.empty() || !e.actor.empty() || row.contains("battle"))
+					fail("a door needs a repeatable, unoccupied threshold and destination");
+			}
+			if (row.contains("disguise"))
+			{
+				const auto& data = row.at("disguise");
+				const std::filesystem::path sprite(data.at("image").get<std::string>());
+				auto& pose = e.disguise.emplace();
+				pose.image = projectDirectory() / "maps" / "interiors" / sprite;
+				pose.frames = data.value("frames", 1);
+				pose.fps = data.value("fps", 1.f);
+				pose.loop = true;
+				if (e.actor.empty() || sprite.has_root_path() || sprite.generic_string().find("..") != std::string::npos
+					|| !std::filesystem::is_regular_file(pose.image) || pose.frames < 1 || pose.fps <= 0.f)
+					fail("invalid character disguise");
+			}
+			e.sound = row.value("sound", "");
 			e.battle = row.value("battle", "");
 			e.replay = row.value("replay", false);
 			if (!e.battle.empty() && !battles.contains(e.battle)) fail("unknown battle " + e.battle);
@@ -156,6 +210,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			context = "scene " + std::to_string(scenes.size());
 			auto& scene = scenes.emplace_back();
 			scene.map = cell(row.at("map"));
+			scene.backdrop = row.value("backdrop", "");
 			scene.when = row.value("when", "");
 			scene.unless = row.value("unless", "");
 			for (const auto& flag : { scene.when, scene.unless })
@@ -196,6 +251,17 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 		if (!std::equal(allies.begin(), allies.end(), party.begin(), party.end(),
 			[](const auto& id, const auto& member) { return id == member.id; }))
 			fail("incorrect participants for " + e.id);
+		// Replaying the history must rebuild the same skill slots as a victory.
+		const auto& opening = battles.at(e.battle).opening;
+		if (!opening.replacement.empty())
+		{
+			auto& skills = std::find_if(party.begin(), party.end(),
+				[&](const auto& m) { return m.id == opening.actor; })->skills;
+			const auto slot = std::find(skills.begin(), skills.end(), opening.skill);
+			if (slot == skills.end() || std::find(skills.begin(), skills.end(), opening.replacement) != skills.end())
+				fail("invalid story skill change for " + e.id);
+			*slot = opening.replacement;
+		}
 	}
 	state.progress.history.push_back({ e.id, option });
 	state.flags.insert(e.id);

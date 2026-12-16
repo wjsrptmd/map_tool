@@ -39,23 +39,29 @@ No damage VFX, no symbols, no flashes, no particles. All frames keep feet plante
 
 ### 필드 대기 동작
 
-단비가 멈추면 2.5초 동안 평소 자세로 서 있다가 몸 옆에서 꼬리를 살랑거린다. 첫 번째는 조금 더 멀리 펴고, 두 번째는 작게 흔들며 원래 자세로 돌아온다. 꼬리가 방향을 바꾸는 지점에서는 같은 자세를 두 프레임 유지한다. 가장 낮은 털은 64×64 프레임에서 y=55, 장화 밑창은 y=61이다. [게임에서 촬영한 앞뒤 모습](../resources/characters/00000001/previews/danbi_idle.gif)
+**현재 게임에서 단비는 2차로 축소한 귀를 유지하고, 14.4fps로 꼬리를 두 번 연속 왕복한다.** [구현 기준](danbi_idle_tail.md)에 자세 순서와 눈 깜빡임을 기록했다. [게임 시트 미리보기](../resources/characters/00000001/previews/danbi_idle.gif)에서 앞뒤 동작을 볼 수 있다.
 
-[앞모습](../resources/characters/00000001/sprites/idle/front.png)과 [뒷모습](../resources/characters/00000001/sprites/idle/back.png)은 60프레임을 가로로 잇고 10fps로 6초마다 반복한다. 모든 프레임의 발 위치는 (35, 62)다. 상태창은 눈을 뜬 첫 칸을 사용한다. 이동하면 보행으로 전환하고, 다시 멈추면 처음부터 재생한다. 전투 대기는 별도 시트를 사용한다.
+#### 이전 10fps 모션 제작 기록
 
-[기존 꼬리 원본](../resources/characters/00000001/sources/danbi_tail.png)의 자세를 골라 몸 옆에 배치했다. [앞쪽 동작](../resources/characters/00000001/sources/danbi_idle_front_keys.png)과 [뒤쪽 동작](../resources/characters/00000001/sources/danbi_idle_back_keys.png)은 왼쪽부터 0번이다. 0번은 평소 자세, 1~7번은 바깥쪽으로 펴는 자세, 8~11번은 안쪽으로 말아 올리는 자세다.
+[기존 참고 영상](https://www.youtube.com/shorts/YV0Iy_3F6F8)의 부드러운 리듬을 살리고, [레오파드게코의 꼬리 움직임](https://www.youtube.com/watch?v=h1KDv5UcqBE&t=3s)을 참고해 굴곡이 꼬리 중간에서 끝으로 이어지도록 했다. 꼬리 중심선을 따라 일곱 지점을 잡고 뿌리를 허리에 고정한다. 굵은 중간 부분이 먼저 방향을 바꾸고 가는 끝이 약 0.27초(10fps 기준 2~3프레임) 뒤에 따라오면서 S자가 생긴다. 단비의 대기 자세에 맞춰 꼬리 끝이 머리카락 옆에서 보이도록 했다. 끝은 양쪽에서 속도를 늦추며 같은 길을 되짚는다. 첫 왕복에서 끝의 좌우 이동 폭은 약 19픽셀, 상하 이동 폭은 약 1.5픽셀이다. 두 번째는 좌우 폭을 약 17픽셀로 줄인다. 가장 낮은 털은 y=54, 장화 밑창은 y=61까지 내려온다. [이전 시트 미리보기](../resources/backup/before_danbi_idle_final_2x_20261216/resources/characters/00000001/previews/danbi_idle.gif)
+
+[앞모습](../resources/backup/before_danbi_idle_final_2x_20261216/resources/characters/00000001/sprites/idle/front.png)과 [뒷모습](../resources/backup/before_danbi_idle_final_2x_20261216/resources/characters/00000001/sprites/idle/back.png)은 60프레임을 가로로 잇고 10fps로 6초마다 반복한다. 64×64 칸 안에서 꼬리가 펼쳐질 공간을 확보하려고 7~54프레임의 그림을 왼쪽으로 6픽셀 옮겼다. [캐릭터 정의](../resources/backup/before_danbi_idle_final_2x_20261216/resources/characters/00000001/character.json)의 발 기준점도 이 구간은 (29, 62), 나머지는 (35, 62)로 두어 화면에서 발이 움직이지 않는다. 상태창은 눈을 뜬 첫 칸을 사용한다. 이동하면 보행으로 전환하고, 다시 멈추면 처음부터 재생한다. 전투 대기는 별도 시트를 사용한다.
+
+[앞쪽 동작](../resources/backup/before_danbi_idle_final_2x_20261216/resources/characters/00000001/sources/danbi_idle_front_keys.png)과 [뒤쪽 동작](../resources/backup/before_danbi_idle_final_2x_20261216/resources/characters/00000001/sources/danbi_idle_back_keys.png)은 왼쪽부터 0번이다. 0번은 기본 자세다. 1~48번을 한 번씩 순서대로 재생한다. 좌우로 한 번 왕복하는 데 2초가 걸린다.
 
 | 프레임 | 동작 | 꼬리 자세 번호 |
 |---|---|---|
-| 0~24 | 대기 | 0 |
-| 25~34 | 바깥쪽으로 펴기 | 1, 2, 3, 4, 5, 6, 6, 7, 7, 6 |
-| 35~44 | 살짝 말아 올리기 | 5, 4, 3, 2, 1, 8, 9, 10, 10, 9 |
-| 45~54 | 작게 흔들기 | 8, 1, 2, 3, 4, 5, 5, 4, 3, 2 |
-| 55~59 | 원래 자세로 복귀 | 1, 8, 8, 1, 0 |
+| 0~6 | 멈춘 직후 대기 | 0 |
+| 7~16 | 중간이 먼저 휘고 꼬리 끝이 바깥으로 이동 | 1~10 |
+| 17~26 | 꼬리 끝이 바깥쪽에서 몸 쪽으로 이동 | 11~20 |
+| 27~36 | 몸 쪽에서 다시 바깥으로 이동 | 21~30 |
+| 37~46 | 폭을 줄여 다시 몸 쪽으로 이동 | 31~40 |
+| 47~54 | 기본 자세로 돌아오며 멈추기 | 41~48 |
+| 55~59 | 기본 자세로 복귀 | 0 |
 
-앞쪽 시트의 12번과 13번은 각각 눈을 감은 자세와 반쯤 뜬 자세다. 12~13프레임과 47~48프레임에 눈 부분만 겹쳐서 꼬리와 독립적으로 깜빡인다.
+앞쪽 동작의 49번과 50번은 각각 눈을 감은 자세와 반쯤 뜬 자세다. 12~13프레임과 47~48프레임에 눈 부분을 왼쪽으로 6픽셀 옮겨 겹쳐서 꼬리와 독립적으로 깜빡인다.
 
-아래 두 가지 쓸기 동작의 프롬프트는 이전 시안의 제작 기록이다. 현재 필드에서는 맨 아래의 꼬리 레이어 원본을 사용한다.
+아래의 쓸기 동작과 꼬리 레이어 프롬프트는 이전 시안의 제작 기록이다.
 
 #### 좌우로 쓸어 내는 동작 제작 프롬프트
 
