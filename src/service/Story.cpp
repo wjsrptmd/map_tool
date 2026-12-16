@@ -136,12 +136,12 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			const auto trigger = row.value("trigger", "interact");
 			e.automatic = trigger == "auto";
 			e.onEnter = trigger == "area";
-			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door") fail("unknown trigger");
+			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door" && trigger != "boundary") fail("unknown trigger");
 			e.point.map = cell(row.at("map"));
 			if (!e.automatic)
 			{
 				e.point = readPoint(row, maps);
-				e.label = row.at("label").get<std::string>();
+				if (trigger != "boundary") e.label = row.at("label").get<std::string>();
 				e.actor = row.value("actor", "");
 				if (!e.actor.empty()) characters.character(e.actor);
 			}
@@ -194,6 +194,13 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				e.options = row.at("options").get<std::array<std::string, 2>>();
 				if (!flags.insert(e.id + ".yes").second || !flags.insert(e.id + ".no").second)
 					fail("duplicate invitation flag");
+			}
+			if (trigger == "boundary")
+			{
+				if (!explicitExits || !e.repeat || !e.destination || e.hit || !e.actor.empty()
+					|| !e.lines.empty() || !e.battle.empty() || !e.sound.empty() || e.rest)
+					fail("a boundary requires explicit exits and repeatable travel without interaction");
+				e.boundaryStep = maps.boundaryStep(e.point.map, e.point.tile, e.destination->map, e.destination->tile);
 			}
 			if (e.repeat && (e.automatic || e.onEnter || !e.join.empty() || !e.invite.empty() || e.depart
 				|| !e.item.empty() || !e.objective.empty() || (!e.battle.empty() && !e.replay)))

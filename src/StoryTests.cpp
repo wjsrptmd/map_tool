@@ -126,9 +126,17 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 		point = box.position + box.size * .5f;
 	}
 	else if (!event.actor.empty()) point.y -= 26.f * view_.worldDrawScale();
-	if (!view_.playArea().contains(point)) return approachStory(event);
+	if (!view_.playArea().contains(point))
+	{
+		if (!event.boundary()) return approachStory(event);
+		clearClickMove();
+		clickPath_ = findClickPath(service_.playerCell(), event.point.tile);
+		return !clickPath_.empty();
+	}
 	onMousePress(sf::Mouse::Button::Left, sf::Vector2i(point), sf::Vector2u(view_.designSize()));
 	clearHover();
+	if (event.boundary())
+		return maps_.loading() || (!clickPath_.empty() && clickPath_.back() == event.point.tile);
 	return approaching_ == &event;
 }
 
@@ -200,6 +208,16 @@ void Game::testStory(sf::RenderWindow& window)
 				fieldPreview("resident_walk");
 			}
 			const bool keyboard = step.value("keyboard", false);
+			KeyAction key = KeyAction::Interact;
+			if (keyboard && it->boundary())
+			{
+				const auto stepOut = it->boundaryStep;
+				const auto inside = it->point.tile - stepOut;
+				if (!service_.standable(inside, service_.player())) fail("blocked exit approach " + id);
+				service_.relocate(service_.player(), inside);
+				key = stepOut.x < 0 ? KeyAction::MoveLeft : stepOut.x > 0 ? KeyAction::MoveRight
+					: stepOut.y < 0 ? KeyAction::MoveUp : KeyAction::MoveDown;
+			}
 			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			const auto before = state_.flags;
 			bool lose = step.value("lose", false);
@@ -209,7 +227,7 @@ void Game::testStory(sf::RenderWindow& window)
 			for (int tick = 0; tick < 600; ++tick)
 			{
 				keys_.reset();
-				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
+				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
 				if (mode_ == GameMode::Battle)
 				{
 					const BattleViewMetrics metrics;
@@ -300,6 +318,13 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 			}
 			if (!ended || lose || (it->repeat && before != state_.flags)) fail("story step did not finish " + id);
+			if (it->boundary())
+			{
+				const auto d = it->boundaryStep;
+				const auto facing = d.x > 0 ? "right" : d.x < 0 ? "left" : d.y > 0 ? "down" : "up";
+				if (characters_.actor(service_.player()).body.direction != facing)
+					fail("wrong facing across boundary " + id);
+			}
 			if (it->door() && characters_.actor(service_.player()).body.direction != it->doorFacing)
 				fail("wrong facing after door " + id);
 			if (step.value("save", false)) roundTrip();

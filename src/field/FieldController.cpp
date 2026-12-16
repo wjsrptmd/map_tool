@@ -780,7 +780,10 @@ void main()
 		{
 			for (int mapX = 0; mapX < map.width; ++mapX)
 			{
-				if (map.elevationAt(mapX, mapY) > 0)
+				// Only a rise can cover something on lower ground behind it. Draw flat
+				// terrace tops with the floor so they cannot cut through a multipart wall.
+				const int level = map.elevationAt(mapX, mapY);
+				if (level > 0 && (level > map.elevationAt(mapX - 1, mapY) || level > map.elevationAt(mapX, mapY - 1)))
 				{
 					WorldDraw tile;
 					tile.kind = -1;
@@ -793,9 +796,9 @@ void main()
 					continue;
 				}
 				drawTerrainCell(out, {mapX, mapY}, camera);
+				if (hoverCell_ && hoverCell_->x == mapX && hoverCell_->y == mapY) drawHoverTile(out, camera);
 			}
 		}
-		if (hoverCell_ && map.elevationAt(hoverCell_->x, hoverCell_->y) == 0) drawHoverTile(out, camera);
 
 		std::optional<IsoPoint> playerFoot;
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
@@ -1075,6 +1078,10 @@ void main()
 			{
 				const Cell next = current + step;
 				if (cameFrom.contains(key(next))) continue;
+				// Route to an exit from the inside. Sideways arrival would not cross
+				// the edge, and an intermediate exit would interrupt a longer path.
+				if (const auto* exit = maps_.boundaryExit(next))
+					if (next != to || step != exit->outward) continue;
 				if (!maps_.canStep(current, next)) continue;
 				if (!service_.standable(next, service_.player())) continue;
 				cameFrom.emplace(key(next), current);
@@ -1317,6 +1324,12 @@ void main()
 		if (*cell == here)
 		{
 			clearClickMove();
+			// We may already be on the landing tile after crossing in the other direction.
+			if (const auto* exit = maps_.boundaryExit(here); exit && !service_.playerGliding())
+			{
+				service_.advancePlayer(0.f, exit->outward);
+				return;
+			}
 			Log::info("click move cancel at " + std::to_string(cell->x) + "," + std::to_string(cell->y));
 			return;
 		}

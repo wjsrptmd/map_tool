@@ -114,6 +114,13 @@ struct ViewMap
 
 class ObjectManager;
 
+struct BoundaryExit
+{
+    Cell tile;
+    Cell outward;
+    Cell destinationMap;
+};
+
 // Owns the selected project's tile info, the current world map, and the adjacent maps kept ready for travel.
 class MapManger
 {
@@ -148,7 +155,9 @@ public:
     void runSlopeTests() const;
     bool loading() const noexcept;
     bool beginNeighbor(Cell cell);
-    void setExplicitExits(bool enabled) { explicitExits_ = enabled; }
+    Cell boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell landing) const;
+    void setExplicitExits(bool enabled, std::vector<BoundaryExit> exits);
+    const BoundaryExit* boundaryExit(Cell tile) const noexcept;
     std::optional<Cell> pollNeighbor();
 
 private:
@@ -195,6 +204,7 @@ private:
     GlobalConfig config_;
     int chapter_ = 0;
     bool explicitExits_ = false;
+    std::vector<BoundaryExit> exits_;
     int currentX_ = 0, currentY_ = 0;
     std::map<MapCoord, MapData> loaded_;
     std::future<std::optional<PendingMap>> pending_;

@@ -39,11 +39,15 @@
 `resources/maps/world/chapter{n}/story.json`은 선택 파일이다. 버전 1의 최상위에는 `version`, 순서가 있는 `events`가 필요하다. `explicitExits`가 참이면 지정한 출구를 통해서만 맵을 바꾼다. 좌표는 맵과 칸 모두 [x, y] 순으로 쓴다. [1장 제작 예시](../chapter1/scenario.py)
 
 - 사건마다 고유 `id`와 `map`을 지정한다. `after`의 플래그가 모두 있고 `until`의 플래그가 하나도 없을 때 열린다. 한 번 완료하면 같은 이름의 플래그가 생긴다. `repeat`는 이력에 남지 않는 대화, 왕복 이동, 전투 회상에 쓴다.
-- `trigger`의 기본값은 `interact`다. `area`는 한 칸 이내 접근, `auto`는 맵과 선행 조건 충족 시 실행한다. 자동 사건 외에는 `at`과 표시 이름 키 `label`을 둔다. 인물이 있으면 `actor`에 캐릭터 ID를 넣는다. `to`에는 도착할 `map`과 `at`을 둔다.
+- `trigger`의 기본값은 `interact`다. `area`는 한 칸 이내 접근, `auto`는 맵과 선행 조건 충족 시 실행한다. 자동 사건 외에는 `at`을 지정하고, 경계 이동을 제외한 상호작용에는 표시 이름 키 `label`도 둔다. 인물이 있으면 `actor`에 캐릭터 ID를 넣는다. `to`에는 도착할 `map`과 `at`을 둔다.
+- `explicitExits`를 사용하는 챕터에서 걷기만 해도 건너가는 경계는 `trigger: "boundary"`와 `repeat: true`로 정의한다. `at`은 출발 맵 가장자리 칸이다. `to.map`은 연결할 맵이고 `to.at`은 맞은편 가장자리에서 가로 이동 시 y, 세로 이동 시 x가 같은 칸이다. 길의 폭만큼 칸별로 지정하고 왕복할 때는 역방향도 등록한다. `after`와 `until`로 개방 조건을 정한다. `label`은 생략할 수 있고 인물, 클릭 영역, 대사, 전투, 효과음은 넣지 않는다.
+- 구역을 자유롭게 오가는 길은 출구마다 `repeat: true`와 `to`를 지정한다. 반복 사건은 `area`나 `auto`로 발동할 수 없다. `hit`은 사건 칸의 투영점 기준으로 [왼쪽, 위, 너비, 높이]를 지정한 네 정수다. 배율을 적용하기 전 픽셀 단위이고 너비와 높이는 양수다. 클릭 영역이 있으면 별 표식을 생략한다.
+- `trigger`가 `door`인 출입구에는 `repeat: true`, `at`, `hit`, `to`, 도착 방향 `facing`이 필요하다. 방향은 up, down, left, right 중 하나다. 문에는 인물, 대사, 전투를 넣지 않는다. `sound`에는 효과음 키를 넣을 수 있다.
+- `disguise`는 인물이 자기 대사를 시작하기 전까지 대신 표시할 시트다. `image`는 `resources/maps/interiors/` 기준 상대 경로다. `frames`는 1 이상의 정수, `fps`는 양수다.
 - `lines`는 `speaker`와 `text` 번역 키를 담은 대사 배열이다. `when`은 필요한 플래그 하나, `unless`는 표시를 막는 플래그 하나다. `objective`는 다음 목표의 번역 키다. `item`은 단서 ID이며 `item.{id}.name`과 `item.{id}.description`을 사용한다.
 - `companions.members`는 시작 파티와 같은 형식이다. 사건의 `join`으로 임시 합류시킨다. `invite`와 두 개의 `options` 번역 키로 동행을 묻는다. 첫 선택은 `{id}.yes`, 둘째는 `{id}.no`를 남긴다. `depart`에서 약속한 동료만 남기고 `rest`에서 파티의 HP와 MP를 채운다.
 - `battle`은 `battles`의 키를 참조한다. 각 전투에 전장 ID `arena`, 순서가 있는 캐릭터 ID 배열 `allies`, `enemies`와 선택 승리 대사 `victory`를 둔다. `replay`는 당시 편성으로 다시 싸울 때 쓴다.
-- `scenes`의 각 장면은 `map`과 선택 조건 `when`, `unless`를 사용한다. `tint`는 RGBA 네 정수, `actors`는 `actor`, `at`, `direction`을 가진 연출용 인물 배열이다. 연출용 인물은 이동을 막지 않는다.
+- `scenes`의 각 장면은 `map`과 선택 조건 `when`, `unless`를 사용한다. `tint`는 RGBA 네 정수, `actors`는 `actor`, `at`, `direction`을 가진 연출용 인물 배열이다. 연출용 인물은 이동을 막지 않는다. `backdrop`에는 해당 맵에 배치한 실내 배경 오브젝트의 ID를 지정한다. 배경이 타일을 대신 그리는 동안에도 맵의 이동과 충돌 규칙은 유지된다.
 
 ## 민첩과 기본 공격 사거리
 

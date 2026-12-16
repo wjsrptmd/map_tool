@@ -982,9 +982,14 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                     const bool solid = info.collision[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
                     if (solid && !blocked(bounds.x, bounds.y, cell))
                         maptool::fail(instance.instanceId + " collision cell is walkable");
-                    if (!solid && !blocked(bounds.x, bounds.y, cell) && bounds.x == hereX && bounds.y == hereY && maps.walkable(cell))
+                    // The chapter can start indoors. Probe outdoor fixtures on their own map.
+                    if (!solid && instance.objectId == "00000001" && !grassWalk)
+                        for (const Cell dir : dirs)
+                            if (maps.canStepOnMap(bounds.x, bounds.y, cell + dir, cell)
+                                && maps.canStepOnMap(bounds.x, bounds.y, cell, cell + dir))
+                                grassWalk = true;
+                    if (!solid && bounds.x == hereX && bounds.y == hereY && maps.walkable(cell))
                     {
-                        if (instance.objectId == "00000001") grassWalk = true;
                         for (const Cell dir : dirs)
                         {
                             const Cell from = cell + dir;
@@ -1004,12 +1009,13 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                         if (maps.canStepOnMap(bounds.x, bounds.y, from, cell))
                             maptool::fail("step entered blocked cell " + std::to_string(cell.x) + "," + std::to_string(cell.y));
                         ++blockedSteps;
-                        if (bounds.x != hereX || bounds.y != hereY || blocked(bounds.x, bounds.y, from)) continue;
+                        if (blocked(bounds.x, bounds.y, from)) continue;
+                        ++openSides;
+                        if (bounds.x != hereX || bounds.y != hereY) continue;
                         const Cell step = actors.chaseStep(from, cell, actors.player());
                         if (step != Cell{})
                             maptool::fail("npc stepped into " + instance.instanceId);
                         ++npcProbes;
-                        if (!blocked(bounds.x, bounds.y, from)) ++openSides;
                     }
                 }
             }
@@ -1076,7 +1082,7 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
     if (!house3) maptool::fail("3x3 house body and roof do not match the mask");
     if (!house4) maptool::fail("4x3 farmhouse body and roof do not match the mask");
     if (!ancientBody) maptool::fail("ancient tree trunk and outer cells do not match the mask");
-    if (!grassWalk) maptool::fail("passable grass is not walkable on the current map");
+    if (!grassWalk) maptool::fail("no passable grass with an open adjacent step in the chapter");
     if (!clickAround) maptool::fail("click path could not walk around a rock");
     if (blockedSteps == 0 || openSteps == 0 || npcProbes == 0) maptool::fail("field movement probes did not run");
 

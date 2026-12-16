@@ -318,7 +318,7 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 
 void Game::refreshStory()
 {
-	maps_.setExplicitExits(story_.explicitExits);
+	std::vector<BoundaryExit> exits;
 	storyMap_ = { maps_.currentMapX(), maps_.currentMapY() };
 	std::vector<const StoryEvent*> markers;
 	field_.setSceneTint(sf::Color::Transparent);
@@ -343,6 +343,11 @@ void Game::refreshStory()
 	for (const auto& event : story_.events)
 	{
 		const bool visible = !event.automatic && event.point.map == storyMap_ && state_.available(event);
+		if (visible && event.boundary())
+		{
+			exits.push_back({ event.point.tile, event.boundaryStep, event.destination->map });
+			continue;
+		}
 		if (visible) markers.push_back(&event);
 		if (event.actor.empty()) continue;
 		ActorSpawn actor;
@@ -351,6 +356,7 @@ void Game::refreshStory()
 		actor.direction = "down";
 		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible);
 	}
+	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
 	field_.setInterior(backdrop);
 	field_.setStoryMarkers(std::move(markers));
 	menu_.setStory(state_);

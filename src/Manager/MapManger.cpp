@@ -358,54 +358,59 @@ std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::pa
     pending.map = std::move(loaded);
     return pending;
 }
+Cell MapManger::boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell landing) const
+{
+    const auto* from = findMap(map.x, map.y);
+    const auto* to = findMap(destinationMap.x, destinationMap.y);
+    if (!from || !to) maptool::fail("unknown boundary map");
+    for (const Cell step : {Cell{-1, 0}, Cell{1, 0}, Cell{0, -1}, Cell{0, 1}})
+    {
+        const auto outside = tile + step;
+        if (outside.x >= 0 && outside.x < from->width && outside.y >= 0 && outside.y < from->height) continue;
+        if (landingCell(outside, from->width, from->height, to->width, to->height) == landing)
+            return step;
+    }
+    maptool::fail("boundary tiles must line up on opposite edges");
+}
+
+void MapManger::setExplicitExits(bool enabled, std::vector<BoundaryExit> exits)
+{
+    explicitExits_ = enabled;
+    exits_ = std::move(exits);
+}
+
+const BoundaryExit* MapManger::boundaryExit(Cell tile) const noexcept
+{
+    const auto it = std::find_if(exits_.begin(), exits_.end(), [tile](const auto& e) { return e.tile == tile; });
+    return it == exits_.end() ? nullptr : &*it;
+}
+
 bool MapManger::beginNeighbor(Cell cell)
 {
-    if (explicitExits_) return false;
     if (pending_.valid()) return false;
     const bool insideX = cell.x >= 0 && cell.x < current_.width;
     const bool insideY = cell.y >= 0 && cell.y < current_.height;
-    int nextX = currentX_;
-    int nextY = currentY_;
-    if (insideX && cell.y < 0)
-        --nextY;
-    else if (insideX && cell.y >= current_.height)
-        ++nextY;
-    else if (insideY && cell.x < 0)
-        --nextX;
-    else if (insideY && cell.x >= current_.width)
-        ++nextX;
-    else
+    if (insideX == insideY) return false;
+
+    const Cell step{insideX ? 0 : (cell.x < 0 ? -1 : 1), insideY ? 0 : (cell.y < 0 ? -1 : 1)};
+    const Cell source = cell - step;
+    const auto outward = step.x < 0 ? CellEdge::West : step.x > 0 ? CellEdge::East
+        : step.y < 0 ? CellEdge::North : CellEdge::South;
+    Cell next = Cell{currentX_, currentY_} + step;
+    if (explicitExits_)
     {
-        Log::warning("blocked cell " + std::to_string(cell.x) + "," + std::to_string(cell.y)
-            + " on map " + std::to_string(currentX_) + "," + std::to_string(currentY_));
-        return false;
+        // The chapter chooses which edges connect. Both kinds of exit use the
+        // same landing coordinates, collision, elevation and asynchronous load.
+        const auto* link = boundaryExit(source);
+        if (!link || link->outward != step) return false;
+        next = link->destinationMap;
     }
+    const int nextX = next.x;
+    const int nextY = next.y;
     if (!worldFileExists(nextX, nextY))
     {
         Log::warning("missing neighbor map " + std::to_string(nextX) + "," + std::to_string(nextY));
         return false;
-    }
-    CellEdge outward = CellEdge::None;
-    Cell source;
-    if (cell.x < 0)
-    {
-        source = {0, cell.y};
-        outward = CellEdge::West;
-    }
-    else if (cell.x >= current_.width)
-    {
-        source = {current_.width - 1, cell.y};
-        outward = CellEdge::East;
-    }
-    else if (cell.y < 0)
-    {
-        source = {cell.x, 0};
-        outward = CellEdge::North;
-    }
-    else
-    {
-        source = {cell.x, current_.height - 1};
-        outward = CellEdge::South;
     }
     if (!hasEdge(allowedEdgesAt(currentX_, currentY_, source), outward))
     {
