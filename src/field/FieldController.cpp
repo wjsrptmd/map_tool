@@ -54,12 +54,19 @@ namespace maptool
 		doorOpacity_ = 0.f;
 	}
 
+	bool FieldController::Interior::contains(IsoPoint point) const
+	{
+		const float x = point.x - bounds.left, y = point.y - bounds.top;
+		return x >= 0.f && y >= 0.f && x < bounds.width && y < bounds.height
+			&& pixels.getPixel({ static_cast<unsigned>(x), static_cast<unsigned>(y) }).a != 0;
+	}
+
 	void FieldController::setInterior(const std::string& backdrop)
 	{
 		if (backdrop.empty())
 		{
-			if (backdropIndex_) view_.setCameraZoom(outdoorZoom_);
-			backdropIndex_.reset();
+			if (interior_) view_.setCameraZoom(interior_->outdoorZoom);
+			interior_.reset();
 			return;
 		}
 		const auto& instances = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
@@ -68,16 +75,22 @@ namespace maptool
 		if (found == instances.end()) fail("missing room backdrop " + backdrop);
 		const auto& info = objects_.object(backdrop);
 		const auto& part = info.renderParts.front();
-		const auto size = sf::Vector2f(objectTexture(part.image).getSize());
-		const auto play = view_.playArea().size;
-		if (!backdropIndex_) outdoorZoom_ = view_.cameraZoom();
-		backdropIndex_ = static_cast<int>(found - instances.begin());
-		// Fit the whole cutaway, including the walls and the steps outside the floor.
-		view_.setCameraZoom(std::min(play.x / size.x, play.y / size.y) * .97f);
-		const auto foot = view_.projection().project(found->position.x + info.sortAnchor.x,
-			found->position.y + info.sortAnchor.y);
-		interiorCamera_ = { foot.x + size.x * .5f - part.visualAnchor.pixelX,
-			foot.y + size.y * .5f - part.visualAnchor.pixelY };
+		const auto& texture = objectTexture(part.image);
+		const auto size = sf::Vector2f(texture.getSize());
+		const float outdoorZoom = interior_ ? interior_->outdoorZoom : view_.cameraZoom();
+		// Fit the whole room on entry, keeping the player's zoom across story updates.
+		if (!interior_ || interior_->backdrop != backdrop)
+		{
+			const auto play = view_.playArea().size;
+			view_.setCameraZoom(std::min(play.x / size.x, play.y / size.y) * .97f);
+			// Exit steps extend past the tile grid. Keep the cutout for pointer tests only while inside.
+			interior_ = Interior{ backdrop, 0, {}, outdoorZoom, texture.copyToImage() };
+		}
+		const float x = found->position.x + info.sortAnchor.x;
+		const float y = found->position.y + info.sortAnchor.y;
+		const auto foot = view_.projection().project(x, y, maps_.current().surfaceHeight(x, y));
+		interior_->backdropIndex = static_cast<int>(found - instances.begin());
+		interior_->bounds = { foot.x - part.visualAnchor.pixelX, foot.y - part.visualAnchor.pixelY, size.x, size.y };
 	}
 
 	void FieldController::beginDoorFade()
@@ -96,7 +109,7 @@ namespace maptool
 
 	void FieldController::setCameraZoom(float zoom)
 	{
-		if (backdropIndex_) outdoorZoom_ = zoom;
+		if (interior_) interior_->outdoorZoom = zoom;
 		else view_.setCameraZoom(zoom);
 	}
 
@@ -142,17 +155,18 @@ namespace maptool
 
 	void FieldController::adjustCameraZoomBySteps(int steps)
 	{
-		if (steps == 0 || backdropIndex_) return;
+		if (steps == 0) return;
 		constexpr float kStep = 0.4f;
 		constexpr float kMinZoom = 0.4f;
 		constexpr float kMaxZoom = 8.f;
 		const float current = view_.cameraZoom();
 		const float raw = current + static_cast<float>(steps) * kStep;
-		const float snapped = std::round(raw / kStep) * kStep;
+		// The fitted room scale can fall between field steps. Keep it reversible.
+		const float snapped = interior_ ? raw : std::round(raw / kStep) * kStep;
 		const float next = std::clamp(snapped, kMinZoom, kMaxZoom);
 		if (std::fabs(next - current) < 0.001f) return;
 		view_.setCameraZoom(next);
-		saveCameraZoomToConfig(next);
+		if (!interior_) saveCameraZoomToConfig(next);
 		Log::info("field cameraZoom " + std::to_string(next));
 	}
 
@@ -181,7 +195,6 @@ namespace maptool
 
 	void FieldController::clearHover()
 	{
-		hoverCell_.reset();
 		pointer_.reset();
 	}
 
@@ -342,7 +355,6 @@ namespace maptool
 
 	FieldCameraState FieldController::currentCamera() const
 	{
-		if (backdropIndex_) return interiorCamera_;
 		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
 		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
 		for (const auto& actor : characters_.actors())
@@ -354,7 +366,13 @@ namespace maptool
 			service_.slide(actor.instance, focusX, focusY, along);
 			break;
 		}
-		return camera_.viewCamera(view_, maps_, focusX, focusY, maps_.current().surfaceHeight(focusX, focusY));
+		const float elevation = maps_.current().surfaceHeight(focusX, focusY);
+		if (interior_)
+		{
+			const auto focus = camera_.focusPoint(view_.projection(), focusX, focusY, elevation);
+			return view_.clampCamera({ focus.x, focus.y }, interior_->bounds);
+		}
+		return camera_.viewCamera(view_, maps_, focusX, focusY, elevation);
 	}
 
 	const sf::Texture& FieldController::spriteTexture(const Animation& animation)
@@ -747,10 +765,9 @@ void main()
 		}
 	}
 
-	void FieldController::drawWorld(sf::RenderTarget& out)
+	void FieldController::drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover)
 	{
 		ensureOcclusionShader();
-		const FieldCameraState camera = currentCamera();
 		const sf::View previousView = out.getView();
 		const auto design = view_.designSize();
 		const auto target = out.getSize();
@@ -768,15 +785,16 @@ void main()
 		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
 
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
-		if (backdropIndex_)
+		if (interior_)
 		{
 			sf::RectangleShape voidArea(design);
 			voidArea.setFillColor({ 22, 15, 20 });
 			out.draw(voidArea);
-			drawObject(out, mapObjects.at(*backdropIndex_), 0, camera, 255, std::nullopt);
+			drawObject(out, mapObjects.at(interior_->backdropIndex), 0, camera, 255, std::nullopt);
+			if (hover.tile) drawHoverTile(out, hover);
 		}
 		// A cutaway replaces the visible ground but keeps the same tile grid and collision rules.
-		for (int mapY = 0; !backdropIndex_ && mapY < map.height; ++mapY)
+		for (int mapY = 0; !interior_ && mapY < map.height; ++mapY)
 		{
 			for (int mapX = 0; mapX < map.width; ++mapX)
 			{
@@ -796,14 +814,14 @@ void main()
 					continue;
 				}
 				drawTerrainCell(out, {mapX, mapY}, camera);
-				if (hoverCell_ && hoverCell_->x == mapX && hoverCell_->y == mapY) drawHoverTile(out, camera);
+				if (hover.tile == Cell{ mapX, mapY }) drawHoverTile(out, hover);
 			}
 		}
 
 		std::optional<IsoPoint> playerFoot;
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
 		{
-			if (backdropIndex_ == index) continue;
+			if (interior_ && interior_->backdropIndex == index) continue;
 			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
 			const auto& info = objects_.object(instance.objectId);
 			const int partCount = static_cast<int>(info.renderParts.size());
@@ -852,7 +870,7 @@ void main()
 			{
 				const Cell cell{item.mapX, item.mapY};
 				drawTerrainCell(out, cell, camera);
-				if (hoverCell_ == cell) drawHoverTile(out, camera);
+				if (hover.tile == cell) drawHoverTile(out, hover);
 				continue;
 			}
 			if (item.kind == 0)
@@ -1011,14 +1029,9 @@ void main()
 		showDialogueLine();
 	}
 
-	std::optional<Cell> FieldController::pixelToCell(sf::Vector2i pixel, sf::Vector2u windowSize) const
+	std::optional<Cell> FieldController::designToCell(sf::Vector2f point, const FieldCameraState& camera) const
 	{
-		if (maps_.loading() || windowSize.x == 0 || windowSize.y == 0) return std::nullopt;
-		const auto designPos = view_.windowToDesign(pixel, windowSize);
-		if (!designPos) return std::nullopt;
-
-		const FieldCameraState camera = currentCamera();
-		const IsoPoint world = view_.worldFromDesign(*designPos, camera);
+		const IsoPoint world = view_.worldFromDesign(point, camera);
 		const IsoPoint approx = view_.projection().unproject(world.x, world.y, 0.f);
 		const auto& map = maps_.current();
 
@@ -1313,9 +1326,13 @@ void main()
 			else showDialogueLine();
 			return;
 		}
-		hoverCell_ = pixelToCell(pixel, windowSize);
-		const auto cell = hoverCell_;
-		if (const auto point = view_.windowToDesign(pixel, windowSize); point && clickStory(*point, cell)) return;
+		pointer_ = view_.windowToDesign(pixel, windowSize);
+		const auto cell = pointer_ ? designToCell(*pointer_, currentCamera()) : std::nullopt;
+		if (const auto* event = pointer_ ? storyAt(*pointer_, cell) : nullptr)
+		{
+			approachStory(*event);
+			return;
+		}
 		approaching_ = nullptr;
 		if (!cell) return;
 
@@ -1376,7 +1393,6 @@ void main()
 			return;
 		}
 		pointer_ = view_.windowToDesign(pixel, windowSize);
-		hoverCell_ = pointer_ && hotspotAt(*pointer_) ? std::nullopt : pixelToCell(pixel, windowSize);
 	}
 
 	void FieldController::onMouseWheel(float delta)
@@ -1398,8 +1414,8 @@ void main()
 		const int chapter = maps_.currentChapter();
 		const int mapX = maps_.currentMapX();
 		const int mapY = maps_.currentMapY();
-		bool interactable = hoverInteractableObject(cell) || std::any_of(markers_.begin(), markers_.end(),
-			[this, cell](const StoryEvent* event) { return storyTile(*event) == cell; });
+		bool interactable = hoverInteractableObject(cell) || (!interior_ && std::any_of(markers_.begin(), markers_.end(),
+			[this, cell](const StoryEvent* event) { return storyTile(*event) == cell; }));
 		for (const auto& actor : characters_.actors())
 		{
 			if (actor.player) continue;
@@ -1415,49 +1431,57 @@ void main()
 		return HoverFocus::Blocked;
 	}
 
-	void FieldController::drawHoverTile(sf::RenderTarget& out, const FieldCameraState& camera) const
+	FieldController::HoverTarget FieldController::hoverTarget(const FieldCameraState& camera) const
 	{
-		if (!hoverCell_ || dialogueOpen_ || maps_.loading()) return;
-		const Cell cell = *hoverCell_;
-		const auto& map = maps_.current();
-		if (cell.x < 0 || cell.y < 0 || cell.x >= map.width || cell.y >= map.height) return;
+		if (!pointer_ || dialogueOpen_ || maps_.loading() || transitioning()) return {};
+		if (interior_ && (!view_.playArea().contains(*pointer_)
+			|| !interior_->contains(view_.worldFromDesign(*pointer_, camera)))) return {};
 
+		const auto cell = designToCell(*pointer_, camera);
+		if (const auto* event = interior_ ? storyAt(*pointer_, cell) : hotspotAt(*pointer_))
+		{
+			// Furniture uses its painted bounds, not the nearby tile used to approach it.
+			if (!interior_ || (event->hit && !event->door() && (event->actor.empty() || event->disguise)))
+				return { .glow = event };
+			return { storyTile(*event), storyFoot(*event), HoverFocus::Interactable };
+		}
+		if (!cell) return {};
+		const auto focus = hoverFocusAt(*cell);
+		if (interior_ && focus == HoverFocus::Blocked) return {};
+		const auto world = view_.projection().project(float(cell->x), float(cell->y),
+			float(maps_.current().elevationAt(cell->x, cell->y)));
+		return { cell, view_.designFromWorld(world, camera), focus };
+	}
+
+	void FieldController::drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover) const
+	{
 		sf::Color fill;
-		sf::Color outline;
-		switch (hoverFocusAt(cell))
+		switch (hover.focus)
 		{
 		case HoverFocus::Enemy:
 			fill = sf::Color(220, 64, 64, 48);
-			outline = sf::Color(230, 72, 72, 220);
 			break;
 		case HoverFocus::Interactable:
 			fill = sf::Color(72, 200, 96, 48);
-			outline = sf::Color(64, 220, 96, 220);
 			break;
 		case HoverFocus::Walkable:
 			fill = sf::Color(255, 220, 64, 48);
-			outline = sf::Color(255, 210, 48, 220);
 			break;
 		case HoverFocus::Blocked:
 			fill = sf::Color(128, 128, 128, 48);
-			outline = sf::Color(168, 168, 168, 220);
 			break;
 		}
 
 		const auto& metrics = view_.projection().metrics();
 		const float zoom = view_.worldDrawScale();
-		const IsoPoint center = view_.projection().project(static_cast<float>(cell.x), static_cast<float>(cell.y), float(map.elevationAt(cell.x, cell.y)));
-		const sf::Vector2f screen = view_.designFromWorld(center, camera);
 		sf::ConvexShape focus(4);
 		focus.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
 		focus.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });
 		focus.setPoint(2, { 0.f, metrics.tileHeight * 0.5f });
 		focus.setPoint(3, { -metrics.tileWidth * 0.5f, 0.f });
-		focus.setPosition({ std::round(screen.x), std::round(screen.y) });
+		focus.setPosition({ std::round(hover.center.x), std::round(hover.center.y) });
 		focus.setScale({ zoom, zoom });
 		focus.setFillColor(fill);
-		focus.setOutlineColor(outline);
-		focus.setOutlineThickness(2.f);
 		out.draw(focus);
 	}
 
@@ -1517,7 +1541,7 @@ void main()
 		return nullptr;
 	}
 
-	bool FieldController::clickStory(sf::Vector2f design, std::optional<Cell> cell)
+	const StoryEvent* FieldController::storyAt(sf::Vector2f design, std::optional<Cell> cell) const
 	{
 		// Hit-test the rendered figure first. Its destination can be a full tile ahead of its feet.
 		for (const auto* event : markers_)
@@ -1525,21 +1549,15 @@ void main()
 			if (event->actor.empty()) continue;
 			const auto delta = (design - storyFoot(*event)) / view_.worldDrawScale();
 			if (std::abs(delta.x) > 18.f || delta.y > 0 || delta.y < -56.f) continue;
-			approachStory(*event);
-			return true;
+			return event;
 		}
-		if (const auto* target = hotspotAt(design))
-		{
-			approachStory(*target);
-			return true;
-		}
+		if (const auto* target = hotspotAt(design)) return target;
 		for (const auto* event : markers_)
 		{
 			if ((event->hit && !event->door()) || cell != storyTile(*event)) continue;
-			approachStory(*event);
-			return true;
+			return event;
 		}
-		return false;
+		return nullptr;
 	}
 
 	bool FieldController::approachStory(const StoryEvent& event)
@@ -1587,7 +1605,7 @@ void main()
 		return nullptr;
 	}
 
-	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style)
+	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style, const StoryEvent* glowTarget)
 	{
 		const bool choosing = dialogueOpen_ && dialogueLastLine_ && option_ >= 0;
 		if (!choosing && (dialogueOpen_ || markers_.empty())) return;
@@ -1620,9 +1638,9 @@ void main()
 		}
 		else
 		{
-			if (const auto* target = pointer_ ? hotspotAt(*pointer_) : nullptr)
+			if (glowTarget)
 			{
-				const auto box = storyBounds(*target);
+				const auto box = storyBounds(*glowTarget);
 				const auto center = box.position + box.size * .5f;
 				sf::VertexArray glow(sf::PrimitiveType::TriangleFan, 26);
 				glow[0] = { center, { 255, 218, 122, 128 } };
@@ -1906,9 +1924,11 @@ void main()
 			drawLoading(out, style);
 			return;
 		}
-		drawWorld(out);
+		const auto camera = currentCamera();
+		const auto hover = hoverTarget(camera);
+		drawWorld(out, camera, hover);
 		drawDialogue(out, style);
-		drawStory(out, style);
+		drawStory(out, style, hover.glow);
 		if (transitioning())
 		{
 			const auto old = out.getView();

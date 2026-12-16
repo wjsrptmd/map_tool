@@ -59,6 +59,7 @@ public:
 	void setSceneTint(sf::Color tint) { sceneTint_ = tint; }
 	Cell storyTile(const StoryEvent& event) const;
 	const StoryEvent* storyInteraction(bool interact);
+	void testInteriorView();
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const std::array<std::string, 2>& options = {});
@@ -72,7 +73,7 @@ public:
 
 	// Left-click on a walkable tile starts (or replaces) a click-to-move path.
 	void onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize);
-	// Tracks the tile under the cursor for the move focus overlay.
+	// Keep the pointer in screen space so zoom and camera movement can change the target.
 	void onMouseMove(sf::Vector2i pixel, sf::Vector2u windowSize);
 	void onMouseWheel(float delta);
 	void clearHover();
@@ -105,24 +106,31 @@ private:
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot);
 	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);
-	void drawWorld(sf::RenderTarget& out);
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void showDialogueLine();
-	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
+	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style, const StoryEvent* glowTarget);
 	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
 	const CharacterManager::Actor* storyActor(const StoryEvent& event) const;
 	sf::Vector2f storyFoot(const StoryEvent& event) const;
 	sf::FloatRect storyBounds(const StoryEvent& event) const;
 	const StoryEvent* hotspotAt(sf::Vector2f point) const;
 	bool approachStory(const StoryEvent& event);
-	bool clickStory(sf::Vector2f design, std::optional<Cell> cell);
+	const StoryEvent* storyAt(sf::Vector2f design, std::optional<Cell> cell) const;
 	enum class HoverFocus
 	{
 		Blocked,
 		Walkable,
 		Interactable,
 		Enemy
+	};
+
+	struct HoverTarget
+	{
+		std::optional<Cell> tile;
+		sf::Vector2f center{};
+		HoverFocus focus = HoverFocus::Blocked;
+		const StoryEvent* glow = nullptr;
 	};
 
 	struct ClickFollow
@@ -135,12 +143,14 @@ private:
 	void clearClickPath();
 	void clearClickFollow();
 	void clearClickMove();
-	std::optional<Cell> pixelToCell(sf::Vector2i pixel, sf::Vector2u windowSize) const;
+	std::optional<Cell> designToCell(sf::Vector2f point, const FieldCameraState& camera) const;
 	std::deque<Cell> findClickPath(Cell from, Cell to) const;
 	Cell clickPathStep() const;
 	HoverFocus hoverFocusAt(Cell cell) const;
 	bool hoverInteractableObject(Cell cell) const;
-	void drawHoverTile(sf::RenderTarget& out, const FieldCameraState& camera) const;
+	HoverTarget hoverTarget(const FieldCameraState& camera) const;
+	void drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover);
+	void drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover) const;
 	static bool actorMouseInteractable(const CharacterManager::Actor& actor) noexcept;
 	static bool actorMouseFollowable(const CharacterManager::Actor& actor) noexcept;
 	std::optional<int> followableActorAt(Cell cell) const;
@@ -159,11 +169,17 @@ private:
 
 	std::deque<Cell> clickPath_;
 	std::optional<ClickFollow> clickFollow_;
-	std::optional<Cell> hoverCell_;
 	std::optional<sf::Vector2f> pointer_;
-	std::optional<int> backdropIndex_;
-	FieldCameraState interiorCamera_{};
-	float outdoorZoom_ = 1.f;
+	struct Interior
+	{
+		std::string backdrop;
+		int backdropIndex;
+		IsoRect bounds;
+		float outdoorZoom;
+		sf::Image pixels;
+		bool contains(IsoPoint point) const;
+	};
+	std::optional<Interior> interior_;
 	bool doorFadeOut_ = false;
 	float doorOpacity_ = 0.f;
 	std::string revealedActor_;

@@ -4,6 +4,7 @@
 #include "util/Log.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <process.h>
 
@@ -115,6 +116,60 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 	if (active() || outcome() != expected) fail("unexpected story battle outcome on " + session.mapId());
 }
 
+void FieldController::testInteriorView()
+{
+	if (!interior_) return;
+	const auto backdrop = interior_->backdrop;
+	const auto outdoorZoom = interior_->outdoorZoom;
+	const float fit = cameraZoom();
+	const auto size = sf::Vector2u(view_.designSize());
+	const auto camera = currentCamera();
+	const auto& map = maps_.current();
+	for (int y = 0; y < map.height; ++y)
+		for (int x = 0; x < map.width; ++x)
+		{
+			const Cell cell{ x, y };
+			const auto world = view_.projection().project(float(x), float(y), float(map.elevationAt(x, y)));
+			const auto center = view_.designFromWorld(world, camera);
+			onMouseMove(sf::Vector2i(center), size);
+			if (!pointer_) fail("missed room pointer " + backdrop);
+			if (storyAt(*pointer_, cell)) continue;
+			const auto hover = hoverTarget(camera);
+			if (maps_.walkable(cell))
+			{
+				if (hover.tile != cell || hover.focus != HoverFocus::Walkable || hover.center != center)
+					fail("wrong room floor focus " + backdrop);
+			}
+			else if (hover.tile || hover.glow) fail("focus on blocked room tile " + backdrop);
+		}
+	onMouseMove({ 60, 60 }, size);
+	const auto outside = hoverTarget(camera);
+	if (outside.tile || outside.glow) fail("focus outside room");
+	clearHover();
+
+	onMouseWheel(1.f);
+	setInterior(backdrop);
+	if (std::abs(cameraZoom() - fit - .4f) > .001f) fail("room zoom lost on story refresh");
+	onMouseWheel(-1.f);
+	if (std::abs(cameraZoom() - fit) > .001f) fail("room zoom did not return to fit");
+
+	adjustCameraZoomBySteps(20);
+	const auto tile = service_.playerCell();
+	const auto foot = view_.projection().project(float(tile.x), float(tile.y), float(maps_.current().elevationAt(tile.x, tile.y)));
+	const auto point = view_.designFromWorld(foot, currentCamera());
+	onMouseMove(sf::Vector2i(point), size);
+	if (cameraZoom() != 8.f || !view_.playArea().contains(point)
+		|| !pointer_ || designToCell(*pointer_, currentCamera()) != tile)
+		fail("player not visible or selectable after room zoom");
+	clearHover();
+	adjustCameraZoomBySteps(-20);
+	if (cameraZoom() != .4f) fail("room zoom below minimum");
+	setInterior({});
+	if (cameraZoom() != outdoorZoom) fail("outdoor zoom changed inside room");
+	setInterior(backdrop);
+	if (cameraZoom() != fit) fail("room did not fit on re-entry");
+}
+
 // Click visible characters and ground points without relying on a text label.
 // Distant events still exercise pathfinding when the test camera cannot see them.
 bool FieldController::testApproachStory(const StoryEvent& event)
@@ -133,7 +188,19 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 		clickPath_ = findClickPath(service_.playerCell(), event.point.tile);
 		return !clickPath_.empty();
 	}
-	onMousePress(sf::Mouse::Button::Left, sf::Vector2i(point), sf::Vector2u(view_.designSize()));
+	const auto size = sf::Vector2u(view_.designSize());
+	if (interior_)
+	{
+		onMouseMove(sf::Vector2i(point), size);
+		const auto hover = hoverTarget(currentCamera());
+		if (event.door() || (!event.actor.empty() && !event.disguise))
+		{
+			if (hover.tile != storyTile(event) || hover.center != storyFoot(event)
+				|| hover.focus != HoverFocus::Interactable || hover.glow) fail("wrong interaction focus " + event.id);
+		}
+		else if (event.hit && (hover.glow != &event || hover.tile)) fail("wrong furniture focus " + event.id);
+	}
+	onMousePress(sf::Mouse::Button::Left, sf::Vector2i(point), size);
 	clearHover();
 	if (event.boundary())
 		return maps_.loading() || (!clickPath_.empty() && clickPath_.back() == event.point.tile);
@@ -327,6 +394,7 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			if (it->door() && characters_.actor(service_.player()).body.direction != it->doorFacing)
 				fail("wrong facing after door " + id);
+			if (it->door()) field_.testInteriorView();
 			if (step.value("save", false)) roundTrip();
 			window.clear();
 			field_.draw(window, menu_.uiResources().fieldStyle);
@@ -336,6 +404,7 @@ void Game::testStory(sf::RenderWindow& window)
 			window.display();
 		}
 	};
+	field_.testInteriorView();
 	play(script.at("common"));
 	const auto branch = captureSave();
 	// Exercise keyboard interaction from each accessible side before the residents move.
