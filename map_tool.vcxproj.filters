@@ -18,6 +18,9 @@
     <ClCompile Include="src\main.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="src\StoryTests.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClCompile Include="src\Game.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
@@ -61,6 +64,12 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClInclude Include="src\model\Character.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\service\Story.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\service\Story.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClCompile Include="src\service\CharacterService.cpp">

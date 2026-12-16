@@ -610,7 +610,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			}
 			const auto rows = [&] {
 				std::vector<const UiItem*> list;
-				if (resources_.inventory.tabs.empty() || !live.knownStats) return list;
+				if (resources_.inventory.tabs.empty()) return list;
 				const auto& tab = resources_.inventory.tabs[static_cast<std::size_t>(std::clamp(tabIndex_, 0, static_cast<int>(resources_.inventory.tabs.size()) - 1))].id;
 				for (const auto& item : live.items)
 					if (item.tab == tab && item.count > 0) list.push_back(&item);

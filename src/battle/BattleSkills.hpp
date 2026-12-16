@@ -15,7 +15,12 @@ enum class SkillEffect
 {
 	Strike,
 	Spell,
-	Cover
+	Cover,
+	Heal,
+	Empower,
+	Expose,
+	Slow,
+	Haste
 };
 
 // Shared cost, range, and effect. Party members store only skill IDs.
@@ -34,5 +39,6 @@ struct SkillDefinition
 
 void loadCombatConfig(const std::filesystem::path& file);
 BattleStats battleStatsFor(Team team, const std::string& actorId);
+std::vector<std::string> combatSkillsFor(const std::string& actorId);
 const SkillDefinition* findSkillDefinition(const std::string& id);
 }

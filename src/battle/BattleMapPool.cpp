@@ -501,6 +501,13 @@ BattleMapSelection BattleMapPool::pick(
 	return selection;
 }
 
+BattleMapSelection BattleMapPool::pickArena(const std::string& id, std::uint64_t encounterSeed) const
+{
+	const auto it = maps_.find(id);
+	if (it == maps_.end()) fail("unknown battle arena " + id);
+	return { it->second.definition, encounterSeed, 0, mixSeed(encounterSeed, 0x42544c5f524e4400ULL) };
+}
+
 BattleMapSelection BattleMapPool::pickDefault(std::uint64_t encounterSeed) const
 {
 	return pick(defaultPool_, {}, encounterSeed);

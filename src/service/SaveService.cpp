@@ -22,7 +22,7 @@ namespace
 {
 using nlohmann::json;
 namespace fs = std::filesystem;
-constexpr int saveVersion = 1;
+constexpr int storySaveVersion = 2;
 
 json readJson(const fs::path& file)
 {
@@ -226,11 +226,21 @@ fs::path SaveService::slotPath(int slot, bool backup) const
 SaveRecord SaveService::read(const fs::path& file) const
 {
 	const auto data = readJson(file);
-	if (integer(data.at("version")) != saveVersion || integer(data.at("gameId"), 1) != gameId_)
+	const int version = integer(data.at("version"));
+	if ((version != 1 && version != storySaveVersion) || integer(data.at("gameId"), 1) != gameId_)
 		throw std::runtime_error("incompatible save version or game ID");
 	const auto& player = data.at("player");
 	const auto& display = data.at("display");
 	SaveRecord record;
+	if (version == storySaveVersion)
+	{
+		auto& progress = record.story.emplace();
+		const auto& story = data.at("story");
+		progress.objective = story.at("objective").get<std::string>();
+		if (!story.at("history").is_array()) throw std::runtime_error("invalid story history");
+		for (const auto& step : story.at("history"))
+			progress.history.push_back({ requiredText(step.at("id")), integer(step.at("option"), -1) });
+	}
 	const auto timestamp = requiredText(data.at("savedAt"));
 	record.summary = { integer(player.at("chapter")), requiredText(display.at("mapName")), slotDate(timestamp) };
 	if (record.summary.chapter < 1 || integer(display.at("chapter")) != record.summary.chapter
@@ -308,8 +318,8 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 	json party = json::array();
 	for (const auto& member : record.party)
 		party.push_back({ { "id", member.id }, { "hp", member.hp }, { "mp", member.mp } });
-	const json data{
-		{ "version", saveVersion }, { "gameId", gameId_ }, { "savedAt", timestamp },
+	json data{
+		{ "version", record.story ? storySaveVersion : 1 }, { "gameId", gameId_ }, { "savedAt", timestamp },
 		{ "player", {
 			{ "chapter", record.summary.chapter }, { "characterId", record.characterId }, { "direction", record.direction },
 			{ "worldMap", { { "x", record.worldMap.x }, { "y", record.worldMap.y } } },
@@ -319,6 +329,13 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 		{ "defeatedEnemies", { { "permanent", record.defeated }, { "currentMap", record.defeatedOnMap } } },
 		{ "display", { { "chapter", record.summary.chapter }, { "mapName", record.summary.mapName }, { "savedAt", timestamp } } }
 	};
+	if (record.story)
+	{
+		auto history = json::array();
+		for (const auto& step : record.story->history)
+			history.push_back({ { "id", step.id }, { "option", step.option } });
+		data["story"] = { { "objective", record.story->objective }, { "history", std::move(history) } };
+	}
 	bool backupReplaced = false;
 	bool hadBackup = false;
 	try

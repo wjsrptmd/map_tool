@@ -29,14 +29,25 @@
 
 - `resources/characters/character_info.json`은 전역 프레임 크기·기본 FPS·보간 설정과 `id`, `name`, `definition` 색인을 가진다. 각 `character.json`에는 식별자, 기본 상태·방향, `anchor`, `collisionRadius`, `animations`가 있다.
 - 애니메이션은 상태·방향별 `image`, `frames`, `fps`, `loop`를 사용한다. 현재 프레임은 64×64이고 시트는 가로로 이어 붙인다. 정지는 `frames: 1`, `fps: 0`이다. `frameAnchors`가 있으면 프레임 수와 맞추고 몸통 중심과 발바닥을 기준으로 한다. 생략하면 캐릭터 기본 앵커를 사용한다.
-- 필드 캐릭터는 작은 실루엣과 발 위치가 읽히는 픽셀아트를 사용한다. `idle/walk`의 앞·뒤 원본과 수평 반전으로 방향을 맞추고 실제 스프라이트가 향한 쪽을 확인한다. 주인공 `00000001`은 [단비 원화와 동작 제작 기준](danbi_02_satchel.md#게임-적용)을 따른다. 캐릭터 폴더의 이전 남성 주인공 자료는 참고용으로 보관한다.
+- 필드 캐릭터는 작은 실루엣과 발 위치가 읽히는 픽셀아트를 사용한다. `idle/walk`의 앞·뒤 원본과 수평 반전으로 방향을 맞추고 실제 스프라이트가 향한 쪽을 확인한다. [1장 샘플](../chapter1/README.md)의 단비 `00000101`은 임시로 루안 `00000001`의 시트를 참조한다. 정식 이미지를 가져오면 [단비 원화와 동작 제작 기준](danbi_02_satchel.md#게임-적용)에 맞춰 단비의 정의와 시트를 교체한다.
 - 챕터의 `character_placements.json`은 `playerStart`와 맵별 `actors`를 기록한다. 플레이어 ID와 시작 맵은 게임 설정, 플레이어 착지 칸과 방향은 배치 파일을 사용한다. NPC에는 `instanceId`, `characterId`, 맵 내부 `position`, 방향·상태·충돌·활성 여부·상호작용 ID 및 선택 `dialogueSetId`를 둔다.
 - NPC의 `move`는 양수 `speed`와 `route` 또는 `radius` 중 하나를 가진다. 경로는 최초 위치 기준 좌표이고 첫 점은 (0, 0), 연속한 점은 한 칸 인접해야 한다. `loop`가 참이면 끝과 처음도 인접해야 한다. 반경은 최초 위치 기준 맨해튼 거리이며 0이면 이동하지 않는다. `move`가 없으면 자동 이동하지 않는다.
 - 대화는 `resources/dialogues/korean/{dialogueSetId}/`의 `flow.json`과 다섯 자리 숫자 파일명인 UTF-8 대사로 구성한다. `start` 및 각 노드의 `next`는 존재하는 노드를 가리킨다. 한 상호작용은 반드시 `end`에 도달해야 하며 다음 상호작용은 그 노드의 `next`부터 재개한다. `next`가 없으면 시작으로 돌아간다.
 
+## 챕터 사건과 장면
+
+`resources/maps/world/chapter{n}/story.json`은 선택 파일이다. 버전 1의 최상위에는 `version`, 순서가 있는 `events`가 필요하다. `explicitExits`가 참이면 지정한 출구를 통해서만 맵을 바꾼다. 좌표는 맵과 칸 모두 [x, y] 순으로 쓴다. [1장 제작 예시](../chapter1/scenario.py)
+
+- 사건마다 고유 `id`와 `map`을 지정한다. `after`의 플래그가 모두 있고 `until`의 플래그가 하나도 없을 때 열린다. 한 번 완료하면 같은 이름의 플래그가 생긴다. `repeat`는 이력에 남지 않는 대화, 왕복 이동, 전투 회상에 쓴다.
+- `trigger`의 기본값은 `interact`다. `area`는 한 칸 이내 접근, `auto`는 맵과 선행 조건 충족 시 실행한다. 자동 사건 외에는 `at`과 표시 이름 키 `label`을 둔다. 인물이 있으면 `actor`에 캐릭터 ID를 넣는다. `to`에는 도착할 `map`과 `at`을 둔다.
+- `lines`는 `speaker`와 `text` 번역 키를 담은 대사 배열이다. `when`은 필요한 플래그 하나, `unless`는 표시를 막는 플래그 하나다. `objective`는 다음 목표의 번역 키다. `item`은 단서 ID이며 `item.{id}.name`과 `item.{id}.description`을 사용한다.
+- `companions.members`는 시작 파티와 같은 형식이다. 사건의 `join`으로 임시 합류시킨다. `invite`와 두 개의 `options` 번역 키로 동행을 묻는다. 첫 선택은 `{id}.yes`, 둘째는 `{id}.no`를 남긴다. `depart`에서 약속한 동료만 남기고 `rest`에서 파티의 HP와 MP를 채운다.
+- `battle`은 `battles`의 키를 참조한다. 각 전투에 전장 ID `arena`, 순서가 있는 캐릭터 ID 배열 `allies`, `enemies`와 선택 승리 대사 `victory`를 둔다. `replay`는 당시 편성으로 다시 싸울 때 쓴다.
+- `scenes`의 각 장면은 `map`과 선택 조건 `when`, `unless`를 사용한다. `tint`는 RGBA 네 정수, `actors`는 `actor`, `at`, `direction`을 가진 연출용 인물 배열이다. 연출용 인물은 이동을 막지 않는다.
+
 ## 민첩과 기본 공격 사거리
 
-전투 민첩은 파티 프로필의 `stats.agi`를 우선한다. 프로필이 없으면 `resources/config/combat.json`의 `characters`에 지정한 `agi`를 사용하고 생략하면 진영별 기본값을 사용한다. `agi`는 0 이상의 정수다. 현재 테스트 설정은 `start_member.json`의 단비 8, `combat.json`의 일반 고블린 7과 궁수 9다.
+전투 민첩은 파티 프로필의 `stats.agi`를 우선한다. 프로필이 없으면 `resources/config/combat.json`의 `characters`에 지정한 `agi`를 사용하고 생략하면 진영별 기본값을 사용한다. `agi`는 0 이상의 정수다. 1장 샘플에서 단비는 10, 나루는 13이다.
 
 `resources/config/combat.json` 버전 1에서 `defaults.ally`, `defaults.enemy`, `characters.{id}`에 `basicAttack`으로 적 대상 기술 ID를 지정한다. 캐릭터 설정을 우선하며 진영 기본값도 생략하면 `basic_melee`를 사용한다. 캐릭터에 사거리나 이동 후 공격 가능 여부를 지정하지 않는다.
 
@@ -44,7 +55,7 @@
 
 | 기술 ID | 사거리 | 이동 후 사용 | MP |
 |---|---:|---|---:|
-| `silver_stroke` | 1 | 가능 | 0 |
+| `silver_stroke` | 3 | 가능 | 0 |
 | `basic_melee` | 1 | 가능 | 0 |
 | `basic_bow` | 3 | 불가 | 0 |
 | `power_strike` | 1 | 가능 | 4 |
@@ -55,12 +66,12 @@
 ## 공용 파티 데이터
 
 - `resources/config/start_member.json`의 `members`는 배치·표시 순서다. 첫 멤버 ID는 `game_config.json`의 `character.id`와 같아야 한다. 객체 멤버는 `id`, `classId`, `stats`, `resources`, `skills`를 가진다. 기존 문자열 ID도 같은 배열에 넣을 수 있다.
-- `stats`는 `str`, `agi`, `vit`, `end`, `int`, `wil`이다. `resources.hp/st/mp` 각각에 `current`와 `max`를 두고, `st`에 `regenPerTurn`을 둔다. HP 최대치는 양수, ST·MP 최대치와 ST 회복량은 0 이상이며 현재치는 0부터 최대치까지다. 오류에는 멤버 ID 또는 인덱스와 필드 경로를 포함한다.
+- `stats`는 `str`, `agi`, `vit`, `end`, `int`, `wil`이다. `resources.hp`와 `resources.mp`에 `current`와 `max`를 두고 `mp`에 `regenPerTurn`을 둔다. HP 최대치는 양수, MP 최대치와 회복량은 0 이상이며 현재치는 0부터 최대치까지다.
 - `skills`는 보유 기술 ID의 순서 있는 배열이며 빈 목록을 허용한다. [기술 정의와 검증 규칙](battle_system.md#능력치와-기술-정의)
 
 ### 기술명 리소스
 
-`resources/locales/{code}/skills.json`의 `skill.{id}.name`과 `skill.{id}.description`을 사용한다. 예를 들어 `skill.power_strike.name`은 한국어에서 강타, 영어에서 Power Strike다. 설명의 `{cost}`, `{range}`, `{power}`는 `combat.json`에서 읽은 수치로 치환한다. [상태 화면과 전투 메뉴의 이름 조회](battle_system.md#기술명-json-연동)
+언어별 카탈로그에서 `skill.{id}.name`과 `skill.{id}.description`을 사용한다. 분할 구성에서는 `resources/locales/{code}/skills.json`, 1장 샘플의 단일 파일 구성에서는 `resources/locales/{code}.json`에 둔다. 설명의 `{cost}`, `{range}`, `{power}`는 `combat.json`에서 읽은 수치로 치환한다. [상태 화면과 전투 메뉴의 이름 조회](battle_system.md#기술명-json-연동)
 
 ## 게임별 저장 설정
 
@@ -179,4 +190,4 @@
 
 ## 스토리 문서
 
-편집 원본은 [전체 줄거리와 종족별 재능](story.md), [1장 상세 시나리오](chapter1_story.md)다. 게임 리소스에 반영한 사본은 [전체 줄거리](../resources/story.md)와 [1장 상세 시나리오](../resources/chapter1_story.md)에서 확인할 수 있다.
+[전체 설정](../story/story.md) · [제1장 대본과 진행표](../story/chapter1_story.md) · [이벤트 원본](../chapter1/scenario.py) · [적용과 검사](../chapter1/README.md)

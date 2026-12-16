@@ -142,6 +142,14 @@ struct BattleUnit
 	// Ally protected until this unit's next phase. One incoming attack, no extra MP.
 	std::optional<BattleUnitId> coverAlly;
 	bool defending = false;
+	int attackBonus = 0; // Next offensive action.
+	int exposed = 0;     // Next incoming hit.
+	int moveBonus = 0;   // Until the unit finishes its next action.
+	int movement() const noexcept
+	{
+		const std::int64_t value = static_cast<std::int64_t>(base.move) + moveBonus;
+		return value < 0 ? 0 : value > INT32_MAX ? INT32_MAX : static_cast<int>(value);
+	}
 	UnitTurnState turnState = UnitTurnState::Ready;
 };
 

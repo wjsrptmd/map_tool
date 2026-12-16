@@ -115,6 +115,9 @@ void Game::openChapter(const GameSettings& settings)
 	service_.placePlayer(settings.characterId, settings.chapter, settings.startMap);
 	for (const auto& id : service_.dialogueSetIds()) dialogues_.load(id);
 	field_.onChapterOpened();
+	story_.load(maps_, characters_, settings.party);
+	state_ = story_.initial;
+	refreshStory();
 }
 
 SaveRecord Game::captureSave() const
@@ -129,6 +132,7 @@ SaveRecord Game::captureSave() const
 	record.direction = player.body.direction;
 	record.defeated = service_.defeatedHostiles();
 	record.defeatedOnMap = service_.defeatedOnMap();
+	if (story_.enabled()) record.story = state_.progress;
 	for (const auto& member : settings_.party)
 	{
 		const auto base = battleStatsFor(Team::Player, member.id);
@@ -139,18 +143,23 @@ SaveRecord Game::captureSave() const
 
 void Game::restoreSave(const SaveRecord& record)
 {
-	if (record.characterId != settings_.characterId || record.party.size() != initialParty_.size())
+	if (story_.enabled() != record.story.has_value() || (record.story && record.summary.chapter != settings_.chapter))
+		fail("save and chapter story do not match");
+	auto state = record.story ? story_.restore(*record.story, record.worldMap) : story_.initial;
+	const auto& roster = state.party;
+	if (record.characterId != settings_.characterId || record.party.size() != roster.size())
 		maptool::fail("saved party does not match configured members");
 	std::vector<PartyMember> party;
 	party.reserve(record.party.size());
-	std::vector<bool> used(initialParty_.size());
+	std::vector<bool> used(roster.size());
 	for (const auto& saved : record.party)
 	{
 		std::size_t index = 0;
-		while (index < initialParty_.size() && (used[index] || initialParty_[index].id != saved.id)) ++index;
-		if (index == initialParty_.size()) maptool::fail("unknown saved party member " + saved.id);
+		while (index < roster.size() && (used[index] || roster[index].id != saved.id)) ++index;
+		if (index == roster.size() || (record.story && index != party.size()))
+			maptool::fail("unknown or misplaced saved party member " + saved.id);
 		used[index] = true;
-		auto member = initialParty_[index];
+		auto member = roster[index];
 		if (!member.profile)
 		{
 			const auto base = battleStatsFor(Team::Player, member.id);
@@ -178,6 +187,7 @@ void Game::restoreSave(const SaveRecord& record)
 	for (const auto& id : service.dialogueSetIds()) dialogues.load(id);
 	maps.follow(camera_.focus(maps, service.playerCell()));
 	auto menuParty = party;
+	state.party = party;
 
 	// Controllers retain references to these managers, so commit at their existing addresses.
 	maps_ = std::move(maps);
@@ -188,6 +198,9 @@ void Game::restoreSave(const SaveRecord& record)
 	dialogues_ = std::move(dialogues);
 	settings_.party = std::move(party);
 	menu_.setParty(std::move(menuParty));
+	state_ = std::move(state);
+	running_ = retry_ = nullptr;
+	refreshStory();
 	field_.onChapterOpened();
 	field_.clearPlayerInput();
 	field_.clearHover();
@@ -203,7 +216,7 @@ bool Game::handleSaveRequest(const SaveRequest& request)
 		return false;
 	}
 
-	if (mode_ != GameMode::Field || maps_.loading() || field_.dialogueOpen())
+	if (mode_ != GameMode::Field || maps_.loading() || field_.dialogueOpen() || running_)
 	{
 		menu_.finishSaveRequest(request, false);
 		return false;
@@ -303,6 +316,145 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 		+ " lead " + enemy.instanceId);
 }
 
+void Game::refreshStory()
+{
+	maps_.setExplicitExits(story_.explicitExits);
+	storyMap_ = { maps_.currentMapX(), maps_.currentMapY() };
+	std::vector<const StoryEvent*> markers;
+	field_.setSceneTint(sf::Color::Transparent);
+	int index = 0;
+	for (const auto& scene : story_.scenes)
+	{
+		const bool show = scene.map == storyMap_
+			&& (scene.when.empty() || state_.flags.contains(scene.when))
+			&& (scene.unless.empty() || !state_.flags.contains(scene.unless));
+		if (show && scene.tint[3])
+			field_.setSceneTint({ scene.tint[0], scene.tint[1], scene.tint[2], scene.tint[3] });
+		for (const auto& extra : scene.extras)
+		{
+			ActorSpawn actor;
+			actor.instanceId = "scene:" + std::to_string(++index);
+			characters_.dismissByInstanceId(actor.instanceId);
+			if (!show) continue;
+			actor.chapter = maps_.currentChapter();
+			actor.mapX = storyMap_.x;
+			actor.mapY = storyMap_.y;
+			actor.state = "idle";
+			actor.direction = extra.direction;
+			characters_.appear(extra.actor, extra.tile.x, extra.tile.y, actor);
+		}
+	}
+	for (const auto& event : story_.events)
+	{
+		const auto instance = "story:" + event.id;
+		if (!event.actor.empty()) characters_.dismissByInstanceId(instance);
+		if (event.automatic || event.point.map != storyMap_ || !state_.available(event)) continue;
+		markers.push_back(&event);
+		if (event.actor.empty()) continue;
+		ActorSpawn actor;
+		actor.instanceId = instance;
+		actor.chapter = maps_.currentChapter();
+		actor.mapX = storyMap_.x;
+		actor.mapY = storyMap_.y;
+		actor.collision = true;
+		actor.state = "idle";
+		actor.direction = "down";
+		characters_.appear(event.actor, event.point.tile.x, event.point.tile.y, actor);
+	}
+	field_.setStoryMarkers(std::move(markers), state_.progress.objective);
+	menu_.setStory(state_);
+}
+
+void Game::startStoryBattle()
+{
+	const auto& battle = story_.battles.at(running_->battle);
+	std::vector<BattleParticipant> allies, enemies;
+	for (const auto& id : battle.allies)
+	{
+		const auto& member = running_->replay ? story_.profile(id) : settings_.party.at(allies.size());
+		if (member.id != id) fail("wrong party for " + running_->id);
+		BattleParticipant ally{ id, {} };
+		if (member.profile) ally.profile = BattleSession::profileFrom(member);
+		allies.push_back(std::move(ally));
+	}
+	for (const auto& id : battle.enemies) enemies.push_back({ id, {} });
+	battle_.startEncounterWithSeed(allies, enemies, state_.progress.history.size() + 1, battle.arena);
+	keys_.reset();
+	mode_ = GameMode::Battle;
+}
+
+void Game::finishStoryBattle(bool won)
+{
+	keys_.reset();
+	field_.clearPlayerInput();
+	if (!won)
+	{
+		// Keep the pre-encounter snapshot and require a deliberate retry while still in the zone.
+		retry_ = running_;
+		running_ = nullptr;
+		field_.showStory({ { {}, "story.retry" } }, state_);
+	}
+	else
+	{
+		victory_ = true;
+		if (!running_->replay)
+		{
+			battle_.session().updatePartyResources(state_.party);
+			field_.showStory(story_.battles.at(running_->battle).victory, state_);
+		}
+	}
+	mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
+	if (!field_.dialogueOpen()) updateStory();
+}
+
+void Game::updateStory()
+{
+	if (!story_.enabled() || field_.dialogueOpen() || maps_.loading() || mode_ == GameMode::Battle) return;
+	if (storyMap_ != Cell{ maps_.currentMapX(), maps_.currentMapY() }) refreshStory();
+	if (!running_)
+	{
+		running_ = field_.storyInteraction(keys_.pressed(KeyAction::Interact));
+		for (const auto& e : story_.events)
+		{
+			if (running_ || !state_.available(e) || e.point.map != storyMap_) continue;
+			const auto d = service_.playerCell() - e.point.tile;
+			const bool near = std::abs(d.x) + std::abs(d.y) <= 1;
+			if (&e == retry_ && !near) retry_ = nullptr;
+			if (e.automatic || (e.onEnter && near && &e != retry_)) running_ = &e;
+		}
+		if (!running_) return;
+		victory_ = false;
+		retry_ = nullptr;
+		keys_.reset();
+		Log::info("story start " + running_->id);
+		field_.showStory(running_->lines, state_, running_->options);
+		if (field_.dialogueOpen())
+		{
+			mode_ = GameMode::Dialogue;
+			return;
+		}
+	}
+	if (!running_->battle.empty() && !victory_)
+	{
+		startStoryBattle();
+		return;
+	}
+	story_.commit(state_, *running_, running_->invite.empty() ? -1 : field_.selectedOption());
+	settings_.party = state_.party;
+	menu_.setParty(settings_.party);
+	if (const auto& to = running_->destination)
+	{
+		maps_.setCurrentMap(to->map.x, to->map.y);
+		service_.arrive(to->tile);
+		maps_.follow(camera_.focus(maps_, to->tile));
+	}
+	Log::info("story finished " + running_->id);
+	running_ = nullptr;
+	keys_.reset();
+	mode_ = GameMode::Field;
+	refreshStory();
+}
+
 void Game::applyFieldBattlePositions()
 {
 	const auto origin = battle_.fieldOrigin();
@@ -321,7 +473,13 @@ void Game::applyFieldBattlePositions()
 
 void Game::returnFromBattle()
 {
+	if (running_)
+	{
+		finishStoryBattle(battle_.outcome() == BattleController::Outcome::Victory);
+		return;
+	}
 	battle_.session().updatePartyResources(settings_.party);
+	state_.party = settings_.party;
 	menu_.setParty(settings_.party);
 	applyFieldBattlePositions();
 	const auto& enemyIds = battle_.encounterEnemyInstanceIds();
@@ -341,7 +499,6 @@ void Game::returnFromBattle()
 int Game::play(const GameSettings& settings, bool demoSelfTest)
 {
 	settings_ = settings;
-	initialParty_ = settings.party;
 	const auto resources = projectDirectory();
 	try
 	{
@@ -409,8 +566,10 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		if (objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY()) != blockedBefore)
 			maptool::fail("blocked grid changed during battle");
 		Log::info("blocked grid held across battle");
+		if (story_.enabled()) testStory(window);
 		return 0;
 	}
+	updateStory();
 	sf::Clock animation;
 	bool ignoreLoadingInput = false;
 	while (window.isOpen())
@@ -463,7 +622,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			}
 			else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
 			{
-				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
+				const bool fieldIdle = mode_ == GameMode::Field && !field_.dialogueOpen() && !maps_.loading();
 				if (fieldIdle)
 				{
 					menu_.onShortcut(key->code, keys_);
@@ -566,7 +725,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		}
 		else
 		{
-			const bool fieldIdle = !field_.dialogueOpen() && !maps_.loading();
+			const bool fieldIdle = mode_ == GameMode::Field && !field_.dialogueOpen() && !maps_.loading();
 			menu_.noteKeys(keys_);
 			const bool menuWasOpen = menu_.isOpen();
 			if (fieldIdle && menu_.isOpen())
@@ -593,8 +752,11 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			}
 			if (!restored && !(fieldIdle && menu_.isOpen()))
 			{
-				field_.update(deltaSeconds, keys_);
+				const bool wasTalking = mode_ == GameMode::Dialogue;
+				if (!running_ || field_.dialogueOpen()) field_.update(deltaSeconds, keys_);
 				mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
+				// Closing a defeat notice or regular conversation must not also activate a nearby event.
+				if (!wasTalking || running_) updateStory();
 				if (mode_ == GameMode::Field)
 				{
 					if (const auto contact = field_.pollBattleContact())

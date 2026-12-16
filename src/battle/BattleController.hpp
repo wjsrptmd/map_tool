@@ -35,7 +35,7 @@ public:
 	void startEncounterWithSeed(
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,
-		std::uint64_t encounterSeed);
+		std::uint64_t encounterSeed, const std::string& arena = {});
 	void startFieldEncounter(
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,

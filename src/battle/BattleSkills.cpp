@@ -17,6 +17,7 @@ struct StatOverrides
 {
 	std::vector<std::pair<Stat, int>> values;
 	std::optional<std::string> basicAttack;
+	std::vector<std::string> skills;
 };
 
 const std::unordered_map<std::string, Stat> combatStats{
@@ -30,7 +31,9 @@ const std::unordered_map<std::string, PrimaryStat> primaryStats{
 	{ "intelligence", PrimaryStat::Intelligence }, { "willpower", PrimaryStat::Willpower }
 };
 const std::unordered_map<std::string, SkillEffect> skillEffects{
-	{ "strike", SkillEffect::Strike }, { "spell", SkillEffect::Spell }, { "cover", SkillEffect::Cover }
+	{ "strike", SkillEffect::Strike }, { "spell", SkillEffect::Spell }, { "cover", SkillEffect::Cover },
+	{ "heal", SkillEffect::Heal }, { "empower", SkillEffect::Empower }, { "expose", SkillEffect::Expose },
+	{ "slow", SkillEffect::Slow }, { "haste", SkillEffect::Haste }
 };
 
 struct CombatConfig
@@ -83,12 +86,19 @@ StatOverrides readStats(const json& object, const std::string& field, const Comb
 	{
 		const auto stat = combatStats.find(entry.key());
 		const auto name = field + "." + entry.key();
+		if (entry.key() == "skills" && field.starts_with("characters."))
+		{
+			result.skills = entry.value().get<std::vector<std::string>>();
+			for (const auto& id : result.skills)
+				if (!config.skills.contains(id)) throw std::runtime_error(name + " unknown skill " + id);
+			continue;
+		}
 		if (entry.key() == "basicAttack")
 		{
 			if (!entry.value().is_string()) throw std::runtime_error(name + " must be a skill ID");
 			const auto id = entry.value().get<std::string>();
 			const auto found = config.skills.find(id);
-			if (found == config.skills.end() || found->second.target != SkillTarget::Enemy)
+			if (found == config.skills.end() || (found->second.effect != SkillEffect::Strike && found->second.effect != SkillEffect::Spell))
 				throw std::runtime_error(name + " must reference an offensive skill: " + id);
 			result.basicAttack = id;
 			continue;
@@ -123,7 +133,9 @@ SkillDefinition readSkill(const std::string& id, const json& value)
 		throw std::runtime_error(field + " cover cannot use a damage stat or power");
 	if (value.contains("canAttackAfterMove") && !value.at("canAttackAfterMove").is_boolean())
 		throw std::runtime_error(field + ".canAttackAfterMove must be a boolean");
-	return { id, primary->second, cost, range, cover ? SkillTarget::Ally : SkillTarget::Enemy,
+	const bool ally = cover || effect->second == SkillEffect::Heal || effect->second == SkillEffect::Empower
+		|| effect->second == SkillEffect::Haste;
+	return { id, primary->second, cost, range, ally ? SkillTarget::Ally : SkillTarget::Enemy,
 		effect->second, power, value.value("canAttackAfterMove", true) };
 }
 }
@@ -179,6 +191,13 @@ BattleStats battleStatsFor(Team team, const std::string& actorId)
 	if (const auto found = config.characters.find(actorId); found != config.characters.end())
 		applyStats(stats, found->second);
 	return stats;
+}
+
+std::vector<std::string> combatSkillsFor(const std::string& actorId)
+{
+	const auto it = config.characters.find(actorId);
+	if (it == config.characters.end()) return {};
+	return it->second.skills;
 }
 
 const SkillDefinition* findSkillDefinition(const std::string& id)

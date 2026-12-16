@@ -82,6 +82,7 @@ class FieldMenu
 public:
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
+	void setStory(const StoryState& state);
 	std::optional<SaveRequest> takeSaveRequest();
 	void setSaveSlots(std::vector<SaveSlotInfo> slots);
 	void finishSaveRequest(const SaveRequest& request, bool succeeded);
@@ -272,6 +273,8 @@ private:
 	std::unordered_map<std::string, int> pageIndex_;
 	std::unordered_map<std::string, int> pageScroll_;
 	Live preview_;
+	Live story_;
+	const Live& menuData() const { return previewLoaded_ ? preview_ : story_; }
 	bool previewLoaded_ = false;
 	std::vector<PartyMember> party_;
 	bool statusDetail_ = false;

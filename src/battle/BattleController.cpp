@@ -59,14 +59,15 @@ void BattleController::startEncounter(
 void BattleController::startEncounterWithSeed(
 	const std::vector<BattleParticipant>& allies,
 	const std::vector<BattleParticipant>& enemies,
-	std::uint64_t encounterSeed)
+	std::uint64_t encounterSeed, const std::string& arena)
 {
 	if (allies.empty()) maptool::fail("battle encounter needs at least one ally");
 	if (enemies.empty()) maptool::fail("battle encounter needs at least one enemy");
 	fieldOrigin_.reset();
 
 	if (!mapPool_) mapPool_.emplace();
-	const BattleMapSelection selection = mapPool_->pickDefault(encounterSeed);
+	const BattleMapSelection selection = arena.empty() ? mapPool_->pickDefault(encounterSeed)
+		: mapPool_->pickArena(arena, encounterSeed);
 	selectedMap_ = selection.definition;
 	if (allies.size() > selectedMap_->playerSpawns.size())
 		maptool::fail("party size " + std::to_string(allies.size())

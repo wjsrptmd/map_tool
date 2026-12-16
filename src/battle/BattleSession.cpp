@@ -229,6 +229,7 @@ BattleSession BattleSession::makeEncounter(
 		BattleUnit spawned = makeUnit(
 			session.nextId_++, Team::Enemy, map.enemySpawns[i], battleStatsFor(Team::Enemy, enemy.actorDefinitionId), instance, enemy.actorDefinitionId);
 		spawned.instanceId = enemy.instanceId;
+		spawned.skills = combatSkillsFor(enemy.actorDefinitionId);
 		applyProfile(spawned, enemy);
 		session.units_.push_back(std::move(spawned));
 	}
@@ -310,7 +311,7 @@ MoveReach BattleSession::moveReach(BattleUnitId id) const
 	const BattleUnit* u = unit(id);
 	if (!u || u->turnState == UnitTurnState::Defeated) return {};
 	if (id != activeId_ || u->turnState != UnitTurnState::Ready) return {};
-	return BattlePathfinder::reachable(board_, u->cell, u->base.move, u->id);
+	return BattlePathfinder::reachable(board_, u->cell, u->movement(), u->id);
 }
 
 std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id, std::optional<Cell> from) const
@@ -396,7 +397,7 @@ CommandResult BattleSession::executeMove(const MoveCommand& command)
 		return result;
 	}
 
-	const MoveReach reach = BattlePathfinder::reachable(board_, u->cell, u->base.move, u->id);
+	const MoveReach reach = BattlePathfinder::reachable(board_, u->cell, u->movement(), u->id);
 	const int width = board_.width();
 	if (!reach.costSoFar.count(BattlePathfinder::key(command.destination, width)))
 	{
@@ -482,17 +483,27 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	// Spend once the command is accepted. A later miss still keeps the cost.
 	caster->mp -= skill->cost;
 
-	if (skill->effect == SkillEffect::Cover)
+	if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
 	{
-		caster->coverAlly = target->id;
-		if (caster->turnState != UnitTurnState::Defeated)
-			caster->turnState = UnitTurnState::Acted;
+		switch (skill->effect)
+		{
+		case SkillEffect::Cover: caster->coverAlly = target->id; break;
+		case SkillEffect::Heal: target->hp += std::min(skill->power, target->base.maxHp - target->hp); break;
+		case SkillEffect::Empower: target->attackBonus = skill->power; break;
+		case SkillEffect::Expose: target->exposed = skill->power; break;
+		case SkillEffect::Slow: target->moveBonus = -skill->power; break;
+		case SkillEffect::Haste: target->moveBonus = skill->power; break;
+		default: break;
+		}
+		caster->turnState = UnitTurnState::Acted;
 		result.ok = true;
 		return result;
 	}
 
 	BattleUnit* recipient = interceptCover(*target, *caster);
 	const int baseDamage = BattleResolver::skillDamage(*caster, *recipient, *skill);
+	caster->attackBonus = 0;
+	recipient->exposed = 0;
 	const int damage = applyDefense(*recipient, baseDamage);
 	recipient->hp = std::max(0, recipient->hp - damage);
 	result.ok = true;
@@ -572,6 +583,8 @@ void BattleSession::checkEnd(CommandResult& result)
 
 void BattleSession::afterCommand(CommandResult& result)
 {
+	if (auto* actor = unit(activeId_); actor && actor->turnState == UnitTurnState::Acted)
+		actor->moveBonus = 0;
 	checkEnd(result);
 	if (phase_ == BattlePhase::Finished)
 	{

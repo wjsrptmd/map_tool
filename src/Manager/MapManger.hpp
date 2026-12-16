@@ -148,6 +148,7 @@ public:
     void runSlopeTests() const;
     bool loading() const noexcept;
     bool beginNeighbor(Cell cell);
+    void setExplicitExits(bool enabled) { explicitExits_ = enabled; }
     std::optional<Cell> pollNeighbor();
 
 private:
@@ -193,6 +194,7 @@ private:
     const ObjectManager* objects_ = nullptr;
     GlobalConfig config_;
     int chapter_ = 0;
+    bool explicitExits_ = false;
     int currentX_ = 0, currentY_ = 0;
     std::map<MapCoord, MapData> loaded_;
     std::future<std::optional<PendingMap>> pending_;

@@ -150,6 +150,7 @@
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Game.cpp" />
+    <ClCompile Include="src\StoryTests.cpp" />
     <ClInclude Include="src\Game.hpp" />
     <ClCompile Include="src\field\FieldController.cpp" />
     <ClInclude Include="src\field\FieldController.hpp" />
@@ -165,7 +166,9 @@
     <ClCompile Include="src\model\Character.cpp" />
     <ClInclude Include="src\model\Character.hpp" />
     <ClCompile Include="src\service\CharacterService.cpp" />
+    <ClCompile Include="src\service\Story.cpp" />
     <ClInclude Include="src\service\CharacterService.hpp" />
+    <ClInclude Include="src\service\Story.hpp" />
     <ClCompile Include="src\service\SaveService.cpp" />
     <ClInclude Include="src\service\SaveService.hpp" />
   </ItemGroup>

@@ -1,5 +1,6 @@
 #pragma once
 #include "../manager/MapManger.hpp"
+#include "Story.hpp"
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -30,6 +31,7 @@ struct SaveRecord
 	std::string characterId;
 	std::string direction;
 	std::vector<SavedMember> party;
+	std::optional<StoryProgress> story;
 	std::unordered_set<std::string> defeated;
 	std::unordered_set<std::string> defeatedOnMap;
 };

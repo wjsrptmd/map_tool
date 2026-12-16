@@ -6,6 +6,7 @@
 #include "../manager/MapManger.hpp"
 #include "../manager/ObjectManager.hpp"
 #include "../service/CharacterService.hpp"
+#include "../service/Story.hpp"
 #include <SFML/Graphics.hpp>
 #include <cstdint>
 #include <filesystem>
@@ -48,6 +49,13 @@ public:
 	void adjustCameraZoomBySteps(int steps);
 	void clearPlayerInput();
 	void closeDialogue();
+	void setStoryMarkers(std::vector<const StoryEvent*> markers, const std::string& objective);
+	void setSceneTint(sf::Color tint) { sceneTint_ = tint; }
+	const StoryEvent* storyInteraction(bool interact);
+	bool approachStory(const StoryEvent& event);
+	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
+		const std::array<std::string, 2>& options = {});
+	int selectedOption() const { return option_; }
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
 	// Hostile instance that touched the player during the last update, if any.
 	std::optional<CharacterService::FieldBattleContact> pollBattleContact();
@@ -95,6 +103,8 @@ private:
 	void openDialogue(int speaker);
 	void showDialogueLine();
 	void drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style);
+	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
+	bool clickStory(sf::Vector2f design, std::optional<Cell> cell);
 	enum class HoverFocus
 	{
 		Blocked,
@@ -149,6 +159,15 @@ private:
 	float dialogueBobSeconds_ = 0.f;
 	bool dialogueLastLine_ = false;
 	int dialogueSpeaker_ = -1;
+	std::vector<const StoryEvent*> markers_;
+	std::vector<sf::FloatRect> markerRects_;
+	std::string objective_;
+	sf::Color sceneTint_ = sf::Color::Transparent;
+	const StoryEvent* approaching_ = nullptr;
+	std::deque<StoryLine> storyLines_;
+	std::array<std::string, 2> options_;
+	std::array<sf::FloatRect, 2> optionRects_;
+	int option_ = -1;
 	FieldViewTransform view_;
 	TilePictures pictures_;
 	std::optional<sf::Texture> cliffStrip_;

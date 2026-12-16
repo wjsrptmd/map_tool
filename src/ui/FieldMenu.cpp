@@ -235,6 +235,27 @@ bool FieldMenu::load(const sf::Font& fallback, bool useLanguageFont)
 	return true;
 }
 
+void FieldMenu::setStory(const StoryState& state)
+{
+	story_ = {};
+	for (const auto& id : state.items)
+	{
+		UiItem item;
+		item.id = id;
+		item.name = "item." + id + ".name";
+		item.description = "item." + id + ".description";
+		item.category = item.tab = "keyItem";
+		item.count = 1;
+		item.key = true;
+		story_.items.push_back(std::move(item));
+	}
+	if (!state.progress.objective.empty())
+		story_.records.push_back({ "objective", "story.current", state.progress.objective,
+			state.items.empty() ? std::string{} : state.items.back() });
+	for (const auto& item : story_.items)
+		story_.records.push_back({ item.id, item.name, item.description, item.id });
+}
+
 void FieldMenu::setParty(std::vector<PartyMember> party)
 {
 	party_ = std::move(party);
@@ -546,6 +567,7 @@ std::string FieldMenu::mapLabel(const MapManger& maps) const
 const FieldMenu::Live& FieldMenu::liveData(const MapManger& maps, CharacterManager& characters, const std::string& playerId, Live& scratch) const
 {
 	if (resources_.previewEnabled && previewLoaded_) return preview_;
+	scratch = story_;
 	scratch.chapter = maps.currentChapter();
 	scratch.map = mapLabel(maps);
 	if (characters.contains(playerId))
@@ -565,9 +587,9 @@ int FieldMenu::statValue(const std::string& id) const
 std::vector<const UiItem*> FieldMenu::tabItems() const
 {
 	std::vector<const UiItem*> rows;
-	if (!previewLoaded_ || resources_.inventory.tabs.empty()) return rows;
+	if (resources_.inventory.tabs.empty()) return rows;
 	const auto& tab = resources_.inventory.tabs[static_cast<std::size_t>(std::clamp(tabIndex_, 0, static_cast<int>(resources_.inventory.tabs.size()) - 1))].id;
-	for (const auto& item : preview_.items)
+	for (const auto& item : menuData().items)
 		if (item.tab == tab && item.count > 0) rows.push_back(&item);
 	return rows;
 }
@@ -601,7 +623,7 @@ void FieldMenu::refreshSelection()
 	int count = 0;
 	if (screen_ == UiScreen::Inventory) count = static_cast<int>(tabItems().size());
 	else if (screen_ == UiScreen::Equipment) count = static_cast<int>(equipmentItems().size());
-	else if (screen_ == UiScreen::Journal) count = resources_.previewEnabled && previewLoaded_ ? static_cast<int>(preview_.records.size()) : 0;
+	else if (screen_ == UiScreen::Journal) count = static_cast<int>(menuData().records.size());
 	else if (screen_ == UiScreen::SaveLoad) count = static_cast<int>(saveSlots_.size());
 	else if (screen_ == UiScreen::Status)
 	{
@@ -687,8 +709,7 @@ std::string FieldMenu::hitId(sf::Vector2f point) const
 			}
 		}
 	}
-	static const Live none;
-	const Live& probe = resources_.previewEnabled && previewLoaded_ ? preview_ : none;
+	const Live& probe = menuData();
 	std::string found;
 	for (const auto& hit : hits(probe))
 		if (hit.rect.contains(point)) found = hit.id;
@@ -709,7 +730,7 @@ int FieldMenu::listCount() const
 {
 	if (screen_ == UiScreen::Inventory) return static_cast<int>(tabItems().size());
 	if (screen_ == UiScreen::Equipment) return static_cast<int>(equipmentItems().size());
-	if (screen_ == UiScreen::Journal && previewLoaded_) return static_cast<int>(preview_.records.size());
+	if (screen_ == UiScreen::Journal) return static_cast<int>(menuData().records.size());
 	if (screen_ == UiScreen::Status && !statusDetail_) return static_cast<int>(party_.size());
 	if (screen_ == UiScreen::SaveLoad) return static_cast<int>(saveSlots_.size());
 	return 0;

@@ -18,6 +18,7 @@ public:
 		std::uint64_t encounterSeed) const;
 
 	BattleMapSelection pickDefault(std::uint64_t encounterSeed) const;
+	BattleMapSelection pickArena(const std::string& id, std::uint64_t encounterSeed) const;
 	const BattleMapDefinition& map(const std::string& id) const;
 	const std::string& defaultPool() const noexcept { return defaultPool_; }
 

@@ -360,6 +360,7 @@ std::optional<MapManger::PendingMap> MapManger::readNeighbor(std::filesystem::pa
 }
 bool MapManger::beginNeighbor(Cell cell)
 {
+    if (explicitExits_) return false;
     if (pending_.valid()) return false;
     const bool insideX = cell.x >= 0 && cell.x < current_.width;
     const bool insideY = cell.y >= 0 && cell.y < current_.height;
@@ -791,11 +792,12 @@ void MapManger::runSlopeTests() const
     extra["slope"] = true;
     reject("unknown tile key", extra);
 
-    if (mapBounds_.size() != 4) maptool::fail("chapter 1 must contain four maps");
     for (const auto& bounds : mapBounds_)
-        if (bounds.width != 40 || bounds.height != 24)
-            maptool::fail("chapter map is not 40x24");
-
+    {
+        const auto* loaded = findMap(bounds.x, bounds.y);
+        if (!loaded || loaded->width != bounds.width || loaded->height != bounds.height)
+            maptool::fail("chapter map bounds do not match the loaded map");
+    }
     const auto* map = findMap(0, 0);
     if (map == nullptr) maptool::fail("map 0,0 is not loaded");
     MapManger slopeTestMap;

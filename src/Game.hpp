@@ -61,6 +61,11 @@ private:
 	void startContactBattle(const CharacterService::FieldBattleContact& contact);
 	void applyFieldBattlePositions();
 	void returnFromBattle();
+	void refreshStory();
+	void updateStory();
+	void startStoryBattle();
+	void finishStoryBattle(bool won);
+	void testStory(sf::RenderWindow& window);
 	int play(const GameSettings& settings, bool demoSelfTest);
 
 	MapManger maps_;
@@ -77,7 +82,12 @@ private:
 	BattleScene battle_;
 	GameMode mode_ = GameMode::Field;
 	GameSettings settings_;
-	std::vector<PartyMember> initialParty_;
+	Story story_;
+	StoryState state_;
+	const StoryEvent* running_ = nullptr;
+	const StoryEvent* retry_ = nullptr;
+	bool victory_ = false;
+	Cell storyMap_;
 	std::optional<SaveService> saves_;
 };
 }

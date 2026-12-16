@@ -131,6 +131,7 @@ namespace maptool
 
 	void FieldController::clearClickMove()
 	{
+		approaching_ = nullptr;
 		clearClickPath();
 		clearClickFollow();
 	}
@@ -800,6 +801,25 @@ void main()
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
 		}
+		if (sceneTint_.a && playerFoot)
+		{
+			const auto center = view_.designFromWorld(*playerFoot, camera);
+			auto light = sceneTint_;
+			light.a /= 4;
+			sf::VertexArray shade(sf::PrimitiveType::TriangleFan, 34);
+			sf::VertexArray border(sf::PrimitiveType::TriangleStrip, 66);
+			shade[0] = { center, light };
+			for (int i = 0; i <= 32; ++i)
+			{
+				const float angle = i * 6.2831853f / 32.f;
+				const sf::Vector2f ray{ std::cos(angle), std::sin(angle) };
+				shade[i + 1] = { center + ray * 640.f, sceneTint_ };
+				border[2 * i] = shade[i + 1];
+				border[2 * i + 1] = { center + ray * (design.x + design.y), sceneTint_ };
+			}
+			out.draw(border);
+			out.draw(shade);
+		}
 		if (objectDebug_) drawObjectDebug(out, camera);
 		out.setView(previousView);
 	}
@@ -893,6 +913,7 @@ void main()
 	// Starts a conversation with the NPC and shows its first line.
 	void FieldController::openDialogue(int speaker)
 	{
+		option_ = -1;
 		clearClickMove();
 		service_.clearPlayerInput();
 		const auto& actor = characters_.actor(speaker);
@@ -1191,12 +1212,21 @@ void main()
 		if (maps_.loading()) return;
 		if (dialogueOpen_)
 		{
+			if (dialogueLastLine_ && option_ >= 0)
+			{
+				const auto point = view_.windowToDesign(pixel, windowSize);
+				for (int i = 0; i < 2; ++i)
+					if (point && optionRects_[i].contains(*point)) { option_ = i; closeDialogue(); }
+				return;
+			}
 			if (dialogueLastLine_) closeDialogue();
 			else showDialogueLine();
 			return;
 		}
 		hoverCell_ = pixelToCell(pixel, windowSize);
 		const auto cell = hoverCell_;
+		if (const auto point = view_.windowToDesign(pixel, windowSize); point && clickStory(*point, cell)) return;
+		approaching_ = nullptr;
 		if (!cell) return;
 
 		service_.clearPlayerInput();
@@ -1333,9 +1363,160 @@ void main()
 		out.draw(focus);
 	}
 
-	// Shows the next line of the running conversation in the dialogue box.
+	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers, const std::string& objective)
+	{
+		markers_ = std::move(markers);
+		markerRects_.clear();
+		objective_ = objective;
+		approaching_ = nullptr;
+	}
+
+	void FieldController::showStory(const std::vector<StoryLine>& lines, const StoryState& state,
+		const std::array<std::string, 2>& options)
+	{
+		clearPlayerInput();
+		clearHover();
+		storyLines_.clear();
+		for (const auto& line : lines)
+			if (state.visible(line)) storyLines_.push_back(line);
+		options_ = options;
+		option_ = options[0].empty() ? -1 : 0;
+		optionRects_ = {};
+		if (!storyLines_.empty()) showDialogueLine();
+	}
+
+	bool FieldController::clickStory(sf::Vector2f design, std::optional<Cell> cell)
+	{
+		for (std::size_t i = 0; i < markerRects_.size(); ++i)
+			if (markerRects_[i].contains(design))
+			{
+				approachStory(*markers_[i]);
+				return true;
+			}
+		for (std::size_t i = 0; i < markers_.size(); ++i)
+		{
+			const auto* event = markers_[i];
+			const Cell tile = event->point.tile;
+			if (cell != tile)
+			{
+				if (event->actor.empty()) continue;
+				const auto world = view_.projection().project(float(tile.x), float(tile.y),
+					float(maps_.current().elevationAt(tile.x, tile.y)));
+				const auto delta = (design - view_.designFromWorld(world, currentCamera())) / view_.worldDrawScale();
+				if (std::abs(delta.x) > 18.f || delta.y > 0 || delta.y < -56.f) continue;
+			}
+			approachStory(*event);
+			return true;
+		}
+		return false;
+	}
+
+	bool FieldController::approachStory(const StoryEvent& event)
+	{
+		clearPlayerInput();
+		const auto here = service_.playerCell();
+		const auto target = bestApproachCell(here, event.point.tile);
+		if (!target) return false;
+		clickPath_ = findClickPath(here, *target);
+		approaching_ = &event;
+		return true;
+	}
+
+	const StoryEvent* FieldController::storyInteraction(bool interact)
+	{
+		if (service_.playerGliding() || maps_.loading() || dialogueOpen_) return nullptr;
+		const auto here = service_.playerCell();
+		for (const auto* e : markers_)
+		{
+			const auto delta = here - e->point.tile;
+			if (std::abs(delta.x) + std::abs(delta.y) > 1) continue;
+			if (!interact && e != approaching_) continue;
+			service_.facePlayerToward(e->point.tile);
+			clearPlayerInput();
+			return e;
+		}
+		return nullptr;
+	}
+
+	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style)
+	{
+		const bool choosing = dialogueOpen_ && dialogueLastLine_ && option_ >= 0;
+		if (!choosing && (dialogueOpen_ || (markers_.empty() && objective_.empty()))) return;
+		const auto design = view_.designSize();
+		const auto previous = out.getView();
+		sf::View view(design * 0.5f, design);
+		view.setViewport(FieldViewTransform::fitViewport(out.getSize(), design));
+		out.setView(view);
+		const auto caption = [&](const std::string& key, sf::FloatRect rect, bool accent) {
+			const auto& panel = accent ? style.selected : style.button;
+			drawUiFrame(out, panel, rect, panel.cut, panel.trim, panel.stroke);
+			const auto label = localizedText(key);
+			sf::Text text(dialogueFont_, sf::String::fromUtf8(label.begin(), label.end()), 25);
+			const auto bounds = text.getLocalBounds();
+			const float fit = std::min(1.f, (rect.size.x - 24.f) / std::max(1.f, bounds.size.x));
+			text.setScale({ fit, 1.f });
+			text.setPosition({ std::round(rect.position.x + rect.size.x / 2 - (bounds.position.x + bounds.size.x / 2) * fit),
+				std::round(rect.position.y + (rect.size.y - bounds.size.y) / 2 - bounds.position.y) });
+			text.setFillColor(accent ? style.selectedText : style.dialogue.text);
+			out.draw(text);
+		};
+		if (choosing)
+		{
+			const float top = dialogueBox(maps_, style.dialogue).rect.position.y - 138.f;
+			for (int i = 0; i < 2; ++i)
+			{
+				optionRects_[i] = { { design.x * 0.5f + (i ? 10.f : -400.f), top }, { 390.f, 66.f } };
+				caption(options_[i], optionRects_[i], i == option_);
+			}
+		}
+		else
+		{
+			markerRects_.clear();
+			const auto camera = currentCamera();
+			for (const auto* e : markers_)
+			{
+				const Cell tile = e->point.tile;
+				const auto world = view_.projection().project(float(tile.x), float(tile.y),
+					float(maps_.current().elevationAt(tile.x, tile.y)));
+				const auto foot = view_.designFromWorld(world, camera);
+				const float lift = (e->actor.empty() ? 24.f : 68.f) * view_.worldDrawScale();
+				const auto label = localizedText(e->label);
+				sf::Text text(dialogueFont_, sf::String::fromUtf8(label.begin(), label.end()), 25);
+				const float w = std::clamp(text.getLocalBounds().size.x + 48.f, 112.f, 350.f);
+				const float x = std::clamp(foot.x, 34.f + w / 2, design.x - 34.f - w / 2);
+				const float y = std::clamp(foot.y - lift, 162.f, design.y - 120.f);
+				sf::FloatRect rect{ { x - w / 2, y - 48.f }, { w, 48.f } };
+				for (const auto& other : markerRects_)
+					if (rect.findIntersection(other)) rect.position.y = other.position.y + (y < design.y / 2 ? 54.f : -54.f);
+				markerRects_.push_back(rect);
+				caption(e->label, rect, !e->repeat);
+				const sf::Vector2f pin{ x, rect.position.y + 49.f };
+				const auto color = e->repeat ? sf::Color(153, 228, 222) : style.selectedText;
+				drawUiStar(out, pin, 9.f, color);
+				if (std::abs(foot.x - x) < 2.f && std::abs(foot.y - lift - y) < 2.f)
+					drawUiStar(out, foot, 7.f, color);
+			}
+			if (!objective_.empty())
+				caption(objective_, { { design.x * .2f, design.y - 88.f }, { design.x * .6f, 56.f } }, false);
+		}
+		out.setView(previous);
+	}
+
 	void FieldController::showDialogueLine()
 	{
+		if (!storyLines_.empty())
+		{
+			const auto& line = storyLines_.front();
+			const auto name = line.speaker.empty() ? std::string{} : localizedText(line.speaker);
+			dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
+			dialogueLine_ = localizedText(line.text);
+			storyLines_.pop_front();
+			dialogueLastLine_ = storyLines_.empty();
+			dialogueWrappedSize_ = 0;
+			dialogueOpen_ = true;
+			dialogueBobSeconds_ = 0.f;
+			return;
+		}
 		const auto& actor = characters_.actor(dialogueSpeaker_);
 		const auto line = dialogues_.next(actor.instanceId, actor.dialogueSetId);
 		dialogueLastLine_ = line.last;
@@ -1350,6 +1531,7 @@ void main()
 		if (!dialogueOpen_) return;
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
+		storyLines_.clear();
 		dialogueLine_.clear();
 		dialogueWrapped_.clear();
 		dialogueWrappedSize_ = 0;
@@ -1434,6 +1616,11 @@ void main()
 
 	void FieldController::update(float deltaSeconds, KeyManager& keys)
 	{
+		if (dialogueOpen_ && dialogueLastLine_ && option_ >= 0)
+		{
+			if (keys.pressed(KeyAction::MoveLeft) || keys.pressed(KeyAction::MoveUp)) option_ = 0;
+			if (keys.pressed(KeyAction::MoveRight) || keys.pressed(KeyAction::MoveDown)) option_ = 1;
+		}
 		if (debugTools_ && keys.pressed(KeyAction::ObjectDebug))
 		{
 			objectDebug_ = !objectDebug_;
@@ -1446,6 +1633,7 @@ void main()
 			{
 				if (dialogueLastLine_) closeDialogue();
 				else showDialogueLine();
+				return;
 			}
 			else if (!maps_.loading())
 			{
@@ -1535,6 +1723,7 @@ void main()
 		}
 		drawWorld(out);
 		drawDialogue(out, style);
+		drawStory(out, style);
 	}
 
 }

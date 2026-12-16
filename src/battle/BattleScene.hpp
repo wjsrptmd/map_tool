@@ -29,7 +29,7 @@ public:
 	void startEncounterWithSeed(
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,
-		std::uint64_t encounterSeed);
+		std::uint64_t encounterSeed, const std::string& arena = {});
 	void startFieldEncounter(
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,
@@ -54,6 +54,7 @@ public:
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
 	void runAnimationSelfTests();
+	void playTestEncounter(bool expectDefeat);
 
 	bool active() const noexcept;
 	BattleController::Outcome outcome() const noexcept;

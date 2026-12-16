@@ -25,7 +25,8 @@ int primaryValue(const BattleUnit& unit, PrimaryStat stat)
 
 int BattleResolver::skillDamage(const BattleUnit& caster, const BattleUnit& recipient, const SkillDefinition& skill)
 {
-	const auto power = static_cast<std::int64_t>(primaryValue(caster, skill.primary)) + skill.power;
+	const auto power = static_cast<std::int64_t>(primaryValue(caster, skill.primary)) + skill.power
+		+ caster.attackBonus + recipient.exposed;
 	if (skill.effect == SkillEffect::Spell)
 		return static_cast<int>(std::clamp<std::int64_t>(caster.base.magic + power - recipient.base.resistance,
 			1, (std::numeric_limits<int>::max)()));

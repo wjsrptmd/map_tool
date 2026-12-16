@@ -28,10 +28,10 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 BattleCommand approach(const BattleSession& session, const BattleUnit& actor,
 	const std::vector<const SkillDefinition*>& attacks)
 {
-	if (attacks.empty() || actor.base.move <= 0) return WaitCommand{ actor.id };
+	if (attacks.empty() || actor.movement() <= 0) return WaitCommand{ actor.id };
 	const auto& board = session.board();
 	const MoveReach route = BattlePathfinder::reachable(board, actor.cell,
-		std::numeric_limits<int>::max(), actor.id, actor.base.move);
+		std::numeric_limits<int>::max(), actor.id, actor.movement());
 	int bestCost = std::numeric_limits<int>::max();
 	Cell goal = actor.cell;
 	for (const Cell cell : route.reachable)
@@ -48,7 +48,7 @@ BattleCommand approach(const BattleSession& session, const BattleUnit& actor,
 	Cell destination = actor.cell;
 	for (const Cell cell : path)
 	{
-		if (route.costSoFar.at(BattlePathfinder::key(cell, board.width())) > actor.base.move) break;
+		if (route.costSoFar.at(BattlePathfinder::key(cell, board.width())) > actor.movement()) break;
 		destination = cell;
 	}
 	if (destination == actor.cell) return WaitCommand{ actor.id };
@@ -61,6 +61,23 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	if (session.phase() != BattlePhase::EnemyPhase) return std::nullopt;
 	const BattleUnit* actor = session.unit(session.activeId());
 	if (!actor || actor->team != Team::Enemy) return std::nullopt;
+
+	// Treat a wounded ally within reach before advancing.
+	for (const auto& id : actor->skills)
+	{
+		const auto* skill = session.usableSkill(actor->id, id);
+		if (!skill || skill->effect != SkillEffect::Heal) continue;
+		const BattleUnit* patient = nullptr;
+		int missing = 0;
+		for (const auto target : session.skillTargets(actor->id, id))
+		{
+			const auto* unit = session.unit(target);
+			if (unit->base.maxHp - unit->hp <= missing) continue;
+			missing = unit->base.maxHp - unit->hp;
+			patient = unit;
+		}
+		if (patient) return SkillCommand{ actor->id, patient->id, id };
+	}
 
 	std::vector<const SkillDefinition*> attacks;
 	const auto consider = [&](const std::string& id) {
