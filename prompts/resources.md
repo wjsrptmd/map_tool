@@ -22,7 +22,8 @@
 - `resources/objects/{id}/info.json`의 `id`, `name`, `image`, `anchor`, `size`, `sortAnchor`, `collision`, `isOcclusion`을 사용한다. `image`는 정의 폴더 기준이며 `objects/` 내부의 공유 이미지는 참조할 수 있다.
 - `collision`은 `size.y`개 문자열로 이루어지고 각 줄의 길이는 `size.x`다. `0`은 통과, `1`은 차단이다. 배치는 챕터의 `object_placements.json`에 맵별 `instanceId`, `objectId`, 0부터 시작하는 로컬 `position`으로 기록한다.
 - 선택 `renderParts`의 필드는 `name`, `image`, `anchor`, `sortAnchor`, `isOcclusion`이다. 이름은 오브젝트 안에서 고유하고, 앵커와 캔버스는 원본과 같으며, 각 정렬점은 footprint 내부에 둔다. 충돌은 오브젝트에만 둔다.
-- 집은 지붕과 앞쪽 좌우 벽의 실제 실루엣으로 나누고 합성하면 원본과 같아야 한다. 현재 분할 대상은 `00000005`, `00000008`, `00000009`이며 앞의 두 집은 이미지를 공유한다. `00000007` 오두막은 한 장이다. [코드 정렬 규칙](code.md#render-parts)
+- 선택 `groundImage`는 오브젝트와 같은 캔버스와 앵커를 사용하는 바닥 이미지다. 마당, 디딤돌, 기단 그림자 등을 담으며 충돌과 캐릭터 가림 판정에는 포함되지 않는다. 단차에 걸친 계단은 배치 지점의 높이와 방향에 맞춰 그린다.
+- 집을 분할할 때는 지붕과 앞쪽 좌우 벽을 합성한 결과가 바닥 이미지를 제외한 원본과 같아야 한다. `00000007` 오두막은 한 장이며 `00000008` 주택은 `00000005`와 별도의 이미지를 쓴다. [코드 정렬 규칙](code.md#render-parts)
 
 <a id="character-generation"></a>
 ## 캐릭터·배치·대화

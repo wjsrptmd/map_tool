@@ -166,13 +166,15 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
             && field.key() != "sortAnchor" && field.key() != "anchor" && field.key() != "collision"
-            && field.key() != "isOcclusion" && field.key() != "renderParts")
+            && field.key() != "isOcclusion" && field.key() != "renderParts" && field.key() != "groundImage")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
     const auto& id = defined.id;
     defined.info.name = requireText(value, id, "name");
     defined.info.image = requireText(value, id, "image");
+    if (value.contains("groundImage"))
+        defined.info.groundImage = requireText(value, id, "groundImage");
     if (!value.contains("size") || !value["size"].is_object()) maptool::fail(id + " needs size");
     const auto& size = value["size"];
     for (const auto& field : size.items())
@@ -360,6 +362,15 @@ void ObjectManager::loadDefinitions()
             info.imageWidth = imageSize.x;
             info.imageHeight = imageSize.y;
             markCoveringPixels(info, image);
+            if (!info.groundImage.empty())
+            {
+                info.groundImage = imageInside(objectsDir_, entry.path(), info.groundImage.generic_string());
+                sf::Image ground;
+                if (!ground.loadFromFile(info.groundImage))
+                    maptool::fail(id + " ground image not found: " + info.groundImage.generic_string());
+                requireSameCanvas(id, "groundImage", info.imageWidth, info.imageHeight,
+                    ground.getSize().x, ground.getSize().y);
+            }
             if (info.renderParts.empty()) maptool::fail(id + " has no render part");
             for (auto& part : info.renderParts)
             {
@@ -791,6 +802,13 @@ void ObjectManager::runSelfTests()
     if (!split.info.authoredParts || split.info.renderParts.size() != 3) maptool::fail("render parts were dropped");
     if (split.info.isOcclusion || !split.info.renderParts[1].isOcclusion || split.info.renderParts[0].isOcclusion)
         maptool::fail("render part isOcclusion was copied from the wrong part");
+    auto yard = sampleObject();
+    yard["groundImage"] = "yard.png";
+    const auto layered = readObjectDefinition(yard);
+    if (layered.info.groundImage != "yard.png" || layered.info.authoredParts || layered.info.renderParts.size() != 1)
+        maptool::fail("ground image changed object sorting");
+    yard["groundImage"] = "";
+    requireRejected("empty ground image", yard);
     auto emptyParts = parts;
     emptyParts["renderParts"] = nlohmann::json::array();
     requireRejected("empty renderParts", emptyParts);

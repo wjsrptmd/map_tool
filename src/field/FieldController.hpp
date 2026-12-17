@@ -102,7 +102,7 @@ private:
 		const FieldCameraState& camera);
 	const sf::Texture& objectTexture(const std::filesystem::path& image);
 	bool ensureOcclusionShader();
-	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int partIndex, const FieldCameraState& camera,
+	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const std::filesystem::path& image, const FieldCameraState& camera,
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot);
 	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);

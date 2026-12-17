@@ -574,22 +574,19 @@ void main()
 		return true;
 	}
 
-	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, int partIndex, const FieldCameraState& camera,
+	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const std::filesystem::path& image, const FieldCameraState& camera,
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot)
 	{
 		const auto& info = objects_.object(instance.objectId);
-		if (partIndex < 0 || partIndex >= static_cast<int>(info.renderParts.size()))
-			maptool::fail(instance.objectId + " is missing render part " + std::to_string(partIndex));
-		const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
 		// Every part is placed on the shared foot. Draw order uses that part's own sort point.
 		const float footCellX = static_cast<float>(instance.position.x) + info.sortAnchor.x;
 		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
 		const IsoPoint foot = view_.projection().project(footCellX, footCellY, maps_.current().surfaceHeight(footCellX, footCellY));
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
-		const sf::Texture& texture = objectTexture(part.image);
+		const sf::Texture& texture = objectTexture(image);
 		sf::Sprite sprite(texture);
 		const float zoom = view_.worldDrawScale();
-		sprite.setOrigin({ part.visualAnchor.pixelX, part.visualAnchor.pixelY });
+		sprite.setOrigin({ info.visualAnchor.pixelX, info.visualAnchor.pixelY });
 		sprite.setScale({ zoom, zoom });
 		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
@@ -604,8 +601,8 @@ void main()
 			return;
 		}
 		const sf::Vector2f playerPixel{
-			part.visualAnchor.pixelX + (playerFoot->x - foot.x),
-			part.visualAnchor.pixelY + (playerFoot->y - foot.y)
+			info.visualAnchor.pixelX + (playerFoot->x - foot.x),
+			info.visualAnchor.pixelY + (playerFoot->y - foot.y)
 		};
 		sf::Shader& shader = *occlusionShader_;
 		shader.setUniform("textureSize", sf::Vector2f(texture.getSize()));
@@ -785,13 +782,14 @@ void main()
 		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
 
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		bool hoverOnFloor = hover.tile.has_value();
 		if (interior_)
 		{
 			sf::RectangleShape voidArea(design);
 			voidArea.setFillColor({ 22, 15, 20 });
 			out.draw(voidArea);
-			drawObject(out, mapObjects.at(interior_->backdropIndex), 0, camera, 255, std::nullopt);
-			if (hover.tile) drawHoverTile(out, hover);
+			const auto& room = mapObjects.at(interior_->backdropIndex);
+			drawObject(out, room, objects_.object(room.objectId).renderParts.front().image, camera, 255, std::nullopt);
 		}
 		// A cutaway replaces the visible ground but keeps the same tile grid and collision rules.
 		for (int mapY = 0; !interior_ && mapY < map.height; ++mapY)
@@ -811,10 +809,10 @@ void main()
 					tile.sortX = base.x;
 					tile.sortY = base.y - view_.projection().metrics().tileHeight * 0.25f;
 					items.push_back(tile);
+					if (hover.tile == Cell{ mapX, mapY }) hoverOnFloor = false;
 					continue;
 				}
 				drawTerrainCell(out, {mapX, mapY}, camera);
-				if (hover.tile == Cell{ mapX, mapY }) drawHoverTile(out, hover);
 			}
 		}
 
@@ -824,6 +822,8 @@ void main()
 			if (interior_ && interior_->backdropIndex == index) continue;
 			const auto& instance = mapObjects[static_cast<std::size_t>(index)];
 			const auto& info = objects_.object(instance.objectId);
+			if (!info.groundImage.empty())
+				drawObject(out, instance, info.groundImage, camera, 255, std::nullopt);
 			const int partCount = static_cast<int>(info.renderParts.size());
 			for (int partIndex = 0; partIndex < partCount; ++partIndex)
 			{
@@ -839,6 +839,7 @@ void main()
 				items.push_back(item);
 			}
 		}
+		if (hoverOnFloor) drawHoverTile(out, hover);
 		for (int index = 0; index < static_cast<int>(actors.size()); ++index)
 		{
 			const auto& actor = actors[static_cast<std::size_t>(index)];
@@ -880,7 +881,8 @@ void main()
 				const auto fade = objectRenderStates_.find(objectFadeKey(instance.instanceId, item.partIndex));
 				if (fade != objectRenderStates_.end())
 					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(fade->second.alpha, 0.f, 255.f)));
-				drawObject(out, instance, item.partIndex, camera, alpha, playerFoot);
+				const auto& part = objects_.object(instance.objectId).renderParts.at(item.partIndex);
+				drawObject(out, instance, part.image, camera, alpha, playerFoot);
 				continue;
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
@@ -1455,20 +1457,21 @@ void main()
 
 	void FieldController::drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover) const
 	{
+		constexpr std::uint8_t focusAlpha = 80;
 		sf::Color fill;
 		switch (hover.focus)
 		{
 		case HoverFocus::Enemy:
-			fill = sf::Color(220, 64, 64, 48);
+			fill = sf::Color(220, 64, 64, focusAlpha);
 			break;
 		case HoverFocus::Interactable:
-			fill = sf::Color(72, 200, 96, 48);
+			fill = sf::Color(72, 200, 96, focusAlpha);
 			break;
 		case HoverFocus::Walkable:
-			fill = sf::Color(255, 220, 64, 48);
+			fill = sf::Color(255, 220, 64, focusAlpha);
 			break;
 		case HoverFocus::Blocked:
-			fill = sf::Color(128, 128, 128, 48);
+			fill = sf::Color(128, 128, 128, focusAlpha);
 			break;
 		}
 

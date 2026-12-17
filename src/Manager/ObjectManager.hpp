@@ -52,6 +52,8 @@ struct ObjectInfo
     // False when renderParts was omitted and the loader made one part from the fields above.
     bool authoredParts = false;
     std::vector<ObjectRenderPart> renderParts;
+    // Optional floor art shares the canvas and anchor, but never occludes actors.
+    std::filesystem::path groundImage;
 };
 
 // One placed object. position is the top-left cell of the footprint, not the image's screen corner.
