@@ -1,5 +1,6 @@
 #pragma once
 #include "UiResources.hpp"
+#include "WindowPlacement.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../model/PartyMember.hpp"
 #include "../model/Localization.hpp"
@@ -84,6 +85,11 @@ public:
 	void setParty(std::vector<PartyMember> party);
 	void setStory(const StoryState& state);
 	std::optional<SaveRequest> takeSaveRequest();
+	void openLoadOnly();
+	void openSettings() { openPage("settings", true); }
+	void initializeDisplay(sf::WindowBase& window, const std::filesystem::path& resources);
+	void applyDisplayRequest(sf::WindowBase& window);
+	bool fullscreen() const { return display_.fullscreen(); }
 	void setSaveSlots(std::vector<SaveSlotInfo> slots);
 	void finishSaveRequest(const SaveRequest& request, bool succeeded);
 	void tickSaveNotice(float seconds) noexcept;
@@ -112,6 +118,7 @@ public:
 	void finishLanguageChange(bool applied, const sf::Font* languageFont);
 	void runPreviewSelfTest();
 	void runStatusSelfTest();
+	void runSettingsSelfTest(sf::RenderWindow& window, const std::filesystem::path& resources);
 	void runLanguageSelfTest();
 
 private:
@@ -159,7 +166,7 @@ private:
 	struct SettingsLayout
 	{
 		sf::FloatRect panel;
-		std::array<SettingsGroup, 2> groups;
+		std::array<SettingsGroup, 3> groups;
 		sf::Vector2f message;
 	};
 	struct KeySettingsLayout
@@ -249,7 +256,11 @@ private:
 	int tabIndex_ = 0;
 	std::string shadeId_;
 	const Language* languageRequest_ = nullptr;
-	bool languageChangeFailed_ = false;
+	WindowMode display_;
+	std::filesystem::path settingsRoot_;
+	std::optional<bool> fullscreenRequest_;
+	bool shadeChanged_ = false;
+	std::string settingsError_;
 	int settingsGroup_ = 0;
 	int settingsButton_ = 0;
 	bool settingsKeyboardFocus_ = false;
@@ -265,6 +276,7 @@ private:
 	std::optional<SaveRequest> saveRequest_;
 	std::string saveMessage_;
 	bool loadButtonSelected_ = false;
+	bool loadOnly_ = false;
 	float loadNoticeSeconds_ = 0.f;
 	std::string cancelLabel_ = "Esc";
 	std::string armed_;

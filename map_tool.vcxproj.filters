@@ -176,6 +176,12 @@
     <ClInclude Include="src\model\Localization.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClCompile Include="src\model\UserSettings.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\model\UserSettings.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="src\battle\BattleMapDefinition.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
@@ -266,6 +272,21 @@
     <ClCompile Include="src\ui\FieldMenu.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="src\ui\TitleScreen.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\WindowPlacement.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\ui\WindowPlacement.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClCompile Include="src\ui\TitleScene.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClInclude Include="src\ui\TitleScene.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="src\ui\FieldMenu.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>

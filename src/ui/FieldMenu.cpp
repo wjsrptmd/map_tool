@@ -5,6 +5,7 @@
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
 #include "../model/MapFile.hpp"
+#include "../model/UserSettings.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -266,9 +267,58 @@ std::optional<SaveRequest> FieldMenu::takeSaveRequest()
 	return std::exchange(saveRequest_, std::nullopt);
 }
 
+void FieldMenu::openLoadOnly()
+{
+	openPage("saveLoad", true);
+	loadOnly_ = true;
+}
+
+void FieldMenu::initializeDisplay(sf::WindowBase& window, const std::filesystem::path& resources)
+{
+	settingsRoot_ = resources;
+	const UserSettings settings(settingsRoot_);
+	for (const auto& shade : resources_.shades)
+		if (shade.id == settings.shade) shadeId_ = shade.id;
+	if (available() && !display_.setFullscreen(window, settings.fullscreen))
+		Log::warning("could not apply saved window mode");
+}
+
+void FieldMenu::applyDisplayRequest(sf::WindowBase& window)
+{
+	const auto request = std::exchange(fullscreenRequest_, std::nullopt);
+	const bool shadeChanged = std::exchange(shadeChanged_, false);
+	if (!request && !shadeChanged) return;
+	settingsError_.clear();
+	if (request)
+	{
+		onFocusLost();
+		if (!display_.setFullscreen(window, *request))
+		{
+			settingsError_ = "ui.settings.displayError";
+			return;
+		}
+	}
+	if (!settingsRoot_.empty())
+	{
+		UserSettings settings(settingsRoot_);
+		settings.language = activeLanguage().code;
+		settings.shade = shadeId_;
+		settings.fullscreen = display_.fullscreen();
+		if (!settings.save()) settingsError_ = "ui.settings.saveError";
+	}
+	resources_.play("confirm");
+}
+
 void FieldMenu::setSaveSlots(std::vector<SaveSlotInfo> slots)
 {
 	saveSlots_ = std::move(slots);
+	if (screen_ == UiScreen::SaveLoad && loadOnly_)
+	{
+		const auto first = std::find_if(saveSlots_.begin(), saveSlots_.end(), [](const SaveSlotInfo& slot) {
+			return slot.status == SlotStatus::Saved || slot.hasBackup;
+		});
+		listIndex_ = first == saveSlots_.end() ? 0 : static_cast<int>(first - saveSlots_.begin());
+	}
 	if (screen_ == UiScreen::SaveLoad) refreshSelection();
 }
 
@@ -288,6 +338,7 @@ void FieldMenu::finishSaveRequest(const SaveRequest& request, bool succeeded)
 		armed_.clear();
 		hoverId_.clear();
 		stopRepeat();
+		loadOnly_ = false;
 		loadNoticeSeconds_ = 3.f;
 		return;
 	}
@@ -815,7 +866,7 @@ void FieldMenu::focusPointer(const std::string& id)
 		return;
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
-		|| id.starts_with("language:") || id.starts_with("key:") || id == "resetKeys"
+		|| id.starts_with("language:") || id.starts_with("display:") || id.starts_with("key:") || id == "resetKeys"
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
 		|| id == "loadBackup" || id == "yes" || id == "no";
 	if (pointed) playMove(id);
@@ -863,12 +914,14 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 	screen_ = next;
 	if (screen_ == UiScreen::SaveLoad)
 	{
+		loadOnly_ = false;
 		saveRequest_ = SaveRequest{ SaveAction::Refresh };
 		saveMessage_.clear();
 		loadButtonSelected_ = false;
 	}
 	else if (screen_ == UiScreen::Settings)
 	{
+		settingsError_.clear();
 		settingsGroup_ = 0;
 		settingsButton_ = 0;
 		settingsKeyboardFocus_ = false;
@@ -919,6 +972,7 @@ void FieldMenu::closeLayer()
 		return;
 	}
 	rememberPage();
+	loadOnly_ = false;
 	stopRepeat();
 	if (screen_ == UiScreen::Menu || returnTo_ == UiScreen::Closed) screen_ = UiScreen::Closed;
 	else
@@ -953,7 +1007,7 @@ void FieldMenu::confirmCurrent()
 	}
 	if (screen_ == UiScreen::SaveLoad)
 	{
-		activate(loadButtonSelected_ ? loadAction() : "save");
+		activate((loadOnly_ || loadButtonSelected_) ? loadAction() : "save");
 		return;
 	}
 	if (screen_ == UiScreen::Settings)
@@ -1033,6 +1087,7 @@ void FieldMenu::changeTab(int delta)
 {
 	if (screen_ == UiScreen::SaveLoad)
 	{
+		if (loadOnly_) return;
 		const bool selectLoad = delta > 0 && !loadAction().empty();
 		if (loadButtonSelected_ != selectLoad) playMove(selectLoad ? loadAction() : "save");
 		loadButtonSelected_ = selectLoad;
@@ -1200,7 +1255,12 @@ void FieldMenu::activate(const std::string& id)
 	if (id.rfind("shade:", 0) == 0)
 	{
 		shadeId_ = id.substr(6);
-		resources_.play("confirm");
+		shadeChanged_ = true;
+		return;
+	}
+	if (id == "display:windowed" || id == "display:fullscreen")
+	{
+		fullscreenRequest_ = id == "display:fullscreen";
 		return;
 	}
 	if (id == "resetKeys")
@@ -1228,13 +1288,20 @@ void FieldMenu::activate(const std::string& id)
 			[&](const Language& language) { return language.code == code; });
 		if (found != languages.end())
 		{
-			languageChangeFailed_ = false;
+			settingsError_.clear();
 			if (found->code != activeLanguage().code) languageRequest_ = &*found;
 			else resources_.play("confirm");
 		}
 		return;
 	}
 	if (screen_ != UiScreen::SaveLoad || saveSlots_.empty() || saveRequest_) return;
+	if (loadOnly_)
+	{
+		if (id.empty() || id != loadAction()) return;
+		saveRequest_ = SaveRequest{ id == "load" ? SaveAction::Load : SaveAction::LoadBackup, listIndex_ + 1 };
+		resources_.play("confirm");
+		return;
+	}
 	if (id == "save")
 	{
 		loadButtonSelected_ = false;
@@ -1418,6 +1485,11 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	language.title = localizedText("ui.settings.language");
 	for (const auto& choice : availableLanguages())
 		language.buttons.push_back({ "language:" + std::string(choice.code), std::string(choice.name), choice.code == activeLanguage().code, {} });
+
+	auto& display = layout.groups[2];
+	display.title = localizedText("ui.settings.display");
+	display.buttons.push_back({ "display:windowed", localizedText("ui.settings.windowed"), !display_.fullscreen(), {} });
+	display.buttons.push_back({ "display:fullscreen", localizedText("ui.settings.fullscreen"), display_.fullscreen(), {} });
 
 	auto size = resources_.settings.window;
 	const float width = std::max(1.f, size.x - 2.f * resources_.padding);
@@ -1690,9 +1762,12 @@ std::vector<UiHit> FieldMenu::saveLoadHits() const
 	}
 	const float footer = panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight;
 	const float buttonWidth = (width - resources_.buttonGap) * 0.5f;
-	hits.push_back({ "save", { { x, footer }, { buttonWidth, resources_.buttonHeight } } });
+	if (!loadOnly_) hits.push_back({ "save", { { x, footer }, { buttonWidth, resources_.buttonHeight } } });
 	if (const auto action = loadAction(); !action.empty())
-		hits.push_back({ action, { { x + buttonWidth + resources_.buttonGap, footer }, { buttonWidth, resources_.buttonHeight } } });
+	{
+		const float offset = loadOnly_ ? (width - buttonWidth) * 0.5f : buttonWidth + resources_.buttonGap;
+		hits.push_back({ action, { { x + offset, footer }, { buttonWidth, resources_.buttonHeight } } });
+	}
 	return hits;
 }
 
@@ -1796,6 +1871,63 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		}
 	}
 	return list;
+}
+
+void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesystem::path& resources)
+{
+	if (!available()) return;
+	const auto originalSize = window.getSize();
+	const auto originalPosition = window.getPosition();
+	const auto originalRoot = settingsRoot_;
+	const auto originalShade = shadeId_;
+	const auto originalItem = selectedId_;
+	std::filesystem::create_directories(resources / "config");
+	initializeDisplay(window, resources);
+	const auto click = [&](const std::string& id) {
+		sf::View view(resources_.canvas * .5f, resources_.canvas);
+		view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
+		const auto layout = settingsLayout();
+		for (const auto& group : layout.groups)
+			for (const auto& button : group.buttons)
+			{
+				if (button.id != id) continue;
+				const auto point = window.mapCoordsToPixel(button.rect.getCenter(), view);
+				handleMouse(sf::Event::MouseButtonPressed{ sf::Mouse::Button::Left, point }, window.getSize());
+				handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, point }, window.getSize());
+				applyDisplayRequest(window);
+				return;
+			}
+		fail("missing field setting " + id);
+	};
+	openMenu();
+	activate("item:settings");
+	const auto shade = resources_.shades.empty() ? originalShade : resources_.shades.front().id;
+	if (!resources_.shades.empty()) click("shade:" + shade);
+	click("display:fullscreen");
+	const UserSettings saved(resources);
+	if (!display_.fullscreen() || !saved.fullscreen || saved.shade != shade || saved.language != activeLanguage().code)
+		fail("field settings were not saved");
+	closeLayer();
+	if (!rootMenu()) fail("settings did not return to the field menu");
+	closeLayer();
+
+	// Reapply startup preferences from the isolated file, then switch back by mouse.
+	if (!display_.setFullscreen(window, false)) fail("cannot reset test window");
+	shadeId_ = originalShade;
+	initializeDisplay(window, resources);
+	if (!display_.fullscreen() || shadeId_ != shade) fail("saved display settings were not restored");
+	openMenu();
+	activate("item:settings");
+	click("display:windowed");
+	if (display_.fullscreen() || UserSettings(resources).fullscreen
+		|| window.getSize() != originalSize || window.getPosition() != originalPosition)
+		fail("field windowed selection failed");
+	closeLayer();
+	closeLayer();
+	shadeId_ = originalShade;
+	selectedId_ = originalItem;
+	settingsRoot_ = originalRoot;
+	Log::info("field settings self-test passed");
 }
 
 void FieldMenu::runLanguageSelfTest()

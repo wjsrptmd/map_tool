@@ -1093,10 +1093,6 @@ void main()
 			{
 				const Cell next = current + step;
 				if (cameFrom.contains(key(next))) continue;
-				// Route to an exit from the inside. Sideways arrival would not cross
-				// the edge, and an intermediate exit would interrupt a longer path.
-				if (const auto* exit = maps_.boundaryExit(next))
-					if (next != to || step != exit->outward) continue;
 				if (!maps_.canStep(current, next)) continue;
 				if (!service_.standable(next, service_.player())) continue;
 				cameFrom.emplace(key(next), current);
@@ -1806,6 +1802,7 @@ void main()
 	{
 		if (transitioning())
 		{
+			if (!doorFadeOut_ && !keys.moving()) ignoreHeldMove_ = false;
 			const float step = deltaSeconds / .2f;
 			doorOpacity_ = std::clamp(doorOpacity_ + (doorFadeOut_ ? step : -step), 0.f, 1.f);
 			return;
@@ -1872,7 +1869,26 @@ void main()
 		Cell desired{};
 		if (!dialogueOpen_)
 		{
-			if (keys.moving() && !ignoreHeldMove_) desired = directionStep(*keys.moving());
+			if (keys.moving() && !ignoreHeldMove_)
+			{
+				desired = directionStep(*keys.moving());
+				const Cell here = service_.playerCell();
+				for (const auto* door : markers_)
+				{
+					if (!door->door() || CharacterService::directionStep(door->doorFacing) != desired) continue;
+					const Cell tile = door->point.tile;
+					if (tile == here)
+					{
+						// A held key must stop at the threshold, including a return landing.
+						service_.clearPlayerInput();
+						approaching_ = door;
+						desired = {};
+						break;
+					}
+					// Keep a tap through the glide. Only an actual arrival activates the door.
+					if (tile == here + desired) approaching_ = door;
+				}
+			}
 			else if (const auto bump = followBumpStep())
 			{
 				desired = *bump;
@@ -1906,7 +1922,12 @@ void main()
 				}
 			}
 		}
-		service_.advancePlayer(deltaSeconds, desired);
+		auto boundary = CharacterService::BoundaryMove::Walk;
+		if (approaching_ || clickFollow_ || clickPath_.size() > 1)
+			boundary = CharacterService::BoundaryMove::StayOnMap;
+		else if (!clickPath_.empty())
+			boundary = CharacterService::BoundaryMove::ClickDestination;
+		service_.advancePlayer(deltaSeconds, desired, boundary);
 		if (maps_.loading()) clearClickMove();
 		else if (!dialogueOpen_ && clickFollow_ && !clickFollow_->enemy) tryStartFollowInteraction();
 		// Game resolves the interaction immediately after this update. Keep nearby

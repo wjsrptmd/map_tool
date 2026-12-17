@@ -38,15 +38,6 @@ float aggroStepPause(const AggroDefinition* aggro) noexcept
     return 0.f;
 }
 
-Cell directionStep(const std::string& direction) noexcept
-{
-    if (direction == "up") return { 0, -1 };
-    if (direction == "down") return { 0, 1 };
-    if (direction == "left") return { -1, 0 };
-    if (direction == "right") return { 1, 0 };
-    return {};
-}
-
 bool isDirection(const std::string& value)
 {
     return value == "up" || value == "down" || value == "left" || value == "right";
@@ -117,6 +108,15 @@ std::string placementKey(int mapX, int mapY, int x, int y)
 CharacterService::CharacterService(MapManger& maps, CharacterManager& characters)
     : maps_(maps), characters_(characters), random_(std::random_device{}())
 {
+}
+
+Cell CharacterService::directionStep(const std::string& direction) noexcept
+{
+    if (direction == "up") return { 0, -1 };
+    if (direction == "down") return { 0, 1 };
+    if (direction == "left") return { -1, 0 };
+    if (direction == "right") return { 1, 0 };
+    return {};
 }
 
 void CharacterService::placePlayer(const std::string& characterId, int chapter, Cell startMap)
@@ -587,7 +587,7 @@ bool CharacterService::outwardBoundary(Cell cell, Cell step) const noexcept
     return false;
 }
 
-bool CharacterService::beginPlayerStep(Cell step)
+bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary)
 {
     if (step == Cell{} || maps_.loading() || player_ < 0 || glide_.active) return false;
     const Cell before = playerCell();
@@ -612,7 +612,7 @@ bool CharacterService::beginPlayerStep(Cell step)
         }
         Log::warning("player blocked by character at " + std::to_string(next.x) + "," + std::to_string(next.y) + " facing " + facing);
     }
-    else
+    else if (boundary != BoundaryMove::StayOnMap)
         maps_.beginNeighbor(next);
     const bool moved = playerCell() != before;
     auto& body = characters_.at(player_);
@@ -632,17 +632,22 @@ bool CharacterService::beginPlayerStep(Cell step)
     }
     const Cell arrived = playerCell();
     Log::info("player moved to " + std::to_string(arrived.x) + "," + std::to_string(arrived.y) + " facing " + facing);
-    // Mouse paths stop on the edge tile; arriving there facing out opens the neighbor map.
-    if (outwardBoundary(arrived, step))
+    // A click can reach the requested edge from the side, for example behind a tree.
+    // Never leave the map on an intermediate path tile or while approaching an NPC.
+    if (boundary == BoundaryMove::StayOnMap) return true;
+    Cell outward = step;
+    if (boundary == BoundaryMove::ClickDestination && !maps_.boundaryExit(arrived, step))
+        if (const auto* exit = maps_.boundaryExit(arrived)) outward = exit->outward;
+    if (outwardBoundary(arrived, outward) && maps_.beginNeighbor(arrived + outward))
     {
+        if (outward != step) body.idle(directionName(outward));
         Log::info("boundary exit from " + std::to_string(arrived.x) + "," + std::to_string(arrived.y)
-            + " facing " + facing);
-        maps_.beginNeighbor(arrived + step);
+            + " facing " + directionName(outward));
     }
     return true;
 }
 
-void CharacterService::advancePlayer(float seconds, Cell desired)
+void CharacterService::advancePlayer(float seconds, Cell desired, BoundaryMove boundary)
 {
     if (maps_.loading() || player_ < 0 || !(seconds >= 0.f)) return;
     if (glide_.active)
@@ -673,7 +678,7 @@ void CharacterService::advancePlayer(float seconds, Cell desired)
             body.idle(body.direction);
             return;
         }
-        beginPlayerStep(next);
+        beginPlayerStep(next, boundary);
         return;
     }
     if (desired == Cell{})
@@ -683,7 +688,7 @@ void CharacterService::advancePlayer(float seconds, Cell desired)
     }
     if (rejectedSet_ && desired == rejected_) return;
     rejectedSet_ = false;
-    if (!beginPlayerStep(desired))
+    if (!beginPlayerStep(desired, boundary))
     {
         rejected_ = desired;
         rejectedSet_ = true;

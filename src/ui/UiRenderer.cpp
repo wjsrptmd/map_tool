@@ -517,6 +517,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	target.draw(dimmer);
 
 	auto pageTitle = [&] {
+		if (screen_ == UiScreen::SaveLoad && loadOnly_) return labelOf(resources_.saveLoad.labels, "load");
 		for (const auto& item : resources_.menuItems)
 			if (pageOf(item.id) == screen_) return item.label;
 		return resources_.menuTitle;
@@ -777,15 +778,24 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 					}
 					else
 					{
-						const bool selected = loadButtonSelected_ ? id != "save" : id == "save";
+						const bool selected = loadOnly_ || (loadButtonSelected_ ? id != "save" : id == "save");
 						drawPanel(target, resources_, selected ? "selected" : "button", rect);
 						wash(id, rect);
 						drawCenteredText(target, resources_.font(), labelOf(labels, id), small, rect, selected ? onSelect : ink);
 					}
 				}
 				const float footerY = panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight;
-				drawText(target, resources_.font(), saveMessage_.empty() ? "" : labelOf(labels, saveMessage_), small,
-					{ panel.position.x + resources_.padding, footerY - resources_.fontSmall * 1.6f }, gold);
+				if (loadOnly_ && loadAction().empty() && saveMessage_.empty())
+				{
+					const sf::FloatRect footer{ { panel.position.x, footerY }, { panel.size.x, resources_.buttonHeight } };
+					drawCenteredText(target, resources_.font(), localizedText("ui.title.noRecord"), small, footer, muted);
+				}
+				if (!saveMessage_.empty())
+				{
+					const auto message = loadOnly_ ? localizedText("ui.title.loadFailed") : labelOf(labels, saveMessage_);
+					drawText(target, resources_.font(), message, small,
+						{ panel.position.x + resources_.padding, footerY - resources_.fontSmall * 1.6f }, gold);
+				}
 				if (saveSlots_.size() > static_cast<std::size_t>(saveVisibleRows()))
 				{
 					const auto position = std::to_string(listIndex_ + 1) + " / " + std::to_string(saveSlots_.size());
@@ -856,8 +866,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 					}
 				}
 			}
-			if (languageChangeFailed_)
-				drawText(target, resources_.font(), localizedText("ui.settings.languageError"),
+			if (!settingsError_.empty())
+				drawText(target, resources_.font(), localizedText(settingsError_),
 					static_cast<unsigned>(resources_.fontHint), layout.message, muted);
 		}
 		}
@@ -1406,7 +1416,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 
 void FieldMenu::finishLanguageChange(bool applied, const sf::Font* languageFont)
 {
-	languageChangeFailed_ = !applied;
+	settingsError_ = applied ? "" : "ui.settings.languageError";
 	onFocusLost();
 	if (!applied) return;
 	shapedTextCache().clear();

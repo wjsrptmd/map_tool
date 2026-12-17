@@ -52,7 +52,7 @@ public:
 private:
 	static sf::Color toSf(Color color);
 	bool loadDialogueFont();
-	void applyLanguage(const Language& language, sf::RenderWindow& window);
+	void applyLanguage(const Language& language, sf::RenderWindow& window, bool persist = true);
 	std::string windowTitle() const;
 	void openChapter(const GameSettings& settings);
 	SaveRecord captureSave() const;
@@ -67,6 +67,7 @@ private:
 	void startStoryBattle();
 	void showBattleCue(OpeningCue cue);
 	void finishStoryBattle(bool won);
+	bool showTitle(sf::RenderWindow& window, bool selfTest);
 	void testStory(sf::RenderWindow& window);
 	int play(const GameSettings& settings, bool demoSelfTest);
 

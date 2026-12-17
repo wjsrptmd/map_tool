@@ -1,11 +1,11 @@
 #include "Localization.hpp"
+#include "UserSettings.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
 #include <optional>
 #include <set>
-#include <process.h>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -27,7 +27,7 @@ const std::vector<Language> legacyLanguages{
 std::vector<Language> languages = legacyLanguages;
 Catalog baseCatalog;
 Catalog translated;
-std::filesystem::path preferences;
+std::filesystem::path resourceRoot;
 std::size_t defaultLanguageIndex = 0;
 std::size_t active = 0;
 std::unordered_set<std::string> missingKeys;
@@ -213,7 +213,7 @@ void checkContentNames(const std::filesystem::path& resources)
 
 void loadLocalization(const std::filesystem::path& resources)
 {
-	preferences = resources / "config" / "user_settings.json";
+	resourceRoot = resources;
 	readLanguages(resources / "locales" / "languages.json");
 	active = defaultLanguageIndex;
 	auto base = readCatalog(resources, defaultLanguage().code);
@@ -222,15 +222,13 @@ void loadLocalization(const std::filesystem::path& resources)
 	checkContentNames(resources);
 	translated = {};
 	missingKeys.clear();
-	std::ifstream in(preferences, std::ios::binary);
-	if (in)
+	const UserSettings settings(resources);
+	if (!settings.language.empty())
 	{
 		try
 		{
-			const auto settings = json::parse(in);
-			const auto code = settings.at("language").get<std::string>();
-			const auto found = findLanguage(code);
-			if (!settings.at("version").is_number_integer() || settings.at("version") != 1 || found == languages.cend())
+			const auto found = findLanguage(settings.language);
+			if (found == languages.cend())
 				throw std::runtime_error("unsupported language preferences");
 			const auto index = static_cast<std::size_t>(found - languages.cbegin());
 			if (index != defaultLanguageIndex)
@@ -258,29 +256,15 @@ const Language& defaultLanguage() { return languages[defaultLanguageIndex]; }
 bool switchLanguage(std::string_view code, bool persist)
 {
 	const auto found = findLanguage(code);
-	if (found == languages.cend() || preferences.empty()) return false;
+	if (found == languages.cend() || resourceRoot.empty()) return false;
 	const auto index = static_cast<std::size_t>(found - languages.cbegin());
-	const auto resources = preferences.parent_path().parent_path();
-	auto nextTranslation = readCatalog(resources, code);
+	auto nextTranslation = readCatalog(resourceRoot, code);
 	if (!nextTranslation) return false;
-	const auto temporary = preferences.parent_path() / ("user_settings.json." + std::to_string(_getpid()) + ".tmp");
 	if (persist)
 	{
-		try
-		{
-			std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-			out.exceptions(std::ios::badbit | std::ios::failbit);
-			out << json{ { "version", 1 }, { "language", std::string(code) } }.dump(2) << '\n';
-			out.close();
-			std::filesystem::rename(temporary, preferences);
-		}
-		catch (const std::exception& error)
-		{
-			std::error_code ignored;
-			std::filesystem::remove(temporary, ignored);
-			Log::warning(std::string("failed to save language: ") + error.what());
-			return false;
-		}
+		UserSettings settings(resourceRoot);
+		settings.language = code;
+		if (!settings.save()) return false;
 	}
 	if (index == defaultLanguageIndex)
 	{

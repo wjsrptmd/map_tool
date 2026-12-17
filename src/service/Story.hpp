@@ -48,6 +48,7 @@ struct StoryEvent
 	bool automatic = false;
 	bool onEnter = false;
 	Cell boundaryStep{};
+	bool wholeEdge = false;
 	bool boundary() const { return boundaryStep != Cell{}; }
 	// Clickable area in sprite pixels relative to the interaction tile.
 	std::optional<std::array<int, 4>> hit;

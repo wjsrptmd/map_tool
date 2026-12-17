@@ -21,9 +21,11 @@ Cell cell(const json& pair)
 	return { pair[0].get<int>(), pair[1].get<int>() };
 }
 
-StoryPoint readPoint(const json& row, const MapManger& maps)
+StoryPoint readPoint(const json& row, const MapManger& maps, bool edgeAnchor = false)
 {
 	const StoryPoint point{ cell(row.at("map")), cell(row.at("at")) };
+	// A whole-edge anchor establishes alignment, even if an object occupies that tile.
+	if (edgeAnchor) return point;
 	for (const auto step : { Cell{1,0}, Cell{-1,0}, Cell{0,1}, Cell{0,-1} })
 		if (maps.canStepOnMap(point.map.x, point.map.y, point.tile + step, point.tile))
 			return point;
@@ -134,19 +136,21 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			e.until = row.value("until", Ids{});
 			e.repeat = row.value("repeat", false);
 			const auto trigger = row.value("trigger", "interact");
+			e.wholeEdge = row.value("wholeEdge", false);
+			if (e.wholeEdge && trigger != "boundary") fail("wholeEdge requires a boundary");
 			e.automatic = trigger == "auto";
 			e.onEnter = trigger == "area";
 			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door" && trigger != "boundary") fail("unknown trigger");
 			e.point.map = cell(row.at("map"));
 			if (!e.automatic)
 			{
-				e.point = readPoint(row, maps);
+				e.point = readPoint(row, maps, e.wholeEdge);
 				if (trigger != "boundary") e.label = row.at("label").get<std::string>();
 				e.actor = row.value("actor", "");
 				if (!e.actor.empty()) characters.character(e.actor);
 			}
 			e.lines = lines(row.value("lines", json::array()));
-			if (row.contains("to")) e.destination = readPoint(row.at("to"), maps);
+			if (row.contains("to")) e.destination = readPoint(row.at("to"), maps, e.wholeEdge);
 			if (row.contains("hit"))
 			{
 				const auto& hit = row.at("hit");

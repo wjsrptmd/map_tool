@@ -202,6 +202,8 @@
     <ClInclude Include="src\battle\SkillNames.hpp" />
     <ClCompile Include="src\model\Localization.cpp" />
     <ClInclude Include="src\model\Localization.hpp" />
+    <ClCompile Include="src\model\UserSettings.cpp" />
+    <ClInclude Include="src\model\UserSettings.hpp" />
     <ClInclude Include="src\battle\BattleSession.hpp" />
     <ClCompile Include="src\battle\BattleAI.cpp" />
     <ClInclude Include="src\battle\BattleAI.hpp" />
@@ -233,6 +235,11 @@
     <ClCompile Include="src\ui\UiResources.cpp" />
     <ClInclude Include="src\ui\UiResources.hpp" />
     <ClCompile Include="src\ui\FieldMenu.cpp" />
+    <ClCompile Include="src\ui\TitleScreen.cpp" />
+    <ClCompile Include="src\ui\WindowPlacement.cpp" />
+    <ClInclude Include="src\ui\WindowPlacement.hpp" />
+    <ClCompile Include="src\ui\TitleScene.cpp" />
+    <ClInclude Include="src\ui\TitleScene.hpp" />
     <ClInclude Include="src\ui\FieldMenu.hpp" />
     <ClCompile Include="src\ui\UiRenderer.cpp" />
   </ItemGroup>

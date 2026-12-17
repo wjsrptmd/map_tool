@@ -8,6 +8,7 @@
 #include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
 #include "model/Localization.hpp"
+#include "ui/WindowPlacement.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
 #include <filesystem>
@@ -77,13 +78,13 @@ std::string Game::windowTitle() const
 	return localizedText("game.windowTitle", maps_.config().windowTitle) + " - " + settings_.project;
 }
 
-void Game::applyLanguage(const Language& language, sf::RenderWindow& window)
+void Game::applyLanguage(const Language& language, sf::RenderWindow& window, bool persist)
 {
 	std::optional<DialogueManager> nextDialogues;
 	try
 	{
 		nextDialogues.emplace(dialogues_.forLanguage(std::string(language.dialogueFolder)));
-		if (!switchLanguage(language.code))
+		if (!switchLanguage(language.code, persist))
 		{
 			menu_.finishLanguageChange(false, nullptr);
 			return;
@@ -345,7 +346,7 @@ void Game::refreshStory()
 		const bool visible = !event.automatic && event.point.map == storyMap_ && state_.available(event);
 		if (visible && event.boundary())
 		{
-			exits.push_back({ event.point.tile, event.boundaryStep, event.destination->map });
+			exits.push_back({ event.point.tile, event.boundaryStep, event.destination->map, event.wholeEdge });
 			continue;
 		}
 		if (visible) markers.push_back(&event);
@@ -438,7 +439,6 @@ void Game::updateStory()
 		if (!running_) return;
 		victory_ = false;
 		retry_ = nullptr;
-		keys_.reset();
 		Log::info("story start " + running_->id);
 		if (!running_->sound.empty()) menu_.playSound(running_->sound);
 		if (running_->door())
@@ -446,6 +446,7 @@ void Game::updateStory()
 			field_.beginDoorFade();
 			return;
 		}
+		keys_.reset();
 		field_.showStory(running_->lines, state_, running_->options);
 		if (field_.dialogueOpen())
 		{
@@ -473,8 +474,9 @@ void Game::updateStory()
 		maps_.follow(camera_.focus(maps_, to->tile));
 	}
 	Log::info("story finished " + running_->id);
+	// Keep held keys until their release during or after a door transition.
+	if (!running_->door()) keys_.reset();
 	running_ = nullptr;
-	keys_.reset();
 	mode_ = GameMode::Field;
 	refreshStory();
 }
@@ -553,9 +555,11 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
 	if (demoSelfTest) window.setVisible(false);
+	placeStartupWindow(window, { width, height }, demoSelfTest);
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
 	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
 	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
+	if (!demoSelfTest) menu_.initializeDisplay(window, resources);
 	keys_ = menu_.configureKeyDefaults();
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();
@@ -563,6 +567,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	field_.closeDialogue();
 	field_.setDebugTools(settings.debugMode);
 	mode_ = GameMode::Field;
+	if (!showTitle(window, demoSelfTest)) return 0;
 	if (demoSelfTest)
 	{
 		SaveService::runSelfTests();
@@ -825,6 +830,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		const auto* language = menu_.takeLanguageRequest();
 		if (language) menu_.drawLanguageLoading(window);
 		window.display();
+		menu_.applyDisplayRequest(window);
 		if (language)
 		{
 			applyLanguage(*language, window);

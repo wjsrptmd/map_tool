@@ -24,7 +24,8 @@ public:
     void adoptRestoredState(CharacterService&& prepared) noexcept;
     void enterMap();
     void setPlayerSpeed(float tilesPerSecond);
-    void advancePlayer(float seconds, Cell desired);
+    enum class BoundaryMove { Walk, StayOnMap, ClickDestination };
+    void advancePlayer(float seconds, Cell desired, BoundaryMove boundary = BoundaryMove::Walk);
     void clearPlayerInput();
     void arrive(Cell cell);
     void advanceNpcs(float seconds, int waitingForPlayer = -1);
@@ -32,6 +33,7 @@ public:
     bool slide(int instance, float& x, float& y, float& along) const;
     bool slide(const std::string& instanceId, float& x, float& y, float& along) const;
     Cell playerCell() const;
+    static Cell directionStep(const std::string& direction) noexcept;
     // The still NPC with a dialogue set that the player is standing next to and facing, or -1.
     int talkTarget() const;
     // Turns the NPC to face the player. Does nothing if they share a cell or the NPC has no idle pose for that direction.
@@ -121,7 +123,7 @@ private:
     void spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn);
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
-    bool beginPlayerStep(Cell step);
+    bool beginPlayerStep(Cell step, BoundaryMove boundary);
     void noteBattleContact(int enemyInstance, Cell contact, Cell ally, Cell enemy);
     void scanHostileContact();
     static int manhattan(Cell a, Cell b) noexcept;

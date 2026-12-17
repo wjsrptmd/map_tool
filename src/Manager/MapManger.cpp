@@ -363,6 +363,8 @@ Cell MapManger::boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell land
     const auto* from = findMap(map.x, map.y);
     const auto* to = findMap(destinationMap.x, destinationMap.y);
     if (!from || !to) maptool::fail("unknown boundary map");
+    if (tile.x < 0 || tile.x >= from->width || tile.y < 0 || tile.y >= from->height)
+        maptool::fail("boundary anchor outside source map");
     for (const Cell step : {Cell{-1, 0}, Cell{1, 0}, Cell{0, -1}, Cell{0, 1}})
     {
         const auto outside = tile + step;
@@ -376,12 +378,40 @@ Cell MapManger::boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell land
 void MapManger::setExplicitExits(bool enabled, std::vector<BoundaryExit> exits)
 {
     explicitExits_ = enabled;
-    exits_ = std::move(exits);
+    exits_.clear();
+    for (const auto& exit : exits)
+    {
+        if (!exit.wholeEdge)
+        {
+            exits_.push_back(exit);
+            continue;
+        }
+
+        // Expand only active links, using the chapter's actual destination rather
+        // than the file next to this map. Reuse the normal crossing rules.
+        const auto dest = exit.destinationMap;
+        const auto* neighbor = findMap(dest.x, dest.y);
+        if (!neighbor) maptool::fail("unknown boundary destination");
+        const bool horizontal = exit.outward.x == 0;
+        const int length = horizontal ? current_.width : current_.height;
+        for (int i = 0; i < length; ++i)
+        {
+            const Cell tile = horizontal ? Cell{i, exit.tile.y} : Cell{exit.tile.x, i};
+            const Cell outside = tile + exit.outward;
+            const auto landing = landingCell(outside, current_.width, current_.height, neighbor->width, neighbor->height);
+            if (!landing || !walkable(tile) || !crossingAllows(outside, dest.x, dest.y, *landing)) continue;
+            if (objects_ && objects_->blocked(dest.x, dest.y, *landing)) continue;
+            exits_.push_back({tile, exit.outward, dest});
+        }
+    }
 }
 
-const BoundaryExit* MapManger::boundaryExit(Cell tile) const noexcept
+const BoundaryExit* MapManger::boundaryExit(Cell tile, Cell outward) const noexcept
 {
-    const auto it = std::find_if(exits_.begin(), exits_.end(), [tile](const auto& e) { return e.tile == tile; });
+    // Two open edges can share a corner. Match the requested direction there.
+    const auto it = std::find_if(exits_.begin(), exits_.end(), [tile, outward](const auto& e) {
+        return e.tile == tile && (outward == Cell{} || e.outward == outward);
+    });
     return it == exits_.end() ? nullptr : &*it;
 }
 
@@ -401,8 +431,8 @@ bool MapManger::beginNeighbor(Cell cell)
     {
         // The chapter chooses which edges connect. Both kinds of exit use the
         // same landing coordinates, collision, elevation and asynchronous load.
-        const auto* link = boundaryExit(source);
-        if (!link || link->outward != step) return false;
+        const auto* link = boundaryExit(source, step);
+        if (!link) return false;
         next = link->destinationMap;
     }
     const int nextX = next.x;

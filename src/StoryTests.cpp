@@ -218,12 +218,34 @@ void Game::testStory(sf::RenderWindow& window)
 		+ "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	if (!fs::create_directory(folder)) fail("cannot isolate story saves");
 	struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{ folder };
+	menu_.runSettingsSelfTest(window, folder / "resources");
 	SaveService slots(folder / "resources");
+	bool testLoadMenu = menu_.available() && fs::exists(projectDirectory() / "ui" / "title.png");
 	const auto roundTrip = [&] {
 		const auto before = state_.flags;
 		const auto previous = captureSave();
 		slots.save(1, captureSave(), true);
-		restoreSave(SaveService(folder / "resources").load(1, false));
+		if (testLoadMenu)
+		{
+			// Drive the title's read-only slot list with an isolated on-disk story save.
+			auto userSaves = std::move(saves_);
+			saves_.emplace(folder / "resources");
+			menu_.openLoadOnly();
+			const auto refresh = menu_.takeSaveRequest();
+			if (!refresh || refresh->action != SaveAction::Refresh) fail("missing title slot refresh");
+			handleSaveRequest(*refresh);
+			keys_.reset();
+			keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
+			menu_.updateOpen(keys_, 0.f);
+			const auto load = menu_.takeSaveRequest();
+			if (!load || load->action != SaveAction::Load || load->slot != 1 || !handleSaveRequest(*load) || menu_.isOpen())
+				fail("could not resume story from the title");
+			saves_ = std::move(userSaves);
+			menu_.tickSaveNotice(3.f);
+			testLoadMenu = false;
+			Log::info("title story resume passed");
+		}
+		else restoreSave(SaveService(folder / "resources").load(1, false));
 		if (before != state_.flags || state_.progress.objective != previous.story->objective
 			|| storyMap_ != previous.worldMap || service_.playerCell() != previous.tile
 			|| !std::equal(settings_.party.begin(), settings_.party.end(), previous.party.begin(), previous.party.end(),
@@ -251,9 +273,32 @@ void Game::testStory(sf::RenderWindow& window)
 		for (const auto& step : steps)
 		{
 			const auto id = step.at("id").get<std::string>();
-			const auto it = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) { return e.id == id; });
-			if (it == story_.events.end() || !state_.available(*it) || it->point.map != storyMap_)
+			const auto found = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) { return e.id == id; });
+			if (found == story_.events.end() || !state_.available(*found) || found->point.map != storyMap_)
 				fail("unavailable story event " + id);
+			const auto* it = &*found;
+			std::optional<StoryEvent> crossing;
+			if (step.contains("edgeOffset"))
+			{
+				if (!it->wholeEdge) fail("expected whole edge " + id);
+				crossing = *it;
+				it = &*crossing;
+				const int offset = step.at("edgeOffset");
+				for (auto* tile : { &crossing->point.tile, &crossing->destination->tile })
+				{
+					if (it->boundaryStep.x == 0) tile->x = offset;
+					else tile->y = offset;
+				}
+				if (!maps_.walkable(it->point.tile)) fail("blocked test source " + id);
+				if (step.value("blocked", false))
+				{
+					if (maps_.boundaryExit(it->point.tile, it->boundaryStep)
+						|| maps_.beginNeighbor(it->point.tile + it->boundaryStep))
+						fail("blocked landing accepted " + id);
+					Log::info("blocked landing rejected " + id + " offset " + std::to_string(offset));
+					continue;
+				}
+			}
 			const auto* npc = characters_.findByInstanceId(it->actorInstanceId());
 			const bool walkingTest = !clickedWalker && it->repeat && npc && npc->body.movement;
 			if (walkingTest)
@@ -274,16 +319,39 @@ void Game::testStory(sf::RenderWindow& window)
 				field_.draw(window, menu_.uiResources().fieldStyle);
 				fieldPreview("resident_walk");
 			}
-			const bool keyboard = step.value("keyboard", false);
+			const bool walkDoor = step.contains("walkDoor");
+			const bool hold = walkDoor && step.value("hold", false);
+			const bool keyboard = walkDoor || step.value("keyboard", false);
 			KeyAction key = KeyAction::Interact;
-			if (keyboard && it->boundary())
+			if (walkDoor || (keyboard && it->boundary()))
 			{
-				const auto stepOut = it->boundaryStep;
-				const auto inside = it->point.tile - stepOut;
-				if (!service_.standable(inside, service_.player())) fail("blocked exit approach " + id);
+				if (walkDoor && !it->door()) fail("expected door " + id);
+				const Cell out = walkDoor ? CharacterService::directionStep(step.at("walkDoor").get<std::string>()) : it->boundaryStep;
+				const auto keyFor = [](Cell d) {
+					return d.x < 0 ? KeyAction::MoveLeft : d.x > 0 ? KeyAction::MoveRight
+						: d.y < 0 ? KeyAction::MoveUp : KeyAction::MoveDown;
+				};
+				const bool sideways = step.value("sideways", false);
+				const Cell approach = sideways ? Cell{out.y, -out.x} : out;
+				const auto inside = it->point.tile - approach;
+				if (out == Cell{} || !service_.standable(inside, service_.player())) fail("blocked exit approach " + id);
 				service_.relocate(service_.player(), inside);
-				key = stepOut.x < 0 ? KeyAction::MoveLeft : stepOut.x > 0 ? KeyAction::MoveRight
-					: stepOut.y < 0 ? KeyAction::MoveUp : KeyAction::MoveDown;
+				if (sideways)
+				{
+					// Step onto the threshold from the side, then turn outwards.
+					keys_.reset();
+					keys_.handle(sf::Event::KeyPressed{ keys_.binding(keyFor(approach)) });
+					for (int tick = 0; tick < 60; ++tick)
+					{
+						field_.update(.05f, keys_);
+						updateStory();
+						if (running_ || field_.transitioning() || maps_.loading()) fail("sideways travel activation " + id);
+						keys_.reset();
+						if (!service_.playerGliding()) break;
+					}
+					if (service_.playerCell() != it->point.tile) fail("missed threshold " + id);
+				}
+				key = keyFor(out);
 			}
 			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			const auto before = state_.flags;
@@ -293,7 +361,8 @@ void Game::testStory(sf::RenderWindow& window)
 			std::size_t dialogueTick = 0;
 			for (int tick = 0; tick < 600; ++tick)
 			{
-				keys_.reset();
+				if (hold && tick > 0) keys_.beginFrame();
+				else keys_.reset();
 				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
 				if (mode_ == GameMode::Battle)
 				{
@@ -394,8 +463,28 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			if (it->door() && characters_.actor(service_.player()).body.direction != it->doorFacing)
 				fail("wrong facing after door " + id);
+			if (hold)
+			{
+				// An OS key repeat must not move the player past the landing.
+				if (!keys_.held(key)) fail("door lost held direction " + id);
+				keys_.beginFrame();
+				keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
+				field_.update(.05f, keys_);
+				updateStory();
+				if (running_ || service_.playerGliding() || service_.playerCell() != it->destination->tile)
+					fail("held direction moved after door " + id);
+				keys_.handle(sf::Event::KeyReleased{ keys_.binding(key) });
+				field_.update(0.f, keys_);
+			}
+			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
 			if (step.value("save", false)) roundTrip();
+			if (it->boundary() && step.contains("capture"))
+			{
+				// Capture after any foliage in front of the landing has faded.
+				keys_.reset();
+				field_.update(.25f, keys_);
+			}
 			window.clear();
 			field_.draw(window, menu_.uiResources().fieldStyle);
 			menu_.drawHud(window, maps_, {});
