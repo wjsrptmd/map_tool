@@ -54,11 +54,20 @@ struct StoryEvent
 	std::optional<std::array<int, 4>> hit;
 	// Optional clockwise outline in the same local pixel coordinates as hit.
 	std::vector<Cell> hitPolygon;
+	// Optional visual selection, independent of the approach tile and click area.
+	struct Focus
+	{
+		std::string object;
+		std::string part;
+		std::vector<Cell> path;
+	};
+	std::optional<Focus> focus;
 	bool insideHitPolygon(float x, float y) const;
 	std::string doorFacing;
 	struct Stairs
 	{
 		Cell base;
+		std::string stepSound;
 		Cell topOffset; // Sprite pixels from the elevated tile center to the landing.
 	};
 	std::optional<Stairs> stairs;

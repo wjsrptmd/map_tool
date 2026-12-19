@@ -51,6 +51,8 @@
 | `boundary` | `explicitExits: true`에서 `repeat: true`, 가장자리 `at`, 맞은편 같은 행·열의 `to.map`과 `to.at`을 지정한다. `wholeEdge: true`는 두 기준점이 정한 변의 통행 가능한 모든 쌍을 연다. 인물·클릭 영역·대사·전투·효과음은 제외한다. |
 | `door` | `repeat: true`, `at`, `label`, `hit`, `to`, `facing`이 필요하다. `facing`은 통과·도착 방향이다. `sound`는 선택 사항이며 인물·대사·전투는 제외한다. |
 
+- 마을 집 10채의 현관 입장은 `doorOpen`(door_open.wav), 퇴장은 `doorClose`(door_close.wav)로 구분한다. 계단 이동과 층 전환은 무음이다. 계단 이벤트에는 `stairs.stepSound`와 `sound`를 지정하지 않는다. WAV 원본은 `chapter1/interiors/`, 게임에서 읽는 경로는 `resources/ui/sounds/`이다.
+- `focus.object`에 해당 맵의 오브젝트 ID를 지정하면 마우스를 올렸을 때 불투명한 부분의 바깥에 금빛 테두리가 생긴다. 분할 건물은 `focus.part`로 대상 파트를 지정한다. 문이나 벽 장식처럼 그림에 포함된 부분은 `focus.path`에 원본 이미지 왼쪽 위 기준의 확대 전 좌표 `[x, y]`를 3개 이상 순서대로 넣는다. 이 윤곽은 클릭과 이동 판정에 영향을 주지 않는다.
 - `door`에서 `hitPolygon`을 쓰면 클릭 영역을 `hit` 사각형 안의 볼록다각형으로 좁힐 수 있다. 문턱 투영점 기준으로 확대 전 픽셀 `[x, y]`를 화면상 시계 방향으로 3개 이상 나열한다. 마지막에 시작점을 반복하지 않는다.
 - 왕복 이동은 양방향을 등록한다. `repeat`는 이동·재대화·전투 회상에 쓰며 이력, 보상, 합류, 목표 변경을 남기지 않는다.
 - `lines`는 `text`와 선택 `speaker` 번역 키, `when/unless` 조건, `effect`를 담는다. `objective`는 목표 키, `item`은 단서 ID다. `disguise`는 해당 인물의 첫 대사 전까지 표시할 `maps/interiors/` 기준 시트와 `frames/fps`를 받는다.

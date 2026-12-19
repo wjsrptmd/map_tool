@@ -62,6 +62,7 @@ private:
 	void applyFieldBattlePositions();
 	void returnFromBattle();
 	void refreshStory();
+	void updateField(float seconds);
 	void updateStory();
 	float battleZoom() const;
 	void startStoryBattle();

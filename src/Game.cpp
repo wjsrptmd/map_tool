@@ -420,6 +420,16 @@ void Game::finishStoryBattle(bool won)
 	if (!field_.dialogueOpen()) updateStory();
 }
 
+void Game::updateField(float seconds)
+{
+	const auto from = service_.lastLandedCell();
+	field_.update(seconds, keys_);
+	const auto to = service_.lastLandedCell();
+	if (from == to || maps_.loading()) return;
+	const auto cue = field_.stairSound(from, to);
+	if (!cue.empty()) menu_.playSound(cue);
+}
+
 void Game::updateStory()
 {
 	if (!story_.enabled() || field_.dialogueOpen() || maps_.loading() || mode_ == GameMode::Battle) return;
@@ -744,7 +754,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		if (mode_ == GameMode::Battle)
 		{
 			if (field_.dialogueOpen())
-				field_.update(deltaSeconds, keys_);
+				updateField(deltaSeconds);
 			else
 			{
 				battle_.update(deltaSeconds, keys_);
@@ -795,7 +805,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			if (!restored && !(fieldIdle && menu_.isOpen()))
 			{
 				const bool wasTalking = mode_ == GameMode::Dialogue;
-				if (!running_ || field_.dialogueOpen() || field_.transitioning()) field_.update(deltaSeconds, keys_);
+				if (!running_ || field_.dialogueOpen() || field_.transitioning()) updateField(deltaSeconds);
 				mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
 				// Closing a defeat notice or regular conversation must not also activate a nearby event.
 				if (!wasTalking || running_) updateStory();

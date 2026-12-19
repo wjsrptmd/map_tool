@@ -173,6 +173,20 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				if (rect[2] <= 0 || rect[3] <= 0) fail("empty interaction rectangle");
 				e.hit = rect;
 			}
+			if (row.contains("focus"))
+			{
+				const auto& data = row.at("focus");
+				auto& focus = e.focus.emplace();
+				focus.object = data.at("object").get<std::string>();
+				focus.part = data.value("part", "");
+				if (!e.hit || focus.object.empty()) fail("focus requires an object and hit rectangle");
+				if (data.contains("path"))
+				{
+					const auto& path = data.at("path");
+					if (!path.is_array() || path.size() < 3) fail("focus path needs at least three points");
+					for (const auto& vertex : path) focus.path.push_back(cell(vertex));
+				}
+			}
 			if (row.contains("hitPolygon"))
 			{
 				const auto& outline = row.at("hitPolygon");
@@ -215,7 +229,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				for (int y = base.y; y > top.y; --y)
 					if (!maps.canStepOnMap(e.point.map.x, e.point.map.y, {base.x, y}, {base.x, y - 1}))
 						fail("blocked staircase");
-				e.stairs = StoryEvent::Stairs{base, cell(stairs.at("topOffset"))};
+				e.stairs = StoryEvent::Stairs{base, stairs.value("stepSound", ""), cell(stairs.at("topOffset"))};
 			}
 			if (row.contains("disguise"))
 			{

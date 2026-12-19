@@ -140,7 +140,7 @@ void FieldController::testInteriorView()
 				if (hover.tile != cell || hover.focus != HoverFocus::Walkable || hover.center != center)
 					fail("wrong room floor focus " + backdrop);
 			}
-			else if (hover.tile || hover.glow)
+			else if (hover.tile || hover.outline)
 			{
 				// A raised tread can be in front of a blocked cell on the back wall.
 				if (!hover.tile || map.elevationAt(hover.tile->x, hover.tile->y) <= map.elevationAt(x, y))
@@ -149,7 +149,7 @@ void FieldController::testInteriorView()
 		}
 	onMouseMove({ 60, 60 }, size);
 	const auto outside = hoverTarget(camera);
-	if (outside.tile || outside.glow) fail("focus outside room");
+	if (outside.tile || outside.outline) fail("focus outside room");
 	clearHover();
 
 	onMouseWheel(1.f);
@@ -193,6 +193,18 @@ void FieldController::testClickFloor(Cell target)
 
 // Click visible characters and ground points without relying on a text label.
 // Distant events still exercise pathfinding when the test camera cannot see them.
+bool FieldController::testObjectFocus(const StoryEvent& event)
+{
+	if (!event.focus) return false;
+	const auto box = storyBounds(event);
+	const auto center = box.position + box.size * .5f;
+	if (!view_.playArea().contains(center)) return false;
+	onMouseMove(sf::Vector2i(center), sf::Vector2u(view_.designSize()));
+	const auto hover = hoverTarget(currentCamera());
+	if (hover.outline != &event || hover.tile) fail("wrong object focus " + event.id);
+	return true;
+}
+
 bool FieldController::testApproachStory(const StoryEvent& event)
 {
 	if (event.stairs)
@@ -240,9 +252,9 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 		if (event.door() || (!event.actor.empty() && !event.disguise))
 		{
 			if (hover.tile != storyTile(event) || hover.center != storyFoot(event)
-				|| hover.focus != HoverFocus::Interactable || hover.glow) fail("wrong interaction focus " + event.id);
+				|| hover.focus != HoverFocus::Interactable || hover.outline) fail("wrong interaction focus " + event.id);
 		}
-		else if (event.hit && (hover.glow != &event || hover.tile)) fail("wrong furniture focus " + event.id);
+		else if (event.hit && (hover.outline != &event || hover.tile)) fail("wrong furniture focus " + event.id);
 	}
 	onMousePress(sf::Mouse::Button::Left, sf::Vector2i(point), size);
 	clearHover();
@@ -305,12 +317,17 @@ void Game::testStory(sf::RenderWindow& window)
 		if (!npc || npc->body.state != "idle" || manhattan(service_.playerCell(), tile) != 1
 			|| npc->body.direction != facing) fail("speaker did not stop and face player " + e.id);
 	};
+	const auto fieldPixels = [&] {
+		sf::Texture picture(window.getSize());
+		picture.update(window);
+		return picture.copyToImage();
+	};
 	const auto fieldPreview = [&](const std::string& name) {
 		const auto dir = projectDirectory().parent_path() / "tmp" / "story-preview";
 		fs::create_directories(dir);
-		sf::Texture picture(window.getSize());
-		picture.update(window);
-		if (!picture.copyToImage().saveToFile(dir / (name + ".png"))) fail("cannot save story preview");
+		auto image = fieldPixels();
+		if (!image.saveToFile(dir / (name + ".png"))) fail("cannot save story preview");
+		return image;
 	};
 	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
@@ -390,7 +407,7 @@ void Game::testStory(sf::RenderWindow& window)
 					keys_.handle(sf::Event::KeyPressed{ keys_.binding(keyFor(d)) });
 					for (int tick = 0; tick < 60; ++tick)
 					{
-						field_.update(.05f, keys_);
+						updateField(.05f);
 						updateStory();
 						if (running_ || field_.transitioning() || maps_.loading()) fail("early door transfer " + id);
 						keys_.reset();
@@ -402,6 +419,11 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					if (!it->stairs || out != Cell{0, -1}) fail("missing climb " + id);
 					const Cell base = it->stairs->base;
+					const auto& sound = it->stairs->stepSound;
+					if (!sound.empty() && (field_.stairSound(base, inside) != sound
+						|| field_.stairSound(inside, base) != sound || !field_.stairSound(inside, it->point.tile).empty()
+						|| !field_.stairSound(inside, inside).empty() || !field_.stairSound(base - out, base).empty()))
+						fail("wrong stair footstep cue " + id);
 					const auto& map = maps_.current();
 					if (base + out != inside || map.elevationAt(base.x, base.y) != 0
 						|| map.elevationAt(inside.x, inside.y) != 1 || map.elevationAt(it->point.tile.x, it->point.tile.y) != 2)
@@ -428,7 +450,7 @@ void Game::testStory(sf::RenderWindow& window)
 					keys_.reset();
 					for (int tick = 0; tick < 60; ++tick)
 					{
-						field_.update(.05f, keys_);
+						updateField(.05f);
 						updateStory();
 						if (running_ || field_.transitioning()) fail("stair click skipped a step " + id);
 						if (service_.playerCell() == target && !service_.playerGliding()) break;
@@ -436,6 +458,20 @@ void Game::testStory(sf::RenderWindow& window)
 					if (service_.playerCell() != target || service_.playerGliding()) fail("missed clicked step " + id);
 				}
 				Log::info("individual stair clicks passed " + id);
+			}
+			if (field_.testObjectFocus(*it))
+			{
+				window.clear();
+				field_.draw(window, menu_.uiResources().fieldStyle);
+				const auto focused = fieldPreview("focus_" + id);
+				field_.clearHover();
+				// A valid hit can still be invisible if the backdrop is painted over the border.
+				window.clear();
+				field_.draw(window, menu_.uiResources().fieldStyle);
+				const auto plain = fieldPixels();
+				const auto bytes = focused.getSize().x * focused.getSize().y * 4;
+				if (std::equal(focused.getPixelsPtr(), focused.getPixelsPtr() + bytes, plain.getPixelsPtr()))
+					fail("invisible object outline " + id);
 			}
 			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			const auto before = state_.flags;
@@ -481,7 +517,7 @@ void Game::testStory(sf::RenderWindow& window)
 							{
 								keys_.reset();
 								keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
-								field_.update(.05f, keys_);
+								updateField(.05f);
 							}
 						} while (field_.dialogueOpen());
 					});
@@ -505,7 +541,7 @@ void Game::testStory(sf::RenderWindow& window)
 							keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::MoveRight) });
 						keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
 					}
-					field_.update(.05f, keys_);
+					updateField(.05f);
 					mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
 					updateStory();
 				}
@@ -566,12 +602,12 @@ void Game::testStory(sf::RenderWindow& window)
 				if (!keys_.held(key)) fail("door lost held direction " + id);
 				keys_.beginFrame();
 				keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
-				field_.update(.05f, keys_);
+				updateField(.05f);
 				updateStory();
 				if (running_ || service_.playerGliding() || service_.playerCell() != it->destination->tile)
 					fail("held direction moved after door " + id);
 				keys_.handle(sf::Event::KeyReleased{ keys_.binding(key) });
-				field_.update(0.f, keys_);
+				updateField(0.f);
 			}
 			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
@@ -580,7 +616,7 @@ void Game::testStory(sf::RenderWindow& window)
 			{
 				// Capture after any foliage in front of the landing has faded.
 				keys_.reset();
-				field_.update(.25f, keys_);
+				updateField(.25f);
 			}
 			window.clear();
 			field_.draw(window, menu_.uiResources().fieldStyle);

@@ -59,8 +59,10 @@ public:
 	void setSceneTint(sf::Color tint) { sceneTint_ = tint; }
 	Cell storyTile(const StoryEvent& event) const;
 	const StoryEvent* storyInteraction(bool interact);
+	std::string stairSound(Cell from, Cell to) const;
 	void testInteriorView();
 	void testClickFloor(Cell target);
+	bool testObjectFocus(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const std::array<std::string, 2>& options = {});
@@ -102,16 +104,23 @@ private:
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera);
 	const sf::Texture& objectTexture(const std::filesystem::path& image);
+	struct FocusOutline
+	{
+		sf::Texture texture;
+		sf::Vector2f offset;
+	};
+	FocusOutline makeFocusOutline(const StoryEvent& event, const sf::Texture& texture) const;
+	void drawFocus(sf::RenderTarget& out, const StoryEvent& event, const sf::Sprite& sprite);
 	bool ensureOcclusionShader();
 	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const std::filesystem::path& image, const FieldCameraState& camera,
-		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot);
+		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot, const StoryEvent* focus = nullptr);
 	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);
 	IsoPoint standingPoint(float x, float y) const;
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void showDialogueLine();
-	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style, const StoryEvent* glowTarget);
+	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
 	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
 	const CharacterManager::Actor* storyActor(const StoryEvent& event) const;
 	sf::Vector2f storyFoot(const StoryEvent& event) const;
@@ -132,7 +141,7 @@ private:
 		std::optional<Cell> tile;
 		sf::Vector2f center{};
 		HoverFocus focus = HoverFocus::Blocked;
-		const StoryEvent* glow = nullptr;
+		const StoryEvent* outline = nullptr;
 	};
 
 	struct ClickFollow
@@ -210,6 +219,7 @@ private:
 	std::optional<sf::Texture> cliffStrip_;
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
+	std::map<std::string, FocusOutline> focusOutlines_;
 	std::optional<sf::Shader> occlusionShader_;
 	bool occlusionShaderFailed_ = false;
 	std::uint8_t occlusionAlpha_ = 160;

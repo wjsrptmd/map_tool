@@ -47,6 +47,7 @@ namespace maptool
 	void FieldController::onChapterOpened()
 	{
 		objectRenderStates_.clear();
+		focusOutlines_.clear();
 		fadeChapter_ = -1;
 		fadeMapX_ = -1;
 		fadeMapY_ = -1;
@@ -356,6 +357,21 @@ namespace maptool
 		shadow(right, map.elevationAt(cell.x, cell.y - 1), -1.f);
 	}
 
+	std::string FieldController::stairSound(Cell from, Cell to) const
+	{
+		if (!interior_ || from.x != to.x || std::abs(from.y - to.y) != 1) return {};
+		for (const auto* event : markers_)
+		{
+			if (!event->stairs) continue;
+			const auto top = event->point.tile;
+			const auto& stairs = *event->stairs;
+			// Arrival on the top tread already has its own transition sound.
+			if (to.x == top.x && to.y > top.y && to.y <= stairs.base.y
+				&& from.y >= top.y && from.y <= stairs.base.y) return stairs.stepSound;
+		}
+		return {};
+	}
+
 	IsoPoint FieldController::standingPoint(float x, float y) const
 	{
 		const float height = maps_.current().surfaceHeight(x, y);
@@ -552,6 +568,95 @@ namespace maptool
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
 
+	// Build the border once in sprite coordinates. Background details use a traced
+	// silhouette, while standalone props use the actual alpha of their render part.
+	FieldController::FocusOutline FieldController::makeFocusOutline(const StoryEvent& event, const sf::Texture& texture) const
+	{
+		const auto& path = event.focus->path;
+		const int scale = maps_.objectScale();
+		const auto size = sf::Vector2i(texture.getSize());
+		sf::Vector2i low{}, high = size;
+		if (!path.empty())
+		{
+			low = size;
+			high = {};
+			for (const auto p : path)
+			{
+				if (p.x < 0 || p.y < 0 || p.x > size.x / scale || p.y > size.y / scale)
+					fail("focus path outside object " + event.id);
+				low.x = std::min(low.x, p.x * scale);
+				low.y = std::min(low.y, p.y * scale);
+				high.x = std::max(high.x, p.x * scale);
+				high.y = std::max(high.y, p.y * scale);
+			}
+		}
+		const int pad = 4 * scale;
+		const int w = high.x - low.x + 2 * pad, h = high.y - low.y + 2 * pad;
+		std::vector<std::uint8_t> mask(w * h);
+		if (path.empty())
+		{
+			const auto pixels = texture.copyToImage();
+			for (int y = 0; y < size.y; ++y)
+				for (int x = 0; x < size.x; ++x)
+					mask[(y + pad) * w + x + pad] = pixels.getPixel({ unsigned(x), unsigned(y) }).a >= 128;
+		}
+		else
+		{
+			// Even-odd scanline fill also works for concave objects such as the telescope.
+			std::vector<int> edges;
+			for (int y = pad; y < h - pad; ++y)
+			{
+				edges.clear();
+				const float row = (y - pad + low.y + .5f) / scale;
+				auto a = path.back();
+				for (const auto b : path)
+				{
+					if ((a.y > row) != (b.y > row))
+					{
+						const float x = a.x + (row - a.y) * (b.x - a.x) / (b.y - a.y);
+						edges.push_back(int(std::round(x * scale)) - low.x + pad);
+					}
+					a = b;
+				}
+				std::sort(edges.begin(), edges.end());
+				for (std::size_t i = 1; i < edges.size(); i += 2)
+					std::fill(mask.begin() + y * w + edges[i - 1], mask.begin() + y * w + edges[i], 1);
+			}
+		}
+
+		// Keep the source completely untouched. A darker outer pixel separates
+		// the pale gold line from sunlit wood and other bright backgrounds.
+		sf::Image border({ unsigned(w), unsigned(h) }, sf::Color::Transparent);
+		for (int y = pad; y < h - pad; ++y)
+			for (int x = pad; x < w - pad; ++x)
+			{
+				const int i = y * w + x;
+				if (!mask[i] || (mask[i - 1] && mask[i + 1] && mask[i - w] && mask[i + w])) continue;
+				for (int dy = -pad; dy <= pad; ++dy)
+					for (int dx = -pad; dx <= pad; ++dx)
+					{
+						const int d = dx * dx + dy * dy;
+						if (d > 12 * scale * scale || mask[i + dy * w + dx]) continue;
+						const sf::Vector2u pos{ unsigned(x + dx), unsigned(y + dy) };
+						if (d <= 5 * scale * scale) border.setPixel(pos, { 255, 247, 133 });
+						else if (!border.getPixel(pos).a) border.setPixel(pos, { 100, 46, 10, 225 });
+					}
+			}
+		return { sf::Texture(border), sf::Vector2f(float(low.x - pad), float(low.y - pad)) };
+	}
+
+	void FieldController::drawFocus(sf::RenderTarget& out, const StoryEvent& event, const sf::Sprite& sprite)
+	{
+		auto found = focusOutlines_.find(event.id);
+		if (found == focusOutlines_.end())
+			found = focusOutlines_.emplace(event.id, makeFocusOutline(event, sprite.getTexture())).first;
+		sf::Sprite outline(found->second.texture);
+		outline.setOrigin(sprite.getOrigin() - found->second.offset);
+		outline.setPosition(sprite.getPosition());
+		outline.setScale(sprite.getScale());
+		out.draw(outline);
+	}
+
 	bool FieldController::ensureOcclusionShader()
 	{
 		if (occlusionShader_) return true;
@@ -593,7 +698,7 @@ void main()
 	}
 
 	void FieldController::drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const std::filesystem::path& image, const FieldCameraState& camera,
-		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot)
+		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot, const StoryEvent* focus)
 	{
 		const auto& info = objects_.object(instance.objectId);
 		// Every part is placed on the shared foot. Draw order uses that part's own sort point.
@@ -614,24 +719,24 @@ void main()
 		constexpr float circleEdge = 24.f;
 		constexpr float circleCenterUp = 60.f;
 		const bool localFade = alpha < 255 && playerFoot && ensureOcclusionShader();
-		if (!localFade)
+		if (localFade)
 		{
-			out.draw(sprite);
-			return;
+			const sf::Vector2f playerPixel{
+				info.visualAnchor.pixelX + (playerFoot->x - foot.x),
+				info.visualAnchor.pixelY + (playerFoot->y - foot.y)
+			};
+			sf::Shader& shader = *occlusionShader_;
+			shader.setUniform("textureSize", sf::Vector2f(texture.getSize()) / scale);
+			shader.setUniform("playerPixel", playerPixel);
+			shader.setUniform("centerOffset", sf::Vector2f{ 0.f, -circleCenterUp });
+			shader.setUniform("radius", circleRadius);
+			shader.setUniform("edge", circleEdge);
+			sf::RenderStates states;
+			states.shader = &shader;
+			out.draw(sprite, states);
 		}
-		const sf::Vector2f playerPixel{
-			info.visualAnchor.pixelX + (playerFoot->x - foot.x),
-			info.visualAnchor.pixelY + (playerFoot->y - foot.y)
-		};
-		sf::Shader& shader = *occlusionShader_;
-		shader.setUniform("textureSize", sf::Vector2f(texture.getSize()) / scale);
-		shader.setUniform("playerPixel", playerPixel);
-		shader.setUniform("centerOffset", sf::Vector2f{ 0.f, -circleCenterUp });
-		shader.setUniform("radius", circleRadius);
-		shader.setUniform("edge", circleEdge);
-		sf::RenderStates states;
-		states.shader = &shader;
-		out.draw(sprite, states);
+		else out.draw(sprite);
+		if (focus) drawFocus(out, *focus, sprite);
 	}
 
 	void FieldController::drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const
@@ -801,6 +906,13 @@ void main()
 		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
 
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		// Draw at the selected layer's depth so a passing character can cover the outline.
+		const auto focusFor = [&](const ObjectInstance& instance, const ObjectRenderPart& part) -> const StoryEvent* {
+			if (!hover.outline || !hover.outline->focus) return nullptr;
+			const auto& focus = *hover.outline->focus;
+			return focus.object == instance.objectId && (focus.part.empty() || focus.part == part.name)
+				? hover.outline : nullptr;
+		};
 		bool hoverOnFloor = hover.tile.has_value();
 		if (interior_)
 		{
@@ -808,7 +920,8 @@ void main()
 			voidArea.setFillColor({ 22, 15, 20 });
 			out.draw(voidArea);
 			const auto& room = mapObjects.at(interior_->backdropIndex);
-			drawObject(out, room, objects_.object(room.objectId).renderParts.front().image, camera, 255, std::nullopt);
+			const auto& part = objects_.object(room.objectId).renderParts.front();
+			drawObject(out, room, part.image, camera, 255, std::nullopt, focusFor(room, part));
 		}
 		// A cutaway replaces the visible ground but keeps the same tile grid and collision rules.
 		for (int mapY = 0; !interior_ && mapY < map.height; ++mapY)
@@ -903,7 +1016,7 @@ void main()
 				if (fade != objectRenderStates_.end())
 					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(fade->second.alpha, 0.f, 255.f)));
 				const auto& part = objects_.object(instance.objectId).renderParts.at(item.partIndex);
-				drawObject(out, instance, part.image, camera, alpha, playerFoot);
+				drawObject(out, instance, part.image, camera, alpha, playerFoot, focusFor(instance, part));
 				if (raisedFloor && item.partIndex == 0)
 				{
 					const auto local = *hover.tile - instance.position;
@@ -1490,7 +1603,7 @@ void main()
 		{
 			// Furniture uses its painted bounds, not the nearby tile used to approach it.
 			if (!interior_ || (event->hit && !event->door() && (event->actor.empty() || event->disguise)))
-				return { .glow = event };
+				return { .outline = event };
 			return { storyTile(*event), storyFoot(*event), HoverFocus::Interactable };
 		}
 		if (!cell) return {};
@@ -1658,7 +1771,7 @@ void main()
 		return nullptr;
 	}
 
-	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style, const StoryEvent* glowTarget)
+	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style)
 	{
 		const bool choosing = dialogueOpen_ && dialogueLastLine_ && option_ >= 0;
 		if (!choosing && (dialogueOpen_ || markers_.empty())) return;
@@ -1691,20 +1804,6 @@ void main()
 		}
 		else
 		{
-			if (glowTarget)
-			{
-				const auto box = storyBounds(*glowTarget);
-				const auto center = box.position + box.size * .5f;
-				sf::VertexArray glow(sf::PrimitiveType::TriangleFan, 26);
-				glow[0] = { center, { 255, 218, 122, 128 } };
-				for (int n = 0; n <= 24; ++n)
-				{
-					const auto a = n * 6.2831853f / 24.f;
-					glow[n + 1] = { center + sf::Vector2f(std::cos(a) * box.size.x, std::sin(a) * box.size.y) * .65f,
-						{ 255, 195, 96, 0 } };
-				}
-				out.draw(glow, sf::BlendAdd);
-			}
 			// Only unoccupied story tiles need a visible interaction point.
 			const auto camera = currentCamera();
 			for (const auto* e : markers_)
@@ -2007,7 +2106,7 @@ void main()
 		const auto hover = hoverTarget(camera);
 		drawWorld(out, camera, hover);
 		drawDialogue(out, style);
-		drawStory(out, style, hover.glow);
+		drawStory(out, style);
 		if (transitioning())
 		{
 			const auto old = out.getView();

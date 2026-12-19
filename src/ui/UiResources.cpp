@@ -515,7 +515,7 @@ bool UiResources::load(const sf::Font& fallback)
 		{
 			try
 			{
-				for (const char* cue : { "open", "move", "confirm", "back", "wind", "door" })
+				for (const char* cue : { "open", "move", "confirm", "back", "wind", "door", "doorOpen", "doorClose", "stairStep", "stairUp", "stairDown" })
 				{
 					if (!config.at("audio").contains(cue)) continue;
 					const auto file = childPath(root, config.at("audio").at(cue).get<std::string>());

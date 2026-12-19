@@ -33,6 +33,8 @@ public:
     bool slide(int instance, float& x, float& y, float& along) const;
     bool slide(const std::string& instanceId, float& x, float& y, float& along) const;
     Cell playerCell() const;
+    // While gliding, playerCell() already points to the next reserved tile.
+    Cell lastLandedCell() const { return glide_.active ? glide_.from : playerCell(); }
     static Cell directionStep(const std::string& direction) noexcept;
     // The still NPC with a dialogue set that the player is standing next to and facing, or -1.
     int talkTarget() const;
