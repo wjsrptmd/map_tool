@@ -4,7 +4,10 @@
 #include "BattleTargeting.hpp"
 #include "BattleSkills.hpp"
 #include "../model/Character.hpp"
+#include "../render/CharacterFrame.hpp"
+#include "../render/IsometricProjection.hpp"
 #include "../model/MapFile.hpp"
+#include "../manager/MapManger.hpp"
 #include "../ui/UiResources.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
@@ -25,6 +28,7 @@ void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, 
 	const bool star = shot.kind == Projectile::Star;
 	const auto alpha = [&](float opacity) { return static_cast<std::uint8_t>(opacity * shot.fade); };
 	const auto glow = [&](sf::Vector2f center, float radius, sf::Color color) {
+		radius *= 2.f;
 		sf::CircleShape circle(radius, 16);
 		circle.setOrigin({ radius, radius });
 		circle.setPosition(center);
@@ -33,7 +37,7 @@ void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, 
 	};
 	const auto head = hand + line * shot.progress;
 	const float tail = std::min(shot.progress, star ? 0.95f : 0.34f);
-	const int count = std::max(1, static_cast<int>(line.length() * tail));
+	const int count = std::max(1, static_cast<int>(line.length() * tail * 0.5f));
 	for (int i = 0; i < count; ++i)
 	{
 		const float f = static_cast<float>(i) / count;
@@ -52,7 +56,7 @@ void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, 
 			for (int i = 0; i <= 10; ++i)
 			{
 				const float angle = (i - 2.5f) * 0.62831853f;
-				const float r = (i % 2 ? 5.4f : 12.f) * scale;
+				const float r = (i % 2 ? 10.8f : 24.f) * scale;
 				const auto edge = scale == 1.f ? sf::Color(212, 128, 10, alpha(255)) : sf::Color(255, 236, 70, alpha(255));
 				fan[i + 1] = { head + sf::Vector2f(std::cos(angle), std::sin(angle)) * r, edge };
 			}
@@ -66,7 +70,7 @@ void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, 
 		glow(head, 4.f, { 255, 247, 147, alpha(255) });
 		if (shot.progress >= 1.f)
 			for (int i = -1; i <= 1; ++i)
-				glow(head + sf::Vector2f(i * 7.f, (shot.fade - 1.f) * 25.f), 8.f - shot.fade * 4.f,
+				glow(head + sf::Vector2f(i * 14.f, (shot.fade - 1.f) * 50.f), 8.f - shot.fade * 4.f,
 					{ 248, 251, 255, alpha(172) });
 	}
 }
@@ -196,8 +200,8 @@ void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, int visibleHp
 }
 }
 
-BattleRenderer::BattleRenderer(BattleCharacterAssets& assets)
-	: assets_(assets)
+BattleRenderer::BattleRenderer(BattleCharacterAssets& assets, const MapManger& maps)
+	: assets_(assets), maps_(maps)
 {
 }
 
@@ -508,18 +512,19 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		markCell(cursor, BattleDrawLayer::GroundMarker, 400002, *tile);
 	}
 
+	const float objectScale = static_cast<float>(maps_.objectScale());
 	for (const BattleProp& prop : map.props)
 	{
 		const sf::Texture& texture = tileTexture(prop.image);
 		const ProjectedPoint foot = projection.project(prop.footX, prop.footY, prop.elevation);
 		const ProjectedPoint sort = projection.project(prop.sortX, prop.sortY, 0.f);
-		const float propScale = metrics.tileWidth / 64.f;
+		const float propScale = metrics.tileWidth / (IsometricMetrics{}.tileWidth * objectScale);
 		SpritePayload sprite;
 		sprite.texture = &texture;
 		sprite.textureRect = sf::IntRect({ 0, 0 },
 			{ static_cast<int>(texture.getSize().x), static_cast<int>(texture.getSize().y) });
-		sprite.originX = prop.originX;
-		sprite.originY = prop.originY;
+		sprite.originX = prop.originX * objectScale;
+		sprite.originY = prop.originY * objectScale;
 		sprite.x = origin.x + foot.x;
 		sprite.y = origin.y + foot.y;
 		sprite.scaleX = propScale;
@@ -547,18 +552,19 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 
 		SpritePayload sprite;
 		sprite.texture = &texture;
-		sprite.textureRect = sf::IntRect(
-			{ frame * sheet.frameWidth, 0 },
-			{ sheet.frameWidth, sheet.frameHeight });
+		const CharacterFrame layout(sheet, animation, texture.getSize());
+		sprite.textureRect = layout.rect(frame);
 		// Negative scale flips around the origin, so keep the foot anchor as origin.
 		// Non-centered anchors still stay planted because the flip is around that point.
 		const auto anchor = animation.anchorForFrame(frame, body.anchor);
-		sprite.originX = anchor.x;
-		sprite.originY = anchor.y;
+		const auto originInPixels = layout.origin(anchor);
+		sprite.originX = originInPixels.x;
+		sprite.originY = originInPixels.y;
 		sprite.x = screenX;
 		sprite.y = screenY;
-		sprite.scaleX = resolved.mirrored ? -1.f : 1.f;
-		sprite.scaleY = 1.f;
+		const auto scale = layout.scale(resolved.mirrored);
+		sprite.scaleX = scale.x;
+		sprite.scaleY = scale.y;
 		const bool acted = unit.turnState == UnitTurnState::Acted;
 		const float dim = acted ? 0.72f : 1.f;
 		const std::uint8_t alpha = static_cast<std::uint8_t>(std::clamp(visual.alpha, 0.f, 255.f));
@@ -618,9 +624,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const auto foot = projection.project(v.visualX, v.visualY, v.elevation);
 			return origin + sf::Vector2f(foot.x, foot.y - height);
 		};
-		auto hand = point(shot->source, 22.f);
-		const auto aim = point(shot->target, 18.f);
-		hand.x += aim.x < hand.x ? -10.f : 10.f;
+		auto hand = point(shot->source, 44.f);
+		const auto aim = point(shot->target, 36.f);
+		hand.x += aim.x < hand.x ? -20.f : 20.f;
 		drawProjectile(out, hand, aim, *shot);
 	}
 	for (const auto& marker : markers)

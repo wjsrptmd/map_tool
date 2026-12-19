@@ -20,23 +20,26 @@ namespace maptool
 namespace
 {
 constexpr std::uint8_t coveringAlpha = 128;
+// Keep the same coverage grid as the original field, even for finer leaf and roof edges.
+constexpr unsigned coverCellSize = 2;
+constexpr unsigned maskExtent(unsigned pixels)
+{
+    return (pixels + coverCellSize - 1) / coverCellSize;
+}
 
-void markOpaquePixels(std::vector<std::uint8_t>& opaque, const sf::Image& image, bool needed)
+void markOpaquePixels(std::vector<std::uint8_t>& opaque, const sf::Image& image, bool needed, unsigned density)
 {
     opaque.clear();
     if (!needed) return;
     const auto size = image.getSize();
-    const std::size_t count = static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y);
-    opaque.assign(count, 0);
-    const std::uint8_t* pixels = image.getPixelsPtr();
-    for (std::size_t index = 0; index < count; ++index)
-        if (pixels[index * 4 + 3] >= coveringAlpha)
-            opaque[index] = 1;
-}
-
-void markCoveringPixels(ObjectInfo& info, const sf::Image& image)
-{
-    markOpaquePixels(info.opaque, image, info.isOcclusion);
+    const unsigned step = density * coverCellSize;
+    const std::size_t width = maskExtent(size.x / density);
+    opaque.assign(width * maskExtent(size.y / density), 0);
+    const auto* pixels = image.getPixelsPtr();
+    for (unsigned y = 0; y < size.y; ++y)
+        for (unsigned x = 0; x < size.x; ++x, pixels += 4)
+            if (pixels[3] >= coveringAlpha)
+                opaque[(y / step) * width + x / step] = 1;
 }
 
 void requireSameCanvas(const std::string& id, const std::string& part, unsigned expectedW, unsigned expectedH, unsigned actualW, unsigned actualH)
@@ -319,18 +322,18 @@ std::filesystem::path imageInside(const std::filesystem::path& objectsRoot, cons
 }
 }
 
-ObjectManager::ObjectManager(float tileSize) : tileSize_(tileSize)
+ObjectManager::ObjectManager(const MapManger& maps)
 {
-    if (!(tileSize_ > 0.f)) maptool::failArgument("tile size must be positive");
+    if (!(maps.config().tileSize > 0.f)) maptool::failArgument("tile size must be positive");
     const auto project = projectDirectory();
     objectsDir_ = project / "objects";
     std::error_code error;
     if (!std::filesystem::is_directory(objectsDir_, error))
         maptool::fail("objects not found: " + objectsDir_.generic_string());
-    loadDefinitions();
+    loadDefinitions(maps.objectScale());
 }
 
-void ObjectManager::loadDefinitions()
+void ObjectManager::loadDefinitions(unsigned scale)
 {
     try
     {
@@ -358,17 +361,19 @@ void ObjectManager::loadDefinitions()
             const auto imageSize = image.getSize();
             if (imageSize.x == 0 || imageSize.y == 0)
                 maptool::fail(id + " image is empty: " + info.image.generic_string());
-            requireAnchorPixels(id, info.visualAnchor.pixelX, info.visualAnchor.pixelY, imageSize.x, imageSize.y);
-            info.imageWidth = imageSize.x;
-            info.imageHeight = imageSize.y;
-            markCoveringPixels(info, image);
+            if (imageSize.x % scale || imageSize.y % scale)
+                maptool::fail(id + " canvas size must be divisible by the field scale " + std::to_string(scale));
+            info.imageWidth = imageSize.x / scale;
+            info.imageHeight = imageSize.y / scale;
+            requireAnchorPixels(id, info.visualAnchor.pixelX, info.visualAnchor.pixelY, info.imageWidth, info.imageHeight);
+            markOpaquePixels(info.opaque, image, info.isOcclusion, scale);
             if (!info.groundImage.empty())
             {
                 info.groundImage = imageInside(objectsDir_, entry.path(), info.groundImage.generic_string());
                 sf::Image ground;
                 if (!ground.loadFromFile(info.groundImage))
                     maptool::fail(id + " ground image not found: " + info.groundImage.generic_string());
-                requireSameCanvas(id, "groundImage", info.imageWidth, info.imageHeight,
+                requireSameCanvas(id, "groundImage", imageSize.x, imageSize.y,
                     ground.getSize().x, ground.getSize().y);
             }
             if (info.renderParts.empty()) maptool::fail(id + " has no render part");
@@ -390,13 +395,11 @@ void ObjectManager::loadDefinitions()
                 const auto partSize = partImage.getSize();
                 if (partSize.x == 0 || partSize.y == 0)
                     maptool::fail(id + " " + part.name + " image is empty: " + part.image.generic_string());
-                requireSameCanvas(id, part.name, info.imageWidth, info.imageHeight, partSize.x, partSize.y);
-                requireAnchorPixels(id + " " + part.name, part.visualAnchor.pixelX, part.visualAnchor.pixelY, partSize.x, partSize.y);
-                part.imageWidth = partSize.x;
-                part.imageHeight = partSize.y;
-                markOpaquePixels(part.opaque, partImage, part.isOcclusion);
+                requireSameCanvas(id, part.name, imageSize.x, imageSize.y, partSize.x, partSize.y);
+                part.imageWidth = info.imageWidth;
+                part.imageHeight = info.imageHeight;
+                markOpaquePixels(part.opaque, partImage, part.isOcclusion, scale);
             }
-            (void)tileSize_;
             objects.emplace(defined.id, std::move(info));
         }
         if (error) maptool::fail("objects not found: " + objectsDir_.generic_string());
@@ -550,13 +553,12 @@ bool spriteCoversBody(const std::vector<std::uint8_t>& opaque, unsigned imageWid
         static_cast<float>(position.y) + placeAnchor.y, 0.f);
     IsoPoint player = projection.project(tileX, tileY);
     player.y += relativeFootOffsetY;
-    // Protagonist frame is 64x64 with the foot at (32, 60).
-    // 30% of this fixed image-pixel box is 576. Camera zoom only scales the draw, so the count stays put.
-    constexpr float bodyHalfWidth = 16.f;
-    constexpr float bodyHeight = 60.f;
-    constexpr int bodyPixels = 32 * 60;
+    // Measure cover in world pixels above the feet, independent of camera zoom.
+    constexpr int bodyHalfWidth = 32;
+    constexpr int bodyHeight = 120;
+    constexpr int bodyCells = maskExtent(2 * bodyHalfWidth) * maskExtent(bodyHeight);
     constexpr int coverPercent = 30;
-    constexpr int neededCoverPixels = (bodyPixels * coverPercent + 99) / 100;
+    constexpr int neededCoverCells = (bodyCells * coverPercent + 99) / 100;
     const float bodyLeft = player.x - bodyHalfWidth;
     const float bodyRight = player.x + bodyHalfWidth;
     const float bodyTop = player.y - bodyHeight;
@@ -565,12 +567,12 @@ bool spriteCoversBody(const std::vector<std::uint8_t>& opaque, unsigned imageWid
     const float spriteRight = bodyRight - foot.x + visualAnchor.pixelX;
     const float spriteTop = bodyTop - foot.y + visualAnchor.pixelY;
     const float spriteBottom = bodyBottom - foot.y + visualAnchor.pixelY;
-    const int width = static_cast<int>(imageWidth);
-    const int height = static_cast<int>(imageHeight);
-    const int x0 = std::max(0, static_cast<int>(std::floor(spriteLeft)));
-    const int y0 = std::max(0, static_cast<int>(std::floor(spriteTop)));
-    const int x1 = std::min(width, static_cast<int>(std::ceil(spriteRight)));
-    const int y1 = std::min(height, static_cast<int>(std::ceil(spriteBottom)));
+    const int width = static_cast<int>(maskExtent(imageWidth));
+    const int height = static_cast<int>(maskExtent(imageHeight));
+    const int x0 = std::max(0, static_cast<int>(std::floor(spriteLeft / coverCellSize)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(spriteTop / coverCellSize)));
+    const int x1 = std::min(width, static_cast<int>(std::ceil(spriteRight / coverCellSize)));
+    const int y1 = std::min(height, static_cast<int>(std::ceil(spriteBottom / coverCellSize)));
     if (x0 >= x1 || y0 >= y1) return false;
     int covered = 0;
     for (int y = y0; y < y1; ++y)
@@ -579,7 +581,7 @@ bool spriteCoversBody(const std::vector<std::uint8_t>& opaque, unsigned imageWid
         for (int x = x0; x < x1; ++x)
             covered += opaque[row + static_cast<std::size_t>(x)] != 0 ? 1 : 0;
     }
-    return covered >= neededCoverPixels;
+    return covered >= neededCoverCells;
 }
 
 bool objectHidesPlayer(const ObjectInfo& info, Cell position, float tileX, float tileY,
@@ -930,24 +932,25 @@ void ObjectManager::runSelfTests()
     ObjectInfo canopy;
     canopy.size = {1, 1};
     canopy.sortAnchor = {0.f, 0.f};
-    canopy.visualAnchor = {0.f, 80.f};
-    canopy.imageWidth = 80;
-    canopy.imageHeight = 80;
+    canopy.visualAnchor = {0.f, 160.f};
+    canopy.imageWidth = 160;
+    canopy.imageHeight = 160;
     canopy.collision = {"0"};
     canopy.isOcclusion = true;
-    canopy.opaque.assign(80u * 80u, 0);
-    for (unsigned y = 0; y < 80; ++y)
-        for (unsigned x = 0; x < 10; ++x)
-            canopy.opaque[static_cast<std::size_t>(y) * 80u + x] = 1;
+    sf::Image branches({canopy.imageWidth, canopy.imageHeight}, sf::Color::Transparent);
+    for (unsigned y = 0; y < canopy.imageHeight; y += 2)
+        for (unsigned x = 0; x < 20; x += 2)
+            branches.setPixel({x, y}, sf::Color::White);
+    markOpaquePixels(canopy.opaque, branches, true, 1);
     const float canopyFront = objectSortDepth(ObjectInstance{"canopy", "canopy", {0, 0}}, canopy, projection);
     const auto hidesAt = [&](float tileX, float tileY)
     {
         const float playerY = projection.project(tileX, tileY).y;
         return objectHidesPlayer(canopy, {0, 0}, tileX, tileY, playerY, canopyFront, projection);
     };
-    const IsoPoint behindCover = projection.unproject(5.f, -20.f);
-    const IsoPoint behindClear = projection.unproject(50.f, -20.f);
-    const IsoPoint inFront = projection.unproject(5.f, 30.f);
+    const IsoPoint behindCover = projection.unproject(10.f, -40.f);
+    const IsoPoint behindClear = projection.unproject(100.f, -40.f);
+    const IsoPoint inFront = projection.unproject(10.f, 60.f);
     if (!hidesAt(behindCover.x, behindCover.y))
         maptool::fail("opaque sprite did not hide a player standing behind it");
     if (hidesAt(behindClear.x, behindClear.y))

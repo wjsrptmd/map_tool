@@ -8,6 +8,7 @@
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
 #include "../model/Character.hpp"
+#include "../render/CharacterFrame.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -1161,16 +1162,17 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			pose.animation = directional;
 			pose.mirrored = false;
 		}
-		const auto& sheet = assets_.sheet();
+		const auto& faceTexture = assets_.texture(*pose.animation);
+		const auto size = CharacterFrame(assets_.sheet(), *pose.animation, faceTexture.getSize()).size;
 		// Crop is relative to a single frame, independent of the game's sprite resolution.
 		const int frameIndex = std::clamp(portrait.frameIndex, 0, std::max(0, pose.animation->frames - 1));
 		const auto& region = portrait.crop;
-		const int x = std::min(sheet.frameWidth - 1, static_cast<int>(region.position.x * sheet.frameWidth));
-		const int y = std::min(sheet.frameHeight - 1, static_cast<int>(region.position.y * sheet.frameHeight));
-		const sf::IntRect crop{ { x + frameIndex * sheet.frameWidth, y },
-			{ std::clamp(static_cast<int>(region.size.x * sheet.frameWidth), 1, sheet.frameWidth - x),
-			  std::clamp(static_cast<int>(region.size.y * sheet.frameHeight), 1, sheet.frameHeight - y) } };
-		sf::Sprite face(assets_.texture(*pose.animation), crop);
+		const int x = std::min(size.x - 1, static_cast<int>(region.position.x * size.x));
+		const int y = std::min(size.y - 1, static_cast<int>(region.position.y * size.y));
+		const sf::IntRect crop{ { x + frameIndex * size.x, y },
+			{ std::clamp(static_cast<int>(region.size.x * size.x), 1, size.x - x),
+			  std::clamp(static_cast<int>(region.size.y * size.y), 1, size.y - y) } };
+		sf::Sprite face(faceTexture, crop);
 		const float scale = std::min(portraitRect.size.x / crop.size.x, portraitRect.size.y / crop.size.y);
 		face.setOrigin({ crop.size.x * 0.5f, static_cast<float>(crop.size.y) });
 		face.setScale({ pose.mirrored != rightSide ? -scale : scale, scale });
@@ -1515,15 +1517,18 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		if (texture.getSize().x == 0) (void)texture.loadFromFile(animation->image);
 		if (texture.getSize().x == 0) return false;
 		texture.setSmooth(false);
-		const int frames = std::max(1, animation->frames);
-		const int frameWidth = characters.config().frameWidth > 0 ? characters.config().frameWidth : static_cast<int>(texture.getSize().x) / frames;
-		const int frameHeight = characters.config().frameHeight > 0 ? characters.config().frameHeight : static_cast<int>(texture.getSize().y);
-		const int frameIndex = std::clamp(resources_.status.frame, 0, frames - 1);
+		const auto& sheet = characters.config();
+		const CharacterFrame layout(sheet, *animation, texture.getSize());
+		const int frameIndex = std::clamp(resources_.status.frame, 0, animation->frames - 1);
 		sf::IntRect crop = resources_.status.crop;
 		const bool cropFits = crop.size.x > 0 && crop.size.y > 0 && crop.position.x >= 0 && crop.position.y >= 0
-			&& crop.position.x + crop.size.x <= frameWidth && crop.position.y + crop.size.y <= frameHeight;
-		if (!cropFits) crop = { { 0, 0 }, { frameWidth, frameHeight } };
-		crop.position.x += frameIndex * frameWidth;
+			&& crop.position.x <= sheet.frameWidth - crop.size.x && crop.position.y <= sheet.frameHeight - crop.size.y;
+		if (!cropFits) crop = layout.rect(frameIndex);
+		else
+		{
+			crop.position = layout.rect(frameIndex).position + crop.position * layout.scaleFactor;
+			crop.size *= layout.scaleFactor;
+		}
 		sf::Sprite sprite(texture);
 		sprite.setTextureRect(crop);
 		sprite.setPosition(snap(rect.position));

@@ -141,7 +141,7 @@ void appendFieldProps(BattleMapDefinition& definition, const FieldBattleLayout& 
 	const MapManger& maps, const ObjectManager& objects)
 {
 	const auto& map = maps.current();
-	const float tile = maps.config().tileSize > 0.f ? maps.config().tileSize : 64.f;
+	const float tile = maps.config().tileSize > 0.f ? maps.config().tileSize : IsometricMetrics{}.tileWidth;
 	const int rectLeft = layout.origin.x;
 	const int rectTop = layout.origin.y;
 	const int rectRight = layout.origin.x + layout.width;

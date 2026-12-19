@@ -19,8 +19,8 @@ character.json 예시
   "name": "돌여울 서문지기",
   "defaultState": "idle",
   "defaultDirection": "down",
-  "anchor": [32, 60],
-  "collisionRadius": 14.4,
+  "anchor": [64, 120],
+  "collisionRadius": 28.8,
   "animations": {
     "idle": {},
     "walk": {}

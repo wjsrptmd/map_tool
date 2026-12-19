@@ -11,6 +11,7 @@
 namespace maptool
 {
 class BattleCharacterAssets;
+class MapManger;
 class BattleController;
 struct BattleUnit;
 struct UiResources;
@@ -27,7 +28,7 @@ struct BattleHudHit
 class BattleRenderer
 {
 public:
-	explicit BattleRenderer(BattleCharacterAssets& assets);
+	BattleRenderer(BattleCharacterAssets& assets, const MapManger& maps);
 
 	void draw(sf::RenderTarget& out, const BattleController& battle,
 		const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui);
@@ -51,6 +52,7 @@ private:
 	const sf::Texture& tileTexture(const std::filesystem::path& image);
 
 	BattleCharacterAssets& assets_;
+	const MapManger& maps_;
 	std::map<std::string, sf::Texture> tileTextures_;
 };
 }

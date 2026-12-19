@@ -45,7 +45,7 @@ public:
 	void setOcclusionFade(std::uint8_t alpha, float fadeSpeed);
 	void setDebugTools(bool enabled);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
-	// Mouse-wheel zoom: each notch changes zoom by 0.4. Clamped to [0.4, max].
+	// Mouse-wheel zoom: each notch changes zoom by 0.2, clamped to [0.2, 4].
 	void adjustCameraZoomBySteps(int steps);
 	void clearPlayerInput();
 	void closeDialogue();

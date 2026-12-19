@@ -3,6 +3,7 @@
 #include "../ui/FieldUiStyle.hpp"
 #include "../model/MapFile.hpp"
 #include "../render/FacingResolve.hpp"
+#include "../render/CharacterFrame.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -35,8 +36,8 @@ namespace maptool
 		, camera_(camera)
 		, dialogueFont_(dialogueFont)
 		, view_(FieldViewConfig{
-			maps.config().viewColumns * maps.config().tileSize + maps.config().margin.x * 2.f,
-			maps.config().viewRows * maps.config().tileSize + maps.config().margin.y * 2.f,
+			maps.config().viewColumns * maps.config().viewUnit() + maps.config().margin.x * 2.f,
+			maps.config().viewRows * maps.config().viewUnit() + maps.config().margin.y * 2.f,
 			maps.config().margin.x,
 			maps.config().margin.y,
 			0.f })
@@ -58,7 +59,8 @@ namespace maptool
 	{
 		const float x = point.x - bounds.left, y = point.y - bounds.top;
 		return x >= 0.f && y >= 0.f && x < bounds.width && y < bounds.height
-			&& pixels.getPixel({ static_cast<unsigned>(x), static_cast<unsigned>(y) }).a != 0;
+			&& pixels.getPixel({ static_cast<unsigned>(x * (pixels.getSize().x / bounds.width)),
+				static_cast<unsigned>(y * (pixels.getSize().y / bounds.height)) }).a != 0;
 	}
 
 	void FieldController::setInterior(const std::string& backdrop)
@@ -76,7 +78,7 @@ namespace maptool
 		const auto& info = objects_.object(backdrop);
 		const auto& part = info.renderParts.front();
 		const auto& texture = objectTexture(part.image);
-		const auto size = sf::Vector2f(texture.getSize());
+		const sf::Vector2f size{ static_cast<float>(info.imageWidth), static_cast<float>(info.imageHeight) };
 		const float outdoorZoom = interior_ ? interior_->outdoorZoom : view_.cameraZoom();
 		// Fit the whole room on entry, keeping the player's zoom across story updates.
 		if (!interior_ || interior_->backdrop != backdrop)
@@ -136,8 +138,8 @@ namespace maptool
 				if (!in) maptool::fail("failed to open " + file.generic_string());
 				root = nlohmann::json::parse(in);
 			}
-			if (!root.is_object() || !root.contains("cameraZoom"))
-				maptool::fail(file.generic_string() + " needs cameraZoom");
+			if (!root.is_object())
+				maptool::fail(file.generic_string() + " needs an object");
 			// One decimal place. Whole numbers stay ints (2, not 2.0).
 			// Round in double so a float like 1.6f is not dumped as 1.600000023841858.
 			const double rounded = std::round(static_cast<double>(zoom) * 10.0) / 10.0;
@@ -156,9 +158,9 @@ namespace maptool
 	void FieldController::adjustCameraZoomBySteps(int steps)
 	{
 		if (steps == 0) return;
-		constexpr float kStep = 0.4f;
-		constexpr float kMinZoom = 0.4f;
-		constexpr float kMaxZoom = 8.f;
+		constexpr float kStep = 0.2f;
+		constexpr float kMinZoom = 0.2f;
+		constexpr float kMaxZoom = 4.f;
 		const float current = view_.cameraZoom();
 		const float raw = current + static_cast<float>(steps) * kStep;
 		// The fitted room scale can fall between field steps. Keep it reversible.
@@ -270,16 +272,17 @@ namespace maptool
 		const auto size = texture->getSize();
 		const auto expectW = static_cast<unsigned>(std::lround(metrics.tileWidth));
 		const auto expectH = static_cast<unsigned>(std::lround(metrics.tileHeight));
-		if (size.x != expectW || size.y < expectH)
+		const unsigned density = expectW ? size.x / expectW : 0;
+		if (!density || size.x % expectW || size.y / density < expectH || size.y % density)
 			maptool::fail("field iso tile " + tileId + " is " + std::to_string(size.x) + "x" + std::to_string(size.y)
-				+ ", expected width " + std::to_string(expectW) + " and height at least " + std::to_string(expectH)
+				+ ", expected a positive integral multiple of " + std::to_string(expectW) + "x" + std::to_string(expectH) + " or taller"
 				+ " (do not squash orthogonal tiles)");
 		sf::Sprite sprite(*texture);
 		// Tall one-cell sprites (for example triangular-prism ramps) keep their
 		// ground contact at the diamond's bottom point instead of being squashed.
-		sprite.setOrigin({ metrics.tileWidth * 0.5f,
-			static_cast<float>(size.y) - metrics.tileHeight * 0.5f });
-		sprite.setScale(tileScale);
+		sprite.setOrigin({ size.x * 0.5f,
+			static_cast<float>(size.y) - metrics.tileHeight * 0.5f * density });
+		sprite.setScale(tileScale / static_cast<float>(density));
 		sprite.setPosition(center);
 		out.draw(sprite);
 	}
@@ -383,11 +386,6 @@ namespace maptool
 		const auto& sheet = characters_.config();
 		texture.setSmooth(sheet.textureSmooth);
 		const auto size = texture.getSize();
-		const auto width = static_cast<unsigned>(sheet.frameWidth * animation.frames);
-		const auto height = static_cast<unsigned>(sheet.frameHeight);
-		if (size.x != width || size.y != height)
-			maptool::fail(animation.image.generic_string() + " has the wrong size " + std::to_string(size.x) + "x" + std::to_string(size.y)
-				+ ", expected " + std::to_string(width) + "x" + std::to_string(height));
 		Log::info("loaded sprite " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
 		return sprites_.emplace(key, std::move(texture)).first->second;
 	}
@@ -494,10 +492,11 @@ namespace maptool
 		const float screenX = std::round(screen.x);
 		const float screenY = std::round(screen.y);
 		const float zoom = view_.worldDrawScale();
-		sf::Sprite sprite(spriteTexture(animation), sf::IntRect({ frame * sheet.frameWidth, 0 }, { sheet.frameWidth, sheet.frameHeight }));
-		const auto anchor = animation.anchorForFrame(frame, body.anchor);
-		sprite.setOrigin({ anchor.x, anchor.y });
-		sprite.setScale({ (!disguise && facing.mirrored ? -zoom : zoom), zoom });
+		const auto& texture = spriteTexture(animation);
+		const CharacterFrame layout(sheet, animation, texture.getSize());
+		sf::Sprite sprite(texture, layout.rect(frame));
+		sprite.setOrigin(layout.origin(animation.anchorForFrame(frame, body.anchor)));
+		sprite.setScale(layout.scale(!disguise && facing.mirrored, zoom));
 		sprite.setPosition({ screenX, screenY });
 		out.draw(sprite);
 
@@ -510,12 +509,12 @@ namespace maptool
 			bang.setOutlineColor(sf::Color(20, 20, 20));
 			bang.setOutlineThickness(2.f);
 			const auto bounds = bang.getLocalBounds();
-			const float pop = std::min(1.f, alert / 0.2f) * zoom;
-			const float bob = std::sin(alert * 10.f) * 3.f * zoom;
+			const float pop = std::min(1.f, alert / 0.2f) * zoom * 2.f;
+			const float bob = std::sin(alert * 10.f) * 6.f * zoom;
 			bang.setScale({ pop, pop });
 			bang.setPosition({
 				std::round(screenX - (bounds.size.x * 0.5f + bounds.position.x) * pop),
-				std::round(screenY - (body.anchor.y + 6.f) * zoom - bob - (bounds.size.y + bounds.position.y) * pop)
+				std::round(screenY - (body.anchor.y + 12.f) * zoom - bob - (bounds.size.y + bounds.position.y) * pop)
 			});
 			out.draw(bang);
 		}
@@ -585,15 +584,16 @@ void main()
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		const sf::Texture& texture = objectTexture(image);
 		sf::Sprite sprite(texture);
-		const float zoom = view_.worldDrawScale();
-		sprite.setOrigin({ info.visualAnchor.pixelX, info.visualAnchor.pixelY });
+		const float scale = static_cast<float>(maps_.objectScale());
+		const float zoom = view_.worldDrawScale() / scale;
+		sprite.setOrigin({ info.visualAnchor.pixelX * scale, info.visualAnchor.pixelY * scale });
 		sprite.setScale({ zoom, zoom });
 		sprite.setPosition({ std::round(screen.x), std::round(screen.y) });
 		sprite.setColor(sf::Color(255, 255, 255, alpha));
-		// First-pass circle: 48px across the body, with a 12px soft rim. Centered on the torso.
-		constexpr float circleRadius = 48.f;
-		constexpr float circleEdge = 12.f;
-		constexpr float circleCenterUp = 30.f;
+		// Fade around the torso in world pixels.
+		constexpr float circleRadius = 96.f;
+		constexpr float circleEdge = 24.f;
+		constexpr float circleCenterUp = 60.f;
 		const bool localFade = alpha < 255 && playerFoot && ensureOcclusionShader();
 		if (!localFade)
 		{
@@ -605,7 +605,7 @@ void main()
 			info.visualAnchor.pixelY + (playerFoot->y - foot.y)
 		};
 		sf::Shader& shader = *occlusionShader_;
-		shader.setUniform("textureSize", sf::Vector2f(texture.getSize()));
+		shader.setUniform("textureSize", sf::Vector2f(texture.getSize()) / scale);
 		shader.setUniform("playerPixel", playerPixel);
 		shader.setUniform("centerOffset", sf::Vector2f{ 0.f, -circleCenterUp });
 		shader.setUniform("radius", circleRadius);
@@ -638,7 +638,7 @@ void main()
 			shape.setScale({ zoom * scale, zoom * scale });
 			shape.setFillColor(fill);
 			shape.setOutlineColor(outline);
-			shape.setOutlineThickness(thickness);
+			shape.setOutlineThickness(thickness * 2.f);
 			out.draw(shape);
 		};
 		const auto dot = [&](float cellX, float cellY, sf::Color color, float radius)
@@ -646,7 +646,7 @@ void main()
 			sf::CircleShape mark(radius);
 			mark.setOrigin({ radius, radius });
 			mark.setPosition(cellCenter(cellX, cellY));
-			mark.setScale({ zoom, zoom });
+			mark.setScale({ zoom * 2.f, zoom * 2.f });
 			mark.setFillColor(color);
 			out.draw(mark);
 		};
@@ -702,10 +702,10 @@ void main()
 					partLabel.setFillColor(color);
 					partLabel.setOutlineColor(sf::Color(0, 0, 0, 220));
 					partLabel.setOutlineThickness(1.f);
-					partLabel.setScale({ zoom, zoom });
+					partLabel.setScale({ zoom * 2.f, zoom * 2.f });
 					partLabel.setPosition({
-						std::round(at.x + 8.f * zoom),
-						std::round(at.y + static_cast<float>(partIndex) * 12.f * zoom)
+						std::round(at.x + 16.f * zoom),
+						std::round(at.y + static_cast<float>(partIndex) * 24.f * zoom)
 					});
 					out.draw(partLabel);
 				}
@@ -714,8 +714,8 @@ void main()
 			label.setFillColor(sf::Color(255, 255, 255, 230));
 			label.setOutlineColor(sf::Color(0, 0, 0, 210));
 			label.setOutlineThickness(1.f);
-			label.setScale({ zoom, zoom });
-			label.setPosition({ std::round(footScreen.x + 6.f * zoom), std::round(footScreen.y - 14.f * zoom) });
+			label.setScale({ zoom * 2.f, zoom * 2.f });
+			label.setPosition({ std::round(footScreen.x + 12.f * zoom), std::round(footScreen.y - 28.f * zoom) });
 			out.draw(label);
 		}
 	}
@@ -910,14 +910,14 @@ void main()
 		{
 			const bool stars = dialogueEffect_ == "stars";
 			const auto center = view_.designFromWorld(*playerFoot, camera)
-				- sf::Vector2f(0.f, 24.f * view_.worldDrawScale());
+				- sf::Vector2f(0.f, 48.f * view_.worldDrawScale());
 			const auto color = stars ? sf::Color(255, 218, 99) : sf::Color(152, 255, 217);
 			const float t = dialogueBobSeconds_;
 			for (int i = 0; i < 6; ++i)
 			{
 				const float phase = t * 1.8f + i * 1.04719755f;
-				const auto p = center + sf::Vector2f(std::cos(phase) * 25.f,
-					stars ? std::sin(phase) * 13.f : 15.f - std::fmod(phase * 6.f, 38.f)) * view_.worldDrawScale();
+				const auto p = center + sf::Vector2f(std::cos(phase) * 50.f,
+					stars ? std::sin(phase) * 26.f : 30.f - std::fmod(phase * 12.f, 76.f)) * view_.worldDrawScale();
 				sf::CircleShape light(11.f, 12);
 				light.setOrigin({ 11.f, 11.f });
 				light.setPosition(p);
@@ -962,7 +962,7 @@ void main()
 		DialogueBox dialogueBox(const MapManger& maps, const FieldUiStyle::Dialogue& style)
 		{
 			const auto& config = maps.config();
-			const float tile = config.tileSize;
+			const float tile = config.viewUnit();
 			const float viewW = static_cast<float>(maps.viewColumns()) * tile;
 			const float viewH = static_cast<float>(maps.viewRows()) * tile;
 			const float gap = std::min(tile * style.gapTiles, std::min(viewW, viewH) * 0.2f);
@@ -1547,7 +1547,7 @@ void main()
 		{
 			if (event->actor.empty()) continue;
 			const auto delta = (design - storyFoot(*event)) / view_.worldDrawScale();
-			if (std::abs(delta.x) > 18.f || delta.y > 0 || delta.y < -56.f) continue;
+			if (std::abs(delta.x) > 36.f || delta.y > 0 || delta.y < -112.f) continue;
 			return event;
 		}
 		if (const auto* target = hotspotAt(design)) return target;

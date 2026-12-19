@@ -19,7 +19,7 @@ namespace maptool
 class BattleScene
 {
 public:
-	explicit BattleScene(CharacterManager& characters);
+	BattleScene(CharacterManager& characters, const MapManger& maps);
 
 	void setSpeed(float speed);
 	void setOpening(const BattleOpening& opening) { controller_.setOpening(opening); }

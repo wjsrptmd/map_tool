@@ -18,10 +18,10 @@ sf::View hudView(sf::Vector2u window, sf::Vector2f canvas)
 	return view;
 }
 }
-BattleScene::BattleScene(CharacterManager& characters)
+BattleScene::BattleScene(CharacterManager& characters, const MapManger& maps)
 	: assets_(characters)
 	, controller_(assets_)
-	, renderer_(assets_)
+	, renderer_(assets_, maps)
 {
 }
 
@@ -91,7 +91,7 @@ void BattleScene::dragPrimary(sf::Vector2f design)
 	const sf::Vector2f step = design - lastDesign_;
 	lastDesign_ = design;
 	const sf::Vector2f total = design - pressDesign_;
-	constexpr float kClickSlop = 6.f;
+	constexpr float kClickSlop = 12.f;
 	if (total.x * total.x + total.y * total.y > kClickSlop * kClickSlop)
 		dragged_ = true;
 	if (dragged_)

@@ -1,5 +1,6 @@
 #include "BattleCharacterAssets.hpp"
 #include "../render/FacingResolve.hpp"
+#include "../render/CharacterFrame.hpp"
 #include "../util/Log.hpp"
 #include <cmath>
 #include <filesystem>
@@ -81,11 +82,7 @@ const sf::Texture& BattleCharacterAssets::texture(const Animation& animation)
 	sf::Texture loaded(animation.image);
 	loaded.setSmooth(sheet().textureSmooth);
 	const auto size = loaded.getSize();
-	const auto width = static_cast<unsigned>(sheet().frameWidth * animation.frames);
-	const auto height = static_cast<unsigned>(sheet().frameHeight);
-	if (size.x != width || size.y != height)
-		maptool::fail(key + " has the wrong size " + std::to_string(size.x) + "x" + std::to_string(size.y)
-			+ ", expected " + std::to_string(width) + "x" + std::to_string(height));
+	(void)CharacterFrame(sheet(), animation, size);
 	Log::info("loaded battle sprite " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
 	return textures_.emplace(key, std::move(loaded)).first->second;
 }
@@ -125,6 +122,25 @@ void BattleCharacterAssets::runSelfTests()
 	once.fps = 1.f;
 	once.loop = false;
 	if (animationFrame(once, 10.f) != 2) maptool::fail("animationFrame clamp");
+
+	const CharacterConfig base{ 128, 128 };
+	const CharacterFrame native(base, looping, { 512, 128 });
+	const CharacterFrame doubleSize(base, looping, { 1024, 256 });
+	if (CharacterFrame::sheetScale(base, 4, { 1023, 256 })
+		|| CharacterFrame::sheetScale(base, 4, { 512, 256 })
+		|| CharacterFrame::sheetScale(base, 4, { 768, 192 })
+		|| CharacterFrame::sheetScale(base, 0, { 128, 128 }))
+		maptool::fail("invalid character sheet dimensions accepted");
+	const CharacterAnchor foot{ 70.f, 124.f };
+	if (native.rect(3) != sf::IntRect({ 384, 0 }, { 128, 128 })
+		|| doubleSize.rect(3) != sf::IntRect({ 768, 0 }, { 256, 256 })
+		|| native.origin(foot) != sf::Vector2f(70.f, 124.f)
+		|| doubleSize.origin(foot) != sf::Vector2f(140.f, 248.f)
+		|| native.scale(false) != sf::Vector2f(1.f, 1.f)
+		|| doubleSize.scale(true) != sf::Vector2f(-0.5f, 0.5f)
+		|| native.scale(true) != doubleSize.scale(true, 2.f)
+		|| doubleSize.origin(foot) * doubleSize.scale(false).x != native.origin(foot))
+		maptool::fail("character sheet scale must preserve the logical frame and foot");
 
 	Character sample;
 	sample.id = "test";

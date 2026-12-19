@@ -50,6 +50,8 @@ struct GlobalConfig
     int viewColumns = 0;
     int viewRows = 0;
     float tileSize = 0.f;
+    // Window and dialogue dimensions use the diamond height, independent of camera zoom.
+    float viewUnit() const noexcept { return tileSize * 0.5f; }
     Vec2 margin;
     int framerate = 0;
     std::string windowTitle;
@@ -137,6 +139,7 @@ public:
     int viewColumns() const noexcept { return config_.viewColumns; }
     int viewRows() const noexcept { return config_.viewRows; }
     const TileInfo& tile(const std::string& id) const;
+    unsigned objectScale() const noexcept { return objectScale_; }
     void bind(const ObjectManager& objects) noexcept;
     const std::vector<MapBounds>& chapterMaps() const noexcept { return mapBounds_; }
     void loadChapter(int chapter);
@@ -203,6 +206,7 @@ private:
     std::vector<MapBounds> mapBounds_;
     const ObjectManager* objects_ = nullptr;
     GlobalConfig config_;
+    unsigned objectScale_ = 1;
     int chapter_ = 0;
     bool explicitExits_ = false;
     std::vector<BoundaryExit> exits_;

@@ -16,19 +16,19 @@ struct BattleUiStyle
 	};
 	struct Tiles
 	{
-		Tile grid{ { 0, 0, 0, 0 }, { 255, 246, 213, 38 }, -0.45f };
-		Tile move{ { 40, 149, 238, 104 }, { 103, 209, 255, 200 }, -0.7f };
-		Tile attackRange{ { 230, 64, 64, 82 }, { 230, 64, 64, 165 }, 1.f };
-		Tile attackTarget{ { 230, 64, 64, 46 }, { 255, 141, 141 }, 2.f };
-		Tile skillAlly{ { 65, 162, 118, 100 }, { 140, 235, 190 }, 1.f };
-		Tile skillEnemy{ { 200, 60, 60, 100 }, { 255, 120, 120 }, 1.f };
-		Tile selectionGlow{ { 72, 200, 96, 62 }, { 64, 220, 96, 95 }, 3.f };
-		Tile selection{ { 0, 0, 0, 0 }, { 64, 220, 96 }, 1.5f };
-		Tile cursor{ { 255, 220, 64, 48 }, { 255, 210, 48, 220 }, -1.5f };
-		Tile cursorBlocked{ { 128, 128, 128, 72 }, { 168, 168, 168 }, -1.5f };
-		Tile cursorAlly{ { 72, 200, 96, 72 }, { 64, 220, 96 }, 2.f };
-		Tile cursorEnemy{ { 220, 64, 64, 72 }, { 230, 72, 72 }, 2.f };
-		Tile cursorAttack{ { 230, 64, 64, 46 }, { 255, 170, 170 }, 2.f };
+		Tile grid{ { 0, 0, 0, 0 }, { 255, 246, 213, 38 }, -0.9f };
+		Tile move{ { 40, 149, 238, 104 }, { 103, 209, 255, 200 }, -1.4f };
+		Tile attackRange{ { 230, 64, 64, 82 }, { 230, 64, 64, 165 }, 2.f };
+		Tile attackTarget{ { 230, 64, 64, 46 }, { 255, 141, 141 }, 4.f };
+		Tile skillAlly{ { 65, 162, 118, 100 }, { 140, 235, 190 }, 2.f };
+		Tile skillEnemy{ { 200, 60, 60, 100 }, { 255, 120, 120 }, 2.f };
+		Tile selectionGlow{ { 72, 200, 96, 62 }, { 64, 220, 96, 95 }, 6.f };
+		Tile selection{ { 0, 0, 0, 0 }, { 64, 220, 96 }, 3.f };
+		Tile cursor{ { 255, 220, 64, 48 }, { 255, 210, 48, 220 }, -3.f };
+		Tile cursorBlocked{ { 128, 128, 128, 72 }, { 168, 168, 168 }, -3.f };
+		Tile cursorAlly{ { 72, 200, 96, 72 }, { 64, 220, 96 }, 4.f };
+		Tile cursorEnemy{ { 220, 64, 64, 72 }, { 230, 72, 72 }, 4.f };
+		Tile cursorAttack{ { 230, 64, 64, 46 }, { 255, 170, 170 }, 4.f };
 	} tiles;
 
 	struct ArrowLayer
@@ -58,10 +58,10 @@ struct BattleUiStyle
 	{
 		bool visible = true;
 		float widthRatio = 0.56f;
-		float height = 4.f;
-		sf::Vector2f offset{ 0.f, -4.f };
-		float border = 1.f;
-		float highlightHeight = 1.f;
+		float height = 8.f;
+		sf::Vector2f offset{ 0.f, -8.f };
+		float border = 2.f;
+		float highlightHeight = 2.f;
 		sf::Color track{ 29, 20, 15, 232 };
 		sf::Color ally{ 111, 218, 54 };
 		sf::Color enemy{ 232, 66, 53 };
@@ -72,7 +72,7 @@ struct BattleUiStyle
 	{
 		bool visible = true;
 		sf::Vector2f offset{ 0.f, 0.f };
-		float scale = 1.f;
+		float scale = 2.f;
 		float wingHeight = 3.f;
 		float notchRatio = 0.65f;
 		float tipExtension = 2.f;

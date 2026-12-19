@@ -34,11 +34,11 @@ sf::View battleZoomView(sf::Vector2u windowSize, const maptool::FieldViewConfig&
 namespace maptool
 {
 Game::Game()
-	: objects_(maps_.config().tileSize)
+	: objects_(maps_)
 	, service_(maps_, characters_)
 	, dialogues_(activeLanguage().dialogueFolder, defaultLanguage().dialogueFolder)
 	, field_(maps_, objects_, characters_, service_, dialogues_, camera_, dialogueFont_)
-	, battle_(characters_)
+	, battle_(characters_, maps_)
 {
 	maps_.bind(objects_);
 }
@@ -176,7 +176,7 @@ void Game::restoreSave(const SaveRecord& record)
 	}
 
 	MapManger maps;
-	ObjectManager objects(maps.config().tileSize);
+	ObjectManager objects(maps);
 	CharacterManager characters;
 	CharacterService service(maps, characters);
 	DialogueManager dialogues(dialogues_.language(), defaultLanguage().dialogueFolder);
@@ -543,8 +543,8 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));
 	const auto& config = maps_.config();
 	const FieldViewConfig fieldView{
-		maps_.viewColumns() * config.tileSize + config.margin.x * 2.f,
-		maps_.viewRows() * config.tileSize + config.margin.y * 2.f,
+		maps_.viewColumns() * config.viewUnit() + config.margin.x * 2.f,
+		maps_.viewRows() * config.viewUnit() + config.margin.y * 2.f,
 		config.margin.x,
 		config.margin.y,
 		0.f

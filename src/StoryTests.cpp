@@ -149,7 +149,7 @@ void FieldController::testInteriorView()
 
 	onMouseWheel(1.f);
 	setInterior(backdrop);
-	if (std::abs(cameraZoom() - fit - .4f) > .001f) fail("room zoom lost on story refresh");
+	if (std::abs(cameraZoom() - fit - .2f) > .001f) fail("room zoom lost on story refresh");
 	onMouseWheel(-1.f);
 	if (std::abs(cameraZoom() - fit) > .001f) fail("room zoom did not return to fit");
 
@@ -158,12 +158,12 @@ void FieldController::testInteriorView()
 	const auto foot = view_.projection().project(float(tile.x), float(tile.y), float(maps_.current().elevationAt(tile.x, tile.y)));
 	const auto point = view_.designFromWorld(foot, currentCamera());
 	onMouseMove(sf::Vector2i(point), size);
-	if (cameraZoom() != 8.f || !view_.playArea().contains(point)
+	if (cameraZoom() != 4.f || !view_.playArea().contains(point)
 		|| !pointer_ || designToCell(*pointer_, currentCamera()) != tile)
 		fail("player not visible or selectable after room zoom");
 	clearHover();
 	adjustCameraZoomBySteps(-20);
-	if (cameraZoom() != .4f) fail("room zoom below minimum");
+	if (cameraZoom() != .2f) fail("room zoom below minimum");
 	setInterior({});
 	if (cameraZoom() != outdoorZoom) fail("outdoor zoom changed inside room");
 	setInterior(backdrop);
@@ -180,7 +180,7 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 		const auto box = storyBounds(event);
 		point = box.position + box.size * .5f;
 	}
-	else if (!event.actor.empty()) point.y -= 26.f * view_.worldDrawScale();
+	else if (!event.actor.empty()) point.y -= 52.f * view_.worldDrawScale();
 	if (!view_.playArea().contains(point))
 	{
 		if (!event.boundary()) return approachStory(event);

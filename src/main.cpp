@@ -92,13 +92,15 @@ namespace
 	{
 		const auto configDir = configDirectory();
 		const auto configFile = configDir / "game_config.json";
-		const auto root = loadJson(configFile);
+		auto root = loadJson(configFile);
+		maptool::GameSettings settings;
+		if (root.is_object() && !root.contains("cameraZoom"))
+			root["cameraZoom"] = settings.cameraZoom;
 		requireKeys(root, { "debugMode", "project", "speed", "cameraZoom", "viewShift", "startMap", "character", "occlusion", "battleRadius" });
 		requireKeys(root["occlusion"], { "alpha", "fadeSpeed" });
 		requireKeys(root["viewShift"], { "x", "y" });
 		requireKeys(root["startMap"], { "chapter", "x", "y" });
 		requireKeys(root["character"], { "id", "speed" });
-		maptool::GameSettings settings;
 		if (!root["debugMode"].is_boolean()) maptool::fail("debugMode must be a boolean");
 		settings.debugMode = root["debugMode"].get<bool>();
 		settings.project = jsonText(root, "project");

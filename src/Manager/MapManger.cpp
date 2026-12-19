@@ -1,6 +1,7 @@
 ﻿#include "MapManger.hpp"
 #include "../model/MapFile.hpp"
 #include "ObjectManager.hpp"
+#include <SFML/Graphics/Image.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <charconv>
@@ -666,6 +667,25 @@ void MapManger::loadTileInfo()
 		currentMap_.emplace(fields.id, std::move(info));
 	}
 	if (currentMap_.empty()) maptool::fail(tilesDir.generic_string() + " has no tiles");
+	// Objects have arbitrary canvas sizes. Use the most common field tile scale
+	// for their artwork, independent of the camera and of individual actor sheets.
+	constexpr unsigned baseWidth = static_cast<unsigned>(IsometricMetrics{}.tileWidth);
+	std::map<unsigned, std::size_t> counts;
+	std::size_t best = 0;
+	for (const auto& [id, tile] : currentMap_)
+	{
+		const auto width = sf::Image(tile.image).getSize().x;
+		if (!width || width % baseWidth)
+			maptool::fail("invalid field tile width for " + id);
+		const auto factor = width / baseWidth;
+		const auto count = ++counts[factor];
+		if (count > best)
+		{
+			best = count;
+			objectScale_ = factor;
+		}
+		if (best > currentMap_.size() / 2) break;
+	}
 	Log::info("loaded field tile catalog " + tilesDir.generic_string()
 		+ " tiles " + std::to_string(currentMap_.size())
 		+ " tileSize " + std::to_string(config_.tileSize));

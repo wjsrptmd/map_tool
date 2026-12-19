@@ -28,7 +28,7 @@ struct ObjectRenderPart
     Vec2 sortAnchor;
     // When true, this part may fade. Alpha and speed come from game_config.json.
     bool isOcclusion = false;
-    // Row-major. 1 where this part's pixel is opaque enough to hide the player.
+    // Row-major coverage mask. Each cell represents 2x2 world pixels.
     std::vector<std::uint8_t> opaque;
 };
 
@@ -47,7 +47,7 @@ struct ObjectInfo
     std::vector<std::string> collision;
     // When true, this object may fade. Alpha and speed come from game_config.json.
     bool isOcclusion = false;
-    // Row-major. 1 where a pixel is opaque enough to hide the player. Filled only when isOcclusion is true.
+    // Same coverage mask as ObjectRenderPart, filled only for occluding objects.
     std::vector<std::uint8_t> opaque;
     // False when renderParts was omitted and the loader made one part from the fields above.
     bool authoredParts = false;
@@ -101,7 +101,7 @@ class CharacterService;
 class ObjectManager
 {
 public:
-    explicit ObjectManager(float tileSize);
+    explicit ObjectManager(const MapManger& maps);
 
     ObjectManager(const ObjectManager&) = delete;
     ObjectManager& operator=(const ObjectManager&) = delete;
@@ -134,9 +134,8 @@ private:
         std::vector<std::vector<bool>> blocked;
     };
 
-    void loadDefinitions();
+    void loadDefinitions(unsigned scale);
 
-    float tileSize_ = 0.f;
     std::filesystem::path objectsDir_;
     std::filesystem::path placementsFile_;
     std::map<std::string, ObjectInfo> definitions_;

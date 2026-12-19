@@ -159,6 +159,7 @@
     <ClCompile Include="src\render\IsometricProjection.cpp" />
     <ClInclude Include="src\render\IsometricProjection.hpp" />
     <ClInclude Include="src\render\FacingResolve.hpp" />
+    <ClInclude Include="src\render\CharacterFrame.hpp" />
     <ClCompile Include="src\field\FieldView.cpp" />
     <ClInclude Include="src\field\FieldView.hpp" />
     <ClCompile Include="src\util\Log.cpp" />

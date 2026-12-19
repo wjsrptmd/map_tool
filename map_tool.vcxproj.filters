@@ -45,6 +45,9 @@
     <ClInclude Include="src\render\IsometricProjection.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\CharacterFrame.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\FacingResolve.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>

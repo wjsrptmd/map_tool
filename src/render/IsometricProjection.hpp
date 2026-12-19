@@ -5,9 +5,9 @@ namespace maptool
 {
 struct IsometricMetrics
 {
-	float tileWidth = 64.f;
-	float tileHeight = 32.f;
-	float elevationStep = 16.f;
+	float tileWidth = 128.f;
+	float tileHeight = 64.f;
+	float elevationStep = 32.f;
 };
 
 struct IsoPoint
@@ -37,7 +37,7 @@ public:
 	bool containsDiamond(IsoPoint localOrWorldPoint, float cellX, float cellY, float elevation = 0.f) const;
 	bool containsDiamond(float screenX, float screenY, float cellX, float cellY, float elevation = 0.f) const;
 
-	IsoRect mapBounds(int width, int height, float characterHeight = 64.f, float bottomPad = 0.f) const;
+	IsoRect mapBounds(int width, int height, float characterHeight = 128.f, float bottomPad = 0.f) const;
 
 	static void runSelfTests();
 

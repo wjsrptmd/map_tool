@@ -8,7 +8,7 @@
 
 | 파일 | 핵심 항목 |
 |---|---|
-| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`, `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
+| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 휠 한 칸당 0.2, 범위 0.2~4, 야외에서 변경하면 저장), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
 | `config/start_member.json` | `members`가 시작 편성과 표시 순서다. 첫 ID는 `character.id`와 같아야 한다. |
 | `config/combat.json` | 진영 기본값, 캐릭터별 전투 설정, 기술 정의 |
 | `config/save_config.json` | 양의 정수 `gameId`와 `slots`. 파일이 없으면 1과 3을 사용한다. 게임마다 ID를 구분하고 같은 게임의 업데이트에서는 유지한다. |
@@ -22,7 +22,9 @@
 
 - `y_x.map`은 `kind-world`, `name`, `width`, `height` 헤더와 단독 `-` 줄 다음에 타일 ID를 하이픈으로 구분해 쓴다. `elevation/y_x.elevation`은 `kind-elevation` 헤더를 쓰고 원본 맵과 같은 크기로 0~255 정수를 채운다. 없으면 높이는 0이다.
 - `tiles/{id}/info.json`에는 `id`, `name`, 상대 경로 `image`, `canEnter`를 둔다. ID는 앞의 0까지 폴더명과 일치시킨다. 진입 가능 타일의 `movementEdges`는 `north/east/south/west` 중 중복 없이 지정하고 생략하면 모두 열린다. 진입 불가 타일에는 넣지 않는다. 경사면의 맞닿은 변은 양쪽을 연다.
-- `objects/{id}/info.json`에 `id`, `name`, `image`, `size`, 픽셀 `anchor`, 칸 기준 `sortAnchor`, `collision`, `isOcclusion`을 둔다. 충돌은 폭만큼의 문자열을 높이만큼 쌓고 `0`은 통과, `1`은 차단으로 쓴다. `object_placements.json`에서 맵별 `instanceId`, `objectId`, 점유 영역 좌상단 `position`을 정한다.
+- `tileSize`는 타일의 기준 폭인 128px이다. 일반 타일은 128×64px, 높은 경사 타일은 128×118px다. 창과 대화창의 크기를 계산할 때는 타일 높이인 64px를 한 단위로 쓴다. 절벽 띠는 정사각형 패널 8개를 가로로 붙인 768×96px다.
+- `objects/{id}/info.json`에 `id`, `name`, `image`, `size`, 기준 픽셀 `anchor`, 칸 기준 `sortAnchor`, `collision`, `isOcclusion`을 둔다. 충돌은 폭만큼의 문자열을 높이만큼 쌓고 `0`은 통과, `1`은 차단으로 쓴다. `object_placements.json`에서 맵별 `instanceId`, `objectId`, 점유 영역 좌상단 `position`을 정한다.
+- 오브젝트 본체·마당·분할 이미지와 전투 소품은 필드 타일과 같은 배율로 제작한다. 현재 배율은 1이며 `anchor`는 원본 이미지의 픽셀 좌표다.
 - `renderParts`의 각 파트는 고유 `name`, `image`, 공통 `anchor`, 점유 범위 안의 `sortAnchor`와 `isOcclusion`을 갖는다. 원본 캔버스와 배치 발을 공유하며 충돌은 본체에만 둔다. 지붕과 벽을 합치면 원본과 같아야 한다. `groundImage`는 충돌·가림에서 제외한다.
 
 ## 인물과 대화
@@ -91,27 +93,35 @@
 
 ## 캐릭터 제작
 
-`sprites/{동작}/front.png`와 `back.png`는 투명 PNG다. 64×64px 프레임을 간격 없이 가로로 잇는다. 정지 한 장은 `frames: 1`, `fps: 0`으로 정의할 수 있다. 앞은 화면 왼쪽 아래, 뒤는 왼쪽 위를 향하고 수평 반전으로 네 방향을 맞춘다. 각 방향에 `image/frames/fps/loop`를 두고 `frameAnchors`를 쓰면 프레임 수와 맞춘다.
+`sprites/{동작}/front.png`와 `back.png`는 투명 PNG다. 같은 크기의 프레임을 간격 없이 가로로 잇는다. 정지 한 장은 `frames: 1`, `fps: 0`으로 정의할 수 있다. 앞은 화면 왼쪽 아래, 뒤는 왼쪽 위를 향하고 수평 반전으로 네 방향을 맞춘다. 각 방향에 `image/frames/fps/loop`를 두고 `frameAnchors`를 쓰면 프레임 수와 맞춘다.
+
+기준 프레임은 `character_info.json`의 128×128px이다. `cameraZoom`이 1이면 원본 한 프레임을 설계 화면에 1:1로 그린다. 시트 폭을 `frames`로 나눈 한 프레임의 폭과 시트 높이는 기준 크기의 동일한 양의 정수 배여야 한다. 현재 캐릭터 18종은 모두 기준 크기를 쓴다. 루나·나루의 한 방향 대기 시트는 14464×128px, 4프레임 시트는 512×128px다. `anchor`, `frameAnchors`, `collisionRadius`, 상태창 크롭은 128×128 기준 픽셀로 적는다.
 
 | 1장 인물 | 외형과 장비 | 시작 능력과 기술 |
 |---|---|---|
 | 루나 `00000001` | 은백색 단발, 푸른 눈, 별 핀이 달린 남색 리본, 푸른 망토, 닫힌 갈색 옆가방 | HP 40, MP 12, 민첩 14. 파이어볼에서 별똥별로 변경 |
 | 나루 `00000121` | 바깥으로 뻗친 흰 단발, 호박색 눈, 붉은 리본, 청록 망토, 갈색 백팩 하나 | HP 42, MP 12, 민첩 10. 치유의 손길만 보유 |
 
-두 사람은 작은 흰여우 귀와 꼬리 하나를 유지하고 손은 비운다. 기존 `danbi_*` 파일은 루나의 제작 자료다. 앞뒤 각 4개 동작에서 크기·색·발 위치와 반전 방향을 확인한다.
+두 사람은 작은 흰여우 귀와 꼬리 하나를 유지하고 손은 비운다. 루나의 새 원화는 `characters/00000001/sources/`의 `luna_field_128.png`와 `luna_battle_128.png`다. 필드 원화에는 꼬리를 따로 합성하고 전투 원화에는 꼬리가 포함된다. 나루와 다른 캐릭터·오브젝트·지면의 원화 및 생성 설정은 `sampleImages/world2x/`에 둔다. `danbi_*`는 이전 제작 자료다. 앞뒤 각 4개 동작에서 크기·색·발 위치와 반전 방향을 확인한다.
 
 | 동작 | 프레임과 속도 | 발 앵커와 동작 기준 |
 |---|---|---|
-| `idle` | 113장, 14.4fps 반복 | (35, 62). 꼬리가 두 번 왕복한 뒤 정지한다. 이동 후 멈추면 처음부터 재생한다. |
-| `walk` | 4장, 8fps 반복 | (32, 60). 양발을 번갈아 내딛고 반대쪽 팔을 내민다. |
-| `battle_idle` | 4장, 4fps 반복 | (32, 60). 발을 고정하고 가볍게 호흡한다. |
-| `battle_hurt` | 4장, 10fps 한 번 | (32, 60). 256×64px에 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
+| `idle` | 113장, 14.4fps 반복 | (70, 124). 꼬리가 두 번 왕복한 뒤 정지한다. 이동 후 멈추면 처음부터 재생한다. |
+| `walk` | 4장, 8fps 반복 | (64, 120). 양발을 번갈아 내딛고 반대쪽 팔을 내민다. |
+| `battle_idle` | 4장, 4fps 반복 | (64, 120). 발을 고정하고 가볍게 호흡한다. |
+| `battle_hurt` | 4장, 10fps 한 번 | (64, 120). 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
 
 **꼬리와 눈** — 0부터 세어 자세 0을 10프레임 유지하고 1~4 → 5~40 두 번 → 41~48 → 0을 19프레임 유지한다. 한 왕복은 2.5초, 전체 주기는 약 7.85초다. 뿌리를 고정하고 끝이 중간보다 약 2프레임 늦게 따라오게 한다. 앞에서는 몸 뒤로, 뒤에서는 허리 위로 지나가며 나루의 뿌리는 백팩 바로 아래에 둔다. 앞모습만 17~18·68·104번에 감은 눈, 19·69~70·105~106번에 반쯤 뜬 눈을 합성한다.
 
 [앞 자세](danbi_idle_tail/frontKeys.png) · [뒤 자세](danbi_idle_tail/backKeys.png) · [꼬리 동작 미리보기](danbi_idle_tail/danbi_sway.gif)
 
 에셋은 활성 리소스의 픽셀 밀도·광원·팔레트에 맞춘다. 교체 전 원본은 `resources/backup/`에 보관한다. 로컬 Forge를 쓰면 `tools/forge/jobs/`의 설정과 `run_job.py --dry-run`으로 경로·시드를 확인하고 `tools/forge/out/`에서 승인된 결과만 등록한다. 일반 API는 7860, 캐릭터용 diffusers API는 7861 포트다.
+
+### 캐릭터 제작 도구
+
+- `tools/forge/`의 `character_candidates.py`와 `pixel_party_candidates.py`는 1024×1024px 원화에서 128×128px 후보를 만들고 `seed{번호}_128.png`로 저장한다. 비교 시트에는 문지기의 `idle/front.png` 첫 프레임을 쓴다.
+- `pixel_party_postprocess.py`에서 세 도구가 공유하는 프레임 크기와 배치 기준을 관리한다. 후보 본체는 최대 폭 112px, 높이 120px이고 위 여백은 6px다. `npc_frames.py`는 같은 발 높이에 맞춰 `out/characters/npc_frames/{이름}/128/`에 대기 128×128px와 보행 512×128px를 저장한다.
+- `pack_luna_walk.ps1`은 `sources/luna_field_128.png`의 두 행에서 대기 자세를 제외한 네 자세에 꼬리를 합성한다. `-Output`으로 검수 폴더를 지정해 앞·뒤 512×128px 시트와 발 앵커 (64, 120)를 확인한다. 경로를 생략하면 루나의 `sprites/walk/`에 저장한다.
 
 ## 1장 제작과 확인
 
