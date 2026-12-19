@@ -356,6 +356,26 @@ namespace maptool
 		shadow(right, map.elevationAt(cell.x, cell.y - 1), -1.f);
 	}
 
+	IsoPoint FieldController::standingPoint(float x, float y) const
+	{
+		const float height = maps_.current().surfaceHeight(x, y);
+		auto point = view_.projection().project(x, y, height);
+		if (!interior_ || height <= 0.f) return point;
+		// The painted landing extends beyond the last tile center. Follow it continuously in both directions.
+		for (const auto* event : markers_)
+		{
+			if (!event->stairs) continue;
+			const auto& stairs = *event->stairs;
+			const auto top = event->point.tile;
+			if (x != top.x || y < top.y || y > stairs.base.y) continue;
+			const float progress = (stairs.base.y - y) / float(stairs.base.y - top.y);
+			point.x += progress * stairs.topOffset.x;
+			point.y += progress * stairs.topOffset.y;
+			break;
+		}
+		return point;
+	}
+
 	FieldCameraState FieldController::currentCamera() const
 	{
 		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
@@ -369,13 +389,12 @@ namespace maptool
 			service_.slide(actor.instance, focusX, focusY, along);
 			break;
 		}
-		const float elevation = maps_.current().surfaceHeight(focusX, focusY);
 		if (interior_)
 		{
-			const auto focus = camera_.focusPoint(view_.projection(), focusX, focusY, elevation);
+			const auto focus = standingPoint(focusX, focusY);
 			return view_.clampCamera({ focus.x, focus.y }, interior_->bounds);
 		}
-		return camera_.viewCamera(view_, maps_, focusX, focusY, elevation);
+		return camera_.viewCamera(view_, maps_, focusX, focusY, maps_.current().surfaceHeight(focusX, focusY));
 	}
 
 	const sf::Texture& FieldController::spriteTexture(const Animation& animation)
@@ -487,7 +506,7 @@ namespace maptool
 			if (frame >= animation.frames) frame = animation.frames - 1;
 			if (frame < 0) frame = 0;
 		}
-		const IsoPoint foot = view_.projection().project(tileX, tileY, maps_.current().surfaceHeight(tileX, tileY));
+		const IsoPoint foot = standingPoint(tileX, tileY);
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
 		const float screenX = std::round(screen.x);
 		const float screenY = std::round(screen.y);
@@ -839,7 +858,9 @@ void main()
 				items.push_back(item);
 			}
 		}
-		if (hoverOnFloor) drawHoverTile(out, hover);
+		// Raised indoor steps are painted by a floor object rather than a terrain tile.
+		const bool raisedFloor = interior_ && hover.tile && map.elevationAt(hover.tile->x, hover.tile->y) > 0;
+		if (hoverOnFloor && !raisedFloor) drawHoverTile(out, hover);
 		for (int index = 0; index < static_cast<int>(actors.size()); ++index)
 		{
 			const auto& actor = actors[static_cast<std::size_t>(index)];
@@ -851,7 +872,7 @@ void main()
 			service_.slide(actor.instance, tileX, tileY, along);
 			const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
 			if (actor.player)
-				playerFoot = view_.projection().project(tileX, tileY, map.surfaceHeight(tileX, tileY));
+				playerFoot = standingPoint(tileX, tileY);
 			WorldDraw item;
 			// A hint under furniture belongs on the floor until the speaker comes into view.
 			item.sortY = disguiseFor(actor) ? std::numeric_limits<float>::lowest() : foot.y;
@@ -883,6 +904,13 @@ void main()
 					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(fade->second.alpha, 0.f, 255.f)));
 				const auto& part = objects_.object(instance.objectId).renderParts.at(item.partIndex);
 				drawObject(out, instance, part.image, camera, alpha, playerFoot);
+				if (raisedFloor && item.partIndex == 0)
+				{
+					const auto local = *hover.tile - instance.position;
+					const auto size = objects_.object(instance.objectId).size;
+					if (local.x >= 0 && local.y >= 0 && local.x < size.x && local.y < size.y)
+						drawHoverTile(out, hover);
+				}
 				continue;
 			}
 			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
@@ -1040,6 +1068,28 @@ void main()
 		std::optional<Cell> best;
 		float bestDepth = -std::numeric_limits<float>::infinity();
 		const auto& projection = view_.projection();
+		// The painted steps span several cells. Pick the closest row across the tread,
+		// then let the same pathfinder as the rest of the field handle the move.
+		if (interior_ && map.maxElevation > 0)
+		{
+			for (const auto* event : markers_)
+			{
+				if (!event->stairs) continue;
+				const Cell top = event->point.tile;
+				const auto landing = standingPoint(float(top.x), float(top.y));
+				if (!event->insideHitPolygon(world.x - landing.x, world.y - landing.y)) continue;
+				float closest = std::numeric_limits<float>::infinity();
+				for (int y = top.y; y <= event->stairs->base.y; ++y)
+				{
+					const auto center = standingPoint(float(top.x), float(y));
+					const float distance = std::abs(approx.y - projection.unproject(center.x, center.y, 0.f).y);
+					if (distance >= closest) continue;
+					closest = distance;
+					best = Cell{top.x, y};
+				}
+				return best;
+			}
+		}
 		const auto high = projection.unproject(world.x, world.y, float(map.maxElevation));
 		const int firstX = std::max(0, int(std::ceil(approx.x - 0.5f)));
 		const int firstY = std::max(0, int(std::ceil(approx.y - 0.5f)));
@@ -1446,8 +1496,7 @@ void main()
 		if (!cell) return {};
 		const auto focus = hoverFocusAt(*cell);
 		if (interior_ && focus == HoverFocus::Blocked) return {};
-		const auto world = view_.projection().project(float(cell->x), float(cell->y),
-			float(maps_.current().elevationAt(cell->x, cell->y)));
+		const auto world = standingPoint(float(cell->x), float(cell->y));
 		return { cell, view_.designFromWorld(world, camera), focus };
 	}
 
@@ -1522,7 +1571,7 @@ void main()
 		const auto tile = storyTile(event);
 		float x = float(tile.x), y = float(tile.y), along = 0.f;
 		if (!event.actor.empty()) service_.slide(event.actorInstanceId(), x, y, along);
-		return view_.designFromWorld(view_.projection().project(x, y, maps_.current().surfaceHeight(x, y)), currentCamera());
+		return view_.designFromWorld(standingPoint(x, y), currentCamera());
 	}
 
 	sf::FloatRect FieldController::storyBounds(const StoryEvent& event) const
@@ -1536,7 +1585,12 @@ void main()
 	const StoryEvent* FieldController::hotspotAt(sf::Vector2f point) const
 	{
 		for (const auto* e : markers_)
-			if (e->hit && storyBounds(*e).contains(point)) return e;
+		{
+			if (e->stairs || !e->hit || !storyBounds(*e).contains(point)) continue;
+			if (e->hitPolygon.empty()) return e;
+			const auto local = (point - storyFoot(*e)) / view_.worldDrawScale();
+			if (e->insideHitPolygon(local.x, local.y)) return e;
+		}
 		return nullptr;
 	}
 
@@ -1553,7 +1607,7 @@ void main()
 		if (const auto* target = hotspotAt(design)) return target;
 		for (const auto* event : markers_)
 		{
-			if ((event->hit && !event->door()) || cell != storyTile(*event)) continue;
+			if (!event->hitPolygon.empty() || (event->hit && !event->door()) || cell != storyTile(*event)) continue;
 			return event;
 		}
 		return nullptr;
@@ -1577,7 +1631,7 @@ void main()
 		const auto here = service_.playerCell();
 		for (const auto* e : markers_)
 		{
-			if (!interact && e != approaching_) continue;
+			if (!interact && e != approaching_ && !(e->stepOn && e->point.tile == here)) continue;
 			const auto tile = storyTile(*e);
 			const bool near = manhattan(here, tile) <= 1;
 			const auto* actor = storyActor(*e);
@@ -1590,7 +1644,7 @@ void main()
 				if (interact) approachStory(*e);
 				return nullptr;
 			}
-			if (!near) continue;
+			if (!near || (e->stairs && here != tile)) continue;
 			if (e->door() && here != tile)
 			{
 				if (interact) approachStory(*e);
@@ -1875,7 +1929,8 @@ void main()
 				const Cell here = service_.playerCell();
 				for (const auto* door : markers_)
 				{
-					if (!door->door() || CharacterService::directionStep(door->doorFacing) != desired) continue;
+					if (!door->door()) continue;
+					if (!door->stepOn && CharacterService::directionStep(door->doorFacing) != desired) continue;
 					const Cell tile = door->point.tile;
 					if (tile == here)
 					{

@@ -52,7 +52,17 @@ struct StoryEvent
 	bool boundary() const { return boundaryStep != Cell{}; }
 	// Clickable area in sprite pixels relative to the interaction tile.
 	std::optional<std::array<int, 4>> hit;
+	// Optional clockwise outline in the same local pixel coordinates as hit.
+	std::vector<Cell> hitPolygon;
+	bool insideHitPolygon(float x, float y) const;
 	std::string doorFacing;
+	struct Stairs
+	{
+		Cell base;
+		Cell topOffset; // Sprite pixels from the elevated tile center to the landing.
+	};
+	std::optional<Stairs> stairs;
+	bool stepOn = false; // Floor exits accept arrival from any direction.
 	std::optional<Animation> disguise;
 	bool door() const { return !doorFacing.empty(); }
 	StoryPoint point;

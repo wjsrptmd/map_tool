@@ -42,6 +42,18 @@ std::vector<StoryLine> lines(const json& rows)
 }
 }
 
+bool StoryEvent::insideHitPolygon(float x, float y) const
+{
+	// With screen Y increasing downwards, the interior lies to the right of every edge.
+	for (std::size_t i = 0; i < hitPolygon.size(); ++i)
+	{
+		const auto a = hitPolygon[i];
+		const auto b = hitPolygon[(i + 1) % hitPolygon.size()];
+		if ((double(b.x) - a.x) * (double(y) - a.y) < (double(b.y) - a.y) * (double(x) - a.x)) return false;
+	}
+	return true;
+}
+
 bool StoryState::available(const StoryEvent& e) const
 {
 	const auto done = [&](const auto& id) { return flags.contains(id); };
@@ -138,6 +150,8 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			const auto trigger = row.value("trigger", "interact");
 			e.wholeEdge = row.value("wholeEdge", false);
 			if (e.wholeEdge && trigger != "boundary") fail("wholeEdge requires a boundary");
+			e.stepOn = row.value("stepOn", false);
+			if (e.stepOn && trigger != "door") fail("stepOn requires a door");
 			e.automatic = trigger == "auto";
 			e.onEnter = trigger == "area";
 			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door" && trigger != "boundary") fail("unknown trigger");
@@ -159,6 +173,30 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				if (rect[2] <= 0 || rect[3] <= 0) fail("empty interaction rectangle");
 				e.hit = rect;
 			}
+			if (row.contains("hitPolygon"))
+			{
+				const auto& outline = row.at("hitPolygon");
+				if (trigger != "door" || !e.hit || !outline.is_array() || outline.size() < 3)
+					fail("hitPolygon needs a door, hit rectangle and at least three points");
+				const auto [left, top, width, height] = *e.hit;
+				for (const auto& vertex : outline)
+				{
+					const auto p = cell(vertex);
+					if (p.x < left || p.y < top || p.x > double(left) + width || p.y > double(top) + height)
+						fail("hitPolygon vertex outside hit rectangle");
+					e.hitPolygon.push_back(p);
+				}
+				double area = 0;
+				auto previous = e.hitPolygon.back();
+				for (const auto p : e.hitPolygon)
+				{
+					if (previous == p || !e.insideHitPolygon(float(p.x), float(p.y)))
+						fail("hitPolygon must be convex and clockwise");
+					area += double(previous.x) * p.y - double(previous.y) * p.x;
+					previous = p;
+				}
+				if (area <= 0) fail("empty hitPolygon");
+			}
 			if (trigger == "door")
 			{
 				e.doorFacing = row.at("facing").get<std::string>();
@@ -166,6 +204,18 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					fail("invalid arrival direction");
 				if (!e.repeat || !e.destination || !e.hit || !e.lines.empty() || !e.actor.empty() || row.contains("battle"))
 					fail("a door needs a repeatable, unoccupied threshold and destination");
+			}
+			if (row.contains("stairs"))
+			{
+				if (!e.stepOn || e.hitPolygon.empty()) fail("stairs require a step-on door with a footprint");
+				const auto& stairs = row.at("stairs");
+				const auto base = cell(stairs.at("base"));
+				const auto top = e.point.tile;
+				if (base.x != top.x || base.y <= top.y) fail("invalid staircase below door");
+				for (int y = base.y; y > top.y; --y)
+					if (!maps.canStepOnMap(e.point.map.x, e.point.map.y, {base.x, y}, {base.x, y - 1}))
+						fail("blocked staircase");
+				e.stairs = StoryEvent::Stairs{base, cell(stairs.at("topOffset"))};
 			}
 			if (row.contains("disguise"))
 			{

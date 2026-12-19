@@ -129,7 +129,7 @@ void FieldController::testInteriorView()
 		for (int x = 0; x < map.width; ++x)
 		{
 			const Cell cell{ x, y };
-			const auto world = view_.projection().project(float(x), float(y), float(map.elevationAt(x, y)));
+			const auto world = standingPoint(float(x), float(y));
 			const auto center = view_.designFromWorld(world, camera);
 			onMouseMove(sf::Vector2i(center), size);
 			if (!pointer_) fail("missed room pointer " + backdrop);
@@ -140,7 +140,12 @@ void FieldController::testInteriorView()
 				if (hover.tile != cell || hover.focus != HoverFocus::Walkable || hover.center != center)
 					fail("wrong room floor focus " + backdrop);
 			}
-			else if (hover.tile || hover.glow) fail("focus on blocked room tile " + backdrop);
+			else if (hover.tile || hover.glow)
+			{
+				// A raised tread can be in front of a blocked cell on the back wall.
+				if (!hover.tile || map.elevationAt(hover.tile->x, hover.tile->y) <= map.elevationAt(x, y))
+					fail("focus on blocked room tile " + backdrop);
+			}
 		}
 	onMouseMove({ 60, 60 }, size);
 	const auto outside = hoverTarget(camera);
@@ -155,7 +160,7 @@ void FieldController::testInteriorView()
 
 	adjustCameraZoomBySteps(20);
 	const auto tile = service_.playerCell();
-	const auto foot = view_.projection().project(float(tile.x), float(tile.y), float(maps_.current().elevationAt(tile.x, tile.y)));
+	const auto foot = standingPoint(float(tile.x), float(tile.y));
 	const auto point = view_.designFromWorld(foot, currentCamera());
 	onMouseMove(sf::Vector2i(point), size);
 	if (cameraZoom() != 4.f || !view_.playArea().contains(point)
@@ -170,15 +175,54 @@ void FieldController::testInteriorView()
 	if (cameraZoom() != fit) fail("room did not fit on re-entry");
 }
 
+void FieldController::testClickFloor(Cell target)
+{
+	const auto camera = currentCamera();
+	const auto size = sf::Vector2u(view_.designSize());
+	const auto center = view_.designFromWorld(standingPoint(float(target.x), float(target.y)), camera);
+	const auto pixel = sf::Vector2i(center);
+	onMouseMove(pixel, size);
+	const auto hover = hoverTarget(camera);
+	if (hover.tile != target || hover.focus != HoverFocus::Walkable || hover.center != center)
+		fail("wrong walkable stair focus");
+	onMousePress(sf::Mouse::Button::Left, pixel, size);
+	clearHover();
+	if (approaching_ || clickPath_.empty() || clickPath_.back() != target)
+		fail("stair click did not select a floor path");
+}
+
 // Click visible characters and ground points without relying on a text label.
 // Distant events still exercise pathfinding when the test camera cannot see them.
 bool FieldController::testApproachStory(const StoryEvent& event)
 {
+	if (event.stairs)
+	{
+		testClickFloor(event.point.tile);
+		return true;
+	}
 	auto point = storyFoot(event);
 	if (event.hit)
 	{
 		const auto box = storyBounds(event);
 		point = box.position + box.size * .5f;
+		if (!event.hitPolygon.empty())
+		{
+			sf::Vector2f center{};
+			for (const auto vertex : event.hitPolygon)
+				center += sf::Vector2f(float(vertex.x), float(vertex.y));
+			center /= float(event.hitPolygon.size());
+			point = storyFoot(event) + center * view_.worldDrawScale();
+			if (!event.insideHitPolygon(center.x, center.y)) fail("invalid door center " + event.id);
+			// The corners of a sloping flight can be walkable floor inside its bounding box.
+			for (const auto dx : { 1.f, box.size.x - 1.f })
+				for (const auto dy : { 1.f, box.size.y - 1.f })
+				{
+					const auto corner = box.position + sf::Vector2f(dx, dy);
+					const auto local = (corner - storyFoot(event)) / view_.worldDrawScale();
+					if (!event.insideHitPolygon(local.x, local.y) && hotspotAt(corner) == &event)
+						fail("door hit outside polygon " + event.id);
+				}
+		}
 	}
 	else if (!event.actor.empty()) point.y -= 52.f * view_.worldDrawScale();
 	if (!view_.playArea().contains(point))
@@ -335,28 +379,69 @@ void Game::testStory(sf::RenderWindow& window)
 				const Cell approach = sideways ? Cell{out.y, -out.x} : out;
 				const auto inside = it->point.tile - approach;
 				if (out == Cell{} || !service_.standable(inside, service_.player())) fail("blocked exit approach " + id);
-				service_.relocate(service_.player(), inside);
-				if (sideways)
+				if (step.value("fromLanding", false))
 				{
-					// Step onto the threshold from the side, then turn outwards.
+					if (service_.playerCell() != inside || field_.storyInteraction(false))
+						fail("expected a safe landing one step from " + id);
+				}
+				else service_.relocate(service_.player(), inside);
+				const auto singleStep = [&](Cell d, Cell goal) {
 					keys_.reset();
-					keys_.handle(sf::Event::KeyPressed{ keys_.binding(keyFor(approach)) });
+					keys_.handle(sf::Event::KeyPressed{ keys_.binding(keyFor(d)) });
 					for (int tick = 0; tick < 60; ++tick)
 					{
 						field_.update(.05f, keys_);
 						updateStory();
-						if (running_ || field_.transitioning() || maps_.loading()) fail("sideways travel activation " + id);
+						if (running_ || field_.transitioning() || maps_.loading()) fail("early door transfer " + id);
 						keys_.reset();
 						if (!service_.playerGliding()) break;
 					}
-					if (service_.playerCell() != it->point.tile) fail("missed threshold " + id);
+					if (service_.playerGliding() || service_.playerCell() != goal) fail("missed door approach " + id);
+				};
+				if (step.contains("captureClimb"))
+				{
+					if (!it->stairs || out != Cell{0, -1}) fail("missing climb " + id);
+					const Cell base = it->stairs->base;
+					const auto& map = maps_.current();
+					if (base + out != inside || map.elevationAt(base.x, base.y) != 0
+						|| map.elevationAt(inside.x, inside.y) != 1 || map.elevationAt(it->point.tile.x, it->point.tile.y) != 2)
+						fail("wrong stair heights " + id);
+					service_.relocate(service_.player(), base);
+					singleStep(out, inside);
+					window.clear();
+					field_.draw(window, menu_.uiResources().fieldStyle);
+					fieldPreview(step.at("captureClimb").get<std::string>());
+					singleStep({0, 1}, base);
 				}
+				// A boundary can be approached sideways without leaving the map.
+				if (sideways) singleStep(approach, it->point.tile);
 				key = keyFor(out);
+			}
+			if (step.value("clickStairs", false))
+			{
+				if (!it->stairs) fail("expected staircase " + id);
+				const auto base = it->stairs->base;
+				const auto middle = base + Cell{0, -1};
+				for (const Cell target : {base, middle, base, middle})
+				{
+					field_.testClickFloor(target);
+					keys_.reset();
+					for (int tick = 0; tick < 60; ++tick)
+					{
+						field_.update(.05f, keys_);
+						updateStory();
+						if (running_ || field_.transitioning()) fail("stair click skipped a step " + id);
+						if (service_.playerCell() == target && !service_.playerGliding()) break;
+					}
+					if (service_.playerCell() != target || service_.playerGliding()) fail("missed clicked step " + id);
+				}
+				Log::info("individual stair clicks passed " + id);
 			}
 			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			const auto before = state_.flags;
 			bool lose = step.value("lose", false);
 			bool ended = false;
+			bool entryCaptured = false;
 			bool spoke = false;
 			std::size_t dialogueTick = 0;
 			for (int tick = 0; tick < 600; ++tick)
@@ -425,6 +510,18 @@ void Game::testStory(sf::RenderWindow& window)
 					updateStory();
 				}
 				if (running_ && running_ != &*it) fail("unexpected event " + running_->id + " on route to " + id);
+				if (running_ && it->stepOn)
+				{
+					if (service_.playerGliding() || service_.playerCell() != it->point.tile)
+						fail("floor exit activated before arrival " + id);
+					if (step.contains("captureEntry") && !entryCaptured)
+					{
+						window.clear();
+						field_.draw(window, menu_.uiResources().fieldStyle);
+						fieldPreview(step.at("captureEntry").get<std::string>());
+						entryCaptured = true;
+					}
+				}
 				if (running_ == &*it && field_.dialogueOpen() && !it->actor.empty() && !it->onEnter)
 				{
 					checkSpeaker(*it);

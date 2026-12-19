@@ -60,6 +60,7 @@ public:
 	Cell storyTile(const StoryEvent& event) const;
 	const StoryEvent* storyInteraction(bool interact);
 	void testInteriorView();
+	void testClickFloor(Cell target);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const std::array<std::string, 2>& options = {});
@@ -106,6 +107,7 @@ private:
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot);
 	void drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const;
 	void updateObjectFade(float deltaSeconds);
+	IsoPoint standingPoint(float x, float y) const;
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void showDialogueLine();
