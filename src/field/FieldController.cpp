@@ -69,7 +69,11 @@ namespace maptool
 	{
 		if (backdrop.empty())
 		{
-			if (interior_) view_.setCameraZoom(interior_->outdoorZoom);
+			if (interior_)
+			{
+				view_.setFitScale(1.f);
+				view_.setCameraZoom(interior_->outdoorZoom);
+			}
 			interior_.reset();
 			return;
 		}
@@ -86,7 +90,8 @@ namespace maptool
 		if (!interior_ || interior_->backdrop != backdrop)
 		{
 			const auto play = view_.playArea().size;
-			view_.setCameraZoom(std::min(play.x / size.x, play.y / size.y) * .97f);
+			view_.setFitScale(std::min(play.x / size.x, play.y / size.y) * .97f);
+			view_.setCameraZoom(1.f);
 			// Exit steps extend past the tile grid. Keep the cutout for pointer tests only while inside.
 			interior_ = Interior{ backdrop, 0, {}, savedZoom, texture.copyToImage() };
 		}
@@ -111,10 +116,19 @@ namespace maptool
 		ignoreHeldMove_ = true;
 	}
 
+	void FieldController::configureCameraZoom(const std::vector<float>& presets, float savedZoom)
+	{
+		if (presets.empty()) failArgument("camera zoom requires at least one preset");
+		zoomPresets_ = presets;
+		setCameraZoom(savedZoom);
+	}
+
 	void FieldController::setCameraZoom(float zoom)
 	{
-		if (interior_) interior_->outdoorZoom = zoom;
-		else view_.setCameraZoom(zoom);
+		// Old configs may contain intermediate values from continuous wheel zoom.
+		const float nearest = std::ranges::min(zoomPresets_, {}, [zoom](float value) { return std::abs(value - zoom); });
+		if (interior_) interior_->outdoorZoom = nearest;
+		else view_.setCameraZoom(nearest);
 	}
 
 	void FieldController::setOcclusionFade(std::uint8_t alpha, float fadeSpeed)
@@ -132,15 +146,10 @@ namespace maptool
 	void FieldController::adjustCameraZoomBySteps(int steps)
 	{
 		if (steps == 0) return;
-		constexpr float kStep = 0.2f;
-		constexpr float kMinZoom = 0.2f;
-		constexpr float kMaxZoom = 4.f;
-		const float current = view_.cameraZoom();
-		const float raw = current + static_cast<float>(steps) * kStep;
-		// Keep a 0.5x preset reversible by wheel, and preserve the exact indoor fit.
-		const float snapped = interior_ ? raw : std::round(raw * 10.f) / 10.f;
-		const float next = std::clamp(snapped, kMinZoom, kMaxZoom);
-		if (std::fabs(next - current) < 0.001f) return;
+		const auto current = std::ranges::find(zoomPresets_, cameraZoom()) - zoomPresets_.begin();
+		const auto index = std::clamp<std::ptrdiff_t>(current + steps, 0, std::ssize(zoomPresets_) - 1);
+		const float next = zoomPresets_[index];
+		if (next == cameraZoom()) return;
 		view_.setCameraZoom(next);
 		Log::info("field cameraZoom " + std::to_string(next));
 	}
@@ -1204,6 +1213,13 @@ void main()
 		}
 	}
 
+	void FieldController::setDialogueSpeaker(const std::string& nameKey)
+	{
+		dialogueSpeakerKey_ = nameKey;
+		const auto name = nameKey.empty() ? std::string{} : localizedText(nameKey);
+		dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
+	}
+
 	// Starts a conversation with the NPC and shows its first line.
 	void FieldController::openDialogue(int speaker)
 	{
@@ -1213,8 +1229,7 @@ void main()
 		const auto& actor = characters_.actor(speaker);
 		dialogueSpeaker_ = speaker;
 		dialogueActor_ = actor.instanceId;
-		const auto name = localizedText("character." + actor.body.id + ".name");
-		dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
+		setDialogueSpeaker("character." + actor.body.id + ".name");
 		service_.faceTowardPlayer(speaker);
 		Log::info("dialogue open " + actor.instanceId + " set " + actor.dialogueSetId);
 		showDialogueLine();
@@ -1896,8 +1911,7 @@ void main()
 				}
 				if (actor.body.movement) service_.faceTowardPlayer(actor.instance);
 			}
-			const auto name = line.speaker.empty() ? std::string{} : localizedText(line.speaker);
-			dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
+			setDialogueSpeaker(line.speaker);
 			dialogueLine_ = localizedText(line.text);
 			if (line.effect != dialogueEffect_) dialogueBobSeconds_ = 0.f;
 			dialogueEffect_ = line.effect;
@@ -1925,6 +1939,7 @@ void main()
 			characters_.at(actor->instance).idle(actor->body.defaultDirection);
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
+		setDialogueSpeaker({});
 		storyLines_.clear();
 		dialogueEffect_.clear();
 		dialogueActor_.clear();
@@ -1955,6 +1970,25 @@ void main()
 		const auto& d = style.dialogue;
 		const auto& frame = style.window;
 		const auto box = dialogueBox(maps_, d);
+		std::optional<float> portraitCenter;
+		if (const auto it = d.portraits.find(dialogueSpeakerKey_); it != d.portraits.end() && d.portraitHeightTiles > 0.f)
+		{
+			const auto& texture = it->second;
+			const sf::Vector2f pixels(texture.getSize());
+			// Reserve the middle of the screen for the scene and the two choice buttons.
+			const float height = std::min(d.portraitHeightTiles * maps_.config().viewUnit(), box.rect.position.y - box.padding);
+			const float ratio = std::min(height / pixels.y, box.rect.size.x * .25f / pixels.x);
+			if (ratio > 0.f)
+			{
+				const auto size = pixels * ratio;
+				const float left = box.rect.position.x;
+				portraitCenter = left + size.x * .5f;
+				sf::Sprite sprite(texture);
+				sprite.setScale({ ratio, ratio });
+				sprite.setPosition({ std::round(left), std::round(box.rect.position.y - size.y + box.padding * .5f) });
+				out.draw(sprite);
+			}
+		}
 		drawUiFrame(out, frame, box.rect, frame.cut, frame.trim, frame.stroke);
 		if (style.gem.showCorners)
 		{
@@ -1993,9 +2027,13 @@ void main()
 			const auto bounds = speaker.getLocalBounds();
 			const float padding = box.padding * scale;
 			const float height = std::round(size * 1.8f);
-			const float x = std::round(originX + box.rect.position.x * scale + padding);
+			const float left = originX + box.rect.position.x * scale + padding;
 			const float y = std::round(originY + box.rect.position.y * scale - height * 0.75f);
 			const float width = std::min(bounds.size.x + padding * 2.f, (box.rect.size.x - 2.f * box.padding) * scale);
+			const float x = std::round(portraitCenter
+				? std::clamp(originX + *portraitCenter * scale - width * .5f, left,
+					left + std::max(0.f, (box.rect.size.x - 2.f * box.padding) * scale - width))
+				: left);
 			const sf::FloatRect plate{ { x, y }, { width, height } };
 			drawUiFrame(out, style.button, plate, style.button.cut * scale, frame.trim, frame.stroke * scale);
 			drawUiStar(out, { x, y + height * 0.5f }, style.starRadius * scale, d.name);

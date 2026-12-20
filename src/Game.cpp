@@ -8,6 +8,7 @@
 #include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
 #include "model/Localization.hpp"
+#include "model/UserSettings.hpp"
 #include "ui/WindowPlacement.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
@@ -561,9 +562,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		Log::warning(std::string("save configuration failed: ") + error.what());
 	}
 	battle_.setSpeed(settings.speed);
-	field_.setCameraZoom(settings.cameraZoom);
 	field_.setOcclusionFade(settings.occlusionAlpha, settings.occlusionFadeSpeed);
-	Log::info("field cameraZoom " + std::to_string(settings.cameraZoom));
 	openChapter(settings);
 	service_.setPlayerSpeed(settings.characterSpeed);
 	maps_.follow(camera_.focus(maps_, service_.playerCell()));
@@ -585,7 +584,14 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
 	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
 	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
-	if (!demoSelfTest) menu_.initializeDisplay(window, resources);
+	field_.configureCameraZoom(menu_.uiResources().cameraZoomPresets, settings.cameraZoom);
+	settings_.cameraZoom = field_.outdoorZoom();
+	Log::info("field cameraZoom " + std::to_string(settings_.cameraZoom));
+	if (!demoSelfTest)
+	{
+		if (settings_.cameraZoom != settings.cameraZoom) UserSettings::saveCameraZoom(resources, settings_.cameraZoom);
+		menu_.initializeDisplay(window, resources);
+	}
 	keys_ = menu_.configureKeyDefaults();
 	keys_.load(KeyManager::defaultFile());
 	keys_.reset();

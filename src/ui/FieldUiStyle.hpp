@@ -50,6 +50,8 @@ struct FieldUiStyle
 
 	struct Dialogue
 	{
+		std::unordered_map<std::string, sf::Texture> portraits;
+		float portraitHeightTiles = 5.75f;
 		bool showSpeaker = true;
 		float heightTiles = 3.f;
 		float gapTiles = 0.5f;

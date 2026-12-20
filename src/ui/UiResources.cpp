@@ -6,7 +6,6 @@
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
-#include <cmath>
 #include <fstream>
 #include <unordered_set>
 
@@ -87,6 +86,26 @@ FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources
 	const auto dialogue = root.child("dialogue");
 	auto& d = style.dialogue;
 	dialogue.read("showSpeaker", d.showSpeaker);
+	dialogue.read("portraitHeightTiles", d.portraitHeightTiles, 0.f, 12.f);
+	const auto portraits = dialogue.child("portraits");
+	for (const auto& [speaker, entry] : portraits.data.items())
+	{
+		if (speaker.empty()) continue;
+		try
+		{
+			const auto path = childPath(file.parent_path(), entry.get<std::string>());
+			if (!path) throw std::runtime_error("invalid portrait path");
+			sf::Texture portrait;
+			if (!std::filesystem::is_regular_file(*path) || !portrait.loadFromFile(*path))
+				throw std::runtime_error("cannot load " + path->generic_string());
+			portrait.setSmooth(true);
+			d.portraits.emplace(speaker, std::move(portrait));
+		}
+		catch (const std::exception& error)
+		{
+			Log::warning(portraits.path + "." + speaker + ": " + error.what());
+		}
+	}
 	dialogue.read("heightTiles", d.heightTiles, 2.f, 8.f);
 	dialogue.read("gapTiles", d.gapTiles, 0.f, 2.f);
 	dialogue.read("paddingTiles", d.paddingTiles, 0.1f, 0.9f);
@@ -470,16 +489,12 @@ bool UiResources::load(const sf::Font& fallback)
 			saveLoad.labels.try_emplace(id);
 		const json settingsJson = loadPage("settings");
 		settings.window = size2(settingsJson.at("window"), "settings.window");
-		cameraZoomPresets = settingsJson.value("cameraZoomPresets", cameraZoomPresets);
-		if (cameraZoomPresets.empty() || cameraZoomPresets.size() > 4)
-			throw std::runtime_error("settings.cameraZoomPresets needs 1 to 4 zoom levels");
-		float previousZoom = 0.f;
-		for (const float zoom : cameraZoomPresets)
-		{
-			if (zoom <= previousZoom || zoom < .2f || zoom > 4.f || std::round(zoom * 10.f) != zoom * 10.f)
-				throw std::runtime_error("settings.cameraZoomPresets must increase in tenths within [0.2, 4]");
-			previousZoom = zoom;
-		}
+		const auto presets = settingsJson.value("cameraZoomPresets", cameraZoomPresets);
+		if (!std::is_sorted(presets.begin(), presets.end())
+			|| !std::includes(cameraZoomPresets.begin(), cameraZoomPresets.end(), presets.begin(), presets.end())
+			|| !std::binary_search(presets.begin(), presets.end(), 1.f))
+			throw std::runtime_error("settings.cameraZoomPresets must be an ordered subset of [0.5, 1, 2, 3, 4] including 1");
+		cameraZoomPresets = presets;
 		shadeLabel = settingsJson.at("shade").at("label").get<std::string>();
 		shadeDefault = settingsJson.at("shade").at("default").get<std::string>();
 		for (const auto& choice : settingsJson.at("shade").at("choices"))

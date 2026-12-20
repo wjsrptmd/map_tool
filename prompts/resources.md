@@ -37,7 +37,7 @@
 
 | 파일 | 핵심 항목 |
 |---|---|
-| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 환경설정에서 고른 배율 또는 야외 휠 조작 결과를 저장, 휠 한 칸당 0.2, 범위 0.2~4), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
+| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 환경설정과 야외 휠 조작에서 선택한 `cameraZoomPresets` 값 저장), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
 | `config/start_member.json` | `members`가 시작 편성과 표시 순서다. 첫 ID는 `character.id`와 같아야 한다. |
 | `config/combat.json` | 진영 기본값, 캐릭터별 전투 설정, 기술 정의 |
 | `config/save_config.json` | 양의 정수 `gameId`와 `slots`. 파일이 없으면 1과 3을 사용한다. 게임마다 ID를 구분하고 같은 게임의 업데이트에서는 유지한다. |
@@ -88,7 +88,7 @@
 - `growth.member`는 보상을 받을 파티원 ID다. `growth.points`는 추가 능력치 포인트이며 `growth.unlockHeart`는 수치와 설명을 감춘 일곱 번째 능력치 배분을 연다. 반복 사건에는 지정할 수 없다.
 - `story.json`의 `partyFollows`는 기본값이 `false`다. `true`이면 현재 파티에서 플레이어를 제외한 동료를 편성 순으로 필드에 표시한다. 각 동료에 네 방향의 `idle`과 `walk`가 필요하다. 해당 맵에서 같은 인물이 사건이나 장면에 별도로 등장할 때는 그 배치를 우선한다. 1장의 나루는 지도 할아버지 집에서 합류한 뒤 루나를 따라간다. 다음 날 집 앞에서는 대화를 기다리고 대화가 끝나면 다시 동행한다.
 - `companions.members`는 시작 파티와 같은 형식이다. `join`으로 임시 합류하고 `invite`와 두 `options`로 동행을 묻는다. 선택은 `{id}.yes` 또는 `{id}.no`로 남긴다. `depart`는 약속한 임시 동료만 남기고 `rest`는 파티의 HP·MP를 채운다.
-- `battle`은 `battles`의 키다. `arena`와 참가 순서대로 `allies/enemies`를 지정한다. `zoom`은 0.5~3, `victory`는 승리 대사, `replay`는 회상에 쓴다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
+- `battle`은 `battles`의 키다. `arena`와 참가 순서대로 `allies/enemies`를 지정한다. `zoom`은 필드 배율에 곱하는 선택값이다. 범위는 0.5~3이며 기본값은 1이다. 1장의 물슬라임전과 산늑대전에서는 `zoom`을 생략해 필드 배율을 그대로 유지한다. `victory`는 승리 대사, `replay`는 회상에 쓴다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
 - 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고 사거리가 짧아지지 않으며 비용이 늘지 않는 다른 기술이어야 한다.
 
 ## 파티와 전투
@@ -116,8 +116,13 @@
 | `field_menu.json` → `field_ui.json` | 항목 순서·활성 여부·단축키·간격, `style`이 가리키는 탐색 HUD·대화창·선택 표시·장식. 키 충돌 시 기존 조작을 우선한다. |
 | `inventory.json`, `equipment.json`, `journal.json` | 탭, 목록, 설명과 확인 문구. 저장 화면은 `save_load.json`에서 정한다. |
 | `status.json` | 파티 행·상세 탭·게이지·초상화. 필드 크롭은 픽셀 `[x, y, 너비, 높이]`다. 현재 1장은 HP와 MP를 표시한다. |
-| `settings.json` | 환경설정 창 크기와 배경 밝기 선택지. `cameraZoomPresets`는 0.2~4 사이의 배율을 소수 첫째 자리까지 오름차순으로 1~4개 지정한다. 기본값은 `[0.5, 1, 2, 4]`다. |
+| `settings.json` | 환경설정 창 크기와 배경 밝기 선택지. `cameraZoomPresets`는 환경설정과 마우스 휠에서 공유한다. 기본값과 1장 설정은 `[0.5, 1, 2, 3, 4]`다. 이 목록 안에서 1을 포함해 중복 없이 오름차순으로 지정한다. |
 | `battle_ui.json` | `battleHud.style`로 연결한다. `tiles`, `unitHp`, `arrow`, `layout`, `actor/target`, `gauge`, `command`, `skills`, `tooltip`을 설정한다. 1장은 `arrow.visible`을 `false`로 두고 `unitHp.visible`은 `true`로 유지한다. 전투 초상화 크롭은 한 프레임에 대한 비율이다. |
+
+대화 일러스트는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. 가로는 대화창 너비의 ¼ 이내로 원본 비율을 유지한다.
+
+- 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `chapter1/portraits/`에 둔다.
+- 타이틀과 같은 채색으로 중학생 또래의 정면 상반신을 그린다. 루나는 푸른 눈과 안으로 말리는 단발, 나루는 호박색 눈과 바깥으로 뻗는 짧은 머리로 구분한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 

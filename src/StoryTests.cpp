@@ -121,7 +121,8 @@ void FieldController::testInteriorView()
 	if (!interior_) return;
 	const auto backdrop = interior_->backdrop;
 	const auto previousZoom = outdoorZoom();
-	const float fit = cameraZoom();
+	const float fit = view_.worldDrawScale();
+	if (cameraZoom() != 1.f) fail("room did not start at 1x");
 	const auto size = sf::Vector2u(view_.designSize());
 	const auto camera = currentCamera();
 	const auto& map = maps_.current();
@@ -152,31 +153,46 @@ void FieldController::testInteriorView()
 	if (outside.tile || outside.outline || outside.actor) fail("focus outside room");
 	clearHover();
 
+	adjustCameraZoomBySteps(-20);
+	onMouseWheel(-1.f);
+	if (cameraZoom() != zoomPresets_.front()) fail("wheel below minimum");
+	for (std::size_t i = 1; i < zoomPresets_.size(); ++i)
+	{
+		onMouseWheel(1.f);
+		if (cameraZoom() != zoomPresets_[i] || view_.worldDrawScale() != fit * cameraZoom())
+			fail("wheel skipped a zoom preset");
+	}
 	onMouseWheel(1.f);
 	setInterior(backdrop);
-	if (std::abs(cameraZoom() - fit - .2f) > .001f) fail("room zoom lost on story refresh");
-	onMouseWheel(-1.f);
-	if (std::abs(cameraZoom() - fit) > .001f) fail("room zoom did not return to fit");
-
-	adjustCameraZoomBySteps(20);
+	if (cameraZoom() != zoomPresets_.back()) fail("wheel exceeded maximum or room zoom lost on refresh");
 	const auto tile = service_.playerCell();
 	const auto foot = standingPoint(float(tile.x), float(tile.y));
 	const auto point = view_.designFromWorld(foot, currentCamera());
 	onMouseMove(sf::Vector2i(point), size);
-	if (cameraZoom() != 4.f || !view_.playArea().contains(point)
+	if (!view_.playArea().contains(point)
 		|| !pointer_ || designToCell(*pointer_, currentCamera()) != tile)
 		fail("player not visible or selectable after room zoom");
 	clearHover();
+	for (std::size_t i = zoomPresets_.size() - 1; i > 0; --i)
+	{
+		onMouseWheel(-1.f);
+		if (cameraZoom() != zoomPresets_[i - 1]) fail("wheel skipped a lower zoom preset");
+	}
+	setInterior({});
+	if (cameraZoom() != previousZoom || view_.worldDrawScale() != previousZoom)
+		fail("outdoor zoom changed inside room");
 	adjustCameraZoomBySteps(-20);
-	if (cameraZoom() != .2f) fail("room zoom below minimum");
-	setInterior({});
-	if (cameraZoom() != previousZoom) fail("outdoor zoom changed inside room");
+	for (const auto zoom : zoomPresets_)
+	{
+		if (cameraZoom() != zoom || view_.worldDrawScale() != zoom) fail("outdoor wheel zoom mismatch");
+		adjustCameraZoomBySteps(1);
+	}
 	setInterior(backdrop);
-	if (cameraZoom() != fit) fail("room did not fit on re-entry");
-	setCameraZoom(2.f);
-	if (cameraZoom() != fit || outdoorZoom() != 2.f) fail("zoom preset changed fitted room view");
+	if (cameraZoom() != 1.f || view_.worldDrawScale() != fit) fail("room did not fit on re-entry");
+	setCameraZoom(zoomPresets_.front());
+	if (cameraZoom() != 1.f || outdoorZoom() != zoomPresets_.front()) fail("zoom preset changed fitted room view");
 	setInterior({});
-	if (cameraZoom() != 2.f) fail("zoom preset lost on leaving a room");
+	if (cameraZoom() != zoomPresets_.front()) fail("zoom preset lost on leaving a room");
 	setCameraZoom(previousZoom);
 	setInterior(backdrop);
 }
@@ -665,6 +681,7 @@ void Game::testStory(sf::RenderWindow& window)
 							battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics), metrics, menu_.uiResources());
 							field_.drawDialogue(window, menu_.uiResources().fieldStyle);
 							if (cue == OpeningCue::None) snapshot(id);
+							else if (cue == OpeningCue::Cast && field_.dialogueOpen()) snapshot(id + "_cast");
 							if (field_.dialogueOpen())
 							{
 								keys_.reset();
@@ -696,6 +713,11 @@ void Game::testStory(sf::RenderWindow& window)
 						field_.draw(window, menu_.uiResources().fieldStyle);
 						if (it->hasChoice()) fieldPreview("choice_" + id);
 						if (previewLine) fieldPreview("memory_" + id);
+						if (const auto shots = step.find("captureDialogue"); shots != step.end())
+						{
+							const auto shot = shots->find(std::to_string(dialogueNumber));
+							if (shot != shots->end()) fieldPreview(shot->get<std::string>());
+						}
 						if (it->hasChoice() && step.value("option", 0) == 1)
 							keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::MoveRight) });
 						keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });

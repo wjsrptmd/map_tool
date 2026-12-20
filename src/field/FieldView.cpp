@@ -24,7 +24,7 @@ void FieldViewTransform::setCameraZoom(float zoom)
 sf::Vector2f FieldViewTransform::tileDrawScale() const noexcept
 {
 	const auto& metrics = projection_.metrics();
-	const float zoom = config_.cameraZoom;
+	const float zoom = worldDrawScale();
 	const float overlap = std::max(0.f, config_.tileSeamOverlapPx);
 	const float scaleX = zoom + (metrics.tileWidth > 0.f ? overlap / metrics.tileWidth : 0.f);
 	const float scaleY = zoom + (metrics.tileHeight > 0.f ? overlap / metrics.tileHeight : 0.f);
@@ -55,7 +55,7 @@ sf::FloatRect FieldViewTransform::fitViewport(sf::Vector2u target, sf::Vector2f 
 FieldCameraState FieldViewTransform::clampCamera(const FieldCameraState& desired, const IsoRect& worldBounds) const
 {
 	const auto play = playArea();
-	const float zoom = config_.cameraZoom;
+	const float zoom = worldDrawScale();
 	const float visibleW = play.size.x / zoom;
 	const float visibleH = play.size.y / zoom;
 	FieldCameraState camera = desired;
@@ -79,7 +79,7 @@ FieldCameraState FieldViewTransform::clampCamera(const FieldCameraState& desired
 IsoPoint FieldViewTransform::worldFromDesign(sf::Vector2f design, const FieldCameraState& camera) const
 {
 	const auto play = playArea();
-	const float zoom = config_.cameraZoom;
+	const float zoom = worldDrawScale();
 	return {
 		camera.centerX + (design.x - (play.position.x + play.size.x * 0.5f)) / zoom,
 		camera.centerY + (design.y - (play.position.y + play.size.y * 0.5f)) / zoom
@@ -89,7 +89,7 @@ IsoPoint FieldViewTransform::worldFromDesign(sf::Vector2f design, const FieldCam
 sf::Vector2f FieldViewTransform::designFromWorld(IsoPoint world, const FieldCameraState& camera) const
 {
 	const auto play = playArea();
-	const float zoom = config_.cameraZoom;
+	const float zoom = worldDrawScale();
 	return {
 		(play.position.x + play.size.x * 0.5f) + (world.x - camera.centerX) * zoom,
 		(play.position.y + play.size.y * 0.5f) + (world.y - camera.centerY) * zoom

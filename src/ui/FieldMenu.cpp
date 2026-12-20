@@ -10,7 +10,6 @@
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <utility>
 #include <fstream>
@@ -1561,9 +1560,7 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	const float current = field_.outdoorZoom();
 	for (const float preset : resources_.cameraZoomPresets)
 		zoom.buttons.push_back({ std::format("zoom:{}", preset), std::format("{}×", preset),
-			std::abs(preset - current) < .001f, {} });
-	if (std::none_of(zoom.buttons.begin(), zoom.buttons.end(), [](const auto& button) { return button.selected; }))
-		zoom.title += std::format("  ({}×)", current);
+			preset == current, {} });
 
 	auto& followers = layout.groups[4];
 	followers.title = localizedText("ui.settings.followers");
@@ -1998,13 +1995,14 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 		if (field_.outdoorZoom() != zoom || saved.at("cameraZoom").get<float>() != zoom || saved.at("speed") != 3)
 			fail("camera zoom selection did not apply or preserve other settings");
 	}
-	field_.setCameraZoom(.5f);
-	if (field_.cameraZoom() == .5f)
+	field_.setCameraZoom(.2f);
+	if (field_.outdoorZoom() != resources_.cameraZoomPresets.front()) fail("old zoom below minimum");
+	field_.setCameraZoom(1.2f);
+	if (field_.outdoorZoom() != 1.f) fail("old intermediate zoom did not snap to a preset");
+	for (const auto preset : resources_.cameraZoomPresets)
 	{
-		field_.adjustCameraZoomBySteps(1);
-		if (field_.cameraZoom() != .7f) fail("wheel lost the half zoom offset");
-		field_.adjustCameraZoomBySteps(-1);
-		if (field_.cameraZoom() != .5f) fail("wheel did not return to half zoom");
+		field_.setCameraZoom(preset - .1f);
+		if (field_.outdoorZoom() != preset) fail("legacy zoom did not select the nearest preset");
 	}
 	field_.setCameraZoom(originalZoom);
 	click("followers:off");

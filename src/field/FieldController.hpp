@@ -41,6 +41,7 @@ public:
 		sf::Font& dialogueFont);
 
 	void onChapterOpened();
+	void configureCameraZoom(const std::vector<float>& presets, float savedZoom);
 	void setCameraZoom(float zoom);
 	float outdoorZoom() const noexcept { return interior_ ? interior_->outdoorZoom : cameraZoom(); }
 	void setShowFollowers(bool visible) noexcept { showFollowers_ = visible; }
@@ -48,7 +49,7 @@ public:
 	void setOcclusionFade(std::uint8_t alpha, float fadeSpeed);
 	void setDebugTools(bool enabled);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
-	// Mouse-wheel zoom: each notch changes zoom by 0.2, clamped to [0.2, 4].
+	// Wheel movement follows the same ordered levels as the settings buttons.
 	void adjustCameraZoomBySteps(int steps);
 	void clearPlayerInput();
 	void closeDialogue();
@@ -130,6 +131,7 @@ private:
 	IsoPoint standingPoint(float x, float y) const;
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
+	void setDialogueSpeaker(const std::string& nameKey);
 	void showDialogueLine();
 	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
 	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
@@ -213,6 +215,7 @@ private:
 	std::string dialogueEffect_;
 	std::string dialogueActor_;
 	float blackoutLeft_ = 0.f;
+	std::string dialogueSpeakerKey_;
 	sf::String dialogueName_;
 	sf::String dialogueWrapped_;
 	unsigned dialogueWrappedSize_ = 0;
@@ -227,6 +230,7 @@ private:
 	std::array<sf::FloatRect, 2> optionRects_;
 	int option_ = -1;
 	FieldViewTransform view_;
+	std::vector<float> zoomPresets_{ 1.f };
 	TilePictures pictures_;
 	std::optional<sf::Texture> cliffStrip_;
 	std::map<std::string, sf::Texture> sprites_;
