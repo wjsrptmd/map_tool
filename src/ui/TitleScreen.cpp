@@ -25,63 +25,63 @@ sf::View titleView(sf::Vector2u size)
 	return view;
 }
 
-sf::Text label(const sf::Font& font, const std::string& key)
+sf::Text label(const sf::Font& font, const std::string& key, unsigned fontSize)
 {
 	const auto value = localizedText(key);
-	sf::Text text(font, sf::String::fromUtf8(value.begin(), value.end()), 34);
+	sf::Text text(font, sf::String::fromUtf8(value.begin(), value.end()), fontSize);
 	text.setLetterSpacing(1.18f);
 	const auto center = text.getLocalBounds().getCenter();
 	text.setOrigin({ std::round(center.x), std::round(center.y) });
 	return text;
 }
 
-void drawButton(sf::RenderTarget& target, sf::Text& text, sf::FloatRect rect, bool selected, bool pressed)
+void drawButton(sf::RenderTarget& target, sf::Text& text, sf::FloatRect rect, bool selected, bool pressed, const TitleStyle& style)
 {
 	if (pressed) rect.position.y += 3.f;
 	const auto center = rect.getCenter();
 	UiFrameStyle frame;
-	frame.top = selected ? sf::Color(255, 248, 213) : sf::Color(26, 54, 102, 232);
-	frame.bottom = selected ? sf::Color(247, 201, 112) : sf::Color(10, 23, 59, 239);
-	frame.shadow = { 6, 12, 40, 92 };
+	const auto& colors = selected ? style.selected : style.normal;
+	frame.top = colors.top;
+	frame.bottom = colors.bottom;
+	frame.shadow = style.shadow;
 	frame.shadowStroke = 0.f;
 	frame.shadowOffset = { 0.f, 5.f };
-	const auto gold = selected ? sf::Color(255, 243, 184) : sf::Color(235, 208, 149);
-	drawUiFrame(target, frame, rect, 18.f, gold, 2.f);
+	drawUiFrame(target, frame, rect, 18.f, colors.edge, 2.f);
 	frame.top = frame.bottom = frame.shadow = sf::Color::Transparent;
 	drawUiFrame(target, frame, { rect.position + sf::Vector2f{ 6.f, 6.f }, rect.size - sf::Vector2f{ 12.f, 12.f } },
-		14.f, selected ? sf::Color(153, 95, 33, 160) : sf::Color(154, 199, 244, 86), 1.f);
-
-	const auto accent = selected ? sf::Color(159, 100, 33) : gold;
-	for (const float side : { -1.f, 1.f })
+		14.f, colors.inset, 1.f);
+	if (style.showStars)
 	{
-		drawUiStar(target, center + sf::Vector2f{ side * 149.f, 0.f }, selected ? 14.f : 9.f, accent);
-		drawUiStar(target, center + sf::Vector2f{ side * 165.f, -7.f }, 4.f, accent);
-		if (selected)
-			drawUiStar(target, center + sf::Vector2f{ side * 196.f, 0.f }, 19.f, { 255, 249, 204 });
+		const float half = rect.size.x * .5f;
+		for (const float side : { -1.f, 1.f })
+		{
+			drawUiStar(target, center + sf::Vector2f{ side * (half - 47.f), 0.f }, selected ? 14.f : 9.f, colors.accent);
+			drawUiStar(target, center + sf::Vector2f{ side * (half - 31.f), -7.f }, 4.f, colors.accent);
+			if (selected) drawUiStar(target, center + sf::Vector2f{ side * half, 0.f }, 19.f, style.selectedStar);
+		}
 	}
 	text.setPosition(center);
-	text.setFillColor(selected ? sf::Color(22, 36, 70) : sf::Color(255, 249, 225));
+	text.setFillColor(colors.text);
 	target.draw(text);
 }
 
 class TitleMenu
 {
 public:
-	TitleMenu(const sf::Font& font, bool hasLogo)
-		: hasLogo_(hasLogo), labels_(makeLabels(font)) {}
+	TitleMenu(const sf::Font& font, const TitleStyle& style)
+		: style_(style), labels_(makeLabels(font)) {}
 
 	void refreshLanguage(const sf::Font& font) { labels_ = makeLabels(font); }
 
 	sf::FloatRect button(Choice choice) const
 	{
-		const sf::Vector2f first = hasLogo_ ? sf::Vector2f{ 184.f, 395.f } : sf::Vector2f{ 164.f, 274.f };
-		return { first + sf::Vector2f{ 0.f, 96.f * static_cast<int>(choice) }, { 392.f, 78.f } };
+		return { style_.buttonOrigin + sf::Vector2f{ 0.f, style_.buttonStep * static_cast<int>(choice) }, style_.buttonSize };
 	}
 
 	void draw(sf::RenderTarget& target)
 	{
 		for (auto choice : choices)
-			drawButton(target, labels_[static_cast<int>(choice)], button(choice), choice == selected_, choice == armed_);
+			drawButton(target, labels_[static_cast<int>(choice)], button(choice), choice == selected_, choice == armed_, style_);
 	}
 
 	Choice pointer(const sf::Event& event, const sf::RenderTarget& window)
@@ -134,12 +134,12 @@ public:
 	Choice selection() const { return selected_; }
 
 private:
-	static std::array<sf::Text, choices.size()> makeLabels(const sf::Font& font)
+	std::array<sf::Text, choices.size()> makeLabels(const sf::Font& font) const
 	{
-		return { label(font, "ui.saveLoad.labels.load"), label(font, "ui.title.newGame"),
-			label(font, "ui.menu.settings"), label(font, "ui.title.quit") };
+		return { label(font, "ui.saveLoad.labels.load", style_.fontSize), label(font, "ui.title.newGame", style_.fontSize),
+			label(font, "ui.menu.settings", style_.fontSize), label(font, "ui.title.quit", style_.fontSize) };
 	}
-	bool hasLogo_;
+	const TitleStyle& style_;
 	std::array<sf::Text, choices.size()> labels_;
 	Choice selected_ = Choice::NewGame;
 	Choice armed_ = Choice::None;
@@ -151,8 +151,8 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 	const auto path = projectDirectory() / "ui" / "title.png";
 	// Resource packs without title art start directly in the field.
 	if (!std::filesystem::exists(path) || !menu_.available()) return true;
-	TitleScene scene(path.parent_path(), canvas, dialogueFont_);
-	TitleMenu title(dialogueFont_, scene.animated());
+	TitleScene scene(path.parent_path(), canvas, dialogueFont_, menu_.uiResources());
+	TitleMenu title(dialogueFont_, scene.style());
 	auto changeLanguage = [&](const Language& language) {
 		applyLanguage(language, window, !selfTest);
 		scene.refreshLanguage(path.parent_path(), dialogueFont_);
@@ -199,7 +199,7 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 				const auto pos = target.mapCoordsToPixel(title.button(choice).getCenter(), titleView(target.getSize()));
 				const sf::Event::MouseButtonPressed down{ sf::Mouse::Button::Left, pos };
 				title.pointer(down, target);
-				if (title.pointer(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, {} }, target) != Choice::None)
+				if (title.pointer(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, { -1, -1 } }, target) != Choice::None)
 					fail("title button accepted a release outside its bounds");
 				title.pointer(down, target);
 				if (title.pointer(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, pos }, target) != choice)

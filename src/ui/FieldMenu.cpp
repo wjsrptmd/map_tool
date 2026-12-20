@@ -568,10 +568,10 @@ std::string FieldMenu::skillCostText(const SkillDefinition& skill) const
 
 std::string FieldMenu::skillEffectText(const SkillDefinition& skill) const
 {
-	const char* kind = "strike";
-	if (skill.effect == SkillEffect::Spell) kind = "spell";
-	else if (skill.effect == SkillEffect::Cover) kind = "cover";
-	const auto text = localizedText("skill." + skill.id + ".description", resources_.status.effectKinds.at(kind));
+	const auto kind = resources_.status.effectKinds.find(skillEffectKey(skill.effect));
+	const auto fallback = kind == resources_.status.effectKinds.end()
+		? labelOf(resources_.labels, "unknown") : kind->second;
+	const auto text = skill.id.empty() ? fallback : localizedText("skill." + skill.id + ".description", fallback);
 	return fill(text, { { "cost", std::to_string(skill.cost) }, { "range", std::to_string(skill.range) },
 		{ "power", std::to_string(skill.power) } });
 }
@@ -595,53 +595,41 @@ std::string FieldMenu::primaryLabel(PrimaryStat stat) const
 
 void FieldMenu::runPreviewSelfTest()
 {
-	try
-	{
-		Live live;
-		loadPreview(live, projectDirectory() / "ui" / "samples" / "field_preview.json");
-		preview_ = live;
-		previewLoaded_ = true;
-		const int defenseBefore = [&] {
-			int value = mapInt(preview_.base, "defense");
-			for (const auto& item : preview_.items)
-				if (item.equipped) value += mapInt(item.bonus, "defense");
-			return value;
-		}();
-		for (auto& item : preview_.items)
-			if (item.id == "cloak") item.equipped = false;
-		int defenseAfter = mapInt(preview_.base, "defense");
-		for (const auto& item : preview_.items)
-			if (item.equipped) defenseAfter += mapInt(item.bonus, "defense");
-		screen_ = UiScreen::Inventory;
-		tabIndex_ = 0;
-		listIndex_ = 0;
-		const auto rows = tabItems();
-		for (int i = 0; i < static_cast<int>(rows.size()); ++i)
-			if (rows[static_cast<std::size_t>(i)]->id == "herb") listIndex_ = i;
-		const int hpBefore = mapInt(preview_.base, "hp");
-		useSelected();
-		const auto herb = std::find_if(preview_.items.begin(), preview_.items.end(), [](const UiItem& item) { return item.id == "herb"; });
-		const bool herbOk = hpBefore == 26 && mapInt(preview_.base, "hp") == 46 && herb != preview_.items.end() && herb->count == 4;
-		const bool cloakOk = defenseBefore == 4 && defenseAfter == 2;
-		screen_ = UiScreen::Closed;
-		listIndex_ = 0;
-		preview_ = {};
-		previewLoaded_ = false;
-		if (resources_.previewEnabled)
-		{
-			loadPreview(preview_, projectDirectory() / "ui" / resources_.previewFile);
-			previewLoaded_ = true;
-		}
-		if (!herbOk || !cloakOk) Log::error("field menu preview self-test failed");
-		else Log::info("field menu preview self-test passed");
-	}
-	catch (const std::exception& error)
-	{
-		screen_ = UiScreen::Closed;
-		preview_ = {};
-		previewLoaded_ = false;
-		Log::error(std::string("field menu preview self-test failed: ") + error.what());
-	}
+	if (!available() || resources_.inventory.tabs.empty()) return;
+	auto previous = std::move(preview_);
+	const bool loaded = previewLoaded_;
+	preview_ = {};
+	previewLoaded_ = true;
+	preview_.base = { { "hp", 26 }, { "maxHp", 50 }, { "defense", 2 } };
+	UiItem healing;
+	healing.tab = resources_.inventory.tabs.front().id;
+	healing.effect["hp"] = 20;
+	healing.usable = true;
+	healing.count = 5;
+	UiItem equipment;
+	equipment.category = "equipment";
+	equipment.count = 1;
+	equipment.bonus["defense"] = 2;
+	preview_.items = { healing, equipment };
+	const auto previousScreen = screen_;
+	const int previousTab = tabIndex_, previousIndex = listIndex_;
+	tabIndex_ = listIndex_ = 0;
+	screen_ = UiScreen::Inventory;
+	useSelected();
+	if (mapInt(preview_.base, "hp") != 46 || preview_.items.front().count != 4)
+		fail("preview item did not heal exactly once");
+	screen_ = UiScreen::Equipment;
+	listIndex_ = 0;
+	useSelected();
+	if (!preview_.items.back().equipped) fail("preview equipment not applied");
+	useSelected();
+	if (preview_.items.back().equipped) fail("preview equipment not removed");
+	screen_ = previousScreen;
+	tabIndex_ = previousTab;
+	listIndex_ = previousIndex;
+	preview_ = std::move(previous);
+	previewLoaded_ = loaded;
+	Log::info("field menu preview self-test passed");
 }
 
 std::string FieldMenu::mapLabel(const MapManger& maps) const
@@ -2040,6 +2028,7 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 
 void FieldMenu::runLanguageSelfTest()
 {
+	if (!available()) return;
 	const auto original = activeLanguage().code;
 	const auto check = [&](const std::string& code) {
 		if (!switchLanguage(code, false)) fail("language self-test could not switch to " + code);
@@ -2097,16 +2086,28 @@ void FieldMenu::runStatusSelfTest()
 	try
 	{
 		{
-			PartyMember warrior;
-			warrior.classId = "warrior";
-			warrior.profile = true;
-			expect(classLabel(warrior) == resources_.status.classes.at("warrior"), "sample class");
-			const auto* strike = findSkillDefinition("power_strike");
-			const auto* cover = findSkillDefinition("cover");
+			for (const auto& [id, label] : resources_.status.classes)
+			{
+				PartyMember member;
+				member.classId = id;
+				member.profile = true;
+				expect(classLabel(member) == label, "class label");
+			}
+			const auto* strike = findSkillDefinition("test_strike");
+			const auto* cover = findSkillDefinition("test_cover");
 			expect(strike && strike->cost == 4 && !skillCostText(*strike).empty(), "power strike cost");
 			expect(cover && cover->cost == 3 && !skillCostText(*cover).empty(), "cover cost");
-			expect(strike && skillEffectText(*strike) != labelOf(resources_.labels, "unknown"), "strike effect");
-			expect(cover && skillEffectText(*cover) != labelOf(resources_.labels, "unknown"), "cover effect");
+			for (auto effect : { SkillEffect::Strike, SkillEffect::Spell, SkillEffect::Cover, SkillEffect::Heal,
+				SkillEffect::Empower, SkillEffect::Expose, SkillEffect::Slow, SkillEffect::Haste })
+			{
+				SkillDefinition sample;
+				sample.effect = effect;
+				sample.power = 7;
+				const auto description = skillEffectText(sample);
+				expect(!description.empty() && description.find('{') == std::string::npos, "effect description fallback");
+				if (effect == SkillEffect::Heal)
+					expect(description != resources_.status.effectKinds.at("strike"), "healing described as a strike");
+			}
 			expect(strike && primaryLabel(strike->primary) == resources_.status.primary.at("strength"), "strike primary");
 			expect(cover && primaryLabel(cover->primary) == resources_.status.primary.at("none"), "cover primary");
 		}
@@ -2124,7 +2125,7 @@ void FieldMenu::runStatusSelfTest()
 			return member;
 		};
 		PartyMember wounded = profile("wounded", "archer", 18, 30, 1, 4);
-		wounded.skills = { "fireball" };
+		wounded.skills = { "test_spell" };
 		PartyMember emptyPool = profile("empty", "wizard", 10, 10, 0, 0);
 		PartyMember legacy;
 		legacy.id = "legacy";
@@ -2163,7 +2164,7 @@ void FieldMenu::runStatusSelfTest()
 		for (int i = 0; i < 6; ++i)
 		{
 			auto member = profile("m" + std::to_string(i), "warrior", 20, 40, 1, 6);
-			if (i == 5) member.skills = { "power_strike", "cover" };
+			if (i == 5) member.skills = { "test_strike", "test_cover" };
 			many.push_back(std::move(member));
 		}
 		party_ = many;
@@ -2194,7 +2195,7 @@ void FieldMenu::runStatusSelfTest()
 		expect(statusSkillsTab() && listIndex_ == 5 && statusMember()->id == "m5", "skills tab keeps the member");
 		expect(skillIndex_ == 0, "first skill is selected");
 		moveSelection(1);
-		expect(skillIndex_ == 1 && statusMember()->skills[1] == "cover", "skill selection follows the member list");
+		expect(skillIndex_ == 1 && statusMember()->skills[1] == "test_cover", "skill selection follows the member list");
 		changeTab(1);
 		expect(!statusSkillsTab() && statusMember()->id == "m5", "gear tab keeps the member");
 		closeLayer();
@@ -2217,12 +2218,13 @@ void FieldMenu::runStatusSelfTest()
 		expect(screen_ == UiScreen::Menu, "status shortcut closes the page instead of stopping on the list");
 
 		restore();
-		if (ok) Log::info("party status self-test passed");
+		if (!ok) fail("party status self-test failed");
+		Log::info("party status self-test passed");
 	}
 	catch (const std::exception& error)
 	{
 		restore();
-		Log::error(std::string("party status self-test failed: ") + error.what());
+		fail(std::string("party status self-test failed: ") + error.what());
 	}
 }
 }

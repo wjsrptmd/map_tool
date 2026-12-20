@@ -6,6 +6,7 @@
 #include <limits>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace maptool
 {
@@ -38,26 +39,13 @@ const std::unordered_map<std::string, SkillEffect> skillEffects{
 
 struct CombatConfig
 {
-	BattleStats ally{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
-	BattleStats enemy{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
+	BattleStats ally;
+	BattleStats enemy;
 	std::unordered_map<std::string, StatOverrides> characters;
 	std::unordered_map<std::string, SkillDefinition> skills;
 };
 
-CombatConfig legacyConfig()
-{
-	CombatConfig config;
-	config.skills = {
-		{ "basic_melee", { "basic_melee", PrimaryStat::None, 0, 1 } },
-		{ "basic_bow", { "basic_bow", PrimaryStat::None, 0, 3, SkillTarget::Enemy, SkillEffect::Strike, 0, false } },
-		{ "power_strike", { "power_strike", PrimaryStat::Strength, 4, 1, SkillTarget::Enemy, SkillEffect::Strike } },
-		{ "cover", { "cover", PrimaryStat::None, 3, 1, SkillTarget::Ally, SkillEffect::Cover } },
-		{ "fireball", { "fireball", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell, 0, false } }
-	};
-	return config;
-}
-
-CombatConfig config = legacyConfig();
+CombatConfig config;
 
 int integer(const json& value, int minimum, const std::string& field)
 {
@@ -88,9 +76,17 @@ StatOverrides readStats(const json& object, const std::string& field, const Comb
 		const auto name = field + "." + entry.key();
 		if (entry.key() == "skills" && field.starts_with("characters."))
 		{
-			result.skills = entry.value().get<std::vector<std::string>>();
-			for (const auto& id : result.skills)
-				if (!config.skills.contains(id)) throw std::runtime_error(name + " unknown skill " + id);
+			if (!entry.value().is_array()) throw std::runtime_error(name + " must be an array");
+			for (const auto& value : entry.value())
+			{
+				const auto path = name + "[" + std::to_string(result.skills.size()) + "]";
+				if (!value.is_string()) throw std::runtime_error(path + " must be a skill ID");
+				const auto id = value.get<std::string>();
+				if (!config.skills.contains(id)) throw std::runtime_error(path + " unknown skill " + id);
+				if (std::find(result.skills.begin(), result.skills.end(), id) != result.skills.end())
+					throw std::runtime_error(path + " duplicates " + id);
+				result.skills.push_back(id);
+			}
 			continue;
 		}
 		if (entry.key() == "basicAttack")
@@ -121,6 +117,8 @@ SkillDefinition readSkill(const std::string& id, const json& value)
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
 	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "projectile", "usesHeart" }, field);
+	for (const auto* required : { "effect", "cost", "range" })
+		if (!value.contains(required)) throw std::runtime_error(field + "." + required + " is required");
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
 	const auto effect = skillEffects.find(value.at("effect").get<std::string>());
 	if (primary == primaryStats.end()) throw std::runtime_error(field + ".primary is unknown");
@@ -147,11 +145,6 @@ SkillDefinition readSkill(const std::string& id, const json& value)
 
 void loadCombatConfig(const std::filesystem::path& file)
 {
-	if (!std::filesystem::exists(file))
-	{
-		config = legacyConfig();
-		return;
-	}
 	try
 	{
 		std::ifstream input(file);
@@ -164,15 +157,20 @@ void loadCombatConfig(const std::filesystem::path& file)
 		if (!definitions.is_object()) throw std::runtime_error("skills must be an object");
 		for (const auto& entry : definitions.items())
 			next.skills.emplace(entry.key(), readSkill(entry.key(), entry.value()));
-		// Older bundles may omit a default melee definition.
-		next.skills.try_emplace("basic_melee", SkillDefinition{ "basic_melee", PrimaryStat::None, 0, 1 });
 		const auto& defaults = root.at("defaults");
 		requireKeys(defaults, { "ally", "enemy" }, "defaults");
-		applyStats(next.ally, readStats(defaults.at("ally"), "defaults.ally", next));
-		applyStats(next.enemy, readStats(defaults.at("enemy"), "defaults.enemy", next));
-		for (const auto* stats : { &next.ally, &next.enemy })
-			if (next.skills.at(stats->basicAttack).target != SkillTarget::Enemy)
-				throw std::runtime_error("default basicAttack must be offensive");
+		const auto readDefaults = [&](const std::string& team, BattleStats& stats) {
+			const auto path = "defaults." + team;
+			if (!defaults.contains(team)) throw std::runtime_error(path + " is required");
+			const auto& row = defaults.at(team);
+			const auto parsed = readStats(row, path, next);
+			if (!parsed.basicAttack) throw std::runtime_error(path + ".basicAttack is required");
+			for (const auto& [key, member] : combatStats)
+				if (!row.contains(key)) throw std::runtime_error(path + "." + key + " is required");
+			applyStats(stats, parsed);
+		};
+		readDefaults("ally", next.ally);
+		readDefaults("enemy", next.enemy);
 		if (const auto characters = root.find("characters"); characters != root.end())
 		{
 			if (!characters->is_object()) throw std::runtime_error("characters must be an object");
@@ -190,6 +188,20 @@ void loadCombatConfig(const std::filesystem::path& file)
 	}
 }
 
+// Restore the installed definitions even when a rule test throws.
+void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<SkillDefinition>& skills,
+	const std::function<void()>& tests)
+{
+	CombatConfig fixture;
+	fixture.ally = std::move(allies);
+	fixture.enemy = std::move(enemies);
+	for (const auto& skill : skills) fixture.skills.emplace(skill.id, skill);
+	std::swap(config, fixture);
+	try { tests(); }
+	catch (...) { std::swap(config, fixture); throw; }
+	std::swap(config, fixture);
+}
+
 BattleStats battleStatsFor(Team team, const std::string& actorId)
 {
 	auto stats = team == Team::Player ? config.ally : config.enemy;
@@ -203,6 +215,13 @@ std::vector<std::string> combatSkillsFor(const std::string& actorId)
 	const auto it = config.characters.find(actorId);
 	if (it == config.characters.end()) return {};
 	return it->second.skills;
+}
+
+std::string skillEffectKey(SkillEffect effect)
+{
+	for (const auto& [name, value] : skillEffects)
+		if (value == effect) return name;
+	throw std::logic_error("unknown skill effect");
 }
 
 const SkillDefinition* findSkillDefinition(const std::string& id)

@@ -247,9 +247,9 @@ void BattleScene::drawHud(sf::RenderTarget& target, const UiResources& ui, const
 	target.setView(previous);
 }
 
-void BattleScene::runAnimationSelfTests()
+void BattleScene::runAnimationSelfTests(const std::string& lead, const std::string& opponent)
 {
-	controller_.runAnimationSelfTests();
+	controller_.runAnimationSelfTests(lead, opponent);
 }
 
 void BattleScene::leave()

@@ -631,7 +631,7 @@ void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 	onInteract();
 }
 
-void BattleController::runAnimationSelfTests()
+void BattleController::runAnimationSelfTests(const std::string& lead, const std::string& opponent)
 {
 	const auto expect = [](bool condition, const char* message) {
 		if (!condition) maptool::fail(std::string("battle animation self-test: ") + message);
@@ -651,8 +651,8 @@ void BattleController::runAnimationSelfTests()
 		leader.attributes.agility = 10;
 		auto fieldMap = map;
 		fieldMap.enemySpawns.push_back({ 1, 1 });
-		probe.startFieldEncounter({ { "00000001", {}, leader } },
-			{ { "00000005", "field_actor" }, { "00000006", {} } }, fieldMap, {}, { 1, 0 }, { 2, 0 });
+		probe.startFieldEncounter({ { lead, {}, leader } },
+			{ { opponent, "field_actor" }, { opponent, {} } }, fieldMap, {}, { 1, 0 }, { 2, 0 });
 		auto& battle = probe.session_;
 		for (const auto& unit : battle.units())
 			Log::info("battle self-test actor " + unit.actorDefinitionId + " basicAttack " + unit.base.basicAttack);
@@ -672,12 +672,12 @@ void BattleController::runAnimationSelfTests()
 	{
 		auto opening = map;
 		opening.enemySpawns.push_back({ 4, 0 });
-		auto mixed = BattleSession::makeEncounter({ { "00000001", {} } },
-			{ { "00000005", "field_actor" }, { "00000006", {} } }, opening, 1);
+		auto mixed = BattleSession::makeEncounter({ { lead, {} } },
+			{ { opponent, "field_actor" }, { opponent, {} } }, opening, 1);
 		mixed.unit(1)->attributes.agility = 8;
 		mixed.unit(2)->attributes.agility = 7;
 		mixed.unit(3)->attributes.agility = 9;
-		mixed.unit(3)->base.basicAttack = "basic_bow";
+		mixed.unit(3)->base.basicAttack = "test_bow";
 		probe.beginSession(std::move(mixed));
 		auto& battle = probe.session_;
 		const auto playEnemy = [&](BattleUnitId id) {
@@ -696,8 +696,8 @@ void BattleController::runAnimationSelfTests()
 		probe.leave();
 	}
 	const auto begin = [&] {
-		auto session = BattleSession::makeEncounter({ BattleParticipant{ "00000001", {} } },
-			{ BattleParticipant{ "00000005", {} } }, map, 1);
+		auto session = BattleSession::makeEncounter({ BattleParticipant{ lead, {} } },
+			{ BattleParticipant{ opponent, {} } }, map, 1);
 		session.unit(1)->attributes.agility = 10;
 		probe.beginSession(std::move(session));
 	};
@@ -705,19 +705,19 @@ void BattleController::runAnimationSelfTests()
 	begin();
 	{
 		auto& hero = *probe.session_.unit(1);
-		hero.base.basicAttack = "basic_bow";
-		hero.skills = { "fireball", "power_strike" };
+		hero.base.basicAttack = "test_bow";
+		hero.skills = { "test_spell", "test_strike" };
 		hero.mp = hero.base.maxMp = 6;
 		probe.onInteract();
-		expect(probe.actionAvailable(BattleMenuAction::Attack) && probe.skillAvailable("fireball"),
+		expect(probe.actionAvailable(BattleMenuAction::Attack) && probe.skillAvailable("test_spell"),
 			"stationary attack and spell enabled");
 		probe.moveTo({ 2, 1 });
 		probe.update(probe.animationDuration_, keys);
-		expect(!probe.actionAvailable(BattleMenuAction::Attack) && !probe.skillAvailable("fireball"),
+		expect(!probe.actionAvailable(BattleMenuAction::Attack) && !probe.skillAvailable("test_spell"),
 			"bow and stationary spell disabled in menu after movement");
 		probe.selectCommand(BattleMenuAction::Attack);
 		expect(probe.inputState_ == BattleInputState::UnitCommand, "disabled attack cannot enter targeting");
-		expect(probe.skillAvailable("power_strike") && probe.menuAction_ == BattleMenuAction::Skill,
+		expect(probe.skillAvailable("test_strike") && probe.menuAction_ == BattleMenuAction::Skill,
 			"mobile skill remains selectable after bow movement");
 		expect(probe.actionAvailable(BattleMenuAction::Defend), "defend still available after movement");
 	}

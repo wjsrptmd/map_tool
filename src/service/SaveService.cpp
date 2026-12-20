@@ -100,11 +100,20 @@ private:
 SaveService::SaveService(const fs::path& resources)
 {
 	const auto file = resources / "config" / "save_config.json";
-	if (fs::exists(file))
+	if (!fs::is_regular_file(file))
+		throw std::runtime_error(file.generic_string() + ": explicit gameId required for save isolation");
+	std::string key;
+	try
 	{
 		const auto config = readJson(file);
-		gameId_ = integer(config.at("gameId"), 1);
-		slotCount_ = integer(config.at("slots"), 1);
+		key = "gameId";
+		gameId_ = integer(config.at(key), 1);
+		key = "slots";
+		slotCount_ = integer(config.at(key), 1);
+	}
+	catch (const std::exception& e)
+	{
+		throw std::runtime_error(file.generic_string() + " " + key + ": " + e.what());
 	}
 	const auto game = std::to_string(gameId_);
 	directory_ = resources.parent_path() / "saves" / game;
@@ -171,6 +180,17 @@ void SaveService::runSelfTests()
 			out << json{ { "gameId", game }, { "slots", 3 } };
 			out.close();
 		};
+		const auto expectRejected = [&] {
+			try { SaveService invalid(resources); }
+			catch (const std::runtime_error& error) {
+				if (std::string(error.what()).find("save_config.json") != std::string::npos) return;
+				throw;
+			}
+			maptool::fail("unidentified game obtained a save directory");
+		};
+		expectRejected();
+		configure(0);
+		expectRejected();
 		configure(1);
 		SaveRecord record;
 		record.summary = { 1, "test map", {} };

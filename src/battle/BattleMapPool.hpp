@@ -23,7 +23,7 @@ public:
 	const std::string& defaultPool() const noexcept { return defaultPool_; }
 
 	// Loads real resources and checks seed stability. Throws on failure.
-	static void runSelfTests();
+	static void runSelfTests(const std::string& lead, const std::string& opponent);
 
 private:
 	struct MapEntry

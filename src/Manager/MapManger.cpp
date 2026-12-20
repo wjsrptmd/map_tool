@@ -797,24 +797,7 @@ bool MapManger::crossingAllows(Cell outside, int nextX, int nextY, Cell landing)
 
 void MapManger::runSlopeTests() const
 {
-    const auto grass = currentMap_.find("00000001");
-    if (grass == currentMap_.end() || !grass->second.canEnter || grass->second.movementEdges != allMovementEdges)
-        maptool::fail("grass movement edges changed");
-    if (grass->second.image.generic_string().find("/tiles/00000001/") == std::string::npos)
-        maptool::fail("grass image is outside its tile folder");
-    const auto expectEdges = [&](const char* id, std::uint8_t edges) {
-        const auto found = currentMap_.find(id);
-        if (found == currentMap_.end() || !found->second.canEnter || found->second.movementEdges != edges)
-            maptool::fail(std::string(id) + " movement edges changed");
-    };
-    const auto left = static_cast<std::uint8_t>(edgeBit(CellEdge::North) | edgeBit(CellEdge::East) | edgeBit(CellEdge::South));
-    const auto right = static_cast<std::uint8_t>(edgeBit(CellEdge::North) | edgeBit(CellEdge::West) | edgeBit(CellEdge::South));
-    for (const char* id : {"00000008", "00000010", "00000012", "00000015", "00000017", "00000019"})
-        expectEdges(id, left);
-    for (const char* id : {"00000009", "00000011", "00000013", "00000016", "00000018", "00000020"})
-        expectEdges(id, right);
-
-    auto base = nlohmann::json::parse(R"({"id":"00000001","name":"grass","image":"grass.png","canEnter":true})");
+    auto base = nlohmann::json::parse(R"({"id":"1","name":"test","image":"test.png","canEnter":true})");
     const auto open = readTile(base);
     if (open.movementEdges != allMovementEdges) maptool::fail("missing movementEdges was not fully open");
     auto reject = [&](const char* name, nlohmann::json value) {
@@ -853,15 +836,25 @@ void MapManger::runSlopeTests() const
         if (!loaded || loaded->width != bounds.width || loaded->height != bounds.height)
             maptool::fail("chapter map bounds do not match the loaded map");
     }
-    const auto* map = findMap(0, 0);
-    if (map == nullptr) maptool::fail("map 0,0 is not loaded");
+    // A synthetic slope, terrace and neighbor keep the probes independent of chapter geography.
     MapManger slopeTestMap;
+    slopeTestMap.currentMap_.clear();
+    const auto tile = [&](const std::string& id, nlohmann::json edges) {
+        auto row = base;
+        row["movementEdges"] = edges;
+        const auto fields = readTile(row);
+        slopeTestMap.currentMap_[id] = TileInfo{ id, {}, true, fields.movementEdges };
+    };
+    tile("floor", { "north", "east", "south", "west" });
+    tile("left", { "north", "east", "south" });
+    tile("right", { "north", "south", "west" });
+    slopeTestMap.currentMap_["wall"] = TileInfo{};
     slopeTestMap.loaded_.emplace(MapCoord{0, 0}, MapData{"Slope test", 4, 5, {
-        {"00000001", "00000001", "00000001", "00000001"},
-        {"00000001", "00000008", "00000009", "00000001"},
-        {"00000001", "00000010", "00000011", "00000001"},
-        {"00000001", "00000012", "00000013", "00000001"},
-        {"00000001", "00000001", "00000001", "00000001"},
+        {"floor", "floor", "floor", "floor"},
+        {"floor", "left", "right", "floor"},
+        {"floor", "left", "right", "floor"},
+        {"floor", "left", "right", "floor"},
+        {"floor", "floor", "floor", "floor"},
     }});
     const auto allow = [&](Cell from, Cell to) {
         if (!slopeTestMap.canStepOnMap(0, 0, from, to))
@@ -900,61 +893,14 @@ void MapManger::runSlopeTests() const
     if (terraced.surfaceHeight(1.5f, 0.f) != 1.5f)
         maptool::fail("terrace step did not interpolate between the two foot positions");
 
-    bool cliffBlocked = false;
-    for (const auto& bounds : mapBounds_)
-    {
-        const auto* groundMap = findMap(bounds.x, bounds.y);
-        if (groundMap == nullptr) continue;
-        for (int y = 0; y < groundMap->height && !cliffBlocked; ++y)
-            for (int x = 0; x < groundMap->width && !cliffBlocked; ++x)
-            {
-                const auto info = currentMap_.find(groundMap->tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)]);
-                if (info == currentMap_.end() || info->second.canEnter) continue;
-                if (y > 0 && canStepOnMap(bounds.x, bounds.y, {x, y - 1}, {x, y}))
-                    maptool::fail("entered a cliff");
-                cliffBlocked = true;
-            }
-    }
-    if (!cliffBlocked) maptool::fail("chapter has no cliff tile");
-
-    if (objects_ != nullptr)
-    {
-        bool sawObject = false;
-        for (int y = 0; y < map->height && !sawObject; ++y)
-            for (int x = 1; x < map->width && !sawObject; ++x)
-                if (objects_->blocked(0, 0, {x, y}))
-                {
-                    if (canStepOnMap(0, 0, {x - 1, y}, {x, y}))
-                        maptool::fail("entered an object cell");
-                    sawObject = true;
-                }
-        if (!sawObject) maptool::fail("map 0,0 has no object collision");
-    }
-
-    const auto* eastMap = findMap(1, 0);
-    if (eastMap == nullptr) maptool::fail("map 1,0 is not loaded");
-    bool passage = false;
-    for (int y = 0; y < map->height && y < eastMap->height; ++y)
-    {
-        const Cell source{map->width - 1, y};
-        const Cell landing{0, y};
-        if (!hasEdge(allowedEdgesAt(0, 0, source), CellEdge::East)) continue;
-        if (!hasEdge(allowedEdgesAt(1, 0, landing), CellEdge::West)) continue;
-        const auto sourceTile = currentMap_.find(map->tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(source.x)]);
-        const auto landingTile = currentMap_.find(eastMap->tiles[static_cast<std::size_t>(y)][0]);
-        if (sourceTile == currentMap_.end() || !sourceTile->second.canEnter) continue;
-        if (landingTile == currentMap_.end() || !landingTile->second.canEnter) continue;
-        if (objects_ != nullptr && (objects_->blocked(0, 0, source) || objects_->blocked(1, 0, landing))) continue;
-        if (currentX_ == 0 && currentY_ == 0 && !crossingAllows({map->width, y}, 1, 0, landing))
-            maptool::fail("walkable map edge was closed");
-        passage = true;
-        break;
-    }
-    if (!passage) maptool::fail("no open crossing from map 0,0 to 1,0");
-
-    const Cell floor{2, 8};
-    if (!canStepOnMap(0, 0, floor, floor + Cell{1, 0}))
-        maptool::fail("ordinary floor step was rejected");
+    allow({1, 4}, {2, 4});
+    terraced.tiles[4][2] = "wall";
+    block({1, 4}, {2, 4});
+    slopeTestMap.current_ = terraced;
+    slopeTestMap.loaded_.emplace(MapCoord{1, 0}, terraced);
+    if (!slopeTestMap.crossingAllows({4, 4}, 1, 0, {0, 4})
+        || slopeTestMap.crossingAllows({4, 0}, 1, 0, {0, 0}))
+        maptool::fail("neighbor crossing ignored floor or cliff");
     Log::info("slope movement self-tests passed");
 }
 

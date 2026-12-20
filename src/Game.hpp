@@ -70,6 +70,7 @@ private:
 	void showBattleCue(OpeningCue cue);
 	void finishStoryBattle(bool won);
 	bool showTitle(sf::RenderWindow& window, bool selfTest);
+	void testBattleRules(const std::string& lead, const std::string& opponent);
 	void testStory(sf::RenderWindow& window);
 	int play(const GameSettings& settings, bool demoSelfTest);
 

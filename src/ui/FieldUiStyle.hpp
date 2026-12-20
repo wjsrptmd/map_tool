@@ -48,10 +48,20 @@ struct FieldUiStyle
 		float cut = 12.f;
 	} hud;
 
+	struct Hover
+	{
+		sf::Color enemy{ 220, 64, 64, 80 };
+		sf::Color interactable{ 72, 200, 96, 80 };
+		sf::Color walkable{ 255, 220, 64, 80 };
+		sf::Color blocked{ 128, 128, 128, 80 };
+	} hover;
+
 	struct Dialogue
 	{
 		std::unordered_map<std::string, sf::Texture> portraits;
 		float portraitHeightTiles = 5.75f;
+		float portraitMaxWidthRatio = .25f;
+		float portraitAlignment = 0.f;
 		bool showSpeaker = true;
 		float heightTiles = 3.f;
 		float gapTiles = 0.5f;

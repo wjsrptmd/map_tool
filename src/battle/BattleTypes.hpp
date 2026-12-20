@@ -89,7 +89,7 @@ struct BattleStats
 	int agility = 1;
 	int move = 3;
 	int jump = 0;
-	std::string basicAttack = "basic_melee";
+	std::string basicAttack;
 };
 
 // Kept on the unit for later growth. Resource maxima come from the party profile.

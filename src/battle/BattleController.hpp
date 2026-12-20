@@ -48,7 +48,7 @@ public:
 	Outcome outcome() const noexcept { return outcome_; }
 	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept { return encounterEnemyInstanceIds_; }
 	void leave();
-	void runAnimationSelfTests();
+	void runAnimationSelfTests(const std::string& lead, const std::string& opponent);
 	void setOpening(const BattleOpening& opening);
 	const BattleOpening& opening() const noexcept { return opening_; }
 	OpeningCue takeOpeningCue() noexcept;

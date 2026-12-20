@@ -56,7 +56,7 @@ public:
 	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics, const UiResources& ui);
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
-	void runAnimationSelfTests();
+	void runAnimationSelfTests(const std::string& lead, const std::string& opponent);
 	void playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show);
 
 	bool active() const noexcept;

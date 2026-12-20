@@ -1,6 +1,7 @@
 #pragma once
 #include "BattleTypes.hpp"
 #include <filesystem>
+#include <functional>
 #include <string>
 
 namespace maptool
@@ -39,6 +40,9 @@ struct SkillDefinition
 	bool usesHeart = false;
 };
 
+void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<SkillDefinition>& skills,
+	const std::function<void()>& tests);
+std::string skillEffectKey(SkillEffect effect);
 void loadCombatConfig(const std::filesystem::path& file);
 BattleStats battleStatsFor(Team team, const std::string& actorId);
 std::vector<std::string> combatSkillsFor(const std::string& actorId);

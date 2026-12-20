@@ -132,7 +132,7 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 				fail(field + " must be a skill ID");
 			const auto skillId = skill.get<std::string>();
 			if (!findSkillDefinition(skillId))
-				fail(field + " is not a defined skill");
+				fail(field + " is not a defined skill: " + skillId);
 			if (std::find(loaded.skills.begin(), loaded.skills.end(), skillId) != loaded.skills.end())
 				fail(field + " duplicates " + skillId);
 			loaded.skills.push_back(skillId);

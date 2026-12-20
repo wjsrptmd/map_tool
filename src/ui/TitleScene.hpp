@@ -6,11 +6,31 @@
 
 namespace maptool
 {
+struct UiResources;
+
+struct TitleStyle
+{
+	struct Button
+	{
+		sf::Color top, bottom, edge, inset, accent, text;
+	};
+	sf::Vector2f logoCenter{ 380.f, 199.f }, logoSize{ 680.f, 340.f };
+	sf::Color logoText{ 255, 239, 190 }, logoOutline{ 17, 27, 75 };
+	sf::Vector2f buttonOrigin{ 184.f, 395.f }, buttonSize{ 392.f, 78.f };
+	float buttonStep = 96.f;
+	int fontSize = 34;
+	bool showStars = true;
+	sf::Color shadow{ 6, 12, 40, 92 }, selectedStar{ 255, 249, 204 };
+	Button normal{ {26,54,102,232}, {10,23,59,239}, {235,208,149}, {154,199,244,86}, {235,208,149}, {255,249,225} };
+	Button selected{ {255,248,213}, {247,201,112}, {255,243,184}, {153,95,33,160}, {159,100,33}, {22,36,70} };
+};
+
 // All simulation coordinates use the native pixels of the background and actor layers.
 class TitleScene
 {
 public:
-	TitleScene(const std::filesystem::path& ui, sf::Vector2f canvas, const sf::Font& font);
+	TitleScene(const std::filesystem::path& ui, sf::Vector2f canvas, const sf::Font& font, const UiResources& resources);
+	const TitleStyle& style() const { return style_; }
 	void refreshLanguage(const std::filesystem::path& ui, const sf::Font& font);
 	bool animated() const { return actor_.getSize().x != 0; }
 	const std::vector<float>& blinkTimes() const { return blinks_; }
@@ -49,6 +69,7 @@ private:
 	void pose(float phase);
 	void drawStar(sf::RenderTarget& out, float phase) const;
 
+	TitleStyle style_;
 	sf::Texture sky_, actor_, logo_;
 	std::optional<sf::Text> title_;
 	sf::Transform placement_;

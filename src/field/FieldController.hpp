@@ -173,8 +173,8 @@ private:
 	Cell clickPathStep() const;
 	bool hoverInteractableObject(Cell cell) const;
 	HoverTarget hoverTarget(const FieldCameraState& camera) const;
-	void drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover);
-	void drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover) const;
+	void drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover, const FieldUiStyle& style);
+	void drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover, const FieldUiStyle& style) const;
 	static bool actorMouseInteractable(const CharacterManager::Actor& actor) noexcept;
 	static bool actorMouseFollowable(const CharacterManager::Actor& actor) noexcept;
 	const CharacterManager::Actor* followableActorAt(sf::Vector2f point, std::optional<Cell> cell) const;

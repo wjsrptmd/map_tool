@@ -906,7 +906,7 @@ void main()
 		}
 	}
 
-	void FieldController::drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover)
+	void FieldController::drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover, const FieldUiStyle& style)
 	{
 		ensureOcclusionShader();
 		const sf::View previousView = out.getView();
@@ -993,7 +993,7 @@ void main()
 		}
 		// Raised indoor steps are painted by a floor object rather than a terrain tile.
 		const bool raisedFloor = interior_ && hover.tile && map.elevationAt(hover.tile->x, hover.tile->y) > 0;
-		if (hoverOnFloor && !raisedFloor) drawHoverTile(out, hover);
+		if (hoverOnFloor && !raisedFloor) drawHoverTile(out, hover, style);
 		for (int index = 0; index < static_cast<int>(actors.size()); ++index)
 		{
 			const auto& actor = actors[static_cast<std::size_t>(index)];
@@ -1026,7 +1026,7 @@ void main()
 			{
 				const Cell cell{item.mapX, item.mapY};
 				drawTerrainCell(out, cell, camera);
-				if (hover.tile == cell) drawHoverTile(out, hover);
+				if (hover.tile == cell) drawHoverTile(out, hover, style);
 				continue;
 			}
 			if (item.kind == 0)
@@ -1043,7 +1043,7 @@ void main()
 					const auto local = *hover.tile - instance.position;
 					const auto size = objects_.object(instance.objectId).size;
 					if (local.x >= 0 && local.y >= 0 && local.x < size.x && local.y < size.y)
-						drawHoverTile(out, hover);
+						drawHoverTile(out, hover, style);
 				}
 				continue;
 			}
@@ -1688,23 +1688,22 @@ void main()
 		return { cell, view_.designFromWorld(world, camera), focus };
 	}
 
-	void FieldController::drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover) const
+	void FieldController::drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover, const FieldUiStyle& style) const
 	{
-		constexpr std::uint8_t focusAlpha = 80;
 		sf::Color fill;
 		switch (hover.focus)
 		{
 		case HoverFocus::Enemy:
-			fill = sf::Color(220, 64, 64, focusAlpha);
+			fill = style.hover.enemy;
 			break;
 		case HoverFocus::Interactable:
-			fill = sf::Color(72, 200, 96, focusAlpha);
+			fill = style.hover.interactable;
 			break;
 		case HoverFocus::Walkable:
-			fill = sf::Color(255, 220, 64, focusAlpha);
+			fill = style.hover.walkable;
 			break;
 		case HoverFocus::Blocked:
-			fill = sf::Color(128, 128, 128, focusAlpha);
+			fill = style.hover.blocked;
 			break;
 		}
 
@@ -1975,13 +1974,13 @@ void main()
 		{
 			const auto& texture = it->second;
 			const sf::Vector2f pixels(texture.getSize());
-			// Reserve the middle of the screen for the scene and the two choice buttons.
+			// Align within the free space after fitting the image, keeping the nameplate centered.
 			const float height = std::min(d.portraitHeightTiles * maps_.config().viewUnit(), box.rect.position.y - box.padding);
-			const float ratio = std::min(height / pixels.y, box.rect.size.x * .25f / pixels.x);
+			const float ratio = std::min(height / pixels.y, box.rect.size.x * d.portraitMaxWidthRatio / pixels.x);
 			if (ratio > 0.f)
 			{
 				const auto size = pixels * ratio;
-				const float left = box.rect.position.x;
+				const float left = box.rect.position.x + (box.rect.size.x - size.x) * d.portraitAlignment;
 				portraitCenter = left + size.x * .5f;
 				sf::Sprite sprite(texture);
 				sprite.setScale({ ratio, ratio });
@@ -2211,7 +2210,7 @@ void main()
 		}
 		const auto camera = currentCamera();
 		const auto hover = hoverTarget(camera);
-		drawWorld(out, camera, hover);
+		drawWorld(out, camera, hover, style);
 		drawDialogue(out, style);
 		drawStory(out, style);
 		if (transitioning())

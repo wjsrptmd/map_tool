@@ -141,13 +141,13 @@ BattleSession BattleSession::makeTestBattle()
 	// A blocked wall column to exercise pathfinding.
 	for (int y = 2; y <= 5; ++y) session.board_.setEnterable({ 3, y }, false, 1);
 
-	const BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0 };
-	BattleStats ally{ 16, 0, 6, 1, 0, 0, 4, 3, 0 };
-	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0 };
-	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 3 }, hero, "player_leader", "00000001"));
-	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 4 }, ally, "player_ally", "00000002"));
-	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 6, 3 }, foe, "enemy_bandit_01", "00000005"));
-	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 6, 5 }, foe, "enemy_bandit_02", "00000005"));
+	const BattleStats hero{ 20, 0, 8, 2, 0, 0, 5, 4, 0, "test_melee" };
+	BattleStats ally{ 16, 0, 6, 1, 0, 0, 4, 3, 0, "test_melee" };
+	BattleStats foe{ 14, 0, 5, 1, 0, 0, 3, 3, 0, "test_melee" };
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 3 }, hero, "player_leader", "test_actor_1"));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Player, { 1, 4 }, ally, "player_ally", "test_actor_2"));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 6, 3 }, foe, "enemy_bandit_01", "test_actor_5"));
+	session.units_.push_back(makeUnit(session.nextId_++, Team::Enemy, { 6, 5 }, foe, "enemy_bandit_02", "test_actor_5"));
 
 	session.rebuildOccupancy();
 	session.phase_ = BattlePhase::Starting;
@@ -636,7 +636,7 @@ void BattleSession::runSelfTests()
 		hero.cell = { 5, 4 - distance };
 		session.rebuildOccupancy();
 		expect((!session.attackTargets(1).empty()) == (distance == 1), "default reach is one");
-		hero.base.basicAttack = "basic_bow";
+		hero.base.basicAttack = "test_bow";
 		const int hp = hero.hp;
 		const auto result = session.execute(AttackCommand{ 1, 3 });
 		expect(result.ok == (distance <= 3), "basic attack uses Manhattan range");
@@ -645,26 +645,26 @@ void BattleSession::runSelfTests()
 	{
 		auto session = makeTestBattle();
 		auto& hero = *session.unit(1);
-		hero.base.basicAttack = "basic_bow";
-		hero.skills = { "fireball", "power_strike", "cover" };
+		hero.base.basicAttack = "test_bow";
+		hero.skills = { "test_spell", "test_strike", "test_cover" };
 		hero.mp = 6;
 		session.unit(3)->cell = { 2, 2 };
 		session.rebuildOccupancy();
 		session.beginBattle();
-		expect(!session.skillTargets(1, "fireball").empty(), "stationary spell allowed");
+		expect(!session.skillTargets(1, "test_spell").empty(), "stationary spell allowed");
 		expect(session.execute(MoveCommand{ 1, { 2, 3 } }).ok, "move before skill");
-		expect(!session.execute(SkillCommand{ 1, 3, "fireball" }).ok && hero.mp == 6,
+		expect(!session.execute(SkillCommand{ 1, 3, "test_spell" }).ok && hero.mp == 6,
 			"restricted spell preserves MP");
-		expect(!session.execute(SkillCommand{ 1, 3, "basic_bow" }).ok, "skill command cannot bypass bow restriction");
-		expect(session.execute(SkillCommand{ 1, 3, "power_strike" }).ok && hero.mp == 2,
+		expect(!session.execute(SkillCommand{ 1, 3, "test_bow" }).ok, "skill command cannot bypass bow restriction");
+		expect(session.execute(SkillCommand{ 1, 3, "test_strike" }).ok && hero.mp == 2,
 			"mobile skill remains usable with a stationary basic attack");
 	}
 	{
 		auto session = makeTestBattle();
 		auto& enemy = *session.unit(3);
 		enemy.attributes.agility = 10;
-		enemy.base.basicAttack = "basic_bow";
-		enemy.skills = { "fireball", "power_strike" };
+		enemy.base.basicAttack = "test_bow";
+		enemy.skills = { "test_spell", "test_strike" };
 		enemy.mp = 6;
 		session.unit(1)->cell = { 4, 3 };
 		session.rebuildOccupancy();
@@ -672,14 +672,14 @@ void BattleSession::runSelfTests()
 		expect(session.execute(MoveCommand{ 3, { 5, 3 } }).ok, "mixed attacker repositions");
 		const auto action = BattleAI::nextCommand(session);
 		const auto* skill = action ? std::get_if<SkillCommand>(&*action) : nullptr;
-		expect(skill && skill->skillId == "power_strike" && session.execute(*action).ok && enemy.mp == 2,
+		expect(skill && skill->skillId == "test_strike" && session.execute(*action).ok && enemy.mp == 2,
 			"AI can use a mobile skill after moving with a stationary basic attack");
 	}
 	for (int distance : { 3, 4 })
 	{
 		BattleSession session = makeTestBattle();
 		auto& archer = *session.unit(3);
-		archer.base.basicAttack = "basic_bow";
+		archer.base.basicAttack = "test_bow";
 		archer.base.move = 1;
 		session.unit(1)->cell = { 6 - distance, 1 };
 		archer.cell = { 6, 1 };
@@ -811,18 +811,18 @@ void BattleSession::runSelfTests()
 	{
 		const auto members = readPartyMembers(nlohmann::json::parse(R"({
 			"members": [{
-				"id": "00000001",
+				"id": "test_actor_1",
 				"classId": "warrior",
 				"stats": { "str": 12, "agi": 8, "vit": 11, "end": 10, "int": 4, "wil": 6 },
 				"resources": {
 					"hp": { "current": 40, "max": 40 },
 					"mp": { "current": 12, "max": 12, "regenPerTurn": 3 }
 				},
-				"skills": ["power_strike", "cover"]
+				"skills": ["test_strike", "test_cover"]
 			}]
 		})"), "sample party");
 		expect(members.size() == 1 && members[0].profile, "sample member is an object");
-		expect(members[0].id == "00000001" && members[0].classId == "warrior", "sample identity");
+		expect(members[0].id == "test_actor_1" && members[0].classId == "warrior", "sample identity");
 		expect(members[0].strength == 12 && members[0].agility == 8 && members[0].vitality == 11, "sample body stats");
 		expect(members[0].endurance == 10 && members[0].intelligence == 4 && members[0].willpower == 6, "sample mind stats");
 		expect(members[0].hp == 40 && members[0].maxHp == 40, "sample hp");
@@ -832,7 +832,7 @@ void BattleSession::runSelfTests()
 		ally.actorDefinitionId = members[0].id;
 		ally.profile = profileFrom(members[0]);
 		BattleParticipant enemy;
-		enemy.actorDefinitionId = "00000005";
+		enemy.actorDefinitionId = "test_actor_5";
 		BattleSession session = makeEncounter({ ally }, { enemy }, partyTestMap(), 1);
 		session.beginBattle();
 		const BattleUnit& hero = *session.unit(1);
@@ -841,31 +841,31 @@ void BattleSession::runSelfTests()
 		expect(hero.attributes.willpower == 6 && hero.attributes.intelligence == 4, "wil and int stored");
 		expect(hero.hp == 40 && hero.base.maxHp == 40, "encounter uses sample hp");
 		expect(hero.mp == 12 && hero.base.maxMp == 12 && hero.mpRegen == 3, "first turn keeps sample mp");
-		expect(hero.skills.size() == 2 && hero.skills[0] == "power_strike" && hero.skills[1] == "cover", "sample skills stay in order");
-		auto unowned = session.execute(SkillCommand{ hero.id, 2, "fireball" });
+		expect(hero.skills.size() == 2 && hero.skills[0] == "test_strike" && hero.skills[1] == "test_cover", "sample skills stay in order");
+		auto unowned = session.execute(SkillCommand{ hero.id, 2, "test_spell" });
 		expect(!unowned.ok && hero.mp == 12 && hero.turnState == UnitTurnState::Ready, "sample warrior cannot cast an unowned spell");
 	}
 	{
 		const auto mixed = readPartyMembers(nlohmann::json::parse(R"({
 			"members": [
-				"00000009",
+				"test_actor_9",
 				{
-					"id": "00000002",
+					"id": "test_actor_2",
 					"classId": "wizard",
 					"stats": { "str": 3, "agi": 5, "vit": 4, "end": 4, "int": 12, "wil": 9 },
 					"resources": {
 						"hp": { "current": 10, "max": 40 },
 						"mp": { "current": 1, "max": 6, "regenPerTurn": 3 }
 					},
-					"skills": ["fireball"]
+					"skills": ["test_spell"]
 				}
 			]
 		})"), "party-test");
-		expect(mixed.size() == 2 && !mixed[0].profile && mixed[0].id == "00000009", "string member keeps battle defaults");
+		expect(mixed.size() == 2 && !mixed[0].profile && mixed[0].id == "test_actor_9", "string member keeps battle defaults");
 		expect(mixed[0].skills.empty(), "string member has no skills");
 		expect(mixed[1].profile && mixed[1].hp == 10 && mixed[1].maxHp == 40, "current below max is kept");
 		expect(mixed[1].mp == 1, "partial mp are kept");
-		expect(mixed[1].skills.size() == 1 && mixed[1].skills[0] == "fireball", "spell owner keeps the spell id");
+		expect(mixed[1].skills.size() == 1 && mixed[1].skills[0] == "test_spell", "spell owner keeps the spell id");
 
 		BattleParticipant plain;
 		plain.actorDefinitionId = mixed[0].id;
@@ -873,7 +873,7 @@ void BattleSession::runSelfTests()
 		loaded.actorDefinitionId = mixed[1].id;
 		loaded.profile = profileFrom(mixed[1]);
 		BattleParticipant enemy;
-		enemy.actorDefinitionId = "00000005";
+		enemy.actorDefinitionId = "test_actor_5";
 		BattleSession session = makeEncounter({ plain, loaded }, { enemy }, partyTestMap(), 1);
 		session.unit(1)->attributes.agility = 4;
 		session.unit(3)->attributes.agility = 3;
@@ -886,9 +886,9 @@ void BattleSession::runSelfTests()
 		session.unit(2)->cell = { 1, 1 };
 		session.rebuildOccupancy();
 		session.unit(2)->turnState = UnitTurnState::Ready;
-		auto spell = session.execute(SkillCommand{ 2, 3, "fireball" });
+		auto spell = session.execute(SkillCommand{ 2, 3, "test_spell" });
 		expect(spell.ok && session.unit(2)->mp == 3, "owned spell spends MP once");
-		auto denied = session.execute(SkillCommand{ 1, 3, "fireball" });
+		auto denied = session.execute(SkillCommand{ 1, 3, "test_spell" });
 		expect(!denied.ok && session.unit(1)->mp == 0 && session.unit(1)->turnState == UnitTurnState::Ready, "string ally cannot cast the spell");
 		auto party = mixed;
 		session.unit(1)->hp = 0;
@@ -916,7 +916,7 @@ void BattleSession::runSelfTests()
 		};
 		reject(R"({
 			"members": [{
-				"id": "00000001", "classId": "warrior",
+				"id": "test_actor_1", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
 				"resources": { "hp": { "current": 1, "max": 0 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": []
@@ -924,15 +924,15 @@ void BattleSession::runSelfTests()
 		})", "members[0]", "resources.hp.max");
 		reject(R"({
 			"members": [{
-				"id": "00000003", "classId": "warrior",
+				"id": "test_actor_3", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
 				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": -1 } },
 				"skills": []
 			}]
-		})", "id 00000003", "resources.mp.regenPerTurn");
+		})", "id test_actor_3", "resources.mp.regenPerTurn");
 		reject(R"({
 			"members": [{
-				"id": "00000004", "classId": "wizard",
+				"id": "test_actor_4", "classId": "wizard",
 				"stats": { "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
 				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": []
@@ -940,23 +940,23 @@ void BattleSession::runSelfTests()
 		})", "members[0]", "stats.str");
 		reject(R"({
 			"members": [{
-				"id": "00000001", "classId": "warrior",
+				"id": "test_actor_1", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
 				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
-				"skills": ["power_strike", "power_strike"]
+				"skills": ["test_strike", "test_strike"]
 			}]
-		})", "skills[1]", "duplicates power_strike");
+		})", "skills[1]", "duplicates test_strike");
 		reject(R"({
 			"members": [{
-				"id": "00000006", "classId": "warrior",
+				"id": "test_actor_6", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
 				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": ["not_a_skill"]
 			}]
-		})", "id 00000006", "skills[0]");
+		})", "id test_actor_6", "skills[0]");
 		const auto emptySkills = readPartyMembers(nlohmann::json::parse(R"({
 			"members": [{
-				"id": "00000007", "classId": "warrior",
+				"id": "test_actor_7", "classId": "warrior",
 				"stats": { "str": 1, "agi": 1, "vit": 1, "end": 1, "int": 1, "wil": 1 },
 				"resources": { "hp": { "current": 1, "max": 10 }, "mp": { "current": 0, "max": 0, "regenPerTurn": 3 } },
 				"skills": []
@@ -987,10 +987,10 @@ void BattleSession::runSelfTests()
 		session.unit(1)->cell = { 1, 3 };
 		session.rebuildOccupancy();
 		session.unit(1)->turnState = UnitTurnState::Ready;
-		auto unowned = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		auto unowned = session.execute(SkillCommand{ 1, 3, "test_strike" });
 		expect(!unowned.ok && session.unit(1)->turnState == UnitTurnState::Ready, "unowned MP skill is rejected");
-		session.unit(1)->skills = { "power_strike" };
-		auto missed = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		session.unit(1)->skills = { "test_strike" };
+		auto missed = session.execute(SkillCommand{ 1, 3, "test_strike" });
 		expect(!missed.ok, "skill out of range rejected");
 		expect(session.unit(1)->mp == 6, "rejected skill spends nothing");
 		expect(session.unit(1)->turnState == UnitTurnState::Ready, "rejected skill leaves the action");
@@ -998,16 +998,16 @@ void BattleSession::runSelfTests()
 		session.unit(1)->mp = 3;
 		session.unit(1)->cell = { 5, 3 };
 		session.rebuildOccupancy();
-		auto poor = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		auto poor = session.execute(SkillCommand{ 1, 3, "test_strike" });
 		expect(!poor.ok, "skill without enough MP rejected");
 		expect(session.unit(1)->mp == 3 && session.unit(1)->turnState == UnitTurnState::Ready, "short MP is unchanged");
 
 		session.unit(1)->mp = 6;
-		auto strike = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		auto strike = session.execute(SkillCommand{ 1, 3, "test_strike" });
 		expect(strike.ok, "MP skill confirmed");
 		expect(session.unit(1)->mp == 2, "power strike spends MP once");
 		expect(session.unit(1)->turnState == UnitTurnState::Acted, "MP skill spends the action");
-		auto again = session.execute(SkillCommand{ 1, 3, "power_strike" });
+		auto again = session.execute(SkillCommand{ 1, 3, "test_strike" });
 		expect(!again.ok && session.unit(1)->mp == 2, "second skill does not spend again");
 	}
 	{
@@ -1015,18 +1015,18 @@ void BattleSession::runSelfTests()
 		session.beginBattle();
 		session.unit(1)->mp = 2;
 		session.unit(1)->attributes.intelligence = 4;
-		session.unit(1)->skills = { "fireball" };
+		session.unit(1)->skills = { "test_spell" };
 		session.unit(1)->cell = { 4, 3 };
 		session.rebuildOccupancy();
 		session.unit(1)->turnState = UnitTurnState::Ready;
-		auto poor = session.execute(SkillCommand{ 1, 3, "fireball" });
+		auto poor = session.execute(SkillCommand{ 1, 3, "test_spell" });
 		expect(!poor.ok, "spell without enough MP rejected");
 		expect(session.unit(1)->mp == 2, "short MP is unchanged");
 		expect(session.unit(1)->turnState == UnitTurnState::Ready, "rejected spell leaves the action");
 
 		session.unit(1)->mp = 6;
 		const int beforeHp = session.unit(3)->hp;
-		auto spell = session.execute(SkillCommand{ 1, 3, "fireball" });
+		auto spell = session.execute(SkillCommand{ 1, 3, "test_spell" });
 		expect(spell.ok, "MP spell confirmed");
 		expect(session.unit(3)->hp < beforeHp, "MP spell deals damage");
 		expect(session.unit(1)->mp == 3, "MP spell spends MP once");
@@ -1057,7 +1057,7 @@ void BattleSession::runSelfTests()
 	{
 		BattleSession session = makeTestBattle();
 		session.beginBattle();
-		session.unit(1)->skills = { "cover" };
+		session.unit(1)->skills = { "test_cover" };
 		session.unit(1)->mp = 6;
 		session.unit(1)->cell = { 5, 3 };
 		session.unit(2)->cell = { 5, 4 };
@@ -1066,7 +1066,7 @@ void BattleSession::runSelfTests()
 		session.unit(1)->turnState = UnitTurnState::Ready;
 		const int allyHp = session.unit(2)->hp;
 		const int guardHp = session.unit(1)->hp;
-		auto covered = session.execute(SkillCommand{ 1, 2, "cover" });
+		auto covered = session.execute(SkillCommand{ 1, 2, "test_cover" });
 		expect(covered.ok && session.unit(1)->mp == 3, "cover spends MP once");
 		expect(session.unit(1)->coverAlly && *session.unit(1)->coverAlly == 2, "cover remembers the ally");
 		expect(session.execute(WaitCommand{ 2 }).ok, "other ally waits");

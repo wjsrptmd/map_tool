@@ -2,6 +2,7 @@
 #include <ctime>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace maptool
@@ -80,6 +81,13 @@ void Log::close()
     std::filesystem::remove(path, error);
 }
 
+void Log::setInfoEnabled(bool enabled)
+{
+    auto& log = instance();
+    std::lock_guard lock(log.mutex_);
+    log.infoEnabled_ = enabled;
+}
+
 void Log::info(const std::string& message, const std::source_location& location)
 {
     write("info", message, location);
@@ -99,7 +107,7 @@ void Log::write(const char* level, const std::string& message, const std::source
 {
     auto& log = instance();
     std::lock_guard lock(log.mutex_);
-    if (!log.enabled_) return;
+    if (!log.enabled_ || (!log.infoEnabled_ && std::string_view(level) == "info")) return;
     const auto local = localTime();
     log.openFile(formatTime(local, "%y%m%d%H"));
     log.file_ << '[' << formatTime(local, "%y-%m-%d %H:%M:%S") << "] [" << level << "] [" << locationText(location) << "] " << message << '\n';

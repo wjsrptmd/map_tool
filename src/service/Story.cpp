@@ -35,6 +35,7 @@ StoryPoint readPoint(const json& row, const MapManger& maps, bool edgeAnchor = f
 
 std::vector<StoryLine> lines(const json& rows)
 {
+	if (!rows.is_array()) fail("dialogue lines must be an array");
 	std::vector<StoryLine> result;
 	for (const auto& row : rows)
 		result.push_back({ row.value("speaker", ""), row.at("text").get<std::string>(),
@@ -317,11 +318,33 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				|| !e.item.empty() || !e.objective.empty() || (!e.battle.empty() && !e.replay)))
 				fail("repeatable interactions cannot advance the story");
 		}
+		// A line can refer to a later event, including either side of a choice.
+		const auto validateLines = [&](const std::string& path, const std::vector<StoryLine>& dialogue) {
+			for (std::size_t i = 0; i < dialogue.size(); ++i)
+			{
+				const auto& line = dialogue[i];
+				context = path + "[" + std::to_string(i) + "]";
+				if (line.text.empty()) fail("text must be a non-empty key");
+				if (!line.when.empty() && !flags.contains(line.when)) fail("unknown when " + line.when);
+				if (!line.unless.empty() && !flags.contains(line.unless)) fail("unknown unless " + line.unless);
+				const auto& effect = line.effect;
+				if (!effect.empty() && effect != "pickup" && effect != "stars" && effect != "threads"
+					&& effect != "healing" && effect != "blackout") fail("unknown effect " + effect);
+			}
+		};
+		for (const auto& [id, battle] : battles)
+		{
+			const auto path = "battles." + id;
+			validateLines(path + ".opening.cast", battle.cast);
+			validateLines(path + ".opening.afterCast", battle.afterCast);
+			validateLines(path + ".victory", battle.victory);
+		}
 		for (const auto& e : events)
 		{
 			context = "event " + e.id;
 			for (const auto& id : e.after) if (!flags.contains(id)) fail("unknown prerequisite " + id);
 			for (const auto& id : e.until) if (!flags.contains(id)) fail("unknown exclusion " + id);
+			validateLines("event " + e.id + ".lines", e.lines);
 		}
 		for (const auto& row : data.value("scenes", json::array()))
 		{

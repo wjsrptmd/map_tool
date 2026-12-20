@@ -1,4 +1,5 @@
 #include "TitleScene.hpp"
+#include "UiStyleReader.hpp"
 #include "../model/Localization.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
@@ -13,7 +14,36 @@ namespace maptool
 namespace
 {
 constexpr float tau = 2.f * std::numbers::pi_v<float>;
-constexpr sf::Vector2f logoCenter{ 380.f, 199.f };
+void readTitleStyle(const uiStyle::Section& section, TitleStyle& style, sf::Vector2f canvas)
+{
+	section.read("logoCenter", style.logoCenter);
+	section.read("logoSize", style.logoSize);
+	section.read("logoText", style.logoText);
+	section.read("logoOutline", style.logoOutline);
+	section.read("buttonOrigin", style.buttonOrigin);
+	section.read("buttonSize", style.buttonSize);
+	section.read("buttonStep", style.buttonStep, 1.f, canvas.y);
+	section.read("fontSize", style.fontSize, 1, 160);
+	section.read("showStars", style.showStars);
+	section.read("selectedStar", style.selectedStar);
+	section.read("shadow", style.shadow);
+	const auto readButton = [&](const char* name, TitleStyle::Button& b) {
+		const auto s = section.child(name);
+		s.read("top", b.top);
+		s.read("bottom", b.bottom);
+		s.read("edge", b.edge);
+		s.read("inset", b.inset);
+		s.read("accent", b.accent);
+		s.read("text", b.text);
+	};
+	readButton("normal", style.normal);
+	readButton("selected", style.selected);
+	if (style.logoSize.x <= 0 || style.logoSize.y <= 0) fail(section.path + ".logoSize must be positive");
+	const auto end = style.buttonOrigin + style.buttonSize;
+	if (style.buttonSize.x < 48 || style.buttonSize.y < 32 || style.buttonStep < style.buttonSize.y
+		|| style.buttonOrigin.x < 0 || style.buttonOrigin.y < 0 || end.x > canvas.x || end.y + 3 * style.buttonStep > canvas.y)
+		fail(section.path + " invalid buttonOrigin, buttonSize or buttonStep");
+}
 
 float sceneNumber(const nlohmann::json& value, const std::string& field)
 {
@@ -68,7 +98,7 @@ void load(sf::Texture& texture, const std::filesystem::path& file)
 }
 }
 
-TitleScene::TitleScene(const std::filesystem::path& ui, sf::Vector2f canvas, const sf::Font& font)
+TitleScene::TitleScene(const std::filesystem::path& ui, sf::Vector2f canvas, const sf::Font& font, const UiResources& resources)
 {
 	load(sky_, ui / "title.png");
 	const auto size = sf::Vector2f(sky_.getSize());
@@ -76,11 +106,20 @@ TitleScene::TitleScene(const std::filesystem::path& ui, sf::Vector2f canvas, con
 	placement_.translate((canvas - size * scale) * .5f).scale({ scale, scale });
 
 	const auto file = ui / "title_scene.json";
-	if (!std::filesystem::exists(file)) return;
+	if (!std::filesystem::exists(file))
+	{
+		style_.buttonOrigin = { 164.f, 274.f };
+		return;
+	}
 	std::ifstream input(file);
 	if (!input) fail("cannot read " + file.generic_string());
 	const auto config = nlohmann::json::parse(input);
 	if (config.at("version") != 1) fail("unsupported title_scene.json version");
+	const bool animatedScene = config.value("animated", true);
+	if (!animatedScene) style_.buttonOrigin = { 164.f, 274.f };
+	const uiStyle::Section root{ config, resources, file.generic_string() };
+	readTitleStyle(root.child("style"), style_, canvas);
+	if (!animatedScene) return;
 	if (config.contains("periodSeconds"))
 	{
 		periodSeconds_ = sceneNumber(config.at("periodSeconds"), "periodSeconds");
@@ -242,14 +281,15 @@ void TitleScene::refreshLanguage(const std::filesystem::path& ui, const sf::Font
 	{
 		const auto name = localizedText("ui.title.name");
 		title_.emplace(font, sf::String::fromUtf8(name.begin(), name.end()), 63);
-		title_->setFillColor({ 255, 239, 190 });
-		title_->setOutlineColor({ 17, 27, 75 });
+		title_->setFillColor(style_.logoText);
+		title_->setOutlineColor(style_.logoOutline);
 		title_->setOutlineThickness(3.f);
 		const auto bounds = title_->getLocalBounds();
-		const float fit = std::min(1.f, 612.f / std::max(1.f, bounds.size.x));
+		const float fit = std::min({ 1.f, style_.logoSize.x * .9f / std::max(1.f, bounds.size.x),
+			style_.logoSize.y / std::max(1.f, bounds.size.y) });
 		title_->setScale({ fit, fit });
 		title_->setOrigin(bounds.getCenter());
-		title_->setPosition(logoCenter);
+		title_->setPosition(style_.logoCenter);
 	}
 }
 
@@ -401,8 +441,8 @@ void TitleScene::draw(sf::RenderTarget& out, float seconds, bool showLogo)
 	{
 		sf::Sprite logo(logo_);
 		logo.setOrigin(sf::Vector2f(logo_.getSize()) * .5f);
-		logo.setPosition(logoCenter);
-		const float fit = std::min(680.f / logo_.getSize().x, 340.f / logo_.getSize().y);
+		logo.setPosition(style_.logoCenter);
+		const float fit = std::min(style_.logoSize.x / logo_.getSize().x, style_.logoSize.y / logo_.getSize().y);
 		logo.setScale({ fit, fit });
 		out.draw(logo);
 	}

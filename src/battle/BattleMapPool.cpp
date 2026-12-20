@@ -528,22 +528,9 @@ BattleMapSelection BattleMapPool::pickDefault(std::uint64_t encounterSeed) const
 	return pick(defaultPool_, {}, encounterSeed);
 }
 
-void BattleMapPool::runSelfTests()
+void BattleMapPool::runSelfTests(const std::string& lead, const std::string& opponent)
 {
 	BattleMapPool pool;
-	expect(pool.defaultPool() == "field_encounter", "default pool");
-	expect(pool.map("plain_01").width == 8 && pool.map("plain_01").height == 8, "plain size");
-	expect(pool.map("forest_01").width == 9 && pool.map("forest_01").height == 9, "forest size");
-	expect(pool.map("corridor_01").width == 10 && pool.map("corridor_01").height == 8, "corridor size");
-	expect(pool.map("plain_01").blocked.size() == 2, "plain blocked count");
-	expect(pool.map("plain_01").version == 2, "plain version 2");
-	expect(pool.map("plain_01").elevations.size() == 8, "plain elevations rows");
-	expect(pool.map("plain_01").elevations[2][5] == 1, "plain plateau elevation");
-	expect(!pool.map("plain_01").slopes.empty(), "plain slopes present");
-	expect(pool.map("forest_01").moveCosts.size() >= 3, "forest move costs");
-	expect(pool.map("forest_01").slopes.empty(), "forest flat slopes");
-	expect(pool.map("corridor_01").blocked.size() == 48, "corridor blocked count");
-
 	const auto a = pool.pickDefault(42);
 	const auto b = pool.pickDefault(42);
 	expect(a.definition->id == b.definition->id, "same seed same map");
@@ -551,55 +538,48 @@ void BattleMapPool::runSelfTests()
 	expect(a.battleRandomSeed == b.battleRandomSeed, "same battleRandomSeed");
 	expect(a.mapSelectionSeed != a.battleRandomSeed, "seed streams diverge");
 
-	std::set<std::string> seen;
-	for (std::uint64_t seed = 1; seed <= 64; ++seed)
-		seen.insert(pool.pickDefault(seed).definition->id);
-	expect(seen.size() >= 2, "multiple maps selectable");
-
+	for (const auto& [id, maps] : pool.pools_)
+	{
+		const auto selected = pool.pick(id, {}, 1);
+		expect(std::find(maps.begin(), maps.end(), selected.definition->id) != maps.end(), "selected map outside pool");
+	}
+	std::string missing = "missing_pool";
+	while (pool.pools_.contains(missing)) missing += '_';
 	bool threw = false;
-	try { pool.pick("missing_pool", {}, 1); }
+	try { SuppressFailLog quiet; pool.pick(missing, {}, 1); }
 	catch (const std::exception&) { threw = true; }
 	expect(threw, "unknown pool errors");
 
+	std::set<std::string> tags;
+	for (const auto& [id, entry] : pool.maps_) tags.insert(entry.tags.begin(), entry.tags.end());
+	std::string absentTag = "test_missing_tag";
+	while (tags.contains(absentTag)) absentTag += '_';
 	threw = false;
-	try { pool.pick("open_only", { "forest" }, 1); }
+	try { SuppressFailLog quiet; pool.pick(pool.defaultPool(), { absentTag }, 1); }
 	catch (const std::exception&) { threw = true; }
 	expect(threw, "empty tag filter errors");
 
+	for (const auto& [id, entry] : pool.maps_)
 	{
-		const auto& plain = pool.map("plain_01");
-		const std::vector<BattleParticipant> allies{ { "00000001", "player" } };
-		const std::vector<BattleParticipant> enemies{ { "00000005", "enemy_test" } };
-		BattleSession session = BattleSession::makeEncounter(allies, enemies, plain, 99);
-		expect(!session.board().at({ 3, 3 }).enterable, "plain blocked applied");
-		expect(!session.board().at({ 4, 4 }).enterable, "plain blocked applied 2");
-		expect(session.board().at({ 5, 2 }).elevation == 1, "plain elevation applied");
-		expect(session.board().canTraverse({ 4, 2 }, { 5, 2 }), "plain slope traverse");
-		expect(!session.board().canTraverse({ 5, 2 }, { 5, 3 }) || session.board().at({ 5, 3 }).elevation == 1,
-			"plain plateau same height");
-		expect(session.board().occupant(plain.playerSpawns.front()).has_value(), "player spawn occupied");
-		expect(session.board().occupant(plain.enemySpawns.front()).has_value(), "enemy spawn occupied");
-	}
-	{
-		const auto& forest = pool.map("forest_01");
-		const std::vector<BattleParticipant> allies{ { "00000001", "player" }, { "00000002", "" } };
-		const std::vector<BattleParticipant> enemies{
-			{ "00000005", "enemy_a" }, { "00000005", "enemy_b" }, { "00000005", "enemy_c" }
-		};
-		BattleSession session = BattleSession::makeEncounter(allies, enemies, forest, 99);
-		expect(session.board().at(forest.moveCosts.front().cell).moveCost == forest.moveCosts.front().cost, "forest move cost applied");
-		expect(session.units().size() == 5, "forest multi unit count");
-	}
-	{
-		const auto& corridor = pool.map("corridor_01");
-		const std::vector<BattleParticipant> allies{ { "00000001", "player" } };
-		const std::vector<BattleParticipant> enemies{ { "00000005", "enemy_test" } };
-		BattleSession session = BattleSession::makeEncounter(allies, enemies, corridor, 99);
-		int blocked = 0;
-		for (int y = 0; y < session.board().height(); ++y)
-			for (int x = 0; x < session.board().width(); ++x)
-				if (!session.board().at({ x, y }).enterable) ++blocked;
-		expect(blocked == 48, "corridor blocked applied");
+		const auto& def = *entry.definition;
+		expect(pool.pickArena(id, 1).definition->id == id, "named arena selection");
+		std::vector<BattleParticipant> allies(def.playerSpawns.size(), BattleParticipant{ lead, {} });
+		std::vector<BattleParticipant> enemies(def.enemySpawns.size(), BattleParticipant{ opponent, {} });
+		const auto session = BattleSession::makeEncounter(allies, enemies, def, 99);
+		const auto& board = session.board();
+		expect(session.units().size() == allies.size() + enemies.size(), "all spawns filled");
+		for (const auto& cell : def.playerSpawns) expect(board.occupant(cell).has_value(), "missing player");
+		for (const auto& cell : def.enemySpawns) expect(board.occupant(cell).has_value(), "missing enemy");
+		for (const auto& cost : def.moveCosts) expect(board.at(cost.cell).moveCost == cost.cost, "move cost");
+		for (const auto& slope : def.slopes) expect(board.at(slope.cell).slopeDirection == slope.direction, "slope");
+		for (int y = 0; y < def.height; ++y)
+			for (int x = 0; x < def.width; ++x)
+			{
+				const Cell cell{ x, y };
+				const bool blocked = std::find(def.blocked.begin(), def.blocked.end(), cell) != def.blocked.end();
+				expect(board.at(cell).enterable != blocked, "blocked mask");
+				expect(board.at(cell).elevation == def.elevations[y][x], "tile elevation");
+			}
 	}
 
 	Log::info("battle map pool self-tests passed");

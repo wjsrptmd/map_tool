@@ -83,10 +83,17 @@ FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources
 	hud.read("maxLocationWidth", style.hud.maxLocationWidth, 96.f, ui.canvas.x * 0.5f);
 	hud.read("padding", style.hud.padding, 0.f, style.hud.height * 0.5f);
 	hud.read("cut", style.hud.cut);
+	const auto hover = root.child("hover");
+	hover.read("enemy", style.hover.enemy);
+	hover.read("interactable", style.hover.interactable);
+	hover.read("walkable", style.hover.walkable);
+	hover.read("blocked", style.hover.blocked);
 	const auto dialogue = root.child("dialogue");
 	auto& d = style.dialogue;
 	dialogue.read("showSpeaker", d.showSpeaker);
 	dialogue.read("portraitHeightTiles", d.portraitHeightTiles, 0.f, 12.f);
+	dialogue.read("portraitMaxWidthRatio", d.portraitMaxWidthRatio, 0.f, 1.f);
+	dialogue.read("portraitAlignment", d.portraitAlignment, 0.f, 1.f);
 	const auto portraits = dialogue.child("portraits");
 	for (const auto& [speaker, entry] : portraits.data.items())
 	{

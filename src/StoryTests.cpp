@@ -10,6 +10,26 @@
 
 namespace maptool
 {
+// Fixed combat inputs belong to this test alone. Use real character art for presentation.
+void Game::testBattleRules(const std::string& lead, const std::string& opponent)
+{
+	const BattleStats allies{ 20, 0, 8, 2, 0, 0, 5, 4, 0, "test_melee" };
+	const BattleStats enemies{ 14, 0, 5, 1, 0, 0, 3, 3, 0, "test_melee" };
+	const std::vector<SkillDefinition> skills{
+		{ "test_melee", PrimaryStat::None, 0, 1 },
+		{ "test_bow", PrimaryStat::None, 0, 3, SkillTarget::Enemy, SkillEffect::Strike, 0, false },
+		{ "test_strike", PrimaryStat::Strength, 4, 1 },
+		{ "test_cover", PrimaryStat::None, 3, 1, SkillTarget::Ally, SkillEffect::Cover },
+		{ "test_spell", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell, 3, false }
+	};
+	withTestCombat(allies, enemies, skills, [&] {
+		menu_.runStatusSelfTest();
+		BattleSession::runSelfTests();
+		Log::info("battle self-tests passed");
+		battle_.runAnimationSelfTests(lead, opponent);
+	});
+}
+
 // Drive the real selection, movement, animation, AI, result and exit paths.
 void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show)
 {
@@ -73,17 +93,20 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 		}
 		const auto id = session.activeId();
 		const auto& actor = *session.unit(id);
+		const auto heal = healed ? actor.skills.end() : std::find_if(actor.skills.begin(), actor.skills.end(), [&](const auto& skillId) {
+			const auto* skill = findSkillDefinition(skillId);
+			return skill && skill->effect == SkillEffect::Heal && !session.skillTargets(id, skillId).empty();
+		});
 		if (state == BattleInputState::FreeCursor || state == BattleInputState::UnitSelected)
 			clickCell(actor.cell, true);
 		else if (expectDefeat) controller_.selectCommand(BattleMenuAction::Defend);
-		else if (!healed && !actor.skills.empty() && findSkillDefinition(actor.skills.front())->effect == SkillEffect::Heal
-			&& !session.skillTargets(id, actor.skills.front()).empty())
+		else if (heal != actor.skills.end())
 		{
-			const auto ally = *session.unit(session.skillTargets(id, actor.skills.front()).front());
-			const auto& skill = *findSkillDefinition(actor.skills.front());
+			const auto ally = *session.unit(session.skillTargets(id, *heal).front());
+			const auto& skill = *findSkillDefinition(*heal);
 			const auto previousMp = actor.mp;
 			controller_.selectCommand(BattleMenuAction::Skill);
-			controller_.selectSkill(0);
+			controller_.selectSkill(static_cast<std::size_t>(heal - actor.skills.begin()));
 			clickCell(ally.cell, true);
 			controller_.update(10.f, keys);
 			if (session.unit(ally.id)->hp != std::min(ally.base.maxHp, ally.hp + skill.power) || session.unit(id)->mp != previousMp - skill.cost)
@@ -349,6 +372,8 @@ void Game::testStory(sf::RenderWindow& window)
 	if (!fs::create_directory(folder)) fail("cannot isolate story saves");
 	struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{ folder };
 	menu_.runSettingsSelfTest(window, folder / "resources");
+	fs::create_directories(folder / "resources" / "config");
+	fs::copy_file(projectDirectory() / "config" / "save_config.json", folder / "resources" / "config" / "save_config.json");
 	SaveService slots(folder / "resources");
 	bool testLoadMenu = menu_.available() && fs::exists(projectDirectory() / "ui" / "title.png");
 	const auto checkFollowers = [&] {
@@ -433,9 +458,14 @@ void Game::testStory(sf::RenderWindow& window)
 		if (!image.saveToFile(dir / (name + ".png"))) fail("cannot save story preview");
 		return image;
 	};
-	const auto spendPoint = [&](const std::string& stat) {
-		const auto before = settings_.party.front();
-		if (before.points != 1 || !before.heartUnlocked) fail("missing one-time growth reward");
+	const auto spendPoint = [&](const std::string& recipient, const std::string& stat) {
+		const auto member = std::find_if(settings_.party.begin(), settings_.party.end(),
+			[&](const auto& entry) { return entry.id == recipient; });
+		if (member == settings_.party.end()) fail("missing growth recipient " + recipient);
+		const auto index = static_cast<std::size_t>(member - settings_.party.begin());
+		const auto before = *member;
+		auto expected = state_;
+		if (!expected.allocate(recipient, stat)) fail("invalid test allocation " + recipient + " " + stat);
 		const auto press = [&](KeyAction action) {
 			keys_.reset();
 			keys_.handle(sf::Event::KeyPressed{ keys_.binding(action) });
@@ -443,8 +473,16 @@ void Game::testStory(sf::RenderWindow& window)
 			keys_.reset();
 		};
 		if (!menu_.onShortcut(keys_.binding(KeyAction::Status), keys_)) fail("status shortcut failed");
+		for (std::size_t i = 0; i < index; ++i) press(KeyAction::MoveDown);
 		press(KeyAction::Interact);
-		if (stat == "heart") press(KeyAction::MoveUp); // wrap to the hidden seventh attribute
+		if (stat == "heart") press(KeyAction::MoveUp);
+		else
+		{
+			const auto& stats = menu_.uiResources().status.stats;
+			const auto row = std::find_if(stats.begin(), stats.end(), [&](const auto& s) { return s.id == stat; });
+			if (row == stats.end()) fail("status tab missing " + stat);
+			for (auto i = stats.begin(); i != row; ++i) press(KeyAction::MoveDown);
+		}
 		window.clear();
 		field_.draw(window, menu_.uiResources().fieldStyle);
 		menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
@@ -457,20 +495,26 @@ void Game::testStory(sf::RenderWindow& window)
 			|| state_.progress.allocations.back() != FieldMenu::Allocation{ before.id, stat })
 			fail("status point selection failed " + stat);
 		roundTrip();
-		const auto& after = settings_.party.front();
-		if (after.points || !after.heartUnlocked || after.heart != before.heart + (stat == "heart")
-			|| after.strength != before.strength + (stat == "str") || state_.allocate(after.id, stat))
+		const auto& after = settings_.party.at(index);
+		const auto& wanted = expected.party.at(index);
+		if (after.id != wanted.id || after.points != wanted.points || after.heartUnlocked != wanted.heartUnlocked
+			|| after.heart != wanted.heart || after.strength != wanted.strength || after.agility != wanted.agility
+			|| after.endurance != wanted.endurance || after.vitality != wanted.vitality
+			|| after.intelligence != wanted.intelligence || after.willpower != wanted.willpower)
 			fail("attribute allocation not preserved " + stat);
 		if (stat == "heart")
 		{
-			BattleUnit caster, target;
-			caster.attributes = BattleSession::profileFrom(after).attributes;
-			const auto* star = findSkillDefinition(after.skills.front());
-			if (!star || !star->usesHeart) fail("missing star spell");
-			const int damage = BattleResolver::skillDamage(caster, target, *star);
-			caster.attributes = BattleSession::profileFrom(before).attributes;
-			if (damage != 1 + BattleResolver::skillDamage(caster, target, *star))
-				fail("heart bonus missing from star damage");
+			for (const auto& id : after.skills)
+			{
+				const auto* skill = findSkillDefinition(id);
+				if (!skill || !skill->usesHeart) continue;
+				BattleUnit caster, target;
+				caster.attributes = BattleSession::profileFrom(after).attributes;
+				const int damage = BattleResolver::skillDamage(caster, target, *skill);
+				caster.attributes = BattleSession::profileFrom(before).attributes;
+				if (damage != 1 + BattleResolver::skillDamage(caster, target, *skill))
+					fail("heart bonus missing from " + id);
+			}
 		}
 		Log::info("attribute allocation and reload passed " + stat);
 	};
@@ -774,7 +818,7 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					window.clear();
 					field_.draw(window, menu_.uiResources().fieldStyle);
-					fieldPreview("mapmaker_naru");
+					fieldPreview("disguise_" + id);
 				}
 				const bool repeated = it->repeat && !field_.dialogueOpen() && !service_.playerGliding() && !field_.transitioning()
 					&& (it->destination ? storyMap_ == it->destination->map && service_.playerCell() == it->destination->tile
@@ -813,8 +857,10 @@ void Game::testStory(sf::RenderWindow& window)
 			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
 			if (step.value("save", false)) roundTrip();
-			if (step.contains("allocate")) spendPoint(step.at("allocate").get<std::string>());
-			if (it->unlockHeart && !settings_.party.front().heartUnlocked) fail("heart did not unlock");
+			if (step.contains("allocate")) spendPoint(it->growthMember, step.at("allocate").get<std::string>());
+			if (it->unlockHeart && std::none_of(settings_.party.begin(), settings_.party.end(),
+				[&](const auto& m) { return m.id == it->growthMember && m.heartUnlocked; }))
+				fail("heart did not unlock for " + it->growthMember);
 			if (it->hasChoice() && state_.progress.history.back().option != step.value("option", 0))
 				fail("wrong choice " + id);
 			if (it->boundary() && step.contains("capture"))
@@ -898,10 +944,11 @@ void Game::testStory(sf::RenderWindow& window)
 	bad.party.back().id = "unknown-member";
 	reject(bad);
 	bad = captureSave();
-	bad.story->allocations.emplace_back(bad.party.front().id, "heart");
+	bad.story->allocations.emplace_back(bad.party.front().id, "invalid_stat");
 	reject(bad);
 	bad = captureSave();
-	bad.story->history.push_back(bad.story->history.front());
+	if (bad.story->history.empty()) bad.story->history.push_back({ "", -1 });
+	else bad.story->history.push_back(bad.story->history.front());
 	reject(bad);
 	Log::info("story route, combat, retry, choices and save self-tests passed");
 }

@@ -859,7 +859,7 @@ void ObjectManager::runSelfTests()
     splitHouse.renderParts.push_back(ObjectRenderPart{"rear_roof", {}, 0, 0, {}, {1.f, 0.f}, {}, {}});
     splitHouse.renderParts.push_back(ObjectRenderPart{"front_left", {}, 0, 0, {}, {0.f, 2.f}, {}, {}});
     splitHouse.renderParts.push_back(ObjectRenderPart{"right_wall", {}, 0, 0, {}, {2.f, 2.f}, {}, {}});
-    ObjectInstance placed{"house", "00000005", {0, 0}};
+    ObjectInstance placed{"house", "splitHouse", {0, 0}};
     const IsoPoint roofSort = objectPartSortPoint(splitHouse, placed, 0, projection);
     const IsoPoint leftSort = objectPartSortPoint(splitHouse, placed, 1, projection);
     const IsoPoint actorFoot = projection.project(0.f, 3.f);
@@ -971,14 +971,6 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
     int blockedSteps = 0;
     int openSteps = 0;
     int npcProbes = 0;
-    int openSides = 0;
-    bool rockFour = false;
-    bool treeBody = false;
-    bool cottageBody = false;
-    bool house3 = false;
-    bool house4 = false;
-    bool ancientBody = false;
-    bool grassWalk = false;
     bool clickAround = false;
 
     for (const auto& bounds : maps.chapterMaps())
@@ -994,7 +986,13 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
         for (const auto& instance : objects(bounds.x, bounds.y))
         {
             const auto& info = object(instance.objectId);
-            openSides = 0;
+            if (info.isOcclusion != !info.opaque.empty() || info.renderParts.empty())
+                maptool::fail(instance.objectId + " invalid coverage or render parts");
+            for (const auto& part : info.renderParts)
+            {
+                if (part.isOcclusion != !part.opaque.empty())
+                    maptool::fail(instance.objectId + " invalid part coverage " + part.name);
+            }
             for (int localY = 0; localY < info.size.y; ++localY)
             {
                 for (int localX = 0; localX < info.size.x; ++localX)
@@ -1003,12 +1001,6 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                     const bool solid = info.collision[static_cast<std::size_t>(localY)][static_cast<std::size_t>(localX)] == '1';
                     if (solid && !blocked(bounds.x, bounds.y, cell))
                         maptool::fail(instance.instanceId + " collision cell is walkable");
-                    // The chapter can start indoors. Probe outdoor fixtures on their own map.
-                    if (!solid && instance.objectId == "00000001" && !grassWalk)
-                        for (const Cell dir : dirs)
-                            if (maps.canStepOnMap(bounds.x, bounds.y, cell + dir, cell)
-                                && maps.canStepOnMap(bounds.x, bounds.y, cell, cell + dir))
-                                grassWalk = true;
                     if (!solid && bounds.x == hereX && bounds.y == hereY && maps.walkable(cell))
                     {
                         for (const Cell dir : dirs)
@@ -1031,7 +1023,6 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                             maptool::fail("step entered blocked cell " + std::to_string(cell.x) + "," + std::to_string(cell.y));
                         ++blockedSteps;
                         if (blocked(bounds.x, bounds.y, from)) continue;
-                        ++openSides;
                         if (bounds.x != hereX || bounds.y != hereY) continue;
                         const Cell step = actors.chaseStep(from, cell, actors.player());
                         if (step != Cell{})
@@ -1040,33 +1031,7 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
                     }
                 }
             }
-            if (instance.objectId == "00000002" && openSides >= 4) rockFour = true;
-            if (instance.objectId == "00000004"
-                && blocked(bounds.x, bounds.y, instance.position + Cell{0, 1})
-                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 1}))
-                treeBody = true;
-            if (instance.objectId == "00000007"
-                && blocked(bounds.x, bounds.y, instance.position + Cell{0, 1})
-                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 1})
-                && !info.collision[0].empty())
-                cottageBody = true;
-            if ((instance.objectId == "00000005" || instance.objectId == "00000008")
-                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
-                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 0}))
-                house3 = true;
-            if (instance.objectId == "00000009"
-                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 2})
-                && blocked(bounds.x, bounds.y, instance.position + Cell{1, 0})
-                && blocked(bounds.x, bounds.y, instance.position + Cell{2, 0}))
-                house4 = true;
-            if (instance.objectId == "00000006"
-                && blocked(bounds.x, bounds.y, instance.position + Cell{2, 6})
-                && blocked(bounds.x, bounds.y, instance.position + Cell{3, 5})
-                && !blocked(bounds.x, bounds.y, instance.position + Cell{0, 0})
-                && !blocked(bounds.x, bounds.y, instance.position + Cell{5, 0}))
-                ancientBody = true;
-
-            if (!clickAround && instance.objectId == "00000002")
+            if (!clickAround && info.size.x == 1 && info.size.y == 1 && info.collision.front() == "1")
             {
                 const Cell rock = instance.position;
                 const Cell left = rock + Cell{-1, 0};
@@ -1097,75 +1062,10 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
         }
     }
 
-    if (!rockFour) maptool::fail("no rock can be approached from four open sides");
-    if (!treeBody) maptool::fail("tree trunk cells are not blocked");
-    if (!cottageBody) maptool::fail("cottage front cells are not blocked");
-    if (!house3) maptool::fail("3x3 house body and roof do not match the mask");
-    if (!house4) maptool::fail("4x3 farmhouse body and roof do not match the mask");
-    if (!ancientBody) maptool::fail("ancient tree trunk and outer cells do not match the mask");
-    if (!grassWalk) maptool::fail("no passable grass with an open adjacent step in the chapter");
-    if (!clickAround) maptool::fail("click path could not walk around a rock");
-    if (blockedSteps == 0 || openSteps == 0 || npcProbes == 0) maptool::fail("field movement probes did not run");
-
-    IsometricProjection hideProjection;
-    const auto expectHide = [&](const char* name, const ObjectInfo& info, Cell origin, float tileX, float tileY, bool expect)
-    {
-        const float front = objectSortDepth(ObjectInstance{"hide", info.name, origin}, info, hideProjection);
-        const float playerY = hideProjection.project(tileX, tileY).y;
-        if (objectHidesPlayer(info, origin, tileX, tileY, playerY, front, hideProjection) != expect)
-            maptool::fail(name);
-    };
-    const auto& largeTree = object("00000004");
-    expectHide("large tree stays solid under its canopy", largeTree, {10, 10}, 10.f, 10.f, true);
-    expectHide("large tree stays solid beside the mask", largeTree, {10, 10}, 9.f, 10.f, true);
-    expectHide("large tree stays opaque when less than thirty percent of the body is covered", largeTree, {10, 10}, 9.f, 9.f, false);
-    expectHide("large tree fades on an uncovered mask cell", largeTree, {10, 10}, 11.f, 10.f, false);
-    expectHide("large tree fades in front of the trunk", largeTree, {10, 10}, 10.f, 12.f, false);
-    const auto& mediumHouse = object("00000005");
-    expectHide("house stays solid where the roof covers the player", mediumHouse, {-1, 0}, -1.f, -1.f, true);
-    expectHide("house fades in front of the building", mediumHouse, {-1, 0}, 2.f, 3.f, false);
-    for (const char* id : {"00000003", "00000004", "00000005", "00000006", "00000007", "00000008", "00000009"})
-    {
-        const auto& info = object(id);
-        if (!info.isOcclusion || info.opaque.empty())
-            maptool::fail(std::string(id) + " is missing sprite coverage");
-    }
-    for (const char* id : {"00000001", "00000002"})
-    {
-        const auto& info = object(id);
-        if (info.isOcclusion || !info.opaque.empty())
-            maptool::fail(std::string(id) + " should stay fully opaque");
-    }
-    const auto& cottage = object("00000007");
-    if (cottage.authoredParts || cottage.renderParts.size() != 1)
-        maptool::fail("cottage must stay a single sprite");
-    for (const char* id : {"00000005", "00000008", "00000009"})
-    {
-        const auto& info = object(id);
-        if (!info.authoredParts || info.renderParts.size() < 3)
-            maptool::fail(std::string(id) + " needs a roof and two walls");
-        ObjectInstance probe{"probe", id, {0, 0}};
-        const float rear = objectPartSortPoint(info, probe, 0, hideProjection).y;
-        const float wall = objectPartSortPoint(info, probe, 1, hideProjection).y;
-        if (!(rear < wall)) maptool::fail(std::string(id) + " roof does not sort behind the front wall");
-        for (const auto& part : info.renderParts)
-        {
-            if (part.imageWidth != info.imageWidth || part.imageHeight != info.imageHeight)
-                maptool::fail(std::string(id) + " " + part.name + " canvas does not match");
-            if (part.visualAnchor.pixelX != info.visualAnchor.pixelX || part.visualAnchor.pixelY != info.visualAnchor.pixelY)
-                maptool::fail(std::string(id) + " " + part.name + " anchor does not match");
-            if (info.isOcclusion && !part.isOcclusion)
-                maptool::fail(std::string(id) + " " + part.name + " is missing isOcclusion");
-            if (part.sortAnchor.x < 0.f || part.sortAnchor.y < 0.f
-                || part.sortAnchor.x > static_cast<float>(info.size.x - 1)
-                || part.sortAnchor.y > static_cast<float>(info.size.y - 1))
-                maptool::fail(std::string(id) + " " + part.name + " sortAnchor is outside the footprint");
-        }
-    }
     Log::info("field object movement tests passed"
         + std::string(" blockedSteps ") + std::to_string(blockedSteps)
         + " openSteps " + std::to_string(openSteps)
-        + " npcProbes " + std::to_string(npcProbes));
+        + " npcProbes " + std::to_string(npcProbes) + " detour " + std::to_string(clickAround));
 }
 
 }

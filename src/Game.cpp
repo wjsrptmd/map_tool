@@ -559,7 +559,8 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	}
 	catch (const std::exception& error)
 	{
-		Log::warning(std::string("save configuration failed: ") + error.what());
+		if (demoSelfTest) throw;
+		Log::error(std::string("saving and loading disabled: ") + error.what());
 	}
 	battle_.setSpeed(settings.speed);
 	field_.setOcclusionFade(settings.occlusionAlpha, settings.occlusionFadeSpeed);
@@ -604,7 +605,6 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	{
 		SaveService::runSelfTests();
 		menu_.runPreviewSelfTest();
-		menu_.runStatusSelfTest();
 		menu_.runLanguageSelfTest();
 		ObjectManager::runSelfTests();
 		objects_.runFieldMovementTests(maps_, service_);
@@ -612,15 +612,13 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		runFieldBattleTests();
 		const auto blockedBefore = objects_.blockedGrid(maps_.currentMapX(), maps_.currentMapY());
 		IsometricProjection::runSelfTests();
-		BattleSession::runSelfTests();
-		Log::info("battle self-tests passed");
-		BattleMapPool::runSelfTests();
 		BattleCharacterAssets::runSelfTests();
-		battle_.runAnimationSelfTests();
-		battle_.startEncounterWithSeed(
-			{ BattleParticipant{ "00000001", {} } },
-			{ BattleParticipant{ "00000005", {} } },
-			1);
+		const auto& lead = settings.characterId;
+		const auto& opponent = story_.battles.empty() ? lead : story_.battles.begin()->second.enemies.front();
+		testBattleRules(lead, opponent);
+		// Exercise the actual maps and combat definitions after restoring the installed game.
+		BattleMapPool::runSelfTests(lead, opponent);
+		battle_.startEncounterWithSeed({ BattleParticipant{ lead, {} } }, { BattleParticipant{ opponent, {} } }, 1);
 		if (!battle_.active()) maptool::fail("battle scene smoke start failed");
 		battle_.leave();
 		Log::info("battle scene smoke start passed");

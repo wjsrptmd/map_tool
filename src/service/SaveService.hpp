@@ -61,7 +61,7 @@ private:
 	std::optional<SaveRecord> validRecord(const std::filesystem::path& file) const;
 
 	std::filesystem::path directory_;
-	int gameId_ = 1;
-	int slotCount_ = 3;
+	int gameId_{};
+	int slotCount_{};
 };
 }

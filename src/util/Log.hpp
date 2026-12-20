@@ -14,6 +14,7 @@ class Log
 public:
     static void open(const std::filesystem::path& directory);
     static void close();
+    static void setInfoEnabled(bool enabled);
     static void info(const std::string& message, const std::source_location& location = std::source_location::current());
     static void warning(const std::string& message, const std::source_location& location = std::source_location::current());
     static void error(const std::string& message, const std::source_location& location = std::source_location::current());
@@ -29,6 +30,7 @@ private:
     std::string stamp_;
     std::ofstream file_;
     bool enabled_ = false;
+    bool infoEnabled_ = true;
     bool created_ = false;
     bool wrote_ = false;
 };

@@ -139,7 +139,7 @@ int main(int argc, char* argv[])
 		maptool::Log::open(startupLogDirectory());
 		maptool::loadLocalization(maptool::projectDirectory());
 		const auto settings = readSettings();
-		if (!settings.debugMode && !demoSelfTest) maptool::Log::close();
+		maptool::Log::setInfoEnabled(settings.debugMode || demoSelfTest);
 		maptool::Log::info("---------- program start ----------");
 		maptool::Log::info("settings project " + settings.project
 			+ " chapter " + std::to_string(settings.chapter)
