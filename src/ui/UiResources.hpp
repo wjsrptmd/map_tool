@@ -163,6 +163,7 @@ struct UiResources
 	UiSimplePage journal;
 	UiSimplePage saveLoad;
 	UiSimplePage settings;
+	std::vector<float> cameraZoomPresets{ .5f, 1.f, 2.f, 4.f };
 	UiBattleHud battleHud;
 	FieldUiStyle fieldStyle;
 	std::string shadeLabel = "배경 밝기";

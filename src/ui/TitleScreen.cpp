@@ -254,6 +254,20 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		menu_.applyDisplayRequest(window);
 		if (!menu_.fullscreen() || !menu_.isOpen()) fail("title fullscreen selection failed");
 		preview("title_fullscreen.png");
+		const auto zoom = field_.outdoorZoom();
+		press(KeyAction::MoveDown);
+		for (std::size_t i = 1; i < menu_.uiResources().cameraZoomPresets.size(); ++i) press(KeyAction::MoveLeft);
+		press(KeyAction::Interact);
+		menu_.applyDisplayRequest(window);
+		if (field_.outdoorZoom() != menu_.uiResources().cameraZoomPresets.front()) fail("title zoom selection failed");
+		press(KeyAction::MoveDown);
+		press(KeyAction::MoveRight);
+		press(KeyAction::Interact);
+		menu_.applyDisplayRequest(window);
+		if (field_.showFollowers()) fail("title follower selection failed");
+		preview("title_settings_solo.png");
+		field_.setCameraZoom(zoom);
+		field_.setShowFollowers(true);
 		press(KeyAction::Cancel);
 		if (menu_.isOpen()) fail("cannot return to the fullscreen title");
 		checkHits(window);
@@ -275,6 +289,9 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 			changeLanguage(language);
 			if (activeLanguage().code != language.code) fail("title language switch failed");
 			preview("title_translated.png");
+			menu_.openSettings();
+			preview("title_settings_translated.png");
+			press(KeyAction::Cancel);
 			changeLanguage(original);
 			break;
 		}

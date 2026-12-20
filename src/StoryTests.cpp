@@ -120,7 +120,7 @@ void FieldController::testInteriorView()
 {
 	if (!interior_) return;
 	const auto backdrop = interior_->backdrop;
-	const auto outdoorZoom = interior_->outdoorZoom;
+	const auto previousZoom = outdoorZoom();
 	const float fit = cameraZoom();
 	const auto size = sf::Vector2u(view_.designSize());
 	const auto camera = currentCamera();
@@ -170,9 +170,15 @@ void FieldController::testInteriorView()
 	adjustCameraZoomBySteps(-20);
 	if (cameraZoom() != .2f) fail("room zoom below minimum");
 	setInterior({});
-	if (cameraZoom() != outdoorZoom) fail("outdoor zoom changed inside room");
+	if (cameraZoom() != previousZoom) fail("outdoor zoom changed inside room");
 	setInterior(backdrop);
 	if (cameraZoom() != fit) fail("room did not fit on re-entry");
+	setCameraZoom(2.f);
+	if (cameraZoom() != fit || outdoorZoom() != 2.f) fail("zoom preset changed fitted room view");
+	setInterior({});
+	if (cameraZoom() != 2.f) fail("zoom preset lost on leaving a room");
+	setCameraZoom(previousZoom);
+	setInterior(backdrop);
 }
 
 void FieldController::testClickFloor(Cell target)
@@ -614,7 +620,11 @@ void Game::testStory(sf::RenderWindow& window)
 					fail("invisible interaction outline " + id);
 			}
 			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
-			const auto before = state_.flags;
+			// A repeatable boundary can immediately start a one-time event on the destination map.
+			const auto arrival = step.value("arrival", "");
+			auto expectedFlags = state_.flags;
+			if (!arrival.empty() && (!it->boundary() || !expectedFlags.insert(arrival).second))
+				fail("invalid arrival event " + arrival);
 			bool lose = step.value("lose", false);
 			bool ended = false;
 			bool entryCaptured = false;
@@ -668,7 +678,7 @@ void Game::testStory(sf::RenderWindow& window)
 					if (lose)
 					{
 						field_.closeDialogue();
-						if (state_.flags != before || !field_.testApproachStory(*it)) fail("cannot retry " + id);
+						if (state_.flags != expectedFlags || !field_.testApproachStory(*it)) fail("cannot retry " + id);
 						lose = false;
 						continue;
 					}
@@ -700,9 +710,20 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					window.clear();
 					field_.draw(window, menu_.uiResources().fieldStyle);
-					fieldPreview(step.at("captureFollow").get<std::string>());
+					const auto name = step.at("captureFollow").get<std::string>();
+					const auto together = fieldPreview(name);
+					field_.setShowFollowers(false);
+					checkFollowers();
+					window.clear();
+					field_.draw(window, menu_.uiResources().fieldStyle);
+					const auto solo = fieldPreview(name + "_solo");
+					field_.setShowFollowers(true);
+					const auto bytes = together.getSize().x * together.getSize().y * 4;
+					if (std::equal(together.getPixelsPtr(), together.getPixelsPtr() + bytes, solo.getPixelsPtr()))
+						fail("follower visibility had no effect on the field");
 				}
-				if (running_ && running_ != &*it) fail("unexpected event " + running_->id + " on route to " + id);
+				if (running_ && running_ != it && !(running_->automatic && running_->id == arrival))
+					fail("unexpected event " + running_->id + " on route to " + id);
 				if (running_ && it->stepOn)
 				{
 					if (service_.playerGliding() || service_.playerCell() != it->point.tile)
@@ -743,7 +764,7 @@ void Game::testStory(sf::RenderWindow& window)
 					break;
 				}
 			}
-			if (!ended || lose || (it->repeat && before != state_.flags)) fail("story step did not finish " + id);
+			if (!ended || lose || (it->repeat && expectedFlags != state_.flags)) fail("story step did not finish " + id);
 			checkRest();
 			if (it->boundary())
 			{

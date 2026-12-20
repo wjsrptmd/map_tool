@@ -1,16 +1,15 @@
 #include "FieldController.hpp"
 #include "../model/Localization.hpp"
+#include "../model/UserSettings.hpp"
 #include "../ui/FieldUiStyle.hpp"
 #include "../model/MapFile.hpp"
 #include "../render/FacingResolve.hpp"
 #include "../render/CharacterFrame.hpp"
 #include "../util/Log.hpp"
-#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <queue>
 #include <span>
@@ -82,14 +81,14 @@ namespace maptool
 		const auto& part = info.renderParts.front();
 		const auto& texture = objectTexture(part.image);
 		const sf::Vector2f size{ static_cast<float>(info.imageWidth), static_cast<float>(info.imageHeight) };
-		const float outdoorZoom = interior_ ? interior_->outdoorZoom : view_.cameraZoom();
+		const float savedZoom = outdoorZoom();
 		// Fit the whole room on entry, keeping the player's zoom across story updates.
 		if (!interior_ || interior_->backdrop != backdrop)
 		{
 			const auto play = view_.playArea().size;
 			view_.setCameraZoom(std::min(play.x / size.x, play.y / size.y) * .97f);
 			// Exit steps extend past the tile grid. Keep the cutout for pointer tests only while inside.
-			interior_ = Interior{ backdrop, 0, {}, outdoorZoom, texture.copyToImage() };
+			interior_ = Interior{ backdrop, 0, {}, savedZoom, texture.copyToImage() };
 		}
 		const float x = found->position.x + info.sortAnchor.x;
 		const float y = found->position.y + info.sortAnchor.y;
@@ -130,34 +129,6 @@ namespace maptool
 		if (!debugTools_) objectDebug_ = false;
 	}
 
-	namespace
-	{
-		void saveCameraZoomToConfig(float zoom)
-		{
-			const auto file = projectDirectory() / "config" / "game_config.json";
-			nlohmann::json root;
-			{
-				std::ifstream in(file);
-				if (!in) maptool::fail("failed to open " + file.generic_string());
-				root = nlohmann::json::parse(in);
-			}
-			if (!root.is_object())
-				maptool::fail(file.generic_string() + " needs an object");
-			// One decimal place. Whole numbers stay ints (2, not 2.0).
-			// Round in double so a float like 1.6f is not dumped as 1.600000023841858.
-			const double rounded = std::round(static_cast<double>(zoom) * 10.0) / 10.0;
-			if (std::fabs(rounded - std::round(rounded)) < 1e-9)
-				root["cameraZoom"] = static_cast<int>(std::lround(rounded));
-			else
-				root["cameraZoom"] = rounded;
-			std::ofstream out(file, std::ios::trunc);
-			if (!out) maptool::fail("failed to write " + file.generic_string());
-			out << root.dump(2) << '\n';
-			if (!out) maptool::fail("failed to write " + file.generic_string());
-			Log::info("saved cameraZoom " + std::to_string(zoom) + " to " + file.generic_string());
-		}
-	}
-
 	void FieldController::adjustCameraZoomBySteps(int steps)
 	{
 		if (steps == 0) return;
@@ -166,12 +137,11 @@ namespace maptool
 		constexpr float kMaxZoom = 4.f;
 		const float current = view_.cameraZoom();
 		const float raw = current + static_cast<float>(steps) * kStep;
-		// The fitted room scale can fall between field steps. Keep it reversible.
-		const float snapped = interior_ ? raw : std::round(raw / kStep) * kStep;
+		// Keep a 0.5x preset reversible by wheel, and preserve the exact indoor fit.
+		const float snapped = interior_ ? raw : std::round(raw * 10.f) / 10.f;
 		const float next = std::clamp(snapped, kMinZoom, kMaxZoom);
 		if (std::fabs(next - current) < 0.001f) return;
 		view_.setCameraZoom(next);
-		if (!interior_) saveCameraZoomToConfig(next);
 		Log::info("field cameraZoom " + std::to_string(next));
 	}
 
@@ -1020,6 +990,7 @@ void main()
 			const auto& actor = actors[static_cast<std::size_t>(index)];
 			if (actor.chapter != maps_.currentChapter() || actor.mapX != maps_.currentMapX() || actor.mapY != maps_.currentMapY())
 				continue;
+			if (!showFollowers_ && service_.isFollower(actor.instance)) continue;
 			float tileX = static_cast<float>(actor.x);
 			float tileY = static_cast<float>(actor.y);
 			float along = 0.f;
@@ -1665,8 +1636,9 @@ void main()
 	void FieldController::onMouseWheel(float delta)
 	{
 		if (maps_.loading() || delta == 0.f) return;
-		// One notch → one integer zoom step. Positive delta zooms in.
+		const float before = outdoorZoom();
 		adjustCameraZoomBySteps(delta > 0.f ? 1 : -1);
+		if (outdoorZoom() != before) UserSettings::saveCameraZoom(projectDirectory(), outdoorZoom());
 	}
 
 	bool FieldController::hoverInteractableObject(Cell cell) const

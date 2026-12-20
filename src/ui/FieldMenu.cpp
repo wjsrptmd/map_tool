@@ -1,6 +1,7 @@
 #include "FieldMenu.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../battle/SkillNames.hpp"
+#include "../field/FieldController.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
@@ -9,6 +10,8 @@
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <utility>
 #include <fstream>
 
@@ -277,6 +280,7 @@ void FieldMenu::initializeDisplay(sf::WindowBase& window, const std::filesystem:
 {
 	settingsRoot_ = resources;
 	const UserSettings settings(settingsRoot_);
+	field_.setShowFollowers(settings.showFollowers);
 	for (const auto& shade : resources_.shades)
 		if (shade.id == settings.shade) shadeId_ = shade.id;
 	if (available() && !display_.setFullscreen(window, settings.fullscreen))
@@ -286,8 +290,9 @@ void FieldMenu::initializeDisplay(sf::WindowBase& window, const std::filesystem:
 void FieldMenu::applyDisplayRequest(sf::WindowBase& window)
 {
 	const auto request = std::exchange(fullscreenRequest_, std::nullopt);
-	const bool shadeChanged = std::exchange(shadeChanged_, false);
-	if (!request && !shadeChanged) return;
+	const bool savePreferences = std::exchange(preferencesChanged_, false) || request.has_value();
+	const bool saveZoom = std::exchange(zoomChanged_, false);
+	if (!savePreferences && !saveZoom) return;
 	settingsError_.clear();
 	if (request)
 	{
@@ -298,12 +303,15 @@ void FieldMenu::applyDisplayRequest(sf::WindowBase& window)
 			return;
 		}
 	}
-	if (!settingsRoot_.empty())
+	if (saveZoom && !settingsRoot_.empty() && !UserSettings::saveCameraZoom(settingsRoot_, field_.outdoorZoom()))
+		settingsError_ = "ui.settings.saveError";
+	if (savePreferences && !settingsRoot_.empty())
 	{
 		UserSettings settings(settingsRoot_);
 		settings.language = activeLanguage().code;
 		settings.shade = shadeId_;
 		settings.fullscreen = display_.fullscreen();
+		settings.showFollowers = field_.showFollowers();
 		if (!settings.save()) settingsError_ = "ui.settings.saveError";
 	}
 	resources_.play("confirm");
@@ -893,6 +901,7 @@ void FieldMenu::focusPointer(const std::string& id)
 		return;
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
+		|| id.starts_with("zoom:") || id.starts_with("followers:")
 		|| id.starts_with("language:") || id.starts_with("display:") || id.starts_with("key:") || id == "resetKeys"
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
 		|| id == "loadBackup" || id == "yes" || id == "no";
@@ -1294,7 +1303,24 @@ void FieldMenu::activate(const std::string& id)
 	if (id.rfind("shade:", 0) == 0)
 	{
 		shadeId_ = id.substr(6);
-		shadeChanged_ = true;
+		preferencesChanged_ = true;
+		return;
+	}
+	if (id == "followers:on" || id == "followers:off")
+	{
+		field_.setShowFollowers(id == "followers:on");
+		preferencesChanged_ = true;
+		return;
+	}
+	if (id.starts_with("zoom:"))
+	{
+		for (const float zoom : resources_.cameraZoomPresets)
+		{
+			if (id != std::format("zoom:{}", zoom)) continue;
+			field_.setCameraZoom(zoom);
+			zoomChanged_ = true;
+			break;
+		}
 		return;
 	}
 	if (id == "display:windowed" || id == "display:fullscreen")
@@ -1530,9 +1556,24 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	display.buttons.push_back({ "display:windowed", localizedText("ui.settings.windowed"), !display_.fullscreen(), {} });
 	display.buttons.push_back({ "display:fullscreen", localizedText("ui.settings.fullscreen"), display_.fullscreen(), {} });
 
+	auto& zoom = layout.groups[3];
+	zoom.title = localizedText("ui.settings.cameraZoom");
+	const float current = field_.outdoorZoom();
+	for (const float preset : resources_.cameraZoomPresets)
+		zoom.buttons.push_back({ std::format("zoom:{}", preset), std::format("{}×", preset),
+			std::abs(preset - current) < .001f, {} });
+	if (std::none_of(zoom.buttons.begin(), zoom.buttons.end(), [](const auto& button) { return button.selected; }))
+		zoom.title += std::format("  ({}×)", current);
+
+	auto& followers = layout.groups[4];
+	followers.title = localizedText("ui.settings.followers");
+	followers.buttons.push_back({ "followers:on", localizedText("ui.settings.on"), field_.showFollowers(), {} });
+	followers.buttons.push_back({ "followers:off", localizedText("ui.settings.off"), !field_.showFollowers(), {} });
+
 	auto size = resources_.settings.window;
 	const float width = std::max(1.f, size.x - 2.f * resources_.padding);
-	const float buttonWidth = std::min(180.f, width);
+	const float presetWidth = (width + resources_.buttonGap) / zoom.buttons.size() - resources_.buttonGap;
+	const float buttonWidth = std::min(width, std::clamp(presetWidth, 120.f, 180.f));
 	const float stride = buttonWidth + resources_.buttonGap;
 	const int columns = std::max(1, static_cast<int>((width + resources_.buttonGap) / stride));
 	const float rowStride = resources_.buttonHeight + resources_.buttonGap;
@@ -1922,8 +1963,14 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	const auto originalRoot = settingsRoot_;
 	const auto originalShade = shadeId_;
 	const auto originalItem = selectedId_;
+	const auto originalZoom = field_.outdoorZoom();
+	const bool originalFollowers = field_.showFollowers();
 	std::filesystem::create_directories(resources / "config");
+	const auto config = resources / "config" / "game_config.json";
+	std::ofstream(config) << R"({"cameraZoom":1,"speed":3})";
+	std::ofstream(resources / "config" / "user_settings.json") << R"({"version":1,"fullscreen":false})";
 	initializeDisplay(window, resources);
+	if (!field_.showFollowers()) fail("missing follower preference should default to visible");
 	const auto click = [&](const std::string& id) {
 		sf::View view(resources_.canvas * .5f, resources_.canvas);
 		view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
@@ -1944,9 +1991,27 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	activate("item:settings");
 	const auto shade = resources_.shades.empty() ? originalShade : resources_.shades.front().id;
 	if (!resources_.shades.empty()) click("shade:" + shade);
+	for (const float zoom : resources_.cameraZoomPresets)
+	{
+		click(std::format("zoom:{}", zoom));
+		const auto saved = nlohmann::json::parse(std::ifstream(config));
+		if (field_.outdoorZoom() != zoom || saved.at("cameraZoom").get<float>() != zoom || saved.at("speed") != 3)
+			fail("camera zoom selection did not apply or preserve other settings");
+	}
+	field_.setCameraZoom(.5f);
+	if (field_.cameraZoom() == .5f)
+	{
+		field_.adjustCameraZoomBySteps(1);
+		if (field_.cameraZoom() != .7f) fail("wheel lost the half zoom offset");
+		field_.adjustCameraZoomBySteps(-1);
+		if (field_.cameraZoom() != .5f) fail("wheel did not return to half zoom");
+	}
+	field_.setCameraZoom(originalZoom);
+	click("followers:off");
+	if (field_.showFollowers()) fail("followers remained visible after hiding them");
 	click("display:fullscreen");
 	const UserSettings saved(resources);
-	if (!display_.fullscreen() || !saved.fullscreen || saved.shade != shade || saved.language != activeLanguage().code)
+	if (!display_.fullscreen() || !saved.fullscreen || saved.showFollowers || saved.shade != shade || saved.language != activeLanguage().code)
 		fail("field settings were not saved");
 	closeLayer();
 	if (!rootMenu()) fail("settings did not return to the field menu");
@@ -1955,10 +2020,14 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	// Reapply startup preferences from the isolated file, then switch back by mouse.
 	if (!display_.setFullscreen(window, false)) fail("cannot reset test window");
 	shadeId_ = originalShade;
+	field_.setShowFollowers(true);
 	initializeDisplay(window, resources);
-	if (!display_.fullscreen() || shadeId_ != shade) fail("saved display settings were not restored");
+	if (!display_.fullscreen() || shadeId_ != shade || field_.showFollowers()) fail("saved display settings were not restored");
 	openMenu();
 	activate("item:settings");
+	click("followers:on");
+	if (!field_.showFollowers() || !UserSettings(resources).showFollowers) fail("could not show followers again");
+	field_.setShowFollowers(originalFollowers);
 	click("display:windowed");
 	if (display_.fullscreen() || UserSettings(resources).fullscreen
 		|| window.getSize() != originalSize || window.getPosition() != originalPosition)

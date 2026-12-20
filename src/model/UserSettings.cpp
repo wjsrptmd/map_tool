@@ -1,6 +1,7 @@
 #include "UserSettings.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
+#include <cmath>
 #include <fstream>
 #include <process.h>
 
@@ -19,6 +20,7 @@ UserSettings::UserSettings(const std::filesystem::path& resources)
 		if (data.contains("language") && data.at("language").is_string()) language = data.at("language");
 		if (data.contains("shade") && data.at("shade").is_string()) shade = data.at("shade");
 		if (data.contains("fullscreen") && data.at("fullscreen").is_boolean()) fullscreen = data.at("fullscreen");
+		if (data.contains("showFollowers") && data.at("showFollowers").is_boolean()) showFollowers = data.at("showFollowers");
 	}
 	catch (const std::exception& error)
 	{
@@ -26,26 +28,57 @@ UserSettings::UserSettings(const std::filesystem::path& resources)
 	}
 }
 
-bool UserSettings::save() const
+namespace
 {
-	auto temporary = file_;
+bool writeConfig(const std::filesystem::path& file, const nlohmann::json& data)
+{
+	auto temporary = file;
 	temporary += "." + std::to_string(_getpid()) + ".tmp";
 	try
 	{
-		nlohmann::json data{ { "version", 1 }, { "language", language }, { "fullscreen", fullscreen } };
-		if (!shade.empty()) data["shade"] = shade;
 		std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
 		out.exceptions(std::ios::badbit | std::ios::failbit);
 		out << data.dump(2) << '\n';
 		out.close();
-		std::filesystem::rename(temporary, file_);
+		std::filesystem::rename(temporary, file);
 		return true;
 	}
 	catch (const std::exception& error)
 	{
 		std::error_code ignored;
 		std::filesystem::remove(temporary, ignored);
-		Log::warning(std::string("cannot save user settings: ") + error.what());
+		Log::warning("cannot save " + file.generic_string() + ": " + error.what());
+		return false;
+	}
+}
+}
+
+bool UserSettings::save() const
+{
+	nlohmann::json data{ { "version", 1 }, { "language", language }, { "fullscreen", fullscreen },
+		{ "showFollowers", showFollowers } };
+	if (!shade.empty()) data["shade"] = shade;
+	return writeConfig(file_, data);
+}
+
+// Wheel and menu share the existing outdoor zoom in game_config.json.
+bool UserSettings::saveCameraZoom(const std::filesystem::path& resources, float zoom)
+{
+	const auto file = resources / "config" / "game_config.json";
+	try
+	{
+		std::ifstream in(file, std::ios::binary);
+		auto data = nlohmann::json::parse(in);
+		in.close();
+		if (!data.is_object()) throw std::runtime_error("expected an object");
+		const double rounded = std::round(static_cast<double>(zoom) * 10.0) / 10.0;
+		if (rounded == std::round(rounded)) data["cameraZoom"] = static_cast<int>(rounded);
+		else data["cameraZoom"] = rounded;
+		return writeConfig(file, data);
+	}
+	catch (const std::exception& error)
+	{
+		Log::warning("cannot update " + file.generic_string() + ": " + error.what());
 		return false;
 	}
 }

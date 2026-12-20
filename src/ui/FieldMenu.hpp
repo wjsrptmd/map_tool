@@ -20,6 +20,7 @@
 namespace maptool
 {
 class CharacterManager;
+class FieldController;
 class MapManger;
 
 enum class UiScreen
@@ -82,6 +83,7 @@ struct SaveRequest
 class FieldMenu
 {
 public:
+	explicit FieldMenu(FieldController& field) : field_(field) {}
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
 	void setStory(const StoryState& state);
@@ -170,7 +172,7 @@ private:
 	struct SettingsLayout
 	{
 		sf::FloatRect panel;
-		std::array<SettingsGroup, 3> groups;
+		std::array<SettingsGroup, 5> groups;
 		sf::Vector2f message;
 	};
 	struct KeySettingsLayout
@@ -248,6 +250,7 @@ private:
 	void loadPreview(Live& live, const std::filesystem::path& file) const;
 	std::string pageId(UiScreen screen) const;
 
+	FieldController& field_;
 	UiResources resources_;
 	MenuGeom menuGeom_;
 	// Seconds until the next repeat for each move action. Negative means the press was not seen while open.
@@ -265,7 +268,8 @@ private:
 	WindowMode display_;
 	std::filesystem::path settingsRoot_;
 	std::optional<bool> fullscreenRequest_;
-	bool shadeChanged_ = false;
+	bool preferencesChanged_ = false;
+	bool zoomChanged_ = false;
 	std::string settingsError_;
 	int settingsGroup_ = 0;
 	int settingsButton_ = 0;

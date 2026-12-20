@@ -38,6 +38,7 @@ Game::Game()
 	, service_(maps_, characters_)
 	, dialogues_(activeLanguage().dialogueFolder, defaultLanguage().dialogueFolder)
 	, field_(maps_, objects_, characters_, service_, dialogues_, camera_, dialogueFont_)
+	, menu_(field_)
 	, battle_(characters_, maps_)
 {
 	maps_.bind(objects_);

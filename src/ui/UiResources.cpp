@@ -6,6 +6,7 @@
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <unordered_set>
 
@@ -469,6 +470,16 @@ bool UiResources::load(const sf::Font& fallback)
 			saveLoad.labels.try_emplace(id);
 		const json settingsJson = loadPage("settings");
 		settings.window = size2(settingsJson.at("window"), "settings.window");
+		cameraZoomPresets = settingsJson.value("cameraZoomPresets", cameraZoomPresets);
+		if (cameraZoomPresets.empty() || cameraZoomPresets.size() > 4)
+			throw std::runtime_error("settings.cameraZoomPresets needs 1 to 4 zoom levels");
+		float previousZoom = 0.f;
+		for (const float zoom : cameraZoomPresets)
+		{
+			if (zoom <= previousZoom || zoom < .2f || zoom > 4.f || std::round(zoom * 10.f) != zoom * 10.f)
+				throw std::runtime_error("settings.cameraZoomPresets must increase in tenths within [0.2, 4]");
+			previousZoom = zoom;
+		}
 		shadeLabel = settingsJson.at("shade").at("label").get<std::string>();
 		shadeDefault = settingsJson.at("shade").at("default").get<std::string>();
 		for (const auto& choice : settingsJson.at("shade").at("choices"))

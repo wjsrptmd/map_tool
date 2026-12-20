@@ -42,6 +42,9 @@ public:
 
 	void onChapterOpened();
 	void setCameraZoom(float zoom);
+	float outdoorZoom() const noexcept { return interior_ ? interior_->outdoorZoom : cameraZoom(); }
+	void setShowFollowers(bool visible) noexcept { showFollowers_ = visible; }
+	bool showFollowers() const noexcept { return showFollowers_; }
 	void setOcclusionFade(std::uint8_t alpha, float fadeSpeed);
 	void setDebugTools(bool enabled);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
@@ -235,6 +238,7 @@ private:
 	std::uint8_t occlusionAlpha_ = 160;
 	float occlusionFadeSpeed_ = 8.f;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
+	bool showFollowers_ = true;
 	bool debugTools_ = false;
 	bool objectDebug_ = false;
 	int fadeChapter_ = -1;

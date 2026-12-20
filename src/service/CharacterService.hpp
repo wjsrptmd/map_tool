@@ -31,6 +31,7 @@ public:
     void advanceNpcs(float seconds, int waitingForPlayer = -1);
     void syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible);
     void syncFollowers(const std::vector<std::string>& ids);
+    bool isFollower(int instance) const noexcept;
     bool slide(int instance, float& x, float& y, float& along) const;
     bool slide(const std::string& instanceId, float& x, float& y, float& along) const;
     Cell playerCell() const;

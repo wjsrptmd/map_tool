@@ -37,11 +37,11 @@
 
 | 파일 | 핵심 항목 |
 |---|---|
-| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 휠 한 칸당 0.2, 범위 0.2~4, 야외에서 변경하면 저장), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
+| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 환경설정에서 고른 배율 또는 야외 휠 조작 결과를 저장, 휠 한 칸당 0.2, 범위 0.2~4), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
 | `config/start_member.json` | `members`가 시작 편성과 표시 순서다. 첫 ID는 `character.id`와 같아야 한다. |
 | `config/combat.json` | 진영 기본값, 캐릭터별 전투 설정, 기술 정의 |
 | `config/save_config.json` | 양의 정수 `gameId`와 `slots`. 파일이 없으면 1과 3을 사용한다. 게임마다 ID를 구분하고 같은 게임의 업데이트에서는 유지한다. |
-| `config/user_settings.json` | 버전 1. `language`, 배경 밝기 `shade`, 전체화면 여부 `fullscreen`을 저장한다. |
+| `config/user_settings.json` | 버전 1. `language`, 배경 밝기 `shade`, 전체화면 여부 `fullscreen`, 필드 동료 표시 `showFollowers`를 저장한다. `showFollowers`가 없으면 `true`로 처리한다. |
 
 `saves/`는 프로젝트 루트에서 `resources/`와 나란히 둔다. 1장은 `gameId=102`, 슬롯 3개다. 첫 슬롯은 `saves/102/slot-01.json`, 백업은 같은 이름 뒤에 `.bak`을 붙인다. [저장과 복원](code.md#사건과-저장)
 
@@ -114,9 +114,10 @@
 |---|---|
 | `ui_config.json` | 1768×1000 캔버스, 글꼴·색상, 9분할 프레임, 아이콘, 음원, `fieldMenu`와 `battleHud`. `preview.enabled` 기본값은 `false`다. |
 | `field_menu.json` → `field_ui.json` | 항목 순서·활성 여부·단축키·간격, `style`이 가리키는 탐색 HUD·대화창·선택 표시·장식. 키 충돌 시 기존 조작을 우선한다. |
-| `inventory.json`, `equipment.json`, `journal.json` | 탭, 목록, 설명과 확인 문구. 저장·설정은 `save_load.json`과 `settings.json`에서 정한다. |
+| `inventory.json`, `equipment.json`, `journal.json` | 탭, 목록, 설명과 확인 문구. 저장 화면은 `save_load.json`에서 정한다. |
 | `status.json` | 파티 행·상세 탭·게이지·초상화. 필드 크롭은 픽셀 `[x, y, 너비, 높이]`다. 현재 1장은 HP와 MP를 표시한다. |
-| `battle_ui.json` | `battleHud.style`로 연결한다. `tiles`, `unitHp`, `arrow`, `layout`, `actor/target`, `gauge`, `command`, `skills`, `tooltip`을 설정한다. 전투 초상화 크롭은 한 프레임에 대한 비율이다. |
+| `settings.json` | 환경설정 창 크기와 배경 밝기 선택지. `cameraZoomPresets`는 0.2~4 사이의 배율을 소수 첫째 자리까지 오름차순으로 1~4개 지정한다. 기본값은 `[0.5, 1, 2, 4]`다. |
+| `battle_ui.json` | `battleHud.style`로 연결한다. `tiles`, `unitHp`, `arrow`, `layout`, `actor/target`, `gauge`, `command`, `skills`, `tooltip`을 설정한다. 1장은 `arrow.visible`을 `false`로 두고 `unitHp.visible`은 `true`로 유지한다. 전투 초상화 크롭은 한 프레임에 대한 비율이다. |
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
@@ -185,6 +186,8 @@
 | `descent` → `tea` → `home` → `letter` | 하산 후 빵집 광장 스승의 집에서 등잔을 확인하고 소개장을 받는다. `wake`와 `letter`에서 두 사람의 HP·MP를 모두 회복한다. |
 | `morning` → `road` | 다음 날 샘물 언덕에서 만나 강가 나루터 남쪽 길로 왕도를 향해 떠난다. 다음 목적지 ‘물안개 나루’를 표시하면 1장이 끝난다. |
 
+- **뒷산 왕복** — 나루 합류 후 `hill_to_forest`와 `forest_to_hill`이 별바라기 언덕 동쪽과 소나무 숲 서쪽의 통행 가능한 같은 행을 연결한다. 두 칸 폭의 흙길은 10·11행에서 이어진다. 방향키로 경계를 넘거나 끝 칸을 클릭해 이동하며 별표는 표시하지 않는다. 숲에 처음 도착할 때만 `uphill` 대화가 자동으로 열린다. 옛 소나무 대화를 마치고 언덕으로 돌아오면 `home`이 한 번만 스승 방문 목표를 설정한다.
+- **능선 왕복** — 능선을 한 번 방문하면 동쪽 `[31, 12]`에서 `ridge_back`으로 숲에 돌아가고, 숲의 동쪽 능선에서 `ridge_again`으로 다시 오른다. 서쪽 산길의 `descent`를 완료하면 그 자리도 `descent_again`으로 다시 이용할 수 있다. 반복 이동은 진행 목표나 보상을 바꾸지 않는다.
 - **주민과 선택 사건** — 마을 어귀의 버섯꾼과 꽃창 골목 아주머니는 자유롭게 만날 수 있다. 늑대전 승리 후 하산 전까지 능선 서쪽 `[0, 13]`에 당근이 있다. 먹으면 사라지고 안 먹으면 보관한다. 어느 쪽이든 뽑은 자리에서 서쪽으로 넘어가면 숨은 공터(`1_5.map`)가 나온다. 당근을 지나쳐도 하산할 수 있다.
 - **별의 흔적** — 공터의 갈라진 바위는 처음 조사했을 때만 기억과 1점(잠정)을 준다. 기억을 본 경우에만 스승에게 바위 이야기를 한다. 루나의 `마음: ???`는 늑대전 이후 상태창에 나타나며 배분 즉시 별똥별 위력에 반영된다.
 - **전투 수치** — 세 기술 모두 MP 3이다. `fireball`은 사거리 3·위력 3으로 이동 전만 가능하다. `meteor`는 사거리 4·위력 8, `touch`는 사거리 3·HP 16 회복이며 둘 다 이동 후 사용 가능하다.

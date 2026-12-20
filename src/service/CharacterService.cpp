@@ -362,6 +362,12 @@ void CharacterService::syncFollowers(const std::vector<std::string>& ids)
     placeFollowers();
 }
 
+bool CharacterService::isFollower(int instance) const noexcept
+{
+    return std::any_of(followers_.begin(), followers_.end(),
+        [instance](const Follower& follower) { return follower.instance == instance; });
+}
+
 void CharacterService::placeFollowers()
 {
     if (followers_.empty()) return;
