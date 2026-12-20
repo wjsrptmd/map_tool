@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
+#include <limits>
 
 namespace maptool
 {
@@ -67,6 +68,25 @@ bool StoryState::visible(const StoryLine& line) const
 		&& (line.unless.empty() || !flags.contains(line.unless));
 }
 
+bool StoryState::allocate(const std::string& member, const std::string& stat)
+{
+	const auto it = std::find_if(party.begin(), party.end(), [&](const auto& m) { return m.id == member; });
+	if (it == party.end() || !it->profile || it->points <= 0) return false;
+	int* value = nullptr;
+	if (stat == "str") value = &it->strength;
+	else if (stat == "agi") value = &it->agility;
+	else if (stat == "vit") value = &it->vitality;
+	else if (stat == "end") value = &it->endurance;
+	else if (stat == "int") value = &it->intelligence;
+	else if (stat == "wil") value = &it->willpower;
+	else if (stat == "heart" && it->heartUnlocked) value = &it->heart;
+	if (!value || *value == (std::numeric_limits<int>::max)()) return false;
+	progress.allocations.emplace_back(member, stat);
+	++*value;
+	--it->points;
+	return true;
+}
+
 const PartyMember& Story::profile(const std::string& id) const
 {
 	const auto it = profiles_.find(id);
@@ -89,6 +109,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 		const auto data = json::parse(input);
 		if (data.at("version") != 1) fail("unsupported story version");
 		explicitExits = data.value("explicitExits", false);
+		partyFollows = data.value("partyFollows", false);
 		const auto add = [&](const PartyMember& member) {
 			characters.character(member.id);
 			if (!profiles_.emplace(member.id, member).second) fail("duplicate member " + member.id);
@@ -219,6 +240,12 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				if (!e.repeat || !e.destination || !e.hit || !e.lines.empty() || !e.actor.empty() || row.contains("battle"))
 					fail("a door needs a repeatable, unoccupied threshold and destination");
 			}
+			if (row.contains("thresholdOffset"))
+			{
+				if (!e.door() || e.stepOn || e.hitPolygon.empty())
+					fail("thresholdOffset requires a door with a step outline");
+				e.thresholdOffset = cell(row.at("thresholdOffset"));
+			}
 			if (row.contains("stairs"))
 			{
 				if (!e.stepOn || e.hitPolygon.empty()) fail("stairs require a step-on door with a footprint");
@@ -255,13 +282,29 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			e.depart = row.value("depart", false);
 			e.rest = row.value("rest", false);
 			if (!e.join.empty()) profile(e.join);
-			if (!e.invite.empty())
+			if (row.contains("growth"))
 			{
-				profile(e.invite);
-				if (row.at("options").size() != 2 || e.lines.empty()) fail("invitation needs dialogue and two options");
+				const auto& growth = row.at("growth");
+				e.growthMember = growth.at("member").get<std::string>();
+				e.points = growth.value("points", 0);
+				e.unlockHeart = growth.value("unlockHeart", false);
+				if (e.repeat || e.points < 0 || !profile(e.growthMember).profile)
+					fail("invalid story growth reward");
+			}
+			if (!e.invite.empty()) profile(e.invite);
+			if (row.contains("itemOption"))
+			{
+				e.itemOption = row.at("itemOption").get<int>();
+				if (e.item.empty() || e.itemOption < 0 || e.itemOption > 1 || !e.invite.empty())
+					fail("invalid item choice");
+			}
+			if (!e.invite.empty() || e.itemOption >= 0)
+			{
+				if (row.at("options").size() != 2 || e.lines.empty()) fail("choice needs dialogue and two options");
 				e.options = row.at("options").get<std::array<std::string, 2>>();
+				if (!e.hasChoice() || e.options[1].empty()) fail("empty choice");
 				if (!flags.insert(e.id + ".yes").second || !flags.insert(e.id + ".no").second)
-					fail("duplicate invitation flag");
+					fail("duplicate choice flag");
 			}
 			if (trigger == "boundary")
 			{
@@ -316,7 +359,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 
 void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 {
-	if (!state.available(e) || (e.invite.empty() ? option != -1 : option != 0 && option != 1))
+	if (!state.available(e) || (e.hasChoice() ? option != 0 && option != 1 : option != -1))
 		fail("invalid story step " + e.id);
 	if (e.repeat) return;
 	auto& party = state.party;
@@ -338,19 +381,27 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 			*slot = opening.replacement;
 		}
 	}
+	if (!e.growthMember.empty())
+	{
+		auto it = std::find_if(party.begin(), party.end(), [&](const auto& m) { return m.id == e.growthMember; });
+		if (it == party.end() || it->points > (std::numeric_limits<int>::max)() - e.points)
+			fail("invalid growth recipient for " + e.id);
+		it->heartUnlocked |= e.unlockHeart;
+		it->points += e.points;
+	}
 	state.progress.history.push_back({ e.id, option });
 	state.flags.insert(e.id);
 	if (!e.objective.empty()) state.progress.objective = e.objective;
-	if (!e.item.empty()) state.items.push_back(e.item);
+	if (!e.item.empty() && (e.itemOption < 0 || e.itemOption == option)) state.items.push_back(e.item);
 	if (!e.join.empty() && std::none_of(party.begin(), party.end(), [&](const auto& m) { return m.id == e.join; }))
 	{
 		party.push_back(profile(e.join));
 		state.temporary.push_back(e.join);
 	}
-	if (!e.invite.empty())
+	if (e.hasChoice())
 	{
 		state.flags.insert(e.id + (option == 0 ? ".yes" : ".no"));
-		if (option == 0) state.invited.push_back(e.invite);
+		if (!e.invite.empty() && option == 0) state.invited.push_back(e.invite);
 	}
 	if (e.depart)
 	{
@@ -391,6 +442,8 @@ StoryState Story::restore(const StoryProgress& progress, Cell savedMap) const
 		current = it->destination ? it->destination->map : it->point.map;
 	}
 	checkRoute(savedMap);
+	for (const auto& [member, stat] : progress.allocations)
+		if (!result.allocate(member, stat)) fail("invalid saved attribute allocation");
 	if (result.progress.objective != progress.objective) fail("inconsistent saved story objective");
 	return result;
 }

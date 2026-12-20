@@ -2,6 +2,7 @@
 #include "../manager/CharacterManager.hpp"
 #include "../util/Log.hpp"
 #include <SFML/Graphics/Rect.hpp>
+#include <SFML/Graphics/Sprite.hpp>
 #include <limits>
 
 namespace maptool
@@ -37,6 +38,15 @@ struct CharacterFrame
 
     sf::IntRect rect(int frame) const { return { { frame * size.x, 0 }, size }; }
     sf::Vector2f origin(CharacterAnchor foot) const { return { foot.x * scaleFactor, foot.y * scaleFactor }; }
+
+    sf::Sprite blinkSprite(sf::Sprite body, const IdleBlink& blink, float elapsed) const
+    {
+        const sf::Vector2i offset{ blink.x * scaleFactor, blink.y * scaleFactor };
+        const auto source = rect(blink.frame(elapsed)).position + offset;
+        body.setTextureRect({ source, { blink.width * scaleFactor, blink.height * scaleFactor } });
+        body.setOrigin(body.getOrigin() - sf::Vector2f(offset));
+        return body;
+    }
 
     sf::Vector2f scale(bool mirrored, float zoom = 1.f) const
     {

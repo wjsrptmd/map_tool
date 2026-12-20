@@ -36,6 +36,7 @@ struct SkillDefinition
 	int power = 0;
 	bool canAttackAfterMove = true;
 	Projectile projectile = Projectile::None;
+	bool usesHeart = false;
 };
 
 void loadCombatConfig(const std::filesystem::path& file);

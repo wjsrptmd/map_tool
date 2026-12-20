@@ -117,6 +117,37 @@ void BattleCharacterAssets::runSelfTests()
 	if (animationFrame(looping, 0.6f) != 1) maptool::fail("animationFrame loop mid");
 	if (animationFrame(looping, 2.0f) != 0) maptool::fail("animationFrame loop wrap");
 
+	// Two cycles of the same subrange, with the same lead-in and return only once.
+	Animation idle;
+	idle.frames = 8;
+	idle.fps = 2.f;
+	idle.loop = true;
+	idle.idlePlayback = IdlePlayback{ 3.f, { 6, 7 }, { { 1, 3 }, { 2, 4 } }, 6 };
+	if (animationFrame(idle, 0.9f) != 0 || animationFrame(idle, 1.1f) != 6
+		|| animationFrame(idle, 1.6f) != 7 || animationFrame(idle, 2.99f) != 0
+		|| animationFrame(idle, 3.f) != 1 || animationFrame(idle, 4.f) != 3
+		|| animationFrame(idle, 4.5f) != 2 || animationFrame(idle, 5.99f) != 4
+		|| animationFrame(idle, 6.f) != 0 || animationFrame(idle, 9.f) != 1)
+		maptool::fail("idle playback pause, ranges or loop");
+	Character actor;
+	actor.animations["idle"]["front"] = idle;
+	actor.animations["walk"]["front"] = looping;
+	actor.idle("down");
+	actor.advance(3.5f);
+	if (actor.frame() != 2) maptool::fail("idle motion must start after the pause");
+	actor.walk("down");
+	actor.advance(0.6f);
+	if (actor.frame() != 1) maptool::fail("idle playback affected walk");
+	actor.idle("down");
+	actor.advance(2.99f);
+	if (actor.frame() != 0) maptool::fail("walking must restart the idle pause");
+
+	const IdleBlink blink{ 20, 32, 36, 12, 0, 5, 6, 4.f, 0.25f, { 1.f, 3.f } };
+	if (blink.frame(.99f) != 0 || blink.frame(1.f) != 5 || blink.frame(1.125f) != 6
+		|| blink.frame(1.1875f) != 5 || blink.frame(1.25f) != 0 || blink.frame(3.125f) != 6
+		|| blink.frame(5.125f) != 6 || blink.frame(6.f) != 0 || blink.frame(7.125f) != 6)
+		maptool::fail("idle blink must follow its own clock across motion loops");
+
 	Animation once;
 	once.frames = 3;
 	once.fps = 1.f;
@@ -141,6 +172,18 @@ void BattleCharacterAssets::runSelfTests()
 		|| native.scale(true) != doubleSize.scale(true, 2.f)
 		|| doubleSize.origin(foot) * doubleSize.scale(false).x != native.origin(foot))
 		maptool::fail("character sheet scale must preserve the logical frame and foot");
+
+	const sf::Texture texture;
+	const CharacterFrame faceSheet(base, idle, { 2048, 256 });
+	sf::Sprite body(texture, faceSheet.rect(1));
+	body.setOrigin(faceSheet.origin(foot));
+	body.setScale(faceSheet.scale(true, 1.5f));
+	body.setPosition({ 112.f, 200.f });
+	const auto eyes = faceSheet.blinkSprite(body, blink, 1.125f);
+	if (eyes.getTextureRect() != sf::IntRect({ 6 * 256 + 40, 64 }, { 72, 24 })
+		|| eyes.getTransform().transformPoint({ 0.f, 0.f }) != body.getTransform().transformPoint({ 40.f, 64.f })
+		|| eyes.getScale() != body.getScale())
+		maptool::fail("idle blink must preserve the mirrored face at double resolution");
 
 	Character sample;
 	sample.id = "test";

@@ -57,6 +57,7 @@ private:
 	void openChapter(const GameSettings& settings);
 	SaveRecord captureSave() const;
 	void restoreSave(const SaveRecord& record);
+	void applyAllocation();
 	bool handleSaveRequest(const SaveRequest& request);
 	void startContactBattle(const CharacterService::FieldBattleContact& contact);
 	void applyFieldBattlePositions();

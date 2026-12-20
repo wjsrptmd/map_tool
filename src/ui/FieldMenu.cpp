@@ -451,6 +451,15 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 		{ std::max(0.f, width - listW - resources_.sectionGap), layout.skills.size.y }
 	};
 	const auto* member = statusMember();
+	if (member && member->points > 0 && statusTab_ == 0)
+	{
+		const int columns = std::max(1, resources_.status.columns);
+		for (int i = 0; i < statCount(); ++i)
+		{
+			const float left = x + static_cast<float>(i % columns) * (width / columns);
+			layout.statButtons.push_back({ { left + 235.f, layout.contentTop + (i / columns) * 52.f - 4.f }, { 52.f, 42.f } });
+		}
+	}
 	const int count = member ? static_cast<int>(member->skills.size()) : 0;
 	const int page = std::max(1, resources_.status.skillsPerPage);
 	const float rowH = resources_.status.skillRowHeight;
@@ -480,6 +489,23 @@ bool FieldMenu::statusSkillsTab() const
 	return resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id == "skills";
 }
 
+int FieldMenu::statCount() const
+{
+	const auto* member = statusMember();
+	return static_cast<int>(resources_.status.stats.size()) + (member && member->heartUnlocked ? 1 : 0);
+}
+
+void FieldMenu::requestPoint(int index)
+{
+	const auto* member = statusMember();
+	if (!member || !statusDetail_ || statusTab_ != 0 || member->points <= 0
+		|| allocation_ || index < 0 || index >= statCount()) return;
+	statIndex_ = index;
+	const auto& stats = resources_.status.stats;
+	allocation_.emplace(member->id, index < static_cast<int>(stats.size()) ? stats[index].id : "heart");
+	resources_.play("confirm");
+}
+
 void FieldMenu::openStatusDetail(int index)
 {
 	if (screen_ != UiScreen::Status) return;
@@ -488,6 +514,7 @@ void FieldMenu::openStatusDetail(int index)
 	refreshSelection();
 	statusDetail_ = true;
 	statusTab_ = 0;
+	statIndex_ = 0;
 	skillIndex_ = 0;
 	skillScroll_ = 0;
 	lastMoveId_.clear();
@@ -1003,6 +1030,7 @@ void FieldMenu::confirmCurrent()
 	if (screen_ == UiScreen::Status)
 	{
 		if (!statusDetail_) openStatusDetail(listIndex_);
+		else requestPoint(statIndex_);
 		return;
 	}
 	if (screen_ == UiScreen::SaveLoad)
@@ -1057,8 +1085,14 @@ void FieldMenu::moveSelection(int delta)
 	}
 	if (screen_ == UiScreen::Status && statusDetail_)
 	{
-		if (!statusSkillsTab()) return;
 		const auto* member = statusMember();
+		if (statusTab_ == 0 && member && member->points > 0 && statCount() > 0)
+		{
+			statIndex_ = (statIndex_ + delta + statCount()) % statCount();
+			playMove("spend:" + std::to_string(statIndex_));
+			return;
+		}
+		if (!statusSkillsTab()) return;
 		const int count = member ? static_cast<int>(member->skills.size()) : 0;
 		if (count <= 0) return;
 		const int before = skillIndex_;
@@ -1212,6 +1246,11 @@ void FieldMenu::activate(const std::string& id)
 		listIndex_ = 0;
 		listScroll_ = 0;
 		playMove(id);
+		return;
+	}
+	if (id.rfind("spend:", 0) == 0)
+	{
+		requestPoint(std::stoi(id.substr(6)));
 		return;
 	}
 	if (id.rfind("detail:", 0) == 0)
@@ -1862,6 +1901,8 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 			const auto layout = statusDetailLayout(panel);
 			for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
 				add("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
+			for (int i = 0; i < static_cast<int>(layout.statButtons.size()); ++i)
+				add("spend:" + std::to_string(i), layout.statButtons[i]);
 			if (statusSkillsTab())
 			{
 				for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
@@ -2068,6 +2109,20 @@ void FieldMenu::runStatusSelfTest()
 		openStatusDetail(5);
 		expect(statusDetail_ && statusTab_ == 0 && listIndex_ == 5 && listScroll_ == 2, "detail opens on the stats tab");
 		expect(statusMember() && statusMember()->id == "m5", "opened member");
+		const int baseStats = static_cast<int>(resources_.status.stats.size());
+		expect(statCount() == baseStats, "heart hidden before unlock");
+		party_[5].points = 1;
+		party_[5].heartUnlocked = true;
+		const auto buttons = statusDetailLayout(pageRect(UiScreen::Status)).statButtons;
+		expect(buttons.size() == baseStats + 1, "one button for every available stat");
+		if (!buttons.empty())
+		{
+			const auto& button = buttons.back();
+			activate(hitId(button.position + button.size * .5f));
+			expect(takeAllocation() == Allocation{ "m5", "heart" }, "heart button hit");
+		}
+		party_[5].points = 0;
+		expect(statusDetailLayout(pageRect(UiScreen::Status)).statButtons.empty(), "no spending without points");
 		changeTab(1);
 		expect(statusSkillsTab() && listIndex_ == 5 && statusMember()->id == "m5", "skills tab keeps the member");
 		expect(skillIndex_ == 0, "first skill is selected");

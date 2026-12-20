@@ -1,0 +1,16 @@
+{
+  "tool": "image_gen",
+  "transparent_background": true,
+  "referenced_image_paths": [
+    "../resources/characters/00000128/sprites/idle/front.png",
+    "../resources/characters/00000128/sprites/idle/back.png",
+    "../resources/characters/00000001/sources/luna_starlight_01.png"
+  ],
+  "prompt": "Create a single ready-to-place 2D pixel art RPG character sprite, isolated transparent square PNG canvas. First and second images are the exact original fisherman NPC (identity, outfit and hairstyle reference). Third is ONLY a style reference for chunky square pixel clusters and the light pastel colors. Draw only the first character, in one new fishing pose, facing the viewer's LEFT and slightly down, with face readable in a three-quarter front view. He is a chibi adult male white fox villager, a human face, clean shaven, blue eyes calmly looking toward his float, tousled spiky short white hair shaded lavender, two triangular white fox ears with blush pink inner ears, ONE fluffy white fox tail peeking behind on our right. Preserve his dark forest green vest with gold toggles over an ivory rolled-sleeve shirt, gold sash, dark brown pants and two brown boots. No hat. Sit him comfortably on a clearly visible small honey-brown wooden fishing chair with a low back and four short legs, both knees bent with boots pointing down-left. Both hands together hold a long slender bamboo fishing pole that extends diagonally UP and to the LEFT, just a gently curved taper, ending high on far left. From the rod tip ONE continuous visible thin taut fishing line hangs straight down to a small vivid red-and-cream bobber at bottom left, lower than the chair legs. These are all the objects. Critical composition on a square 128 x 128 conceptual pixel grid: the chair seat and fisherman on the RIGHT, head centered at x=88, ears around y=7, chair legs end near y=95, rod tip near x=9 y=29, bobber near x=9 y=121. Everything fully inside the canvas, no big margins. Isometric 2:1 game view from slightly above. Stay very close to the first sprite in scale, approx two heads tall, oversized head, small body. Starlight pixel art with solid blocky pixel stairs, tidy modest detail, cream highlights, cool purple shadow clusters, dark colored outlines. Pixel widths on pole 2–3 logical pixels, line one logical pixel, bobber about 8 px. Transparent empty background even between rod and fisherman. No water, ripples, ground, gradients, platform, scenery, shadow patch, fish, text, borders, effects, UI, or extra sprites.",
+  "source": "../chapter1/characters/00000128/sources/fishing.png",
+  "frame": "../chapter1/characters/00000128/sprites/idle/fishing.png",
+  "size": [
+    128,
+    128
+  ]
+}

@@ -62,10 +62,10 @@ public:
 	std::string stairSound(Cell from, Cell to) const;
 	void testInteriorView();
 	void testClickFloor(Cell target);
-	bool testObjectFocus(const StoryEvent& event);
+	bool testInteractionFocus(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
-		const std::array<std::string, 2>& options = {});
+		const StoryEvent* interaction = nullptr);
 	int selectedOption() const { return option_; }
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
 	// Hostile instance that touched the player during the last update, if any.
@@ -102,15 +102,23 @@ private:
 	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
 	void drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera);
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
-		const FieldCameraState& camera);
+		const FieldCameraState& camera, bool focused);
 	const sf::Texture& objectTexture(const std::filesystem::path& image);
 	struct FocusOutline
 	{
 		sf::Texture texture;
 		sf::Vector2f offset;
 	};
-	FocusOutline makeFocusOutline(const StoryEvent& event, const sf::Texture& texture) const;
-	void drawFocus(sf::RenderTarget& out, const StoryEvent& event, const sf::Sprite& sprite);
+	// Only the hovered animation needs a CPU copy of its sheet, shared across frames.
+	struct ActorFocus
+	{
+		const sf::Texture* source = nullptr;
+		sf::Image pixels;
+		std::map<int, FocusOutline> frames;
+	};
+	static FocusOutline makeFocusOutline(const sf::Image& pixels, sf::IntRect frame, int scale,
+		const StoryEvent* event = nullptr);
+	static void drawFocus(sf::RenderTarget& out, const sf::Sprite& sprite, const FocusOutline& border);
 	bool ensureOcclusionShader();
 	void drawObject(sf::RenderTarget& out, const ObjectInstance& instance, const std::filesystem::path& image, const FieldCameraState& camera,
 		std::uint8_t alpha, const std::optional<IsoPoint>& playerFoot, const StoryEvent* focus = nullptr);
@@ -142,6 +150,7 @@ private:
 		sf::Vector2f center{};
 		HoverFocus focus = HoverFocus::Blocked;
 		const StoryEvent* outline = nullptr;
+		const CharacterManager::Actor* actor = nullptr;
 	};
 
 	struct ClickFollow
@@ -157,14 +166,13 @@ private:
 	std::optional<Cell> designToCell(sf::Vector2f point, const FieldCameraState& camera) const;
 	std::deque<Cell> findClickPath(Cell from, Cell to) const;
 	Cell clickPathStep() const;
-	HoverFocus hoverFocusAt(Cell cell) const;
 	bool hoverInteractableObject(Cell cell) const;
 	HoverTarget hoverTarget(const FieldCameraState& camera) const;
 	void drawWorld(sf::RenderTarget& out, const FieldCameraState& camera, const HoverTarget& hover);
 	void drawHoverTile(sf::RenderTarget& out, const HoverTarget& hover) const;
 	static bool actorMouseInteractable(const CharacterManager::Actor& actor) noexcept;
 	static bool actorMouseFollowable(const CharacterManager::Actor& actor) noexcept;
-	std::optional<int> followableActorAt(Cell cell) const;
+	const CharacterManager::Actor* followableActorAt(sf::Vector2f point, std::optional<Cell> cell) const;
 	std::optional<Cell> bestApproachCell(Cell from, Cell target) const;
 	void refreshFollowPath();
 	bool tryStartFollowInteraction();
@@ -200,6 +208,7 @@ private:
 	bool dialogueOpen_ = false;
 	std::string dialogueLine_;
 	std::string dialogueEffect_;
+	std::string dialogueActor_;
 	float blackoutLeft_ = 0.f;
 	sf::String dialogueName_;
 	sf::String dialogueWrapped_;
@@ -220,6 +229,7 @@ private:
 	std::map<std::string, sf::Texture> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
 	std::map<std::string, FocusOutline> focusOutlines_;
+	ActorFocus actorFocus_;
 	std::optional<sf::Shader> occlusionShader_;
 	bool occlusionShaderFailed_ = false;
 	std::uint8_t occlusionAlpha_ = 160;

@@ -236,6 +236,8 @@ SaveRecord SaveService::read(const fs::path& file) const
 	{
 		auto& progress = record.story.emplace();
 		const auto& story = data.at("story");
+		if (story.contains("allocations"))
+			progress.allocations = story.at("allocations").get<decltype(progress.allocations)>();
 		progress.objective = story.at("objective").get<std::string>();
 		if (!story.at("history").is_array()) throw std::runtime_error("invalid story history");
 		for (const auto& step : story.at("history"))
@@ -334,7 +336,8 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 		auto history = json::array();
 		for (const auto& step : record.story->history)
 			history.push_back({ { "id", step.id }, { "option", step.option } });
-		data["story"] = { { "objective", record.story->objective }, { "history", std::move(history) } };
+		data["story"] = { { "objective", record.story->objective }, { "history", std::move(history) },
+			{ "allocations", record.story->allocations } };
 	}
 	bool backupReplaced = false;
 	bool hadBackup = false;

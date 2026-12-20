@@ -101,6 +101,7 @@ BattleCombatProfile BattleSession::profileFrom(const PartyMember& member)
 	profile.attributes.endurance = member.endurance;
 	profile.attributes.intelligence = member.intelligence;
 	profile.attributes.willpower = member.willpower;
+	profile.attributes.heart = member.heart;
 	profile.hp = member.hp;
 	profile.maxHp = member.maxHp;
 	profile.mp = member.mp;

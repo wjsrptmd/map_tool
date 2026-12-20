@@ -215,6 +215,7 @@ void CharacterService::adoptRestoredState(CharacterService&& prepared) noexcept
 {
     chapters_.swap(prepared.chapters_);
     motions_.swap(prepared.motions_);
+    followers_.swap(prepared.followers_);
     defeatedHostiles_.swap(prepared.defeatedHostiles_);
     defeatedOnMap_.swap(prepared.defeatedOnMap_);
     pendingContact_.reset();
@@ -241,6 +242,7 @@ void CharacterService::enterMap()
     const int mapY = maps_.currentMapY();
     if (player_ >= 0) characters_.placeOnMap(player_, chapter, mapX, mapY);
     characters_.dismissOthers();
+    followers_.clear();
     const auto found = chapters_.find(chapter);
     if (found == chapters_.end())
     {
@@ -316,6 +318,7 @@ void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpa
     spawn.mapX = maps_.currentMapX();
     spawn.mapY = maps_.currentMapY();
     spawn.state = "idle";
+    if (spawn.direction.empty()) spawn.direction = characters_.character(id).defaultDirection;
     Cell position = origin;
     if (const auto* move = characters_.movement(id))
     {
@@ -333,6 +336,86 @@ void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpa
         }
     }
     spawnNpc(id, origin, position, spawn);
+}
+
+void CharacterService::syncFollowers(const std::vector<std::string>& ids)
+{
+    if (std::equal(followers_.begin(), followers_.end(), ids.begin(), ids.end(),
+        [&](const Follower& f, const std::string& id) { return characters_.actor(f.instance).body.id == id; }))
+        return; // Keep the trail and idle timers when an unrelated dialogue ends.
+
+    for (const auto& follower : followers_)
+        characters_.dismissByInstanceId("follower:" + characters_.actor(follower.instance).body.id);
+    followers_.clear();
+    const auto here = playerCell();
+    for (const auto& id : ids)
+    {
+        ActorSpawn spawn;
+        spawn.instanceId = "follower:" + id;
+        spawn.chapter = maps_.currentChapter();
+        spawn.mapX = maps_.currentMapX();
+        spawn.mapY = maps_.currentMapY();
+        // No collision, independent movement or interaction target.
+        const int instance = characters_.appear(id, here.x, here.y, spawn);
+        followers_.push_back({instance, here});
+    }
+    placeFollowers();
+}
+
+void CharacterService::placeFollowers()
+{
+    if (followers_.empty()) return;
+    Cell ahead = playerCell();
+    Cell facing = directionStep(characters_.actor(player_).body.direction);
+    std::vector<Cell> taken{ahead};
+    for (auto& follower : followers_)
+    {
+        // A doorway or map edge can leave no space directly behind the leader.
+        Cell tile = ahead;
+        for (Cell step : {Cell{-facing.x, -facing.y}, Cell{-facing.y, facing.x},
+                          Cell{facing.y, -facing.x}, facing})
+        {
+            const auto candidate = ahead + step;
+            if (!maps_.canStep(ahead, candidate) || !standable(candidate, follower.instance)
+                || std::find(taken.begin(), taken.end(), candidate) != taken.end()) continue;
+            tile = candidate;
+            break;
+        }
+        if (tile != ahead) facing = ahead - tile;
+        characters_.move(follower.instance, tile.x, tile.y);
+        characters_.at(follower.instance).idle(directionName(facing));
+        follower.from = tile;
+        taken.push_back(tile);
+        ahead = tile;
+    }
+}
+
+void CharacterService::stepFollowers(Cell previous)
+{
+    // Each destination is the tile just vacated by the preceding party member.
+    for (auto& follower : followers_)
+    {
+        const auto& actor = characters_.actor(follower.instance);
+        follower.from = {actor.x, actor.y};
+        if (previous != follower.from)
+        {
+            characters_.move(follower.instance, previous.x, previous.y);
+            auto& body = characters_.at(follower.instance);
+            const auto facing = directionName(previous - follower.from);
+            if (glide_.active) body.walk(facing);
+            else body.idle(facing);
+        }
+        previous = follower.from;
+    }
+}
+
+void CharacterService::stopFollowers()
+{
+    for (const auto& follower : followers_)
+    {
+        auto& body = characters_.at(follower.instance);
+        body.idle(body.direction);
+    }
 }
 
 void CharacterService::setPlayerSpeed(float tilesPerSecond)
@@ -391,6 +474,7 @@ void CharacterService::relocate(int instance, Cell cell)
         glide_.active = false;
         pendingSet_ = false;
         rejectedSet_ = false;
+        placeFollowers();
     }
     Log::info("relocate " + actor.instanceId + " to " + std::to_string(cell.x) + "," + std::to_string(cell.y));
 }
@@ -630,6 +714,7 @@ bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary)
         glide_.duration = 1.f / speed_;
         glide_.active = true;
     }
+    stepFollowers(before);
     const Cell arrived = playerCell();
     Log::info("player moved to " + std::to_string(arrived.x) + "," + std::to_string(arrived.y) + " facing " + facing);
     // A click can reach the requested edge from the side, for example behind a tree.
@@ -676,9 +761,9 @@ void CharacterService::advancePlayer(float seconds, Cell desired, BoundaryMove b
         {
             auto& body = characters_.at(player_);
             body.idle(body.direction);
-            return;
         }
-        beginPlayerStep(next, boundary);
+        else beginPlayerStep(next, boundary);
+        if (!glide_.active) stopFollowers();
         return;
     }
     if (desired == Cell{})
@@ -700,7 +785,11 @@ void CharacterService::advancePlayer(float seconds, Cell desired, BoundaryMove b
         return;
     }
     glide_.elapsed = seconds < glide_.duration ? seconds : glide_.duration;
-    if (!(glide_.elapsed < glide_.duration)) glide_.active = false;
+    if (glide_.elapsed >= glide_.duration)
+    {
+        glide_.active = false;
+        stopFollowers();
+    }
     scanHostileContact();
 }
 
@@ -758,6 +847,7 @@ void CharacterService::faceTowardPlayer(int npc)
 {
     if (player_ < 0 || npc < 0 || npc == player_) return;
     const auto& actor = characters_.actor(npc);
+    if (actor.body.dialogueFacing == DialogueFacing::Fixed) return;
     const Cell step = playerCell() - Cell{actor.x, actor.y};
     if (step == Cell{}) return;
     const auto facing = directionName(step);
@@ -768,6 +858,7 @@ void CharacterService::faceTowardPlayer(int npc)
         return;
     }
     body.idle(facing);
+    if (body.dialogueFacing == DialogueFacing::Temporary) return;
     // Keeps later idle() calls in advanceNpcs from turning the NPC back.
     if (const auto found = motions_.find(actor.instanceId); found != motions_.end())
     {
@@ -1260,17 +1351,22 @@ float CharacterService::standing(const MovementDefinition& definition)
 
 bool CharacterService::slide(int instance, float& x, float& y, float& along) const
 {
-    if (instance == player_ && glide_.active && glide_.duration > 0.f)
-    {
-        along = glide_.elapsed / glide_.duration;
-        if (along < 0.f) along = 0.f;
-        if (along > 1.f) along = 1.f;
-        x = static_cast<float>(glide_.from.x) + static_cast<float>(glide_.to.x - glide_.from.x) * along;
-        y = static_cast<float>(glide_.from.y) + static_cast<float>(glide_.to.y - glide_.from.y) * along;
-        return true;
-    }
     if (instance < 0) return false;
-    return slide(characters_.actor(instance).instanceId, x, y, along);
+    const auto& actor = characters_.actor(instance);
+    if (glide_.active && glide_.duration > 0.f)
+    {
+        const Cell* from = instance == player_ ? &glide_.from : nullptr;
+        for (const auto& follower : followers_)
+            if (follower.instance == instance) from = &follower.from;
+        if (from && *from != Cell{actor.x, actor.y})
+        {
+            along = std::clamp(glide_.elapsed / glide_.duration, 0.f, 1.f);
+            x = from->x + (actor.x - from->x) * along;
+            y = from->y + (actor.y - from->y) * along;
+            return true;
+        }
+    }
+    return slide(actor.instanceId, x, y, along);
 }
 
 bool CharacterService::slide(const std::string& instanceId, float& x, float& y, float& along) const

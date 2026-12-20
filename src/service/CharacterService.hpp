@@ -30,6 +30,7 @@ public:
     void arrive(Cell cell);
     void advanceNpcs(float seconds, int waitingForPlayer = -1);
     void syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible);
+    void syncFollowers(const std::vector<std::string>& ids);
     bool slide(int instance, float& x, float& y, float& along) const;
     bool slide(const std::string& instanceId, float& x, float& y, float& along) const;
     Cell playerCell() const;
@@ -133,6 +134,16 @@ private:
     bool spotsPlayer(Cell from, Cell player, const AggroDefinition* aggro, const std::string& facing) const;
     // True when standing on the map edge that the step is facing out of.
     bool outwardBoundary(Cell cell, Cell step) const noexcept;
+
+    struct Follower
+    {
+        int instance;
+        Cell from;
+    };
+    void placeFollowers();
+    void stepFollowers(Cell previous);
+    void stopFollowers();
+    std::vector<Follower> followers_;
 
     struct PlayerGlide
     {

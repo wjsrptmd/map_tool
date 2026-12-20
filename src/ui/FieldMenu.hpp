@@ -14,6 +14,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace maptool
@@ -84,6 +85,8 @@ public:
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
 	void setStory(const StoryState& state);
+	using Allocation = std::pair<std::string, std::string>;
+	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
 	std::optional<SaveRequest> takeSaveRequest();
 	void openLoadOnly();
 	void openSettings() { openPage("settings", true); }
@@ -147,6 +150,7 @@ private:
 		sf::FloatRect skills;
 		sf::FloatRect info;
 		std::vector<sf::FloatRect> skillRows;
+		std::vector<sf::FloatRect> statButtons;
 		sf::FloatRect footer;
 		float contentTop = 0.f;
 	};
@@ -192,6 +196,8 @@ private:
 	StatusDetailLayout statusDetailLayout(sf::FloatRect panel) const;
 	const PartyMember* statusMember() const;
 	bool statusSkillsTab() const;
+	int statCount() const;
+	void requestPoint(int index);
 	void openStatusDetail(int index);
 	std::string classLabel(const PartyMember& member) const;
 	std::string poolText(bool profile, int current, int maximum) const;
@@ -292,6 +298,8 @@ private:
 	std::vector<PartyMember> party_;
 	bool statusDetail_ = false;
 	int statusTab_ = 0;
+	int statIndex_ = 0;
+	std::optional<Allocation> allocation_;
 	int skillIndex_ = 0;
 	int skillScroll_ = 0;
 	mutable std::unordered_map<std::string, sf::Texture> portraits_;

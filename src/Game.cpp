@@ -208,6 +208,14 @@ void Game::restoreSave(const SaveRecord& record)
 	keys_.reset();
 }
 
+void Game::applyAllocation()
+{
+	const auto request = menu_.takeAllocation();
+	if (!request || !state_.allocate(request->first, request->second)) return;
+	settings_.party = state_.party;
+	menu_.setParty(settings_.party);
+}
+
 bool Game::handleSaveRequest(const SaveRequest& request)
 {
 	if (!saves_) return false;
@@ -322,6 +330,10 @@ void Game::refreshStory()
 	std::vector<BoundaryExit> exits;
 	storyMap_ = { maps_.currentMapX(), maps_.currentMapY() };
 	std::vector<const StoryEvent*> markers;
+	std::vector<std::string> followers;
+	if (story_.partyFollows)
+		for (const auto& member : state_.party)
+			if (member.id != settings_.characterId) followers.push_back(member.id);
 	field_.setSceneTint(sf::Color::Transparent);
 	std::string backdrop;
 	int index = 0;
@@ -337,6 +349,7 @@ void Game::refreshStory()
 		{
 			ActorSpawn actor;
 			actor.instanceId = "scene:" + std::to_string(++index);
+			if (show) std::erase(followers, extra.actor);
 			actor.direction = extra.direction;
 			service_.syncStoryNpc(extra.actor, extra.tile, actor, show);
 		}
@@ -351,12 +364,14 @@ void Game::refreshStory()
 		}
 		if (visible) markers.push_back(&event);
 		if (event.actor.empty()) continue;
+		// A visible story role takes the place of that party member on the field.
+		if (visible) std::erase(followers, event.actor);
 		ActorSpawn actor;
 		actor.instanceId = event.actorInstanceId();
 		actor.collision = true;
-		actor.direction = "down";
 		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible);
 	}
+	service_.syncFollowers(followers);
 	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
 	field_.setInterior(backdrop);
 	field_.setStoryMarkers(std::move(markers));
@@ -457,7 +472,7 @@ void Game::updateStory()
 			return;
 		}
 		keys_.reset();
-		field_.showStory(running_->lines, state_, running_->options);
+		field_.showStory(running_->lines, state_, running_);
 		if (field_.dialogueOpen())
 		{
 			mode_ = GameMode::Dialogue;
@@ -469,7 +484,7 @@ void Game::updateStory()
 		startStoryBattle();
 		return;
 	}
-	story_.commit(state_, *running_, running_->invite.empty() ? -1 : field_.selectedOption());
+	story_.commit(state_, *running_, running_->hasChoice() ? field_.selectedOption() : -1);
 	settings_.party = state_.party;
 	menu_.setParty(settings_.party);
 	if (const auto& to = running_->destination)
@@ -787,6 +802,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				field_.clearPlayerInput();
 				field_.clearHover();
 			}
+			applyAllocation();
 			bool restored = false;
 			if (const auto request = menu_.takeSaveRequest())
 				restored = handleSaveRequest(*request);

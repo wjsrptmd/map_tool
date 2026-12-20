@@ -13,6 +13,33 @@ struct CharacterAnchor
     float y = 0.f;
 };
 
+struct IdlePlayback
+{
+    struct Range
+    {
+        int first, last;
+        int size() const { return last - first + 1; }
+    };
+
+    float waitSeconds = 0.f;
+    Range waitFrames{};
+    std::vector<Range> motion;
+    int motionFrames = 0;
+
+    int frame(float elapsed, float fps) const;
+};
+
+struct IdleBlink
+{
+    int x = 0, y = 0, width = 0, height = 0;
+    int open = 0, half = 0, closed = 0;
+    float periodSeconds = 0.f;
+    float duration = 0.f;
+    std::vector<float> starts;
+
+    int frame(float elapsed) const;
+};
+
 struct Animation
 {
     std::filesystem::path image;
@@ -20,6 +47,8 @@ struct Animation
     float fps = 0.f;
     bool loop = false;
     std::vector<CharacterAnchor> frameAnchors;
+    std::optional<IdlePlayback> idlePlayback;
+    std::optional<IdleBlink> blink;
 
     CharacterAnchor anchorForFrame(int frame, CharacterAnchor fallback) const
     {
@@ -55,6 +84,8 @@ struct AggroDefinition
     std::optional<int> sight;
 };
 
+enum class DialogueFacing { Player, Fixed, Temporary };
+
 // A character definition plus the pose of one character on the map.
 class Character
 {
@@ -65,6 +96,7 @@ public:
     float collisionRadius = 0.f;
     std::string defaultState;
     std::string defaultDirection;
+    DialogueFacing dialogueFacing = DialogueFacing::Player;
     std::map<std::string, std::map<std::string, Animation>> animations;
     std::optional<MovementDefinition> movement;
     std::optional<AggroDefinition> aggro;

@@ -140,7 +140,7 @@ void FieldController::testInteriorView()
 				if (hover.tile != cell || hover.focus != HoverFocus::Walkable || hover.center != center)
 					fail("wrong room floor focus " + backdrop);
 			}
-			else if (hover.tile || hover.outline)
+			else if (hover.tile || hover.outline || hover.actor)
 			{
 				// A raised tread can be in front of a blocked cell on the back wall.
 				if (!hover.tile || map.elevationAt(hover.tile->x, hover.tile->y) <= map.elevationAt(x, y))
@@ -149,7 +149,7 @@ void FieldController::testInteriorView()
 		}
 	onMouseMove({ 60, 60 }, size);
 	const auto outside = hoverTarget(camera);
-	if (outside.tile || outside.outline) fail("focus outside room");
+	if (outside.tile || outside.outline || outside.actor) fail("focus outside room");
 	clearHover();
 
 	onMouseWheel(1.f);
@@ -193,15 +193,62 @@ void FieldController::testClickFloor(Cell target)
 
 // Click visible characters and ground points without relying on a text label.
 // Distant events still exercise pathfinding when the test camera cannot see them.
-bool FieldController::testObjectFocus(const StoryEvent& event)
+bool FieldController::testInteractionFocus(const StoryEvent& event)
 {
-	if (!event.focus) return false;
-	const auto box = storyBounds(event);
-	const auto center = box.position + box.size * .5f;
+	if (interior_ && event.door() && !event.stepOn)
+	{
+		const auto tile = event.point.tile;
+		auto expected = view_.projection().project(float(tile.x), float(tile.y));
+		if (!event.thresholdOffset) fail("missing house threshold alignment " + event.id);
+		expected.x += event.thresholdOffset->x;
+		expected.y += event.thresholdOffset->y;
+		const auto camera = currentCamera();
+		const auto center = view_.designFromWorld(expected, camera);
+		// Both treads, the floor seam and the center must select the same exit.
+		for (const auto sample : {Cell{-69, 62}, Cell{-45, 23}, Cell{-32, 16}, Cell{}})
+		{
+			const auto point = center + sf::Vector2f(float(sample.x), float(sample.y)) * view_.worldDrawScale();
+			onMouseMove(sf::Vector2i(point), sf::Vector2u(view_.designSize()));
+			const auto hover = hoverTarget(camera);
+			if (!pointer_ || designToCell(*pointer_, camera) != tile || hover.tile != tile
+				|| hover.center != center || hover.focus != HoverFocus::Interactable)
+				fail("missed house threshold " + event.id);
+		}
+		for (const auto step : {Cell{-1, 0}, Cell{1, 0}, Cell{0, -1}})
+		{
+			const auto neighbor = tile + step;
+			const auto adjacent = view_.projection().project(float(neighbor.x), float(neighbor.y));
+			const auto point = view_.designFromWorld(adjacent, camera);
+			if (designToCell(point, camera) != neighbor || storyAt(point, neighbor) == &event)
+				fail("exit overlaps adjacent floor " + event.id);
+		}
+		// Moving a threshold must not leave an invisible second exit on the old grid.
+		for (const auto edge : {Cell{-56, 0}, Cell{56, 0}, Cell{0, -28}, Cell{0, 28}})
+		{
+			const auto dx = edge.x - event.thresholdOffset->x;
+			const auto dy = edge.y - event.thresholdOffset->y;
+			if (std::abs(dx) + 2 * std::abs(dy) <= 64 || event.insideHitPolygon(float(dx), float(dy))) continue;
+			const auto point = center + sf::Vector2f(float(dx), float(dy)) * view_.worldDrawScale();
+			if (storyAt(point, designToCell(point, camera)) == &event)
+				fail("stale house threshold " + event.id);
+		}
+		return true;
+	}
+	const auto* actor = storyActor(event);
+	if (!event.focus && !actor) return false;
+	auto center = storyFoot(event);
+	if (event.focus)
+	{
+		const auto box = storyBounds(event);
+		center = box.position + box.size * .5f;
+	}
+	else center.y -= 52.f * view_.worldDrawScale();
 	if (!view_.playArea().contains(center)) return false;
 	onMouseMove(sf::Vector2i(center), sf::Vector2u(view_.designSize()));
 	const auto hover = hoverTarget(currentCamera());
-	if (hover.outline != &event || hover.tile) fail("wrong object focus " + event.id);
+	if (hover.tile || hover.outline != (event.focus ? &event : nullptr)
+		|| hover.actor != (event.focus ? nullptr : actor))
+		fail("wrong interaction outline " + event.id);
 	return true;
 }
 
@@ -249,7 +296,12 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 	{
 		onMouseMove(sf::Vector2i(point), size);
 		const auto hover = hoverTarget(currentCamera());
-		if (event.door() || (!event.actor.empty() && !event.disguise))
+		if (!event.actor.empty() && !event.focus)
+		{
+			if (!hover.actor || hover.actor != storyActor(event) || hover.tile || hover.outline)
+				fail("wrong actor focus " + event.id);
+		}
+		else if (event.door())
 		{
 			if (hover.tile != storyTile(event) || hover.center != storyFoot(event)
 				|| hover.focus != HoverFocus::Interactable || hover.outline) fail("wrong interaction focus " + event.id);
@@ -277,6 +329,33 @@ void Game::testStory(sf::RenderWindow& window)
 	menu_.runSettingsSelfTest(window, folder / "resources");
 	SaveService slots(folder / "resources");
 	bool testLoadMenu = menu_.available() && fs::exists(projectDirectory() / "ui" / "title.png");
+	const auto checkFollowers = [&] {
+		if (!story_.partyFollows || maps_.loading()) return;
+		Cell ahead = service_.playerCell();
+		bool first = true;
+		for (const auto& member : state_.party)
+		{
+			if (member.id == settings_.characterId) continue;
+			const auto& actors = characters_.actors();
+			if (std::count_if(actors.begin(), actors.end(), [&](const auto& a) { return a.body.id == member.id; }) != 1)
+				fail("missing or duplicate companion " + member.id);
+			const auto* actor = characters_.findByInstanceId("follower:" + member.id);
+			if (!actor) continue; // A story interaction can place a party member on a fixed tile.
+			const Cell tile{actor->x, actor->y};
+			if (actor->collision || !maps_.walkable(tile) || manhattan(ahead, tile) != 1)
+				fail("invalid follower placement " + member.id);
+			if (service_.playerGliding())
+			{
+				float x, y, progress, lead;
+				if ((first && tile != service_.lastLandedCell()) || actor->body.state != "walk"
+					|| !service_.slide(service_.player(), x, y, lead) || !service_.slide(actor->instance, x, y, progress)
+					|| progress != lead) fail("follower missed a step " + member.id);
+			}
+			else if (actor->body.state != "idle") fail("follower did not stop " + member.id);
+			ahead = tile;
+			first = false;
+		}
+	};
 	const auto roundTrip = [&] {
 		const auto before = state_.flags;
 		const auto previous = captureSave();
@@ -302,20 +381,23 @@ void Game::testStory(sf::RenderWindow& window)
 			Log::info("title story resume passed");
 		}
 		else restoreSave(SaveService(folder / "resources").load(1, false));
+		checkFollowers();
 		if (before != state_.flags || state_.progress.objective != previous.story->objective
+			|| state_.progress.allocations != previous.story->allocations
 			|| storyMap_ != previous.worldMap || service_.playerCell() != previous.tile
 			|| !std::equal(settings_.party.begin(), settings_.party.end(), previous.party.begin(), previous.party.end(),
 				[](const auto& actual, const auto& saved) {
 					return actual.id == saved.id && actual.hp == saved.hp && actual.mp == saved.mp;
 				})) fail("story save did not round-trip");
 	};
-	const auto checkSpeaker = [&](const StoryEvent& e) {
+	const auto checkSpeaker = [&](const StoryEvent& e, const std::string& fixedFacing = {}) {
 		const auto* npc = characters_.findByInstanceId(e.actorInstanceId());
 		const auto tile = field_.storyTile(e);
 		const auto d = service_.playerCell() - tile;
 		const auto facing = d.x > 0 ? "right" : d.x < 0 ? "left" : d.y > 0 ? "down" : "up";
 		if (!npc || npc->body.state != "idle" || manhattan(service_.playerCell(), tile) != 1
-			|| npc->body.direction != facing) fail("speaker did not stop and face player " + e.id);
+			|| npc->body.direction != (fixedFacing.empty() ? facing : fixedFacing))
+			fail("unexpected speaker pose " + e.id);
 	};
 	const auto fieldPixels = [&] {
 		sf::Texture picture(window.getSize());
@@ -328,6 +410,47 @@ void Game::testStory(sf::RenderWindow& window)
 		auto image = fieldPixels();
 		if (!image.saveToFile(dir / (name + ".png"))) fail("cannot save story preview");
 		return image;
+	};
+	const auto spendPoint = [&](const std::string& stat) {
+		const auto before = settings_.party.front();
+		if (before.points != 1 || !before.heartUnlocked) fail("missing one-time growth reward");
+		const auto press = [&](KeyAction action) {
+			keys_.reset();
+			keys_.handle(sf::Event::KeyPressed{ keys_.binding(action) });
+			menu_.updateOpen(keys_, .05f);
+			keys_.reset();
+		};
+		if (!menu_.onShortcut(keys_.binding(KeyAction::Status), keys_)) fail("status shortcut failed");
+		press(KeyAction::Interact);
+		if (stat == "heart") press(KeyAction::MoveUp); // wrap to the hidden seventh attribute
+		window.clear();
+		field_.draw(window, menu_.uiResources().fieldStyle);
+		menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
+		fieldPreview("allocate_" + stat);
+		press(KeyAction::Interact);
+		applyAllocation();
+		press(KeyAction::Cancel);
+		press(KeyAction::Cancel);
+		if (menu_.isOpen() || state_.progress.allocations.empty()
+			|| state_.progress.allocations.back() != FieldMenu::Allocation{ before.id, stat })
+			fail("status point selection failed " + stat);
+		roundTrip();
+		const auto& after = settings_.party.front();
+		if (after.points || !after.heartUnlocked || after.heart != before.heart + (stat == "heart")
+			|| after.strength != before.strength + (stat == "str") || state_.allocate(after.id, stat))
+			fail("attribute allocation not preserved " + stat);
+		if (stat == "heart")
+		{
+			BattleUnit caster, target;
+			caster.attributes = BattleSession::profileFrom(after).attributes;
+			const auto* star = findSkillDefinition(after.skills.front());
+			if (!star || !star->usesHeart) fail("missing star spell");
+			const int damage = BattleResolver::skillDamage(caster, target, *star);
+			caster.attributes = BattleSession::profileFrom(before).attributes;
+			if (damage != 1 + BattleResolver::skillDamage(caster, target, *star))
+				fail("heart bonus missing from star damage");
+		}
+		Log::info("attribute allocation and reload passed " + stat);
 	};
 	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
@@ -360,6 +483,15 @@ void Game::testStory(sf::RenderWindow& window)
 					continue;
 				}
 			}
+			const auto restFacing = step.value("restFacing", "");
+			const auto checkRest = [&] {
+				if (restFacing.empty()) return;
+				const auto* resident = characters_.findByInstanceId(it->actorInstanceId());
+				if (!resident || resident->body.movement || field_.storyTile(*it) != it->point.tile
+					|| resident->body.state != "idle" || resident->body.direction != restFacing)
+					fail("unexpected resident position or resting pose " + id);
+			};
+			checkRest();
 			const auto* npc = characters_.findByInstanceId(it->actorInstanceId());
 			const bool walkingTest = !clickedWalker && it->repeat && npc && npc->body.movement;
 			if (walkingTest)
@@ -382,9 +514,17 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			const bool walkDoor = step.contains("walkDoor");
 			const bool hold = walkDoor && step.value("hold", false);
-			const bool keyboard = walkDoor || step.value("keyboard", false);
+			const bool keyboard = walkDoor || step.contains("talkFrom") || step.value("keyboard", false);
 			KeyAction key = KeyAction::Interact;
-			if (walkDoor || (keyboard && it->boundary()))
+			if (step.contains("talkFrom"))
+			{
+				const auto side = CharacterService::directionStep(step.at("talkFrom").get<std::string>());
+				const auto here = field_.storyTile(*it) + side;
+				if (!npc || side == Cell{} || !service_.standable(here, service_.player()))
+					fail("blocked conversation approach " + id);
+				service_.relocate(service_.player(), here);
+			}
+			else if (walkDoor || (keyboard && it->boundary()))
 			{
 				if (walkDoor && !it->door()) fail("expected door " + id);
 				const Cell out = walkDoor ? CharacterService::directionStep(step.at("walkDoor").get<std::string>()) : it->boundaryStep;
@@ -459,7 +599,7 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 				Log::info("individual stair clicks passed " + id);
 			}
-			if (field_.testObjectFocus(*it))
+			if (field_.testInteractionFocus(*it))
 			{
 				window.clear();
 				field_.draw(window, menu_.uiResources().fieldStyle);
@@ -471,13 +611,15 @@ void Game::testStory(sf::RenderWindow& window)
 				const auto plain = fieldPixels();
 				const auto bytes = focused.getSize().x * focused.getSize().y * 4;
 				if (std::equal(focused.getPixelsPtr(), focused.getPixelsPtr() + bytes, plain.getPixelsPtr()))
-					fail("invisible object outline " + id);
+					fail("invisible interaction outline " + id);
 			}
 			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			const auto before = state_.flags;
 			bool lose = step.value("lose", false);
 			bool ended = false;
 			bool entryCaptured = false;
+			int followFrames = 0;
+			std::size_t dialogueNumber = 0;
 			bool spoke = false;
 			std::size_t dialogueTick = 0;
 			for (int tick = 0; tick < 600; ++tick)
@@ -535,15 +677,30 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					if (field_.dialogueOpen())
 					{
+						// Let pickup and memory effects reach their final pose before taking a preview.
+						const bool previewLine = step.contains("captureLine") && dialogueNumber == step.at("captureLine");
+						if (step.contains("captureLine") && dialogueNumber < it->lines.size()
+							&& it->lines[dialogueNumber].effect == "blackout") updateField(2.05f);
+						if (it->hasChoice() || previewLine) updateField(.75f);
 						window.clear();
 						field_.draw(window, menu_.uiResources().fieldStyle);
-						if (!it->invite.empty() && step.value("option", 0) == 1)
+						if (it->hasChoice()) fieldPreview("choice_" + id);
+						if (previewLine) fieldPreview("memory_" + id);
+						if (it->hasChoice() && step.value("option", 0) == 1)
 							keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::MoveRight) });
 						keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
+						++dialogueNumber;
 					}
 					updateField(.05f);
 					mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
 					updateStory();
+				}
+				checkFollowers();
+				if (step.contains("captureFollow") && service_.playerGliding() && ++followFrames == 8)
+				{
+					window.clear();
+					field_.draw(window, menu_.uiResources().fieldStyle);
+					fieldPreview(step.at("captureFollow").get<std::string>());
 				}
 				if (running_ && running_ != &*it) fail("unexpected event " + running_->id + " on route to " + id);
 				if (running_ && it->stepOn)
@@ -560,12 +717,12 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 				if (running_ == &*it && field_.dialogueOpen() && !it->actor.empty() && !it->onEnter)
 				{
-					checkSpeaker(*it);
-					if (walkingTest && !spoke)
+					checkSpeaker(*it, step.value("fixed", false) ? restFacing : "");
+					if (!spoke && (walkingTest || (!restFacing.empty() && step.contains("capture"))))
 					{
 						window.clear();
 						field_.draw(window, menu_.uiResources().fieldStyle);
-						fieldPreview("resident_talk");
+						fieldPreview(walkingTest ? "resident_talk" : "talk_" + id);
 					}
 					spoke = true;
 				}
@@ -587,6 +744,7 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 			}
 			if (!ended || lose || (it->repeat && before != state_.flags)) fail("story step did not finish " + id);
+			checkRest();
 			if (it->boundary())
 			{
 				const auto d = it->boundaryStep;
@@ -612,6 +770,10 @@ void Game::testStory(sf::RenderWindow& window)
 			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
 			if (step.value("save", false)) roundTrip();
+			if (step.contains("allocate")) spendPoint(step.at("allocate").get<std::string>());
+			if (it->unlockHeart && !settings_.party.front().heartUnlocked) fail("heart did not unlock");
+			if (it->hasChoice() && state_.progress.history.back().option != step.value("option", 0))
+				fail("wrong choice " + id);
 			if (it->boundary() && step.contains("capture"))
 			{
 				// Capture after any foliage in front of the landing has faded.
@@ -691,6 +853,9 @@ void Game::testStory(sf::RenderWindow& window)
 	reject(bad);
 	bad = captureSave();
 	bad.party.back().id = "unknown-member";
+	reject(bad);
+	bad = captureSave();
+	bad.story->allocations.emplace_back(bad.party.front().id, "heart");
 	reject(bad);
 	bad = captureSave();
 	bad.story->history.push_back(bad.story->history.front());

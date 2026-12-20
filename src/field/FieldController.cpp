@@ -13,6 +13,7 @@
 #include <fstream>
 #include <limits>
 #include <queue>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -48,6 +49,7 @@ namespace maptool
 	{
 		objectRenderStates_.clear();
 		focusOutlines_.clear();
+		actorFocus_ = {};
 		fadeChapter_ = -1;
 		fadeMapX_ = -1;
 		fadeMapY_ = -1;
@@ -376,15 +378,23 @@ namespace maptool
 	{
 		const float height = maps_.current().surfaceHeight(x, y);
 		auto point = view_.projection().project(x, y, height);
-		if (!interior_ || height <= 0.f) return point;
-		// The painted landing extends beyond the last tile center. Follow it continuously in both directions.
+		if (!interior_) return point;
 		for (const auto* event : markers_)
 		{
-			if (!event->stairs) continue;
+			const auto tile = event->point.tile;
+			if (event->thresholdOffset)
+			{
+				// Interpolate the last step from any direction, leaving adjacent cells fixed.
+				const float weight = 1.f - std::abs(x - tile.x) - std::abs(y - tile.y);
+				if (weight <= 0.f) continue;
+				point.x += weight * event->thresholdOffset->x;
+				point.y += weight * event->thresholdOffset->y;
+				break;
+			}
+			if (!event->stairs || height <= 0.f) continue;
 			const auto& stairs = *event->stairs;
-			const auto top = event->point.tile;
-			if (x != top.x || y < top.y || y > stairs.base.y) continue;
-			const float progress = (stairs.base.y - y) / float(stairs.base.y - top.y);
+			if (x != tile.x || y < tile.y || y > stairs.base.y) continue;
+			const float progress = (stairs.base.y - y) / float(stairs.base.y - tile.y);
 			point.x += progress * stairs.topOffset.x;
 			point.y += progress * stairs.topOffset.y;
 			break;
@@ -502,7 +512,7 @@ namespace maptool
 	}
 
 	void FieldController::drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
-		const FieldCameraState& camera)
+		const FieldCameraState& camera, bool focused)
 	{
 		const auto* disguise = disguiseFor(actor);
 		const auto& sheet = characters_.config();
@@ -516,7 +526,7 @@ namespace maptool
 		float along = 0.f;
 		const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
 		int frame = animationFrame(animation, body.elapsed);
-		if (sliding && !actor.player && animation.frames > 0)
+		if (sliding && !actor.player && actor.body.movement && animation.frames > 0)
 		{
 			frame = static_cast<int>(along * static_cast<float>(animation.frames));
 			if (frame >= animation.frames) frame = animation.frames - 1;
@@ -533,7 +543,32 @@ namespace maptool
 		sprite.setOrigin(layout.origin(animation.anchorForFrame(frame, body.anchor)));
 		sprite.setScale(layout.scale(!disguise && facing.mirrored, zoom));
 		sprite.setPosition({ screenX, screenY });
+		if (dialogueEffect_ == "pickup" && actor.instanceId == dialogueActor_)
+		{
+			// Keep collision until the choice is committed, but lift the item off its tile immediately.
+			const float t = dialogueBobSeconds_ / .36f;
+			if (t >= 1.f) return;
+			const auto player = service_.playerCell();
+			const auto hand = view_.designFromWorld(standingPoint(float(player.x), float(player.y)), camera)
+				- sf::Vector2f(0.f, 40.f * zoom);
+			auto lifted = screen + (hand - screen) * (t * t);
+			lifted.y -= 46.f * zoom * 4.f * t * (1.f - t);
+			sprite.setPosition({ std::round(lifted.x), std::round(lifted.y) });
+			sprite.setColor({ 255, 255, 255, static_cast<std::uint8_t>(255.f * std::min(1.f, 3.f * (1.f - t))) });
+		}
 		out.draw(sprite);
+		// Draw open eyes between blinks too, since the body sheet can include baked-in blinks.
+		if (animation.blink) out.draw(layout.blinkSprite(sprite, *animation.blink, body.elapsed));
+		if (focused)
+		{
+			if (actorFocus_.source != &texture)
+				actorFocus_ = { &texture, texture.copyToImage(), {} };
+			auto& frames = actorFocus_.frames;
+			auto found = frames.find(frame);
+			if (found == frames.end())
+				found = frames.emplace(frame, makeFocusOutline(actorFocus_.pixels, sprite.getTextureRect(), layout.scaleFactor)).first;
+			drawFocus(out, sprite, found->second);
+		}
 
 		const float alert = service_.alertMarkRemaining(actor.instanceId);
 		if (alert > 0.f)
@@ -568,13 +603,13 @@ namespace maptool
 		return objectTextures_.emplace(key, std::move(texture)).first->second;
 	}
 
-	// Build the border once in sprite coordinates. Background details use a traced
-	// silhouette, while standalone props use the actual alpha of their render part.
-	FieldController::FocusOutline FieldController::makeFocusOutline(const StoryEvent& event, const sf::Texture& texture) const
+	// Only sample the displayed frame. Adjacent poses in the same sheet must not leak into the mask.
+	FieldController::FocusOutline FieldController::makeFocusOutline(const sf::Image& pixels, sf::IntRect frame,
+		int scale, const StoryEvent* event)
 	{
-		const auto& path = event.focus->path;
-		const int scale = maps_.objectScale();
-		const auto size = sf::Vector2i(texture.getSize());
+		std::span<const Cell> path;
+		if (event) path = event->focus->path;
+		const auto size = frame.size;
 		sf::Vector2i low{}, high = size;
 		if (!path.empty())
 		{
@@ -583,22 +618,24 @@ namespace maptool
 			for (const auto p : path)
 			{
 				if (p.x < 0 || p.y < 0 || p.x > size.x / scale || p.y > size.y / scale)
-					fail("focus path outside object " + event.id);
+					fail("focus path outside object " + event->id);
 				low.x = std::min(low.x, p.x * scale);
 				low.y = std::min(low.y, p.y * scale);
 				high.x = std::max(high.x, p.x * scale);
 				high.y = std::max(high.y, p.y * scale);
 			}
 		}
-		const int pad = 4 * scale;
+		const int pad = 3 * scale;
 		const int w = high.x - low.x + 2 * pad, h = high.y - low.y + 2 * pad;
 		std::vector<std::uint8_t> mask(w * h);
 		if (path.empty())
 		{
-			const auto pixels = texture.copyToImage();
 			for (int y = 0; y < size.y; ++y)
 				for (int x = 0; x < size.x; ++x)
-					mask[(y + pad) * w + x + pad] = pixels.getPixel({ unsigned(x), unsigned(y) }).a >= 128;
+				{
+					const auto pixel = frame.position + sf::Vector2i(x, y);
+					mask[(y + pad) * w + x + pad] = pixels.getPixel(sf::Vector2u(pixel)).a >= 128;
+				}
 		}
 		else
 		{
@@ -624,8 +661,7 @@ namespace maptool
 			}
 		}
 
-		// Keep the source completely untouched. A darker outer pixel separates
-		// the pale gold line from sunlit wood and other bright backgrounds.
+		// Leave the subject untouched and draw only on the outside of its silhouette.
 		sf::Image border({ unsigned(w), unsigned(h) }, sf::Color::Transparent);
 		for (int y = pad; y < h - pad; ++y)
 			for (int x = pad; x < w - pad; ++x)
@@ -636,22 +672,17 @@ namespace maptool
 					for (int dx = -pad; dx <= pad; ++dx)
 					{
 						const int d = dx * dx + dy * dy;
-						if (d > 12 * scale * scale || mask[i + dy * w + dx]) continue;
-						const sf::Vector2u pos{ unsigned(x + dx), unsigned(y + dy) };
-						if (d <= 5 * scale * scale) border.setPixel(pos, { 255, 247, 133 });
-						else if (!border.getPixel(pos).a) border.setPixel(pos, { 100, 46, 10, 225 });
+						if (d > 5 * scale * scale || mask[i + dy * w + dx]) continue;
+						border.setPixel({ unsigned(x + dx), unsigned(y + dy) }, sf::Color::White);
 					}
 			}
 		return { sf::Texture(border), sf::Vector2f(float(low.x - pad), float(low.y - pad)) };
 	}
 
-	void FieldController::drawFocus(sf::RenderTarget& out, const StoryEvent& event, const sf::Sprite& sprite)
+	void FieldController::drawFocus(sf::RenderTarget& out, const sf::Sprite& sprite, const FocusOutline& border)
 	{
-		auto found = focusOutlines_.find(event.id);
-		if (found == focusOutlines_.end())
-			found = focusOutlines_.emplace(event.id, makeFocusOutline(event, sprite.getTexture())).first;
-		sf::Sprite outline(found->second.texture);
-		outline.setOrigin(sprite.getOrigin() - found->second.offset);
+		sf::Sprite outline(border.texture);
+		outline.setOrigin(sprite.getOrigin() - border.offset);
 		outline.setPosition(sprite.getPosition());
 		outline.setScale(sprite.getScale());
 		out.draw(outline);
@@ -736,7 +767,17 @@ void main()
 			out.draw(sprite, states);
 		}
 		else out.draw(sprite);
-		if (focus) drawFocus(out, *focus, sprite);
+		if (focus)
+		{
+			auto found = focusOutlines_.find(focus->id);
+			if (found == focusOutlines_.end())
+			{
+				const auto pixels = focus->focus->path.empty() ? texture.copyToImage() : sf::Image{};
+				found = focusOutlines_.emplace(focus->id,
+					makeFocusOutline(pixels, sprite.getTextureRect(), maps_.objectScale(), focus)).first;
+			}
+			drawFocus(out, sprite, found->second);
+		}
 	}
 
 	void FieldController::drawObjectDebug(sf::RenderTarget& out, const FieldCameraState& camera) const
@@ -1026,7 +1067,8 @@ void main()
 				}
 				continue;
 			}
-			drawActor(out, actors[static_cast<std::size_t>(item.actorIndex)], item.tileX, item.tileY, camera);
+			const auto& actor = actors[static_cast<std::size_t>(item.actorIndex)];
+			drawActor(out, actor, item.tileX, item.tileY, camera, hover.actor == &actor);
 		}
 		if (sceneTint_.a && playerFoot)
 		{
@@ -1046,6 +1088,40 @@ void main()
 			}
 			out.draw(border);
 			out.draw(shade);
+		}
+		if (dialogueEffect_ == "threads" && !dialogueActor_.empty())
+		{
+			if (const auto* subject = characters_.findByInstanceId(dialogueActor_))
+			{
+				const float scale = view_.worldDrawScale();
+				const auto center = view_.designFromWorld(standingPoint(float(subject->x), float(subject->y)), camera)
+					- sf::Vector2f(0.f, 57.f * scale);
+				const float reach = std::min(1.f, dialogueBobSeconds_ * 1.6f);
+				sf::RectangleShape shade(design);
+				shade.setFillColor({ 21, 12, 51, 154 });
+				out.draw(shade);
+				for (float side : { -1.f, 1.f })
+				{
+					const sf::Color core = side < 0 ? sf::Color(255, 232, 137) : sf::Color(21, 9, 36);
+					const sf::Color glow = side < 0 ? sf::Color(255, 172, 46, 90) : sf::Color(174, 112, 213, 98);
+					sf::VertexArray thread(sf::PrimitiveType::TriangleStrip, 130);
+					for (float width : { 5.f, 1.5f })
+					{
+						for (int i = 0; i <= 64; ++i)
+						{
+							const float u = 1.f - reach * i / 64.f;
+							const float curl = std::sin(12.f * u - dialogueBobSeconds_ * 4.f);
+							const auto p = center + sf::Vector2f(225.f * u, u * (34.f + 14.f * curl)) * (side * scale);
+							const sf::Vector2f dy{ 0.f, width * scale };
+							const auto color = width > 2.f ? glow : core;
+							thread[2 * i] = { p - dy, color };
+							thread[2 * i + 1] = { p + dy, color };
+						}
+						out.draw(thread);
+					}
+				}
+				if (reach == 1.f) drawUiStar(out, center, 10.f * scale, { 255, 242, 179 });
+			}
 		}
 		if (playerFoot && (dialogueEffect_ == "stars" || dialogueEffect_ == "healing"))
 		{
@@ -1165,6 +1241,7 @@ void main()
 		service_.clearPlayerInput();
 		const auto& actor = characters_.actor(speaker);
 		dialogueSpeaker_ = speaker;
+		dialogueActor_ = actor.instanceId;
 		const auto name = localizedText("character." + actor.body.id + ".name");
 		dialogueName_ = sf::String::fromUtf8(name.begin(), name.end());
 		service_.faceTowardPlayer(speaker);
@@ -1181,12 +1258,28 @@ void main()
 		std::optional<Cell> best;
 		float bestDepth = -std::numeric_limits<float>::infinity();
 		const auto& projection = view_.projection();
-		// The painted steps span several cells. Pick the closest row across the tread,
-		// then let the same pathfinder as the rest of the field handle the move.
-		if (interior_ && map.maxElevation > 0)
+		// Painted doorsteps and stair landings can extend beyond their grid cells.
+		if (interior_)
 		{
 			for (const auto* event : markers_)
 			{
+				if (event->thresholdOffset)
+				{
+					const auto tile = event->point.tile;
+					const auto offset = *event->thresholdOffset;
+					const float x = world.x - offset.x, y = world.y - offset.y;
+					if (projection.containsDiamond(x, y, float(tile.x), float(tile.y))) return tile;
+					const auto base = projection.project(float(tile.x), float(tile.y));
+					if (event->insideHitPolygon(x - base.x, y - base.y)) return tile;
+					// The uncovered edge of the original diamond belongs to the neighboring floor.
+					if (projection.containsDiamond(world, float(tile.x), float(tile.y)))
+					{
+						const auto floor = projection.unproject(x, y, 0.f);
+						const Cell neighbor{int(std::round(floor.x)), int(std::round(floor.y))};
+						if (!maps_.walkable(neighbor)) return std::nullopt;
+						return neighbor;
+					}
+				}
 				if (!event->stairs) continue;
 				const Cell top = event->point.tile;
 				const auto landing = standingPoint(float(top.x), float(top.y));
@@ -1294,21 +1387,33 @@ void main()
 		return actorMouseInteractable(actor);
 	}
 
-	std::optional<int> FieldController::followableActorAt(Cell cell) const
+	static bool overActor(sf::Vector2f point, sf::Vector2f foot, float scale)
 	{
-		const int chapter = maps_.currentChapter();
-		const int mapX = maps_.currentMapX();
-		const int mapY = maps_.currentMapY();
-		std::optional<int> interactable;
+		const auto delta = (point - foot) / scale;
+		return std::abs(delta.x) <= 36.f && delta.y <= 0.f && delta.y >= -112.f;
+	}
+
+	const CharacterManager::Actor* FieldController::followableActorAt(sf::Vector2f point, std::optional<Cell> cell) const
+	{
+		const auto camera = currentCamera();
+		const CharacterManager::Actor* onTile = nullptr;
 		for (const auto& actor : characters_.actors())
 		{
 			if (!actorMouseFollowable(actor)) continue;
-			if (actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
-			if (actor.x != cell.x || actor.y != cell.y) continue;
-			if (CharacterService::isEnemy(actor)) return actor.instance;
-			interactable = actor.instance;
+			if (actor.chapter != maps_.currentChapter() || actor.mapX != maps_.currentMapX() || actor.mapY != maps_.currentMapY())
+				continue;
+			if (cell == Cell{ actor.x, actor.y })
+			{
+				if (CharacterService::isEnemy(actor)) return &actor;
+				onTile = &actor;
+			}
+			if (!actorMouseInteractable(actor)) continue;
+			float x = float(actor.x), y = float(actor.y), along = 0.f;
+			service_.slide(actor.instance, x, y, along);
+			const auto foot = view_.designFromWorld(standingPoint(x, y), camera);
+			if (overActor(point, foot, view_.worldDrawScale())) return &actor;
 		}
-		return interactable;
+		return onTile;
 	}
 
 	std::optional<Cell> FieldController::bestApproachCell(Cell from, Cell target) const
@@ -1488,6 +1593,7 @@ void main()
 			return;
 		}
 		pointer_ = view_.windowToDesign(pixel, windowSize);
+		if (interior_ && pointer_ && !interior_->contains(view_.worldFromDesign(*pointer_, currentCamera()))) return;
 		const auto cell = pointer_ ? designToCell(*pointer_, currentCamera()) : std::nullopt;
 		if (const auto* event = pointer_ ? storyAt(*pointer_, cell) : nullptr)
 		{
@@ -1495,9 +1601,21 @@ void main()
 			return;
 		}
 		approaching_ = nullptr;
-		if (!cell) return;
+		if (!pointer_) return;
+		const auto* target = followableActorAt(*pointer_, cell);
+		if (!target && !cell) return;
 
 		service_.clearPlayerInput();
+		if (target)
+		{
+			clearClickPath();
+			clickFollow_ = ClickFollow{ target->instance, { target->x, target->y }, CharacterService::isEnemy(*target) };
+			Log::info(std::string(clickFollow_->enemy ? "click follow enemy " : "click follow actor ")
+				+ target->instanceId);
+			if (!clickFollow_->enemy && tryStartFollowInteraction()) return;
+			refreshFollowPath();
+			return;
+		}
 		const Cell here = service_.playerCell();
 		if (*cell == here)
 		{
@@ -1509,18 +1627,6 @@ void main()
 				return;
 			}
 			Log::info("click move cancel at " + std::to_string(cell->x) + "," + std::to_string(cell->y));
-			return;
-		}
-
-		if (const auto target = followableActorAt(*cell))
-		{
-			const auto& actor = characters_.actor(*target);
-			clearClickPath();
-			clickFollow_ = ClickFollow{ *target, *cell, CharacterService::isEnemy(actor) };
-			Log::info(std::string(clickFollow_->enemy ? "click follow enemy " : "click follow actor ")
-				+ actor.instanceId);
-			if (!clickFollow_->enemy && tryStartFollowInteraction()) return;
-			refreshFollowPath();
 			return;
 		}
 
@@ -1570,28 +1676,6 @@ void main()
 		return false;
 	}
 
-	FieldController::HoverFocus FieldController::hoverFocusAt(Cell cell) const
-	{
-		const int chapter = maps_.currentChapter();
-		const int mapX = maps_.currentMapX();
-		const int mapY = maps_.currentMapY();
-		bool interactable = hoverInteractableObject(cell) || (!interior_ && std::any_of(markers_.begin(), markers_.end(),
-			[this, cell](const StoryEvent* event) { return storyTile(*event) == cell; }));
-		for (const auto& actor : characters_.actors())
-		{
-			if (actor.player) continue;
-			if (actor.chapter != chapter || actor.mapX != mapX || actor.mapY != mapY) continue;
-			if (actor.x != cell.x || actor.y != cell.y) continue;
-			if (CharacterService::isEnemy(actor)) return HoverFocus::Enemy;
-			if (!actor.dialogueSetId.empty() || !actor.interactionId.empty())
-				interactable = true;
-		}
-		if (interactable) return HoverFocus::Interactable;
-		if (maps_.walkable(cell))
-			return HoverFocus::Walkable;
-		return HoverFocus::Blocked;
-	}
-
 	FieldController::HoverTarget FieldController::hoverTarget(const FieldCameraState& camera) const
 	{
 		if (!pointer_ || dialogueOpen_ || maps_.loading() || transitioning()) return {};
@@ -1599,15 +1683,19 @@ void main()
 			|| !interior_->contains(view_.worldFromDesign(*pointer_, camera)))) return {};
 
 		const auto cell = designToCell(*pointer_, camera);
-		if (const auto* event = interior_ ? storyAt(*pointer_, cell) : hotspotAt(*pointer_))
+		// Use the same target and priority as a click, including a moving speaker's visible position.
+		if (const auto* event = storyAt(*pointer_, cell))
 		{
-			// Furniture uses its painted bounds, not the nearby tile used to approach it.
-			if (!interior_ || (event->hit && !event->door() && (event->actor.empty() || event->disguise)))
-				return { .outline = event };
+			if (event->focus) return { .outline = event };
+			if (const auto* actor = storyActor(*event)) return { .actor = actor };
 			return { storyTile(*event), storyFoot(*event), HoverFocus::Interactable };
 		}
+		const auto* actor = followableActorAt(*pointer_, cell);
+		if (actor && actorMouseInteractable(*actor)) return { .actor = actor };
 		if (!cell) return {};
-		const auto focus = hoverFocusAt(*cell);
+		const auto focus = actor ? HoverFocus::Enemy
+			: hoverInteractableObject(*cell) ? HoverFocus::Interactable
+			: maps_.walkable(*cell) ? HoverFocus::Walkable : HoverFocus::Blocked;
 		if (interior_ && focus == HoverFocus::Blocked) return {};
 		const auto world = standingPoint(float(cell->x), float(cell->y));
 		return { cell, view_.designFromWorld(world, camera), focus };
@@ -1655,15 +1743,16 @@ void main()
 	}
 
 	void FieldController::showStory(const std::vector<StoryLine>& lines, const StoryState& state,
-		const std::array<std::string, 2>& options)
+		const StoryEvent* interaction)
 	{
 		clearPlayerInput();
 		clearHover();
 		storyLines_.clear();
 		for (const auto& line : lines)
 			if (state.visible(line)) storyLines_.push_back(line);
-		options_ = options;
-		option_ = options[0].empty() ? -1 : 0;
+		dialogueActor_ = interaction && !interaction->actor.empty() ? interaction->actorInstanceId() : std::string{};
+		options_ = interaction ? interaction->options : std::array<std::string, 2>{};
+		option_ = options_[0].empty() ? -1 : 0;
 		optionRects_ = {};
 		if (!storyLines_.empty()) showDialogueLine();
 	}
@@ -1713,14 +1802,14 @@ void main()
 		for (const auto* event : markers_)
 		{
 			if (event->actor.empty()) continue;
-			const auto delta = (design - storyFoot(*event)) / view_.worldDrawScale();
-			if (std::abs(delta.x) > 36.f || delta.y > 0 || delta.y < -112.f) continue;
-			return event;
+			if (overActor(design, storyFoot(*event), view_.worldDrawScale())) return event;
 		}
 		if (const auto* target = hotspotAt(design)) return target;
 		for (const auto* event : markers_)
 		{
-			if (!event->hitPolygon.empty() || (event->hit && !event->door()) || cell != storyTile(*event)) continue;
+			// A house exit has a floor tile as well as the wooden steps outside the grid.
+			if (!event->hitPolygon.empty() && !event->thresholdOffset) continue;
+			if ((event->hit && !event->door()) || cell != storyTile(*event)) continue;
 			return event;
 		}
 		return nullptr;
@@ -1828,7 +1917,11 @@ void main()
 			for (const auto& actor : characters_.actors())
 			{
 				if (actor.player || actor.body.name != line.speaker) continue;
-				if (disguiseFor(actor)) revealedActor_ = actor.instanceId;
+				if (disguiseFor(actor))
+				{
+					revealedActor_ = actor.instanceId;
+					characters_.at(actor.instance).elapsed = 0.f;
+				}
 				if (actor.body.movement) service_.faceTowardPlayer(actor.instance);
 			}
 			const auto name = line.speaker.empty() ? std::string{} : localizedText(line.speaker);
@@ -1855,10 +1948,14 @@ void main()
 	void FieldController::closeDialogue()
 	{
 		if (!dialogueOpen_) return;
+		if (const auto* actor = characters_.findByInstanceId(dialogueActor_);
+			actor && actor->body.dialogueFacing == DialogueFacing::Temporary)
+			characters_.at(actor->instance).idle(actor->body.defaultDirection);
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
 		storyLines_.clear();
 		dialogueEffect_.clear();
+		dialogueActor_.clear();
 		blackoutLeft_ = 0.f;
 		dialogueLine_.clear();
 		dialogueWrapped_.clear();

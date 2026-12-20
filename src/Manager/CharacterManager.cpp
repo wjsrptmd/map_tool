@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <system_error>
 #include "../util/Log.hpp"
@@ -75,6 +76,82 @@ bool requireBool(const nlohmann::json& object, const char* key)
     if (!object.contains(key) || !object[key].is_boolean())
         maptool::fail(std::string(key) + " must be a boolean");
     return object[key].get<bool>();
+}
+
+IdlePlayback readIdlePlayback(const nlohmann::json& data, const Animation& animation)
+{
+    requireFields(data, {"waitSeconds", "waitFrames", "motion"});
+    if (!animation.loop || !std::isfinite(animation.fps) || animation.fps <= 0.f)
+        maptool::fail("requires a looping idle animation with positive fps");
+
+    const auto readRange = [&](const nlohmann::json& value, const std::string& key) -> IdlePlayback::Range {
+        if (!value.is_array() || value.size() != 2 || !value[0].is_number_integer() || !value[1].is_number_integer()
+            || value[0] < 0 || value[1] < value[0] || value[1] >= animation.frames)
+            maptool::fail(key + " must be an inclusive [first, last] inside the sheet");
+        return {value[0].get<int>(), value[1].get<int>()};
+    };
+
+    IdlePlayback playback;
+    playback.waitSeconds = requireNumber(data, "waitSeconds", 0.f);
+    playback.waitFrames = readRange(data["waitFrames"], "waitFrames");
+    if (!std::isfinite(playback.waitSeconds) || playback.waitSeconds < playback.waitFrames.size() / animation.fps)
+        maptool::fail("waitSeconds must fit the waitFrames clip");
+    const auto& motion = data["motion"];
+    if (!motion.is_array() || motion.empty()) maptool::fail("motion needs at least one range");
+    for (const auto& value : motion)
+    {
+        const auto range = readRange(value, "motion[" + std::to_string(playback.motion.size()) + "]");
+        if (range.size() > (std::numeric_limits<int>::max)() - playback.motionFrames)
+            maptool::fail("motion has too many frames");
+        playback.motion.push_back(range);
+        playback.motionFrames += range.size();
+    }
+    return playback;
+}
+
+IdleBlink readIdleBlink(const nlohmann::json& data, const CharacterConfig& sheet, int frames)
+{
+    requireFields(data, {"rect", "open", "half", "closed", "periodSeconds", "duration", "starts"});
+    const auto& rect = data.at("rect");
+    if (!rect.is_array() || rect.size() != 4)
+        maptool::fail("rect must be [x, y, width, height]");
+    for (const auto& n : rect)
+        if (!n.is_number_integer() || n < 0 || n > std::max(sheet.frameWidth, sheet.frameHeight))
+            maptool::fail("rect needs non-negative integers within the frame");
+    IdleBlink blink;
+    blink.x = rect[0].get<int>();
+    blink.y = rect[1].get<int>();
+    blink.width = rect[2].get<int>();
+    blink.height = rect[3].get<int>();
+    if (!blink.width || !blink.height || blink.x > sheet.frameWidth - blink.width
+        || blink.y > sheet.frameHeight - blink.height)
+        maptool::fail("rect must fit inside a character frame");
+
+    const auto frame = [&](const char* key) {
+        if (!data.at(key).is_number_integer() || data.at(key) < 0 || data.at(key) >= frames)
+            maptool::fail(std::string(key) + " must be a frame on the sheet");
+        return data.at(key).get<int>();
+    };
+    blink.open = frame("open");
+    blink.half = frame("half");
+    blink.closed = frame("closed");
+    blink.periodSeconds = requireNumber(data, "periodSeconds", 0.f);
+    blink.duration = requireNumber(data, "duration", 0.f);
+    if (!std::isfinite(blink.periodSeconds) || !(blink.duration > 0.f) || blink.duration > blink.periodSeconds)
+        maptool::fail("duration must be positive and fit in periodSeconds");
+    const auto& starts = data.at("starts");
+    if (!starts.is_array() || starts.empty()) maptool::fail("starts needs at least one time");
+    float next = 0.f;
+    for (const auto& value : starts)
+    {
+        if (!value.is_number()) maptool::fail("starts must contain times in seconds");
+        const float start = value.get<float>();
+        if (start < next || start + blink.duration > blink.periodSeconds)
+            maptool::fail("starts must be ordered, non-overlapping and fit in periodSeconds");
+        blink.starts.push_back(start);
+        next = start + blink.duration;
+    }
+    return blink;
 }
 
 int stepDistance(MovementStep left, MovementStep right)
@@ -417,7 +494,8 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             const auto& key = item.key();
             if (key != "id" && key != "name" && key != "defaultState" && key != "defaultDirection"
                 && key != "anchor" && key != "collisionRadius" && key != "animations" && key != "move"
-                && key != "aggro" && key != "isEnemy" && key != "respawnOnMapReentry")
+                && key != "aggro" && key != "isEnemy" && key != "respawnOnMapReentry" && key != "idlePlayback"
+                && key != "dialogueFacing")
                 maptool::fail("unknown key " + key);
         }
         for (const char* key : {"id", "name", "defaultState", "defaultDirection", "anchor", "collisionRadius", "animations"})
@@ -432,6 +510,13 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
         if (character.collisionRadius <= 0.f) maptool::fail("collisionRadius must be positive");
         character.defaultState = requireText(root, "defaultState");
         character.defaultDirection = requireText(root, "defaultDirection");
+        if (root.contains("dialogueFacing"))
+        {
+            const auto facing = requireText(root, "dialogueFacing");
+            if (facing == "fixed") character.dialogueFacing = DialogueFacing::Fixed;
+            else if (facing == "temporary") character.dialogueFacing = DialogueFacing::Temporary;
+            else if (facing != "player") maptool::fail("dialogueFacing must be player, fixed or temporary");
+        }
         if (!root["animations"].is_object() || root["animations"].empty())
             maptool::fail("needs animations");
         const auto folder = file.parent_path();
@@ -442,7 +527,7 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             for (const auto& direction : state.value().items())
             {
                 if (direction.key().empty()) maptool::fail("animation direction is empty");
-                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors"});
+                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors", "blink"});
                 Animation animation;
                 animation.image = fileInside(charactersDir_, folder, requireText(direction.value(), "image"));
                 animation.frames = requireInt(direction.value(), "frames", 1);
@@ -456,7 +541,34 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
                     for (const auto& anchor : *anchors)
                         animation.frameAnchors.push_back(readAnchor(anchor, where));
                 }
+                if (direction.value().contains("blink"))
+                {
+                    if (state.key() != "idle") maptool::fail("blink is only supported on idle animations");
+                    try
+                    {
+                        animation.blink = readIdleBlink(direction.value().at("blink"), config_, animation.frames);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        maptool::fail("idle/" + direction.key() + ".blink: " + error.what());
+                    }
+                }
                 character.animations[state.key()].emplace(direction.key(), std::move(animation));
+            }
+        }
+        if (root.contains("idlePlayback"))
+        {
+            if (!character.animations.contains("idle")) maptool::fail("idlePlayback requires idle animations");
+            for (auto& [direction, animation] : character.animations.at("idle"))
+            {
+                try
+                {
+                    animation.idlePlayback = readIdlePlayback(root["idlePlayback"], animation);
+                }
+                catch (const std::exception& error)
+                {
+                    maptool::fail("idlePlayback/" + direction + ": " + error.what());
+                }
             }
         }
         character.animation(character.defaultState, character.defaultDirection);

@@ -24,6 +24,9 @@ struct PartyMember
 	int mpRegen = 0;
 	int maxMp = 0;
 	std::vector<std::string> skills;
+	int points = 0;
+	int heart = 0;
+	bool heartUnlocked = false;
 };
 
 // Throws via fail() when a required field is missing or a resource is out of range.

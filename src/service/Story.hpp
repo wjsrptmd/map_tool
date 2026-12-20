@@ -6,6 +6,7 @@
 #include <array>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace maptool
@@ -21,6 +22,7 @@ struct StoryStep
 struct StoryProgress
 {
 	std::vector<StoryStep> history;
+	std::vector<std::pair<std::string, std::string>> allocations;
 	std::string objective;
 };
 
@@ -64,6 +66,8 @@ struct StoryEvent
 	std::optional<Focus> focus;
 	bool insideHitPolygon(float x, float y) const;
 	std::string doorFacing;
+	// Native pixel offset from the projected floor cell to the painted doorway.
+	std::optional<Cell> thresholdOffset;
 	struct Stairs
 	{
 		Cell base;
@@ -85,6 +89,11 @@ struct StoryEvent
 	std::optional<StoryPoint> destination;
 	std::string objective;
 	std::string item;
+	int itemOption = -1;
+	bool hasChoice() const { return !options[0].empty(); }
+	std::string growthMember;
+	int points = 0;
+	bool unlockHeart = false;
 	std::string join;
 	std::string invite;
 	bool depart = false;
@@ -133,6 +142,7 @@ struct StoryState
 
 	bool available(const StoryEvent& event) const;
 	bool visible(const StoryLine& line) const;
+	bool allocate(const std::string& member, const std::string& stat);
 };
 
 class Story
@@ -148,6 +158,7 @@ public:
 	std::map<std::string, StoryBattle> battles;
 	StoryState initial;
 	bool explicitExits = false;
+	bool partyFollows = false;
 private:
 	Cell startMap_;
 	std::map<std::string, PartyMember> profiles_;

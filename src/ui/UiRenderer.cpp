@@ -1700,17 +1700,28 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	{
 		const int columns = std::max(1, resources_.status.columns);
 		const float columnW = contentW / static_cast<float>(columns);
-		for (int i = 0; i < static_cast<int>(resources_.status.stats.size()); ++i)
+		if (member->points > 0)
+			drawText(target, resources_.font(), localizedText("ui.status.points") + " " + std::to_string(member->points),
+				static_cast<unsigned>(resources_.fontBody), { face.position.x + portrait + resources_.sectionGap, headerY }, gold);
+		for (int i = 0; i < statCount(); ++i)
 		{
-			const auto& stat = resources_.status.stats[static_cast<std::size_t>(i)];
 			const float x = contentX + static_cast<float>(i % columns) * columnW;
 			const float y = layout.contentTop + static_cast<float>(i / columns) * 52.f;
-			int value = 0;
-			const bool known = memberAttribute(*member, stat.id, value);
-			drawText(target, resources_.font(), stat.label, static_cast<unsigned>(resources_.fontSmall), { x, y }, muted);
-			drawText(target, resources_.font(), known ? std::to_string(value) : unknown, static_cast<unsigned>(resources_.fontBody), { x + 150.f, y }, known ? ink : muted);
+			if (i == static_cast<int>(resources_.status.stats.size()))
+				drawText(target, resources_.font(), localizedText("stat.heart.name") + ": ???",
+					static_cast<unsigned>(resources_.fontSmall), { x, y }, gold);
+			else
+			{
+				const auto& stat = resources_.status.stats[i];
+				int value = 0;
+				const bool known = memberAttribute(*member, stat.id, value);
+				drawText(target, resources_.font(), stat.label, static_cast<unsigned>(resources_.fontSmall), { x, y }, muted);
+				drawText(target, resources_.font(), known ? std::to_string(value) : unknown, static_cast<unsigned>(resources_.fontBody), { x + 150.f, y }, known ? ink : muted);
+			}
+			if (!layout.statButtons.empty())
+				drawFooter(layout.statButtons[i], "+", "spend:" + std::to_string(i), statIndex_ == i);
 		}
-		const int rows = (static_cast<int>(resources_.status.stats.size()) + columns - 1) / columns;
+		const int rows = (statCount() + columns - 1) / columns;
 		float y = layout.contentTop + static_cast<float>(rows) * 52.f + 8.f;
 		for (const auto& gauge : resources_.status.gauges)
 		{

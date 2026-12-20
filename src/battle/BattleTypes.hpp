@@ -112,6 +112,7 @@ struct CombatAttributes
 	int endurance = 0;
 	int intelligence = 0;
 	int willpower = 0;
+	int heart = 0;
 };
 
 // Optional overrides to the encounter defaults for an ally.
