@@ -1,0 +1,42 @@
+{
+  "tool": "image_gen",
+  "selectedStyle": {
+    "number": 2,
+    "name": "굵은 도트",
+    "reference": "prompts/scene_spark/spark-pixel-2.png"
+  },
+  "baseIllustration": {
+    "references": [
+      "backups/title-pixel-2-1797862123843/chapter1/title_pose.png",
+      "prompts/scene_spark/spark-pixel-2.png",
+      "tmp/story-preview/title_ko.png"
+    ],
+    "prompt": "Edit image 1 into a single exquisite bold low-resolution console JRPG pixel art title illustration, edge-to-edge, 16:9 landscape. Image 1 is the exact composition and pose to REDRAW. Image 2 is the chosen pixel art style and character model, use the girl on the LEFT only. Image 3 is a placement reference ONLY for the floating golden star. NO TEXT, NO LOGO, NO BUTTONS, NO UI on your canvas. The designer places those separately.\n\nArt direction: emulate the chunky pixels of image 2 faithfully. Make this look like the actual title key art for the same game as image 2, a sister illustration by the same pixel artist. It must be confidently built in big, crisp and clearly visible square pixel clusters with the appearance of a 240 by 135 canvas enlarged with nearest-neighbor. Purposeful stair-steps and large faceted color blocks on all contours, eyes, hair, fingers, blades of grass, cloud banks and landscape. Single low-resolution pixel dark ink-indigo borders, thoughtfully varied purple shadow ramps, three or four flat vivid cel tones per material. No dithering or speckle, no screen grid, no postprocessing pixel filter, no blurry bloom, no painterly or smooth gradients. Rich saturated dark marine blues, deep violet shadows, brilliant cornflower blue twilight highlights, buttercream, honey-gold and peach sunset accents. Stunning iconic 16-bit title composition.\n\nExactly ONE small young fox girl Luna, the same middle-school girl with round youthful face, white fluffy fox ears, silvery bob, straight bangs, beautiful large blue pixel eyes, and indigo ribbon with a little four point star hair clip, as in image 2 LEFT. The precise joyful lifted chin, upward-left gaze and soft open smile of wonder of image 1. Her head is on the RIGHT, around 77% of the width, both ears visible with space above. Bright cream long sleeves, indigo traveling cape with geometric light trim streaming to the right, star clasp, blue tunic, brown cross-body leather satchel, dark leggings and a single fluffy white tail. Keep image 1 lower crop. One outstretched arm extends leftwards into the middle of the image exactly like image 1. Carefully articulate her small open upturned palm in side view with natural fingers. She gazes at ONE radiant floating golden FIVE-pointed pixel star, the size of her palm, centered directly above her palm at x=56.5%, y=26% of the image, separated from her hand by air. Give it a clear gold silhouette with a pale yellow core, a few tiny diamond sparkles, and warm reflected pixel light on her fingertips, face and ears. No connecting line. \n\nKeep the left 42% mostly open as in image 1 for a later UI overlay. Deep midnight-blue sky, small sparse pixel stars, minimal contrast upper left, no prominent features there. Cobalt and violet stepped bands, small pink streaks on clouds toward mountain horizon, strong diagonal cloud banks on right. Layered mountain silhouettes, tiny warm lit village lights and meandering pale river, arched bridge visible at bottom left below 80% height, golden grasses and white pixel flowers in foreground at bottom. Intimate, hopeful adventure. No other people, no teacup, no staff, no inset, no writing, no logo, no menu, no border.",
+    "output": "backups/title-face-1797863931282/chapter1/title_source.png"
+  },
+  "references": [
+    "backups/title-face-1797863931282/chapter1/title_source.png",
+    "backups/portrait-luna-title-1797864623041/resources/ui/portraits/luna.png"
+  ],
+  "prompt": "Perform a precise localized FACE REDRAW on image 1, our 1672×941 landscape pixel-art game title screen. Image 2 is the official character model for Luna's face and canonical age. Fix the existing mismatch. Show the exact heroine from the portrait in image 2 on the title screen looking up toward the star in three-quarter view. Keep the 16:9 frame of image 1. Only redraw inside the face, the bangs just above it and the adjoining inner hair next to the cheeks, in the small region from x=1140 to x=1345, y=270 to y=465. This artwork is aligned with separate animation layers. Everything else must stay pixel registered.\n\nFACE MODEL CORRECTION: In the title art she reads much too young. Redraw Luna with the slightly longer, softly tapered oval face of a 13–14 year old middle school student, as in the supplied portrait. Give her the portrait's natural jaw shape narrowing smoothly beneath her eyes to a small, softly rounded chin, cheeks gently drawn in, a slightly more defined chin and a little room for the neck above the collar. In particular remove the puffed-out lower cheek and square short baby jaw, subtly reshape the side locks inward to frame her face. Use image 2's refined horizontally almond-shaped blue-to-cyan pixel eyes. Reduce eye HEIGHT by about 25%, with flatter upper lashes, clear white glints, delicate expressive brows, a tiny illuminated nose and a smaller, barely parted, gentle hopeful smile instead of the big wide-open laughing mouth. She is a thoughtful, kind young teen student looking with quiet delight at the hovering star. Keep the curious lifted chin and both pupils looking to the upper LEFT directly at that star, not at the viewer. She remains young, friendly, awake, and bright. No adult glamour, makeup, exaggerated cheeks, or chibi doll features.\n\nProtect every other aspect of image 1. Same head position, same white bob and straight bangs, ear tips, gold four-pointed star pin, outer silhouette of hair, ribbon, same exact arm reaching up, hand, cloak, satchel, tail, grass, distant village, landscape, sky, glowing golden star, and same open space to the left. Face MUST be drawn in the same bold 16-bit JRPG pixel art, with deliberate square pixel steps, dark indigo outlines, clean flat color clusters and limited cel ramps. No smoothing, illustration texture, gradients, writing, UI, logos or extra characters. A single full bleed landscape picture exactly like image 1 with just this change.",
+  "gazeCorrection": {
+    "references": [
+      "backups/title-face-1797863931282/generation/face.png",
+      "backups/title-face-1797863931282/chapter1/title_source.png"
+    ],
+    "prompt": "Image 1 is the exact approved pixel-art title frame, EDIT TARGET. Make just one small adjustment to the blue eyes on her face. Image 2 is an EARLIER version used strictly for direction of gaze. Direct the pupils of the girl in IMAGE 1 slightly more upward toward the golden star. Keep the beautiful blue irises almost as large and rectangular as in image 1, with the blue touching the upper lashes, a step of white pixels below them, and two tiny bright pixels on their edges. Preserve the exact aspect ratio of her slender almond eyes in image 1. She should be looking up-left along the direction of her outstretched arm, focusing on the star with a gentle expression. Maintain her adolescent appearance, softer tapered chin and quiet smile from image 1. Do NOT change her mouth, jawline, bangs, cheeks or brow. Important to retain small scale bold 16-bit mosaic artwork on her face, eyes should be drawn with stair-steps and square pixels like the first image. No smooth vector outlines or gradients. Keep the entire illustration identical except that one slight gaze correction. SAME landscape canvas size, placement, pose and exact pixel-art resolution. No type, lettering, labels or borders.",
+    "output": "backups/title-face-1797863931282/generation/gaze.png"
+  },
+  "texturePacking": {
+    "bounds": [
+      1124,
+      262,
+      1342,
+      483
+    ],
+    "description": "Copy the facial region from the gaze correction into the base artwork and existing title actor at the same coordinates. Keep the original alpha and all pixels outside the region. Coordinates are left, top, right exclusive, bottom exclusive."
+  },
+  "illustration": "title.png",
+  "preview": "preview-ko.png",
+  "animation": "animation.imagegen.json"
+}

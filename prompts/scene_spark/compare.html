@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>별의 마녀 루나 · 식어 버린 차 · 그림체 비교</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#100f15;color:#fff6e9}
+body{display:grid;place-items:center;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{position:relative;width:min(100vw,177.68vh);aspect-ratio:1672/941;container-type:inline-size;overflow:hidden;user-select:none;background:#151521;isolation:isolate;cursor:pointer;touch-action:manipulation}
+img{width:100%;height:100%;display:block;pointer-events:none}
+article{position:absolute;inset:81.8% 2.4% 2.6%;transition:opacity .18s}
+.frame{--cut:.95cqw;position:absolute;inset:0;background:linear-gradient(#f6d793,#b28c4b);filter:drop-shadow(0 .3cqw .3cqw #170c24aa)}
+.frame,.frame:before,.name,.name:before{clip-path:polygon(var(--cut) 0,calc(100% - var(--cut)) 0,100% var(--cut),100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)),0 var(--cut))}
+.frame:before,.name:before{content:"";position:absolute;inset:max(1px,.112cqw);z-index:0;background:linear-gradient(#302a30,#19181e)}
+.name{--cut:.59cqw;position:absolute;left:4.25%;top:-1.54cqw;display:grid;place-items:center;height:2.86cqw;width:9.1cqw;background:#ddbf7d;letter-spacing:.14em;font-size:1.56cqw;color:#ffe3aa}
+.name:before{background:linear-gradient(#38303a,#211e24)}
+.name span{position:relative;padding-left:.14em}
+.name span:before,.name span:after{content:"✦";font-weight:400;position:absolute;top:25%;font-size:.82cqw;letter-spacing:0;color:#dbb570}
+.name span:before{left:-1.46cqw}.name span:after{right:-1.6cqw}
+p{position:absolute;inset:24% 5% auto 3.2%;margin:0;font-size:1.98cqw;font-weight:600;line-height:1.46;text-shadow:0 1px 2px #12101b}
+#next{position:absolute;bottom:10%;right:1.8%;font-size:1.25cqw;color:#f7d68a}
+#tools{position:absolute;top:3%;right:2.25%;display:flex;gap:.46cqw;padding:.26cqw;border-radius:2cqw;background:#211f2bba;border:1px solid #ffe4a98c;opacity:.80;transition:opacity .15s}
+button{cursor:pointer;width:clamp(24px,2.58cqw,44px);height:clamp(24px,2.58cqw,44px);border:0;background:none;color:#fff0c8;display:grid;place-items:center;border-radius:50%;padding:0}
+button:disabled{opacity:.35;cursor:default}button:enabled:hover,button:focus-visible{background:#fcd88836}
+button:focus-visible{outline:2px solid #ffdc94}svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#styles{position:absolute;top:3%;left:2.25%;padding:3px;display:flex;gap:2px;background:#1e1926e6;border:1px solid #ffe4a98c;border-radius:99px;transition:opacity .15s}
+#styles button{font:600 clamp(12px,1.18cqw,21px) "Malgun Gothic",sans-serif;border-radius:99px;width:auto;padding:0 clamp(9px,1.28cqw,24px)}
+#styles button[aria-pressed="true"]{color:#2c2230;background:#f5d892}
+img[hidden]{display:none}
+main.quiet article,main.quiet nav{opacity:0;pointer-events:none}
+@media(max-width:680px){p{font-size:2.42cqw;inset:19% 4% auto 3%}.name{height:3.6cqw;width:11cqw;top:-2.15cqw;font-size:2cqw}}
+@media(prefers-reduced-motion:reduce){article,nav,#styles,#tools{transition:none}}
+</style>
+<main id="scene" aria-label="식어 버린 차. 화면을 누르거나 스페이스 키로 다음 대사를 봅니다.">
+<img src="spark-pixel.png" alt="산속에서 루나가 찻잔 아래에 지팡이를 대고, 나루가 하얀 꼬리로 바람을 막아 주고 있다." draggable="false">
+<img hidden src="spark-cartoon.png" alt="산속에서 루나가 찻잔 아래에 지팡이를 대고, 나루가 하얀 꼬리로 바람을 막아 주고 있다." draggable="false">
+<img hidden src="spark.png" alt="산속에서 루나가 찻잔 아래에 지팡이를 대고, 나루가 하얀 꼬리로 바람을 막아 주고 있다." draggable="false">
+<nav id="styles" aria-label="그림체 비교">
+<button type="button" title="도트 (1)" aria-pressed="true">도트</button>
+<button type="button" title="카툰 (2)" aria-pressed="false">카툰</button>
+<button type="button" title="원화 (3)" aria-pressed="false">원화</button>
+</nav>
+<article aria-live="polite" aria-atomic="true">
+<div class="frame"></div>
+<strong class="name"><span id="speaker"></span></strong>
+<p id="line"></p><span id="next" aria-hidden="true">▼</span>
+</article>
+<nav id="tools" aria-label="장면 조작">
+<button type="button" id="previous" title="이전 대사 (←)" aria-label="이전 대사"><svg viewBox="0 0 24 24"><path d="M14.5 5 7.5 12l7 7"/></svg></button>
+<button type="button" id="view" title="그림만 보기 (H)" aria-label="그림만 보기"><svg viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+<button type="button" id="replay" title="처음부터 (Home)" aria-label="다시 보기"><svg viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6.4"/></svg></button>
+</nav>
+</main>
+<script>
+const lines=[
+  ['나루','자, 이제 바람 안 불지? 한 번 더 해 봐.'],
+  ['루나','……불꽃.'],
+  ['나루','……루나야?'],
+  ['루나','바람 때문이 아니야.'],
+  ['루나','처음부터…… 불이 안 붙었어.'],
+  ['나루','그럼 그냥 마시자. 난 차가운 것도 좋아해.'],
+  ['루나','나루야.'],
+  ['루나','나, 이건 처음 마법 배운 날부터 할 줄 알았어.']
+];
+const el=id=>document.getElementById(id);
+const scene=el('scene');
+const pictures=scene.querySelectorAll('img');
+const styles=el('styles').querySelectorAll('button');
+function selectStyle(index){
+  pictures.forEach((pic,i)=>{pic.hidden=i!==index});
+  styles.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+}
+styles.forEach((button,i)=>{button.onclick=()=>selectStyle(i)});
+selectStyle(location.hash==='#cartoon'?1:location.hash==='#original'?2:0);
+let pos=0,timer=null;
+function show(index){
+  clearTimeout(timer);timer=null;
+  pos=Math.max(0,Math.min(index,lines.length-1));
+  el('speaker').textContent=lines[pos][0];
+  el('line').textContent=lines[pos][1];
+  el('previous').disabled=pos===0;
+  el('next').textContent=pos===lines.length-1?'↻':'▼';
+  scene.classList.remove('quiet');
+}
+function advance(){
+  if(timer!==null){show(pos+1);return}
+  if(scene.classList.contains('quiet')){show(pos);return}
+  if(pos===1){
+    scene.classList.add('quiet');
+    timer=setTimeout(()=>show(pos+1),1200);
+    return;
+  }
+  show((pos+1)%lines.length);
+}
+function toggle(){
+  if(scene.classList.contains('quiet'))show(pos);
+  else scene.classList.add('quiet');
+}
+scene.onclick=e=>{if(!e.target.closest('nav'))advance()};
+el('previous').onclick=()=>show(pos-1);
+el('view').onclick=toggle;
+el('replay').onclick=()=>show(0);
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
+  if(e.key==='Enter' && e.target.tagName==='BUTTON')return;
+  switch(e.key){
+    case '1':case '2':case '3':selectStyle(Number(e.key)-1);break;
+    case ' ':case 'Enter':case 'ArrowRight':advance();break;
+    case 'ArrowLeft':show(pos-1);break;
+    case 'Home':show(0);break;
+    case 'h':case 'H':case 'ㅗ':toggle();break;
+    case 'Escape':show(pos);break;
+    default:return;
+  }
+  e.preventDefault();
+});
+show(0);
+</script>
+</html>

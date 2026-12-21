@@ -128,7 +128,7 @@
 대화 일러스트는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
 
 - 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `chapter1/portraits/`에 둔다.
-- 타이틀과 같은 채색으로 중학생 또래의 정면 상반신을 그린다. 루나는 푸른 눈과 안으로 말리는 단발, 나루는 호박색 눈과 바깥으로 뻗는 짧은 머리로 구분한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
+- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나는 [타이틀 원화](title_pixel_2/title.png)를 기준으로 푸른 눈과 부드러운 턱선, 볼 쪽으로 말리는 은빛 단발을 살린다. 정면을 바라보며 살짝 미소 짓는 표정으로 말한다. 나루는 [루나의 대화 초상화](field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](field_ui/dialogue_luna.png) · [나루 대화 화면](field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
@@ -139,7 +139,8 @@
 - `ui/title.png`와 필드 메뉴가 있으면 타이틀을 연다. 배경이 없으면 필드에서 시작하고 `title_scene.json`이 없으면 정지 배경을 쓴다. 정지 배경에도 메뉴 설정을 적용하려면 `title_scene.json`에서 `animated`를 `false`로 지정한다.
 - `title_scene.json`의 선택 항목 `style`은 1768×1000 좌표를 사용한다. `logoCenter`, `logoSize`, `buttonOrigin`, `buttonSize`는 두 숫자의 배열이며 순서대로 로고 중심·최대 크기·첫 버튼 좌상단·버튼 크기다. `buttonStep`은 버튼 사이의 세로 이동량이며 버튼 높이 이상이어야 한다. 네 버튼이 모두 화면에 들어와야 한다.
 - `style`의 `fontSize`, `showStars`, `selectedStar`, `shadow`, `logoText`, `logoOutline`은 버튼 글자 크기, 버튼 별 장식 표시, 선택 별 색, 그림자, 대체 로고 글자와 테두리 색이다. `normal`과 `selected`에서 `top/bottom/edge/inset/accent/text`로 위쪽·아래쪽·테두리·안쪽 선·장식·문자 색을 지정한다. 기본 배치는 1장과 같다.
-- 1장 타이틀 오른쪽에는 손 위 금빛 별을 바라보는 루나를 둔다. 풍경과 같은 캔버스에 투명 `title_actor.png`, 반쯤 감은 눈 `title_blink_half.png`, 감은 눈 `title_blink_closed.png`를 맞춘다. 별은 별도로 그린다.
+- 1장 타이틀은 [2번 굵은 도트](scene_spark/spark-pixel-2.png) 스타일을 쓴다. [타이틀 원화](title_pixel_2/title.png) 속 루나는 화면 오른쪽에서 손 위의 별을 올려다보며 살짝 미소 짓는다. 이 얼굴을 [대화 초상화](field_ui/dialogue_luna.png)의 기준으로 삼는다. [얼굴 수정 프롬프트](title_pixel_2/title.imagegen.json) · [게임 화면](title_pixel_2/in-game.png) · [8초 반복 영상](title_pixel_2/title-motion.mp4) · [레이어 생성 프롬프트](title_pixel_2/animation.imagegen.json)
+- 1장에서는 1672×941 크기의 배경 `title.png`, 투명 인물 `title_actor.png`, 반쯤 감은 눈 `title_blink_half.png`, 감은 눈 `title_blink_closed.png`를 같은 좌표에 맞춘다. 게임이 별과 반사광을 그리므로 배경과 인물에는 손 위의 별을 넣지 않는다.
 - `title_logo_{code}.png`는 투명 PNG다. 한국어는 ‘별의 마녀 / 루나’, 영어는 ‘Luna, / the Star Witch’ 두 줄로 이름을 크게 쓴다. 해당 언어 로고가 없으면 `ui.title.name`을 그린다.
 - `title_scene.json` 버전 1의 `periodSeconds`는 양수이며 기본 8초다. 1장은 한 주기에 별과 호흡이 두 번 반복된다. `star.enabled`를 끄거나 `star`를 빼면 별·입자·반사광이 함께 사라진다. 켤 때는 `center/reflection/radius/bob`을 둔다.
 - `wind`는 영역·고정점·끝점과 휘어짐을, `breathing`은 양 어깨·반경·상승량을 지정한다. `blink.eyes`에 눈 영역을 맞추고 `phases`(주기 비율)와 `starts`(초) 중 하나로 시점을 정한다. 1장은 20%·78.5% 지점에서 각각 0.19초간 깜빡인다.
