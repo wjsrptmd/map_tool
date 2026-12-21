@@ -287,7 +287,13 @@
     <ClCompile Include="src\ui\TitleScene.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="src\ui\OpeningScene.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClInclude Include="src\ui\TitleScene.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\OpeningScene.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="src\ui\FieldMenu.hpp">

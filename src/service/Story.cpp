@@ -39,7 +39,8 @@ std::vector<StoryLine> lines(const json& rows)
 	std::vector<StoryLine> result;
 	for (const auto& row : rows)
 		result.push_back({ row.value("speaker", ""), row.at("text").get<std::string>(),
-			row.value("when", ""), row.value("unless", ""), row.value("effect", "") });
+			row.value("when", ""), row.value("unless", ""), row.value("effect", ""),
+			row.value("illustration", "") });
 	return result;
 }
 }
@@ -319,27 +320,34 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				fail("repeatable interactions cannot advance the story");
 		}
 		// A line can refer to a later event, including either side of a choice.
-		const auto validateLines = [&](const std::string& path, const std::vector<StoryLine>& dialogue) {
+		const auto validateLines = [&](const std::string& path, std::vector<StoryLine>& dialogue) {
 			for (std::size_t i = 0; i < dialogue.size(); ++i)
 			{
-				const auto& line = dialogue[i];
+				auto& line = dialogue[i];
 				context = path + "[" + std::to_string(i) + "]";
 				if (line.text.empty()) fail("text must be a non-empty key");
 				if (!line.when.empty() && !flags.contains(line.when)) fail("unknown when " + line.when);
 				if (!line.unless.empty() && !flags.contains(line.unless)) fail("unknown unless " + line.unless);
+				if (!line.illustration.empty())
+				{
+					auto& image = line.illustration;
+					if (image.has_root_path() || std::find(image.begin(), image.end(), "..") != image.end())
+						fail("expected a chapter-relative illustration path");
+					image = file.parent_path() / image;
+				}
 				const auto& effect = line.effect;
 				if (!effect.empty() && effect != "pickup" && effect != "stars" && effect != "threads"
 					&& effect != "healing" && effect != "blackout") fail("unknown effect " + effect);
 			}
 		};
-		for (const auto& [id, battle] : battles)
+		for (auto& [id, battle] : battles)
 		{
 			const auto path = "battles." + id;
 			validateLines(path + ".opening.cast", battle.cast);
 			validateLines(path + ".opening.afterCast", battle.afterCast);
 			validateLines(path + ".victory", battle.victory);
 		}
-		for (const auto& e : events)
+		for (auto& e : events)
 		{
 			context = "event " + e.id;
 			for (const auto& id : e.after) if (!flags.contains(id)) fail("unknown prerequisite " + id);

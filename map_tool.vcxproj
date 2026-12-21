@@ -240,7 +240,9 @@
     <ClCompile Include="src\ui\WindowPlacement.cpp" />
     <ClInclude Include="src\ui\WindowPlacement.hpp" />
     <ClCompile Include="src\ui\TitleScene.cpp" />
+    <ClCompile Include="src\ui\OpeningScene.cpp" />
     <ClInclude Include="src\ui\TitleScene.hpp" />
+    <ClInclude Include="src\ui\OpeningScene.hpp" />
     <ClInclude Include="src\ui\FieldMenu.hpp" />
     <ClCompile Include="src\ui\UiRenderer.cpp" />
   </ItemGroup>

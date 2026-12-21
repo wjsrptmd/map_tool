@@ -4,6 +4,7 @@
 #include "../battle/BattleTypes.hpp"
 #include "../manager/MapManger.hpp"
 #include <array>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <utility>
@@ -33,6 +34,7 @@ struct StoryLine
 	std::string when;
 	std::string unless;
 	std::string effect;
+	std::filesystem::path illustration;
 };
 
 struct StoryPoint

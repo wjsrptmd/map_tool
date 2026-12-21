@@ -5,9 +5,11 @@
 #include "../util/Log.hpp"
 #include "UiFrame.hpp"
 #include "TitleScene.hpp"
+#include "OpeningScene.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 namespace maptool
@@ -159,12 +161,33 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		title.refreshLanguage(dialogueFont_);
 		keys_.reset();
 	};
-	auto draw = [&](float seconds) {
+	std::optional<OpeningScene> opening;
+	auto prepareOpening = [&]() {
+		const auto file = projectDirectory() / "maps" / "world" /
+			("chapter" + std::to_string(maps_.currentChapter())) / "opening.json";
+		try
+		{
+			if (std::filesystem::exists(file))
+				opening.emplace(file, dialogueFont_, menu_.uiResources(), selfTest);
+		}
+		catch (const std::exception& error)
+		{
+			const auto message = file.generic_string() + ": " + error.what();
+			if (selfTest) fail(message);
+			Log::warning(message + ", starting without the opening");
+		}
+		return opening.has_value();
+	};
+	auto draw = [&](float seconds, float openingTime = 0.f) {
 		const auto previous = window.getView();
-		window.clear({ 6, 12, 32 });
 		window.setView(titleView(window.getSize()));
-		scene.draw(window, seconds, !menu_.isOpen());
-		if (!menu_.isOpen()) title.draw(window);
+		if (!opening || openingTime < opening->titleFade())
+		{
+			window.clear({ 6, 12, 32 });
+			scene.draw(window, seconds, !menu_.isOpen());
+			if (!menu_.isOpen()) title.draw(window);
+		}
+		if (opening) opening->draw(window, openingTime);
 		window.setView(previous);
 		if (menu_.isOpen()) menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
 	};
@@ -172,8 +195,8 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 	{
 		const auto dir = projectDirectory().parent_path() / "tmp" / "story-preview";
 		std::filesystem::create_directories(dir);
-		auto preview = [&](const char* name, float seconds = 0.f) {
-			draw(seconds);
+		auto preview = [&](const char* name, float seconds = 0.f, float openingTime = 0.f) {
+			draw(seconds, openingTime);
 			sf::Texture frame(window.getSize());
 			frame.update(window);
 			if (!frame.copyToImage().saveToFile(dir / name)) fail("cannot save title preview");
@@ -241,6 +264,19 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		menu_.setSaveSlots({});
 		press(KeyAction::MoveDown);
 		if (press(KeyAction::Interact) != Choice::NewGame) fail("cannot start from title");
+		if (prepareOpening())
+		{
+			preview("opening_fade.png", 0.f, opening->titleFade() * .5f);
+			preview("opening_night.png", 0.f, opening->cardTime() * .34f);
+			preview("opening_flight.png", 0.f, opening->cardTime() * .59f);
+			preview("opening_peak.png", 0.f, opening->cardTime() * .71f);
+			preview("opening_reaction.png", 0.f, opening->cardTime() * .88f);
+			preview("opening_card.png", 0.f, opening->cardFadeOutTime());
+			preview("opening_card_fading.png", 0.f, std::midpoint(opening->cardFadeOutTime(), opening->revealTime()));
+			preview("opening_black.png", 0.f, opening->revealTime());
+			preview("opening_reveal.png", 0.f, opening->duration());
+			opening.reset();
+		}
 		press(KeyAction::MoveDown);
 		if (press(KeyAction::Interact) != Choice::Settings) fail("cannot reach title settings");
 		menu_.openSettings();
@@ -289,6 +325,11 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 			changeLanguage(language);
 			if (activeLanguage().code != language.code) fail("title language switch failed");
 			preview("title_translated.png");
+			if (prepareOpening())
+			{
+				preview("opening_card_translated.png", 0.f, opening->cardFadeOutTime());
+				opening.reset();
+			}
 			menu_.openSettings();
 			preview("title_settings_translated.png");
 			press(KeyAction::Cancel);
@@ -307,7 +348,8 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		if (keys_.binding(static_cast<KeyAction>(i)) == sf::Keyboard::Key::Enter) enterConfirms = false;
 	window.setKeyRepeatEnabled(false);
 	sf::Clock clock;
-	float elapsed = 0.f;
+	float elapsed = 0.f, openingTime = 0.f;
+	bool paused = false;
 	while (window.isOpen())
 	{
 		keys_.beginFrame();
@@ -323,6 +365,16 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 			else if (const auto* key = event->getIf<sf::Event::KeyReleased>(); enterConfirms && key && key->code == sf::Keyboard::Key::Enter)
 				keys_.handle(sf::Event::KeyReleased{ keys_.binding(KeyAction::Interact) });
 			else keys_.handle(*event);
+			if (opening)
+			{
+				if (event->is<sf::Event::FocusLost>() || event->is<sf::Event::FocusGained>())
+				{
+					paused = event->is<sf::Event::FocusLost>();
+					opening->setPaused(paused);
+					clock.restart();
+				}
+				continue;
+			}
 			if (menuWasOpen)
 			{
 				if (menu_.isOpen()) menu_.handleMouse(*event, window.getSize());
@@ -330,6 +382,15 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 			else if (choice == Choice::None) choice = title.pointer(*event, window);
 		}
 		const float seconds = clock.restart().asSeconds();
+		if (opening)
+		{
+			// Only elapsed playback time can advance to the first story event.
+			if (!paused) openingTime += seconds;
+			if (openingTime >= opening->duration()) break;
+			draw(elapsed + openingTime, openingTime);
+			window.display();
+			continue;
+		}
 		if (menuWasOpen)
 		{
 			menu_.updateOpen(keys_, seconds);
@@ -339,7 +400,14 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		{
 			if (choice == Choice::None) choice = title.keyboard(keys_);
 			if (choice == Choice::Quit) { window.close(); return false; }
-			if (choice == Choice::NewGame) { menu_.playSound("confirm"); break; }
+			if (choice == Choice::NewGame)
+			{
+				menu_.playSound("confirm");
+				if (!prepareOpening()) break;
+				opening->start();
+				clock.restart();
+				continue;
+			}
 			if (choice == Choice::Load) menu_.openLoadOnly();
 			else if (choice == Choice::Settings) menu_.openSettings();
 			else if (title.selection() != previous) menu_.playSound("move");
@@ -362,7 +430,8 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 			clock.restart();
 		}
 	}
-	window.setKeyRepeatEnabled(true);
+	// A key held through the opening must not repeat into the first line of the game.
+	if (!keys_.held(KeyAction::Interact) && !keys_.held(KeyAction::Cancel)) window.setKeyRepeatEnabled(true);
 	keys_.reset();
 	menu_.onFocusLost();
 	return true;

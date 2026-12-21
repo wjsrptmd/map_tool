@@ -637,6 +637,9 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		const bool menuOpenAtStart = menu_.isOpen();
 		while (const auto event = window.pollEvent())
 		{
+			// Releasing a different key must not let a held confirm advance the first line.
+			if (event->is<sf::Event::KeyReleased>() && !sf::Keyboard::isKeyPressed(keys_.binding(KeyAction::Interact)))
+				window.setKeyRepeatEnabled(true);
 			if (event->is<sf::Event::Closed>())
 			{
 				Log::info("window closed");

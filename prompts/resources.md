@@ -91,6 +91,13 @@
 - `battle`은 `battles`의 키다. `arena`와 참가 순서대로 `allies/enemies`를 지정한다. `zoom`은 필드 배율에 곱하는 선택값이다. 범위는 0.5~3이며 기본값은 1이다. 1장의 물슬라임전과 산늑대전에서는 `zoom`을 생략해 필드 배율을 그대로 유지한다. `victory`는 승리 대사, `replay`는 회상에 쓴다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
 - 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고 사거리가 짧아지지 않으며 비용이 늘지 않는 다른 기술이어야 한다.
 
+### 장면 일러스트
+
+장면 전체를 그릴 때는 `story.json`의 각 대사에 `"illustration": "illustrations/01.png"`처럼 해당 챕터 폴더 기준의 상대 경로를 넣는다. 절대 경로와 상위 폴더 참조는 허용하지 않는다. 일반 대사와 전투의 `opening.cast`, `opening.afterCast`, `victory`에서 같은 형식을 쓴다. 같은 그림이 이어지는 대사마다 경로를 넣고, 평소 화면으로 돌아갈 대사부터 생략한다. [표시와 누락 처리](code.md#필드-메뉴와-언어)
+
+- 1장 제작 원본은 `chapter1/illustrations/NN.png`다. [대본의 일러스트 번호](chapter1_story.md#일러스트-목록)는 두 자리로 적는다. `chapter1/dialogue.py`에서 해당 줄 끝에 `|illustration=NN`을 붙인다. 그림은 한·영 공용이며 하단 대화창 위에 주요 동작이 보이도록 제작한다.
+- 설치 시 `resources/maps/world/chapter1/illustrations/`에 준비된 파일을 복사한다. 01은 루나가 나루를 기다리다 찻잔 두 개를 챙기는 동안 혼잣말 네 줄에 걸쳐 유지한다. 02는 낚싯줄을 묻는 대사부터 뒷산에 별이 떨어졌다는 나루의 답까지 네 줄에 표시한다. 03~11은 경로가 등록되어 있어 해당 번호의 원본 PNG를 추가한 뒤 `--story-only`로 설치할 수 있다. `prompts/`의 시안은 자동으로 설치하지 않는다.
+
 ## 파티와 전투
 
 - 파티 멤버는 문자열 ID 또는 `id`, `classId`, `stats`, `resources`, `skills`를 가진 객체다. 능력치는 `str/agi/vit/end/int/wil`이다. `resources.hp`와 `resources.mp`에 `current`와 `max`, MP에는 `regenPerTurn`도 지정한다. HP 최대치는 양수, MP 최대치와 회복량은 0 이상이다. 현재치는 0부터 최대치까지다.
@@ -125,7 +132,7 @@
 
 `status.json`의 `effectKinds`에 기술 효과별 설명 키를 둔다. 개별 기술 설명을 기본 언어에서도 찾지 못하면 해당 효과의 설명을 사용한다. `strike`, `spell`, `cover`는 필수다. `heal`, `empower`, `expose`, `haste`, `slow`를 생략하면 해당 효과는 공통 미등록 문구를 쓴다.
 
-대화 일러스트는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
+대화 초상화는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
 
 - 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `chapter1/portraits/`에 둔다.
 - 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나는 [타이틀 원화](title_pixel_2/title.png)를 기준으로 푸른 눈과 부드러운 턱선, 볼 쪽으로 말리는 은빛 단발을 살린다. 정면을 바라보며 살짝 미소 짓는 표정으로 말한다. 나루는 [루나의 대화 초상화](field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](field_ui/dialogue_luna.png) · [나루 대화 화면](field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
@@ -133,6 +140,14 @@
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
 [메뉴](field_ui/menu.png) · [소지품](field_ui/inventory.png) · [파티 목록](field_ui/party-status.png) · [기술 상세](field_ui/party-status-skills.png) · [이전 상태 시안](field_ui/status.png)
+
+### 새로시작 오프닝
+
+- 시작 챕터의 `maps/world/chapterN/opening.json`은 선택 사항이다. `version`은 1이며 `image`는 첫 그림, `chapterKey`와 `titleKey`는 장 번호와 장 제목의 번역 키다. 모든 파일 경로는 해당 챕터 폴더 기준이며 상위 경로는 허용하지 않는다.
+- 시간은 새로시작을 누른 순간부터 초 단위로 센다. `fadeSeconds`는 첫 그림이 완전히 밝아지는 시점, `cardAt`은 장 제목을 띄우기 시작하는 시점, `revealAt`은 다음 그림을 여는 시점, `duration`은 첫 사건으로 넘어가는 시점이다. 앞에서부터 양수로 오름차순을 지킨다.
+- `cardFadeInSeconds`와 `cardFadeOutSeconds`는 장 제목이 나타나고 사라지는 데 걸리는 시간이다. 두 값은 양수이고 합이 `revealAt - cardAt` 이하여야 한다. 남은 시간 동안 제목을 선명하게 유지한다. 생략하면 각각 전체 제목 구간의 28%, 21%를 쓴다.
+- `nextImage`는 첫 대사 직전에 보여 줄 그림이다. `effect`는 첫 그림에 적용하는 프래그먼트 셰이더로 `texture`와 `seconds`를 받고 정점 색의 알파를 유지한다. `soundtrack`은 전체 연출의 음향 파일이며 UI 효과음의 사용 여부와 볼륨을 따른다. 셋 모두 생략할 수 있다. 효과를 쓸 수 없으면 원화를 그대로 보여 준다.
+- 1장은 `chapter1/opening.json`에서 00과 01을 연결한다. 1초에 밤 장면이 완전히 보인다. 5.9초부터 0.6초 동안 장 제목이 나타나고 1.1초간 유지된다. 7.6초부터 3초간 페이드아웃한 뒤 10.6초에 01이 밝아지기 시작한다. 11.8초에 첫 대사를 띄운다. `opening.frag`의 좌표는 1672×941 원화 기준이다. `opening.wav`는 그대로 설치한다. 음향을 바꿀 때만 NumPy가 설치된 환경에서 `python -B chapter1/opening_audio.py`로 다시 만든다. 오프닝 원본과 번역은 `python -B chapter1/install.py --story-only`로 설치한다.
 
 ### 시작 화면
 
@@ -187,7 +202,7 @@
 
 ## 1장 제작과 확인
 
-**별의 마녀 루나 · 제1장 별을 주우러 가자!** [전체 이야기](../story/story.md) · [장면별 대본](../story/chapter1_story.md)
+**별의 마녀 루나 · 제1장 별을 주우러 가자!** [전체 이야기](../story/story.md) · [장면별 대본](chapter1_story.md) · [초고](../story/chapter1_story.md)
 
 루나는 돌에서 풀린 금빛 실이 손에 닿은 뒤 불씨를 피울 수 없게 된다. 나루를 지키려는 순간 처음으로 황금색 별을 쏜다. 아래는 설치된 1장의 필수 진행 경로다.
 
@@ -211,7 +226,7 @@
 - **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. 오른쪽 모서리(`houses.py`의 `stair_origin`)에 1층은 난간이 있는 2칸 계단(`00000154`·`00000158`, Y0~1), 2층은 난간 없는 1칸 입구(`00000159`, 128×64px, Y0)를 둔다. 1층 계단은 두 칸 모두 통과 가능하며 꼭대기 기준점은 `[164, 88]`이다. `stairs.base`인 Y2에서 Y1을 거쳐 Y0까지 높이 0→1→2로 직접 걷는다. 계단참 중심은 꼭대기 칸보다 오른쪽 24px, 위쪽 32px이다. 보행과 클릭은 같은 `stairs.topOffset`을 쓴다. 필드 경사로와 같은 속도로 이동하며 클릭은 가리킨 칸까지만 이동한다. 상호작용 키 없이 꼭대기에 도착하면 2층 입구 바로 왼쪽에 선다. 2층 입구는 중앙 기준점 `[64, 32]`에 충돌이 없는 바닥이다. 왼쪽 또는 Y1에서 계단 칸까지 이동을 마쳐야 내려간다(`stepOn: true`). 배경에 계단이나 계단 충돌을 넣지 않는다.
 - **제작 원본** — 프로젝트 루트의 로컬 `chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`, 바위 회상에는 `threads`를 지정한다. 타이틀 변경을 재설치 후에도 유지하려면 `chapter1/` 원본에도 반영한다.
 
-기존 리소스와 루나 팩이 설치된 프로젝트에서 대사·사건만 갱신할 때 다음 명령을 쓴다. `--story-only`는 맵·건물·전투 수치를 유지한다. 옵션을 빼면 시작 설정·맵·건물·전투·타이틀도 재설치한다. 변경 전 파일은 `backups/chapter1-날짜-시각/`에 보관된다.
+기존 리소스와 루나 팩이 설치된 프로젝트에서 대사·사건과 장면 일러스트를 갱신할 때 다음 명령을 쓴다. `--story-only`는 맵·건물·전투 수치를 유지한다. 옵션을 빼면 시작 설정·맵·건물·전투·타이틀도 재설치한다. 변경 전 파일은 `backups/chapter1-날짜-시각/`에 보관된다.
 
 ```powershell
 python -B chapter1/install.py --story-only

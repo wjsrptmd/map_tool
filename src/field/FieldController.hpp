@@ -132,6 +132,7 @@ private:
 	FieldCameraState currentCamera() const;
 	void openDialogue(int speaker);
 	void setDialogueSpeaker(const std::string& nameKey);
+	void setIllustration(const std::filesystem::path& path);
 	void showDialogueLine();
 	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
 	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
@@ -213,6 +214,8 @@ private:
 	bool dialogueOpen_ = false;
 	std::string dialogueLine_;
 	std::string dialogueEffect_;
+	std::filesystem::path illustrationPath_;
+	std::optional<sf::Texture> illustration_;
 	std::string dialogueActor_;
 	float blackoutLeft_ = 0.f;
 	std::string dialogueSpeakerKey_;

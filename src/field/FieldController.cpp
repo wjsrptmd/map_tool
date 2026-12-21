@@ -1895,6 +1895,21 @@ void main()
 		out.setView(previous);
 	}
 
+	void FieldController::setIllustration(const std::filesystem::path& path)
+	{
+		// Consecutive lines share one texture, including the missing-image state.
+		if (illustrationPath_ == path) return;
+		illustrationPath_ = path;
+		illustration_.reset();
+		if (path.empty()) return;
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(path, error) || !illustration_.emplace().loadFromFile(path))
+		{
+			illustration_.reset();
+			Log::warning("cannot load dialogue illustration " + path.generic_string());
+		}
+	}
+
 	void FieldController::showDialogueLine()
 	{
 		if (!storyLines_.empty())
@@ -1910,6 +1925,7 @@ void main()
 				}
 				if (actor.body.movement) service_.faceTowardPlayer(actor.instance);
 			}
+			setIllustration(line.illustration);
 			setDialogueSpeaker(line.speaker);
 			dialogueLine_ = localizedText(line.text);
 			if (line.effect != dialogueEffect_) dialogueBobSeconds_ = 0.f;
@@ -1939,6 +1955,7 @@ void main()
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
 		setDialogueSpeaker({});
+		setIllustration({});
 		storyLines_.clear();
 		dialogueEffect_.clear();
 		dialogueActor_.clear();
@@ -1970,7 +1987,31 @@ void main()
 		const auto& frame = style.window;
 		const auto box = dialogueBox(maps_, d);
 		std::optional<float> portraitCenter;
-		if (const auto it = d.portraits.find(dialogueSpeakerKey_); it != d.portraits.end() && d.portraitHeightTiles > 0.f)
+		if (!illustrationPath_.empty())
+		{
+			// Keep the entire image visible and mask the world behind any margins.
+			out.clear(sf::Color::Black);
+			if (illustration_)
+			{
+				const sf::Vector2f pixels(illustration_->getSize());
+				const float fit = std::min(design.x / pixels.x, design.y / pixels.y);
+				sf::Sprite art(*illustration_);
+				art.setScale({ fit, fit });
+				art.setPosition((design - pixels * fit) * .5f);
+				out.draw(art);
+			}
+			else
+			{
+				const auto label = localizedText("ui.dialogue.noImage", "no Image");
+				sf::Text text(dialogueFont_, sf::String::fromUtf8(label.begin(), label.end()), box.characterSize);
+				const auto bounds = text.getLocalBounds();
+				text.setOrigin(bounds.position + bounds.size * .5f);
+				text.setPosition({ design.x * .5f, box.rect.position.y * .5f });
+				text.setFillColor(d.text);
+				out.draw(text);
+			}
+		}
+		else if (const auto it = d.portraits.find(dialogueSpeakerKey_); it != d.portraits.end() && d.portraitHeightTiles > 0.f)
 		{
 			const auto& texture = it->second;
 			const sf::Vector2f pixels(texture.getSize());
@@ -2208,9 +2249,12 @@ void main()
 			drawLoading(out, style);
 			return;
 		}
-		const auto camera = currentCamera();
-		const auto hover = hoverTarget(camera);
-		drawWorld(out, camera, hover, style);
+		if (illustrationPath_.empty() || blackoutLeft_ > 0.f)
+		{
+			const auto camera = currentCamera();
+			const auto hover = hoverTarget(camera);
+			drawWorld(out, camera, hover, style);
+		}
 		drawDialogue(out, style);
 		drawStory(out, style);
 		if (transitioning())
