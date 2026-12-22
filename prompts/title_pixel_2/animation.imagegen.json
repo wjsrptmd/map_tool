@@ -1,31 +1,31 @@
 {
   "tool": "image_gen",
-  "source": "prompts/title_pixel_2/title.png",
-  "style": "prompts/scene_spark/spark-pixel-2.png",
+  "source": "resources/sources/chapter1/title_source.png",
+  "style": "resources/references/scene_spark/spark-pixel-2.png",
   "layers": [
     {
-      "file": "title.png",
+      "file": "resources/sources/chapter1/title.png",
       "transparent_background": false,
       "prompt": "Input image 1 is the exact edit target, a single frame of an existing pixel-art game. Output a matching 1672 x 941 landscape frame with the EXACT same composition, scale, positions, palette, aspect ratio and crop. Make the SMALLEST possible required local correction. Do not recompose, shift, rotate, resize or zoom. Maintain the identical block pixel art, stair-step edges, palette and bold dark ink indigo pixel outlines. No labels, UI, words or logo. Make the clean unoccupied BACKGROUND PLATE of the existing illustration. Remove the entire fox girl including her ears, hair, ribbons, tail, cape and clothes, hand, bag and leg completely and inpaint ONLY the formerly hidden parts of the existing landscape behind her, continuing the same blue night sky, stepped pink cobalt cloud clusters, mountain range and meadow. Also remove the large yellow star and its small yellow cross sparkles above her palm and all associated glow, leaving a perfectly plain dark blue patch of sky between the clouds just like the area to its immediate left. Retain the open empty negative space in the dark cobalt sky. Preserve ALL unoccluded landscape exactly including the village, arched bridge, distant blue hills, foreground wildflowers, existing hillside and horizon and tiny scattered pale sky stars. No character, no extra objects, no big stars.",
-      "source": "backups/title-face-1797863931282/chapter1/title_source.png"
+      "source": "resources/references/title_pixel_2/sources/title_source.png"
     },
     {
-      "file": "title_actor.png",
+      "file": "resources/sources/chapter1/title_actor.png",
       "transparent_background": true,
       "prompt": "Extract the EXACT white fox girl sprite from this illustration onto a transparent canvas as an image edit for an animated game layer. Output a full 1672x941 wide 16:9 RGBA canvas with TRUE alpha transparency. This is a strict masking task. Keep the same scale, same frame and precise registration: empty left half, character on right. Do NOT center, recrop, zoom, move, extend, redesign or redraw her. Her ear tips are at y=13% and face center around x=74%, outstretched fingertips x=49.5%, y=37%. Keep every original interior pixel exactly, from her ear tips through her whisking navy hair ribbon, star clip, wind-blown hair, happy open blue eyes, smiling mouth and face, open hand, graceful fingers, sleeves and fluttering cape to her satchel, dress, leg, fluffy white tail. Preserve crop at right and bottom edges exactly as is. Preserve all crisp square steps and fine dark pixel outlines. ALL surrounding background including the sky through the gaps between locks, landscape, plants, glow, golden floating star AND its tiny sparks above the hand must be removed to transparent alpha. The little star hair clip must stay on her head. No detached objects, no white edge, no glow around silhouette, no ground, no border, no writing, no artificial checkerboard.",
-      "source": "backups/title-face-1797863931282/chapter1/title_source.png"
+      "source": "resources/references/title_pixel_2/sources/title_source.png"
     },
     {
-      "file": "title_blink_half.png",
+      "file": "resources/sources/chapter1/title_blink_half.png",
       "transparent_background": false,
       "prompt": "Edit this exact 1672×941 16:9 horizontal pixel art illustration. Our game title animation needs one frame of a blink. Only modify the two eye interiors of the girl on the right. Do not resize, shift or repaint any other part, precisely register to the same face in this image. Same exact small smile and lifted chin, nose, bangs, eyebrows, tilt of face, outline of the face, hair, and entire scenery. Pixel-for-pixel registration is crucial. Keep existing crisp bold 16-bit block pixel art, stepped ink violet lines. No text or interface. In this single intermediate frame her upper lids have just DROPPED HALFWAY over her blue irises. Both eyes are HALF OPEN and the bottom edge of the eye does not move. Calm, warm, relaxed and content. The upper lash line on each eye drops to the center of the iris, a short elegant slightly curved dark pixel line, blue and cyan still visible through the gap. The farther eye is narrower. Preserve the width and position of both eyes. Maintain the same gaze up and left towards her star. Keep both eye lines strictly inside her face and off her hair.",
-      "source": "backups/title-face-1797863931282/generation/gaze.png"
+      "source": "resources/references/title_pixel_2/sources/gaze.png"
     },
     {
-      "file": "title_blink_closed.png",
+      "file": "resources/sources/chapter1/title_blink_closed.png",
       "transparent_background": false,
       "prompt": "Edit this exact 1672×941 16:9 horizontal pixel art illustration. Our game title animation needs one frame of a blink. Only modify the two eye interiors of the girl on the right. Do not resize, shift or repaint any other part, precisely register to the same face in this image. Same exact small smile and lifted chin, nose, bangs, eyebrows, tilt of face, outline of the face, hair, and entire scenery. Pixel-for-pixel registration is crucial. Keep existing crisp bold 16-bit block pixel art, stepped ink violet lines. No text or interface. Draw BOTH eyes completely and peacefully CLOSED in one resting frame of a natural blink. Replace the former open eyes with TWO DELICATE dark indigo down-curved shallow U-shaped eyelid arcs, darkening toward the outer tips. Warm peach skin above and below. No whites, no visible irises or blue. Both short curves stay on her face in the original eye positions and do not extend onto her hair. The farther eye is slightly narrower. Her eyelids are gently at rest. Do not change her brows, chin, angle, head position or small open mouth.",
-      "source": "backups/title-face-1797863931282/generation/gaze.png"
+      "source": "resources/references/title_pixel_2/sources/gaze.png"
     }
   ],
   "texturePacking": {

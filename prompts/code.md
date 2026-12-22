@@ -13,7 +13,7 @@ C++20 · SFML 3 · nlohmann/json · `maptool` 네임스페이스 · `map_tool.sl
 - [시작 화면](../src/ui/TitleScreen.cpp)은 필드 준비 후 첫 사건 전에 열린다. **불러오기 → 새로시작 → 환경 설정 → 종료하기** 순이며 기본 선택은 새로시작이다. 새로 시작해도 기록은 남는다. 불러오기는 읽기 전용이고 손상된 슬롯에는 유효한 백업을 제공한다.
 - 클릭 또는 방향키와 확인 키(기본 Space)로 조작한다. 목록이나 설정을 열면 제목과 버튼을 숨긴다. [TitleScene](../src/ui/TitleScene.cpp)은 호흡에 바람 효과를 더하고 눈과 별을 별도로 그린다. 언어를 바꿔도 장면 재생 시간과 로고 중심을 유지한다.
 
-- 새로시작을 확정하면 [OpeningScene](../src/ui/OpeningScene.cpp)이 시작 챕터에 설정된 오프닝을 재생한다. 타이틀이 어두워진 뒤 그림, 장 제목, 다음 그림 순으로 넘어간다. [1장 연출 영상](scene_rooftop/opening.mp4)
+- 새로시작을 확정하면 [OpeningScene](../src/ui/OpeningScene.cpp)이 시작 챕터에 설정된 오프닝을 재생한다. 타이틀이 어두워진 뒤 그림, 장 제목, 다음 그림 순으로 넘어간다. [1장 연출 영상](../resources/references/scene_rooftop/opening.mp4)
 - 오프닝은 끝까지 재생한다. 마우스와 키보드 입력으로 건너뛸 수 없으며, 재생 중 누른 키나 클릭이 첫 대사로 전달되지 않게 한다. 포커스를 잃으면 시간과 소리를 함께 멈춘다. 종료할 때 입력 상태를 비우고 첫 사건을 시작한다. 불러오기와 백업 복원은 오프닝을 거치지 않는다.
 - `--demo-self-test`로 타이틀에서 언어를 전환하며 장 제목 두 가지와 주요 장면을 `tmp/story-preview/opening_*.png`에 기록한다. 1장의 장 제목이 사라지는 과정은 `opening_card.png`, `opening_card_fading.png`, `opening_black.png` 순으로 확인한다. `opening_reveal.png`와 `illustration_01.png`의 대화창 위 그림이 일치해야 한다.
 

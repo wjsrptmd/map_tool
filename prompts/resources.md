@@ -2,7 +2,9 @@
 
 [개발 원칙](principles.md) · [코드 동작과 검증](code.md) · [이미지 제작](#이미지-제작) · [별빛 도트](#별빛-도트) · [필드](#필드와-오브젝트) · [사건](#챕터-사건) · [전투](#파티와-전투) · [화면](#언어와-화면) · [캐릭터](#캐릭터-제작) · [1장](#1장-제작과-확인)
 
-게임 데이터 경로는 `resources/` 기준이다. **`resources/` 전체는 Git 추적 대상에서 제외된다.** 배포할 때 실행 파일과 함께 게임 데이터·번역·이미지·음원을 준비한다. `prompts/`의 시안은 제작 참고용이고, 개인 저장 기록은 배포에서 제외한다.
+게임 데이터 경로는 `resources/` 기준이다. **`resources/` 전체는 Git 추적 대상에서 제외된다.** 배포할 때 실행 파일과 함께 게임 데이터·번역·이미지·음원을 준비한다. 개인 저장 기록은 배포에서 제외한다.
+
+`prompts/`에는 문서와 프롬프트만 둔다. 대본과 생성 기록에서는 `resources/sources/chapter1/`에 있는 1장 제작 원본을 직접 참조한다. 참고용 이미지·영상·음원과 [화풍 비교 화면](../resources/references/scene_spark/pixels.html) 같은 미리보기는 `resources/references/`에 둔다.
 
 ## 이미지 제작
 
@@ -62,8 +64,8 @@
 - 챕터의 `character_placements.json`에 `playerStart`의 착지 칸·방향과 맵별 `actors`를 둔다. NPC는 `instanceId`, `characterId`, `position`, 방향, 상태, 충돌·활성 여부, 상호작용과 대화 세트를 지정한다.
 - `move`는 양수 `speed`와 `route` 또는 `radius` 중 하나를 쓴다. 경로는 최초 위치 기준 (0, 0)에서 시작해 한 칸씩 잇고 반복 시 끝과 처음도 인접시킨다. 반경은 최초 위치부터의 맨해튼 거리다. `move`가 없거나 반경이 0이면 정지한다.
 - 사건에 배치한 주민은 `character.json`의 `defaultDirection`으로 시작한다. `dialogueFacing`을 생략하거나 `player`로 두면 플레이어를 향한다. `fixed`는 자세와 방향을 유지하고, `temporary`는 대화 중에만 플레이어를 향한 뒤 기본 방향으로 돌아간다.
-- 우물가 아이는 우물 앞에서 `up`과 `temporary`를, 강가 낚시꾼은 `right`와 `fixed`를 쓴다. 둘 다 `move`를 생략한다. 낚시꾼은 [낚시 대기 시트](../chapter1/characters/00000128/sprites/idle/fishing_motion.png)를 좌우 반전해 강 쪽을 본다.
-- 낚시 동작은 24fps로 48프레임을 2초마다 반복한다. 찌가 위아래로 약 3px 움직이고 낚싯줄 끝이 따라간다. 찌가 잠기는 지점에서 두 겹의 잔물결이 퍼진다. 대화 중에도 낚시꾼과 낚싯대는 그대로 두고 동작을 이어 간다. [제작 코드](../chapter1/characters/00000128/sources/FishingMotion.cpp)는 [기본 자세](../chapter1/characters/00000128/sprites/idle/fishing.png)를 시트 안에서 오른쪽으로 6px, 위로 3px 옮겨 잔물결을 그릴 공간을 확보한다. 모든 프레임의 발 앵커는 `[97, 95]`다. [원화 제작 기록](fishing.imagegen.json)에 참조 이미지와 생성 지시가 있다.
+- 우물가 아이는 우물 앞에서 `up`과 `temporary`를, 강가 낚시꾼은 `right`와 `fixed`를 쓴다. 둘 다 `move`를 생략한다. 낚시꾼은 [낚시 대기 시트](../resources/sources/chapter1/characters/00000128/sprites/idle/fishing_motion.png)를 좌우 반전해 강 쪽을 본다.
+- 낚시 동작은 24fps로 48프레임을 2초마다 반복한다. 찌가 위아래로 약 3px 움직이고 낚싯줄 끝이 따라간다. 찌가 잠기는 지점에서 두 겹의 잔물결이 퍼진다. 대화 중에도 낚시꾼과 낚싯대는 그대로 두고 동작을 이어 간다. [제작 코드](../resources/sources/chapter1/characters/00000128/sources/FishingMotion.cpp)는 [기본 자세](../resources/sources/chapter1/characters/00000128/sprites/idle/fishing.png)를 시트 안에서 오른쪽으로 6px, 위로 3px 옮겨 잔물결을 그릴 공간을 확보한다. 모든 프레임의 발 앵커는 `[97, 95]`다. [원화 제작 기록](fishing.imagegen.json)에 참조 이미지와 생성 지시가 있다.
 - 일반 대화는 `dialogues/{dialogueFolder}/{dialogueSetId}/` 아래 `flow.json`과 다섯 자리 숫자 이름의 UTF-8 대사 파일을 쓴다. `start`와 `next`는 실제 노드를 가리켜야 한다. 각 대화는 `end`에 도달하고 다음 대화는 해당 노드의 `next` 또는 시작점에서 재개한다.
 
 ## 챕터 사건
@@ -77,10 +79,10 @@
 | `boundary` | `explicitExits: true`에서 `repeat: true`, 가장자리 `at`, 맞은편 같은 행·열의 `to.map`과 `to.at`을 지정한다. `wholeEdge: true`는 두 기준점이 정한 변의 통행 가능한 모든 쌍을 연다. 인물·클릭 영역·대사·전투·효과음은 제외한다. |
 | `door` | `repeat: true`, `at`, `label`, `hit`, `to`, `facing`이 필요하다. `facing`은 통과·도착 방향이다. `sound`는 선택 사항이며 인물·대사·전투는 제외한다. |
 
-- 마을 집 10채의 현관에는 [04 나뭇잎 사이로](house_sounds/index.html)를 쓴다. 입장 시 `doorOpen`(`door_open.wav`)으로 잎새 소리가 잦아들고, 퇴장 시 `doorClose`(`door_close.wav`)로 바람 소리가 선명해진다. 두 음원은 각각 0.55초다. 계단 이동과 층 전환은 무음이다. 계단 이벤트에는 `stairs.stepSound`와 `sound`를 지정하지 않는다. WAV 원본은 `chapter1/interiors/`, 게임에서 읽는 경로는 `resources/ui/sounds/`이다.
+- 마을 집 10채의 현관에는 [04 나뭇잎 사이로](../resources/references/house_sounds/index.html)를 쓴다. 입장 시 `doorOpen`(`door_open.wav`)으로 잎새 소리가 잦아들고, 퇴장 시 `doorClose`(`door_close.wav`)로 바람 소리가 선명해진다. 두 음원은 각각 0.55초다. [효과음 모음](../resources/references/house_sounds/all_10.wav)에서 후보 10개의 입장음과 퇴장음을 차례로 들을 수 있다. 계단 이동과 층 전환은 무음이다. 계단 이벤트에는 `stairs.stepSound`와 `sound`를 지정하지 않는다. WAV 원본은 `resources/sources/chapter1/interiors/`, 게임에서 읽는 경로는 `resources/ui/sounds/`이다.
 - `focus.object`에 해당 맵의 오브젝트 ID를 지정하면 마우스를 올렸을 때 불투명한 부분의 바깥에 흰색 테두리가 생긴다. 분할 건물은 `focus.part`로 대상 파트를 지정한다. 문이나 벽 장식처럼 그림에 포함된 부분은 `focus.path`에 원본 이미지 왼쪽 위 기준의 확대 전 좌표 `[x, y]`를 3개 이상 순서대로 넣는다. 이 윤곽은 클릭과 이동 판정에 영향을 주지 않는다.
 - `door`에서 `hitPolygon`을 쓰면 클릭 영역을 `hit` 사각형 안의 볼록다각형으로 좁힐 수 있다. 문턱 투영점 기준으로 확대 전 픽셀 `[x, y]`를 화면상 시계 방향으로 3개 이상 나열한다. 마지막에 시작점을 반복하지 않는다.
-- `thresholdOffset`은 실내 현관 타일의 투영 중심에서 실제 표시 중심까지의 확대 전 픽셀 차이 `[x, y]`다. `chapter1/houses.py`의 `FRONT_STEPS`에 집별로 마지막 줄의 열, 바닥과 윗계단이 만나는 선의 중점, 클릭 윤곽을 둔다. 128×64 타일의 왼쪽 아래 변 중점 `[-32, 16]`을 문턱에 맞춘다. `hit`과 `hitPolygon`은 보정된 중심 기준으로 바닥 밖의 나무 계단만 감싼다.
+- `thresholdOffset`은 실내 현관 타일의 투영 중심에서 실제 표시 중심까지의 확대 전 픽셀 차이 `[x, y]`다. `resources/sources/chapter1/houses.py`의 `FRONT_STEPS`에 집별로 마지막 줄의 열, 바닥과 윗계단이 만나는 선의 중점, 클릭 윤곽을 둔다. 128×64 타일의 왼쪽 아래 변 중점 `[-32, 16]`을 문턱에 맞춘다. `hit`과 `hitPolygon`은 보정된 중심 기준으로 바닥 밖의 나무 계단만 감싼다.
 - 왕복 이동은 양방향을 등록한다. `repeat`는 이동·재대화·전투 회상에 쓰며 이력, 보상, 합류, 목표 변경을 남기지 않는다.
 - `lines`는 `text`와 선택 `speaker` 번역 키, `when/unless` 조건, `effect`를 담는다. 조건은 사건 ID 또는 선택 플래그를 가리킨다. 효과는 생략하거나 `stars`, `healing`, `pickup`, `blackout`, `threads` 중 하나를 쓴다. `objective`는 목표 키, `item`은 단서 ID다. `disguise`는 해당 인물의 첫 대사 전까지 표시할 `maps/interiors/` 기준 시트와 `frames/fps`를 받는다.
 - `scenes`는 `map`과 `when/unless` 조건에 따라 RGBA `tint`, 통행을 막지 않는 `actors`, 배치된 실내 배경 `backdrop`을 지정한다. 실내에서도 맵과 오브젝트 충돌은 유지한다.
@@ -95,8 +97,8 @@
 
 장면 전체를 그릴 때는 `story.json`의 각 대사에 `"illustration": "illustrations/01.png"`처럼 해당 챕터 폴더 기준의 상대 경로를 넣는다. 절대 경로와 상위 폴더 참조는 허용하지 않는다. 일반 대사와 전투의 `opening.cast`, `opening.afterCast`, `victory`에서 같은 형식을 쓴다. 같은 그림이 이어지는 대사마다 경로를 넣고, 평소 화면으로 돌아갈 대사부터 생략한다. [표시와 누락 처리](code.md#필드-메뉴와-언어)
 
-- 1장 제작 원본은 `chapter1/illustrations/NN.png`다. [대본의 일러스트 번호](chapter1_story.md#일러스트-목록)는 두 자리로 적는다. `chapter1/dialogue.py`에서 해당 줄 끝에 `|illustration=NN`을 붙인다. 그림은 한·영 공용이며 하단 대화창 위에 주요 동작이 보이도록 제작한다.
-- 설치 시 `resources/maps/world/chapter1/illustrations/`에 준비된 파일을 복사한다. 01은 루나가 나루를 기다리다 찻잔 두 개를 챙기는 동안 혼잣말 네 줄에 걸쳐 유지한다. 02는 낚싯줄을 묻는 대사부터 뒷산에 별이 떨어졌다는 나루의 답까지 네 줄에 표시한다. 03~11은 경로가 등록되어 있어 해당 번호의 원본 PNG를 추가한 뒤 `--story-only`로 설치할 수 있다. `prompts/`의 시안은 자동으로 설치하지 않는다.
+- 1장 제작 원본은 `resources/sources/chapter1/illustrations/NN.png`다. [대본의 일러스트 번호](../story/chapter1_story.md#일러스트-목록)는 두 자리로 적는다. `resources/sources/chapter1/dialogue.py`에서 해당 줄 끝에 `|illustration=NN`을 붙인다. 그림은 한·영 공용이며 하단 대화창 위에 주요 동작이 보이도록 제작한다.
+- 설치 시 `resources/maps/world/chapter1/illustrations/`에 준비된 파일을 복사한다. 01은 루나가 나루를 기다리다 찻잔 두 개를 챙기는 동안 혼잣말 네 줄에 걸쳐 유지한다. 02는 낚싯줄을 묻는 대사부터 뒷산에 별이 떨어졌다는 나루의 답까지 네 줄에 표시한다. 03~11은 경로가 등록되어 있어 해당 번호의 원본 PNG를 추가한 뒤 `--story-only`로 설치할 수 있다. `resources/references/`의 시안은 자동으로 설치하지 않는다.
 
 ## 파티와 전투
 
@@ -134,12 +136,12 @@
 
 대화 초상화는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
 
-- 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `chapter1/portraits/`에 둔다.
-- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나는 [타이틀 원화](title_pixel_2/title.png)를 기준으로 푸른 눈과 부드러운 턱선, 볼 쪽으로 말리는 은빛 단발을 살린다. 정면을 바라보며 살짝 미소 짓는 표정으로 말한다. 나루는 [루나의 대화 초상화](field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](field_ui/dialogue_luna.png) · [나루 대화 화면](field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
+- 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `resources/sources/chapter1/portraits/`에 둔다.
+- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나는 [타이틀 원화](../resources/sources/chapter1/title_source.png)를 기준으로 푸른 눈과 부드러운 턱선, 볼 쪽으로 말리는 은빛 단발을 살린다. 정면을 바라보며 살짝 미소 짓는 표정으로 말한다. 나루는 [루나의 대화 초상화](../resources/references/field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/field_ui/dialogue_luna.png) · [나루 대화 화면](../resources/references/field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
-[메뉴](field_ui/menu.png) · [소지품](field_ui/inventory.png) · [파티 목록](field_ui/party-status.png) · [기술 상세](field_ui/party-status-skills.png) · [이전 상태 시안](field_ui/status.png)
+[메뉴](../resources/references/field_ui/menu.png) · [소지품](../resources/references/field_ui/inventory.png) · [파티 목록](../resources/references/field_ui/party-status.png) · [기술 상세](../resources/references/field_ui/party-status-skills.png) · [이전 상태 시안](../resources/references/field_ui/status.png)
 
 ### 새로시작 오프닝
 
@@ -147,14 +149,14 @@
 - 시간은 새로시작을 누른 순간부터 초 단위로 센다. `fadeSeconds`는 첫 그림이 완전히 밝아지는 시점, `cardAt`은 장 제목을 띄우기 시작하는 시점, `revealAt`은 다음 그림을 여는 시점, `duration`은 첫 사건으로 넘어가는 시점이다. 앞에서부터 양수로 오름차순을 지킨다.
 - `cardFadeInSeconds`와 `cardFadeOutSeconds`는 장 제목이 나타나고 사라지는 데 걸리는 시간이다. 두 값은 양수이고 합이 `revealAt - cardAt` 이하여야 한다. 남은 시간 동안 제목을 선명하게 유지한다. 생략하면 각각 전체 제목 구간의 28%, 21%를 쓴다.
 - `nextImage`는 첫 대사 직전에 보여 줄 그림이다. `effect`는 첫 그림에 적용하는 프래그먼트 셰이더로 `texture`와 `seconds`를 받고 정점 색의 알파를 유지한다. `soundtrack`은 전체 연출의 음향 파일이며 UI 효과음의 사용 여부와 볼륨을 따른다. 셋 모두 생략할 수 있다. 효과를 쓸 수 없으면 원화를 그대로 보여 준다.
-- 1장은 `chapter1/opening.json`에서 00과 01을 연결한다. 1초에 밤 장면이 완전히 보인다. 5.9초부터 0.6초 동안 장 제목이 나타나고 1.1초간 유지된다. 7.6초부터 3초간 페이드아웃한 뒤 10.6초에 01이 밝아지기 시작한다. 11.8초에 첫 대사를 띄운다. `opening.frag`의 좌표는 1672×941 원화 기준이다. `opening.wav`는 그대로 설치한다. 음향을 바꿀 때만 NumPy가 설치된 환경에서 `python -B chapter1/opening_audio.py`로 다시 만든다. 오프닝 원본과 번역은 `python -B chapter1/install.py --story-only`로 설치한다.
+- 1장은 `resources/sources/chapter1/opening.json`에서 00과 01을 연결한다. 1초에 밤 장면이 완전히 보인다. 5.9초부터 0.6초 동안 장 제목이 나타나고 1.1초간 유지된다. 7.6초부터 3초간 페이드아웃한 뒤 10.6초에 01이 밝아지기 시작한다. 11.8초에 첫 대사를 띄운다. `opening.frag`의 좌표는 1672×941 원화 기준이다. `opening.wav`는 그대로 설치한다. 음향을 바꿀 때만 NumPy가 설치된 환경에서 `python -B resources/sources/chapter1/opening_audio.py`로 다시 만든다. 오프닝 원본과 번역은 `python -B resources/sources/chapter1/install.py --story-only`로 설치한다.
 
 ### 시작 화면
 
 - `ui/title.png`와 필드 메뉴가 있으면 타이틀을 연다. 배경이 없으면 필드에서 시작하고 `title_scene.json`이 없으면 정지 배경을 쓴다. 정지 배경에도 메뉴 설정을 적용하려면 `title_scene.json`에서 `animated`를 `false`로 지정한다.
 - `title_scene.json`의 선택 항목 `style`은 1768×1000 좌표를 사용한다. `logoCenter`, `logoSize`, `buttonOrigin`, `buttonSize`는 두 숫자의 배열이며 순서대로 로고 중심·최대 크기·첫 버튼 좌상단·버튼 크기다. `buttonStep`은 버튼 사이의 세로 이동량이며 버튼 높이 이상이어야 한다. 네 버튼이 모두 화면에 들어와야 한다.
 - `style`의 `fontSize`, `showStars`, `selectedStar`, `shadow`, `logoText`, `logoOutline`은 버튼 글자 크기, 버튼 별 장식 표시, 선택 별 색, 그림자, 대체 로고 글자와 테두리 색이다. `normal`과 `selected`에서 `top/bottom/edge/inset/accent/text`로 위쪽·아래쪽·테두리·안쪽 선·장식·문자 색을 지정한다. 기본 배치는 1장과 같다.
-- 1장 타이틀은 [2번 굵은 도트](scene_spark/spark-pixel-2.png) 스타일을 쓴다. [타이틀 원화](title_pixel_2/title.png) 속 루나는 화면 오른쪽에서 손 위의 별을 올려다보며 살짝 미소 짓는다. 이 얼굴을 [대화 초상화](field_ui/dialogue_luna.png)의 기준으로 삼는다. [얼굴 수정 프롬프트](title_pixel_2/title.imagegen.json) · [게임 화면](title_pixel_2/in-game.png) · [8초 반복 영상](title_pixel_2/title-motion.mp4) · [레이어 생성 프롬프트](title_pixel_2/animation.imagegen.json)
+- 1장 타이틀은 [2번 굵은 도트](../resources/references/scene_spark/spark-pixel-2.png) 스타일을 쓴다. [타이틀 원화](../resources/sources/chapter1/title_source.png) 속 루나는 화면 오른쪽에서 손 위의 별을 올려다보며 살짝 미소 짓는다. 이 얼굴을 [대화 초상화](../resources/references/field_ui/dialogue_luna.png)의 기준으로 삼는다. [얼굴 수정 프롬프트](title_pixel_2/title.imagegen.json) · [게임 화면](../resources/references/title_pixel_2/in-game.png) · [8초 반복 영상](../resources/references/title_pixel_2/title-motion.mp4) · [레이어 생성 프롬프트](title_pixel_2/animation.imagegen.json)
 - 1장에서는 1672×941 크기의 배경 `title.png`, 투명 인물 `title_actor.png`, 반쯤 감은 눈 `title_blink_half.png`, 감은 눈 `title_blink_closed.png`를 같은 좌표에 맞춘다. 게임이 별과 반사광을 그리므로 배경과 인물에는 손 위의 별을 넣지 않는다.
 - `title_logo_{code}.png`는 투명 PNG다. 한국어는 ‘별의 마녀 / 루나’, 영어는 ‘Luna, / the Star Witch’ 두 줄로 이름을 크게 쓴다. 해당 언어 로고가 없으면 `ui.title.name`을 그린다.
 - `title_scene.json` 버전 1의 `periodSeconds`는 양수이며 기본 8초다. 1장은 한 주기에 별과 호흡이 두 번 반복된다. `star.enabled`를 끄거나 `star`를 빼면 별·입자·반사광이 함께 사라진다. 켤 때는 `center/reflection/radius/bob`을 둔다.
@@ -196,13 +198,13 @@
 
 `periodSeconds`와 `duration`은 양수다. `starts`에는 한 주기 안에서 겹치지 않고 끝나는 시작 시각을 초 단위로 한 개 이상 오름차순으로 넣는다.
 
-[앞 자세](danbi_idle_tail/frontKeys.png) · [뒤 자세](danbi_idle_tail/backKeys.png) · [이전 꼬리 동작 참고](danbi_idle_tail/danbi_sway.gif)
+[앞 자세](../resources/characters/00000001/sources/danbi_idle_front_keys.png) · [뒤 자세](../resources/characters/00000001/sources/danbi_idle_back_keys.png) · [이전 꼬리 동작 참고](../resources/characters/00000001/previews/danbi_idle.gif)
 
 마을 주민 시안은 128×128px 프레임에 최대 폭 112px, 높이 120px로 배치하고 위 여백을 6px로 둔다. 대기와 보행에서 발 높이가 일치하는지 확인한다.
 
 ## 1장 제작과 확인
 
-**별의 마녀 루나 · 제1장 별을 주우러 가자!** [전체 이야기](../story/story.md) · [장면별 대본](chapter1_story.md) · [초고](../story/chapter1_story.md)
+**별의 마녀 루나 · 제1장 별을 주우러 가자!** [전체 이야기](../story/story.md) · [장면별 대본](../story/chapter1_story.md)
 
 루나는 돌에서 풀린 금빛 실이 손에 닿은 뒤 불씨를 피울 수 없게 된다. 나루를 지키려는 순간 처음으로 황금색 별을 쏜다. 아래는 설치된 1장의 필수 진행 경로다.
 
@@ -224,12 +226,12 @@
 - **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·양봉가), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·빵집·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 지도·지구본·망원경·모형 돛단배의 클릭 영역과 흰색 테두리를 새 그림에 맞춘다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 중앙 러그는 유지하고 현관은 매트 없이 나무 계단만 둔다.
 - **야외 돌계단** — 루나·낚시꾼·스승·나무 조각가·지도 할아버지 집 앞은 `yard.png`에 돌계단만 얹는다. 길과 풀은 마을 지형에서 그린다. 실내 원화와 돌계단의 집별 위치는 `sampleImages/world2x/starlight-world/village-detail/`의 원본과 `imagegen.json`에 남긴다.
 - **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. 오른쪽 모서리(`houses.py`의 `stair_origin`)에 1층은 난간이 있는 2칸 계단(`00000154`·`00000158`, Y0~1), 2층은 난간 없는 1칸 입구(`00000159`, 128×64px, Y0)를 둔다. 1층 계단은 두 칸 모두 통과 가능하며 꼭대기 기준점은 `[164, 88]`이다. `stairs.base`인 Y2에서 Y1을 거쳐 Y0까지 높이 0→1→2로 직접 걷는다. 계단참 중심은 꼭대기 칸보다 오른쪽 24px, 위쪽 32px이다. 보행과 클릭은 같은 `stairs.topOffset`을 쓴다. 필드 경사로와 같은 속도로 이동하며 클릭은 가리킨 칸까지만 이동한다. 상호작용 키 없이 꼭대기에 도착하면 2층 입구 바로 왼쪽에 선다. 2층 입구는 중앙 기준점 `[64, 32]`에 충돌이 없는 바닥이다. 왼쪽 또는 Y1에서 계단 칸까지 이동을 마쳐야 내려간다(`stepOn: true`). 배경에 계단이나 계단 충돌을 넣지 않는다.
-- **제작 원본** — 프로젝트 루트의 로컬 `chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`, 바위 회상에는 `threads`를 지정한다. 타이틀 변경을 재설치 후에도 유지하려면 `chapter1/` 원본에도 반영한다.
+- **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`, 바위 회상에는 `threads`를 지정한다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
 
-기존 리소스와 루나 팩이 설치된 프로젝트에서 대사·사건과 장면 일러스트를 갱신할 때 다음 명령을 쓴다. `--story-only`는 맵·건물·전투 수치를 유지한다. 옵션을 빼면 시작 설정·맵·건물·전투·타이틀도 재설치한다. 변경 전 파일은 `backups/chapter1-날짜-시각/`에 보관된다.
+기존 리소스와 루나 팩이 설치된 프로젝트의 루트에서 다음 명령으로 대사·사건과 장면 일러스트를 갱신한다. `--story-only`는 맵·건물·전투 수치를 유지한다. 전체 설치 명령인 `python -B resources/sources/chapter1/install.py`를 실행하면 시작 설정·맵·건물·전투·타이틀도 갱신한다. 두 방식 모두 기존 파일의 내용이 바뀔 때만 변경 전 파일을 `resources/backup/chapter1-날짜-시각/` 아래에 원래 폴더 구조대로 보관한다.
 
 ```powershell
-python -B chapter1/install.py --story-only
+python -B resources/sources/chapter1/install.py --story-only
 ```
 
 [자동 검사](code.md#변경-후-검증)에서 열 채의 현관 출입·조사, 세 집의 계단 왕복과 층별 저장·복원, 두 전투의 패배와 재도전, 첫 시전 비용·피해와 치유량을 확인한다. 마지막 기록 복원 후 루나는 별똥별, 나루는 치유의 손길을 보유하고 지도·솔가지·별의 돌·소개장은 하나씩 있어야 한다. 당근을 지나치는 경로와 두 선택 경로를 끝까지 확인하고 공터 재방문, 배분 전후 저장 복원, 별똥별 피해 증가도 검사한다.

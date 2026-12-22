@@ -4,7 +4,7 @@
   "event": "pack",
   "style": "굵은 도트",
   "transparent_background": false,
-  "output": "pack-pixel-2.png",
+  "output": "resources/sources/chapter1/illustrations/02.png",
   "size": [
     1672,
     941
@@ -12,8 +12,8 @@
   "steps": [
     {
       "references": [
-        "prompts/scene_spark/spark-pixel-2.png",
-        "prompts/scene_wish/wish-pixel-2.png",
+        "resources/references/scene_spark/spark-pixel-2.png",
+        "resources/sources/chapter1/illustrations/01.png",
         "resources/objects/00000132/prop.png",
         "resources/objects/00000131/prop.png"
       ],
@@ -30,7 +30,7 @@
     {
       "references": [
         "exec-9a3b2bb9-a04d-473c-ad93-2a092d1bf5e9.png",
-        "prompts/scene_spark/spark-pixel-2.png"
+        "resources/references/scene_spark/spark-pixel-2.png"
       ],
       "prompt": "Use case: precise-object-edit. IMAGE 1 is the map scene to correct. IMAGE 2 is the approved character reference for the girl on the right and the matching pixel art. \n\nFix ONLY ONE missing fox ear in IMAGE 1. Each girl needs exactly TWO fluffy white fox ears. The girl on the RIGHT with amber eyes, green clothes and red-orange tassels is missing her far ear above the LEFT edge of her OWN hair, between her curled forelock and the gap separating the two girls. Draw that missing second triangular white fox ear rising behind her own silver hair, similar in size to her other ear, its top pointing diagonally toward the upper LEFT like the right-hand girl's far ear in image 2. Center the new ear near x=57%, y=13% (overlapping the bottom left area of the framed wall map behind her head), base hidden by the hair at her left temple, tip near x=54%, y=6%. Preserve the distinctive white curled forelock IN FRONT of that ear. The new ear must be anatomically attached to the head of the right girl, have a soft pink and coral interior, white tufts and an ink-violet pixel-stepped outside edge. Keep a narrow background gap between that ear and the other girl's ear so that there are FOUR DISTINCT white fox ears across the top of the picture. Keep the two ears of the girl on the LEFT exactly untouched. \n\nRetain this exact full-bleed landscape 16:9 composition of IMAGE 1. Keep the same poses, hands, delightful facial expressions, clothes, map, scale ticks, curved physical red fishing thread exactly between the two fingertips, and the same empty bottom quarter of wooden tabletop, quill, window and workshop setting. No teacups or wand. Preserve strong chunky 16-bit low-resolution pixel art perfectly matched to IMAGE 2, clearly visible bold square pixel steps, dark indigo edges, sharp angular flat clusters of cel color, no soft gradients, smoothing, text or overlay. The output is IMAGE 1 with the missing ear fixed.",
       "output": "exec-ce9eb22a-3489-44dc-9091-42ba06927472.png"
@@ -38,11 +38,11 @@
     {
       "references": [
         "exec-ce9eb22a-3489-44dc-9091-42ba06927472.png",
-        "prompts/scene_wish/wish-pixel-2.png",
-        "prompts/scene_spark/spark-pixel-2.png"
+        "resources/sources/chapter1/illustrations/01.png",
+        "resources/references/scene_spark/spark-pixel-2.png"
       ],
       "prompt": "Use case: style-transfer. Image 1 is the target. Redraw this EXACT picture of two white fox girls measuring the map with a short piece of fishing line, keeping all the placements, expressions and design intact. The only change: shift this picture to the visibly bold COARSER LOW RESOLUTION SQUARE PIXELS of images 2 and 3. IMAGE 2 is the matching previous shot in the game. IMAGE 3 is the definitive pixel art style for these two characters. Use those for pixel size only. No props, actions or scenes from images 2 and 3.\n\nImportant: REDUCE the number of pixels in image 1. Build this same shot on a 240x135 logical grid, upscaled by nearest neighbor, with bold obvious chunky stair-steps on everything: their faces, hair tufts, eyes, the eyebrows, hand silhouettes, four pink inner ears, red cord on map, parchment edges, globe, mountains, books, shadows and each sunbeam on wood. Chunky 16-bit JRPG event cutscene. Clean crisp dark purple ink outlines of one whole logical pixel. Broad simplified deliberate clusters of solid vivid color, three or four flat tones per material with lively golden highlights and rich blue-violet shadows. No smooth contours, no gradients, no pixel filter or overlaid grid. Strong pixel clarity is the goal, keep both sets of downward looking eyes expressive.\n\nPreserve the framing and identity of image 1 strictly: ONE girl on LEFT (Luna, the curious quietly puzzled girl, indigo cape, straight white bangs with TWO white fox ears and gold star on blue bow, sapphire blue eyes). ONE on RIGHT (Naru, the beaming excited one, amber eyes, matching TWO white fox ears with coral inner tufts visible, loose white curl atop head, two red tassels on red-orange loops, teal cloak, orange bow). FOUR distinct white ears total. BOTH are looking down. Each has one visible hand. Luna's index fingertip holds down one end of a single thin rust-red fishing line lying in a wavy S on the map while Naru pinches the far end between finger and thumb, exact same shapes as Image 1. Map has a village on left, green hills at right, a little stream and the segmented black scale bar along its lower edge just like the source. The full map fits above 73% of the canvas height. Warm workshop behind, wall map, globe, compass, blue curtain, quill and two scrolls as the source. Keep the bottom quarter empty of props, only the sunlit wood table extending to the edges. Exactly one full-bleed landscape 16:9 frame. No writing, numbers, UI, other people, tea cups, kettle, wand, decorative borders, or marks.",
-      "output": "pack-pixel-2.png"
+      "output": "resources/sources/chapter1/illustrations/02.png"
     }
   ]
 }
