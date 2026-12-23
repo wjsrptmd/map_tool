@@ -4,6 +4,7 @@
 #include <SFML/Graphics.hpp>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace maptool
 {
@@ -12,6 +13,12 @@ struct ResolvedBattleAnimation
 	const Animation* animation = nullptr;
 	bool mirrored = false;
 	std::string facingKey;
+};
+
+struct BattleSpriteSheet
+{
+	sf::Texture texture;
+	std::vector<float> topInsets; // Visible top of each frame in logical pixels.
 };
 
 // Shared battle character definitions and SFML textures for Presentation + Renderer.
@@ -36,8 +43,7 @@ public:
 		const std::string& pose,
 		const std::string& logicalDirection);
 
-	// Loads (or reuses) a texture and validates sheet size against CharacterConfig.
-	const sf::Texture& texture(const Animation& animation);
+	const BattleSpriteSheet& spriteSheet(const Animation& animation);
 
 	// Semantic + image checks for battle_idle front/back originals.
 	void ensureBattleIdle(const std::string& actorDefinitionId);
@@ -48,6 +54,6 @@ private:
 	void validateAnchor(const Character& character) const;
 
 	CharacterManager& characters_;
-	std::map<std::string, sf::Texture> textures_;
+	std::map<std::string, BattleSpriteSheet> sheets_;
 };
 }

@@ -1,0 +1,18 @@
+{
+  "mode": "image_gen",
+  "reference": "resources/objects/00000153/prop.png",
+  "source": "resources/sources/chapter1/creek_bridge.png",
+  "sprite": "resources/sources/chapter1/objects/00000160/bridge.png",
+  "transparent_background": true,
+  "sourceRect": [
+    320,
+    110,
+    1100,
+    660
+  ],
+  "size": [
+    220,
+    132
+  ],
+  "prompt": "Use case: stylized-concept. A single transparent, tightly-framed pixel art game prop for the user's isometric RPG. Input image 1 is a STYLE AND ORIENTATION reference, the larger stone bridge used in the village. Draw a NEW, much narrower tiny forest footbridge, just ONE tile wide and TWO tiles long, a short solid stone footbridge of four to six broad worn warm ivory stepping slabs, subtle lavender gray seams and cool shaded sides, very sparse little bright moss patches at edges, a few tiny light flecks. Match the same clean blocky square pixel clusters, palette and scale as reference, soft spring storybook light from upper left. Keep it simple, crafted, charming, perfectly walkable with a flat top surface and a single shallow arch cut out of the near masonry side. No tall rails, no posts, no large plants. EXACT 2:1 dimetric game projection with straight parallel stair-step pixel edges, overhead 3/4 view. Like reference, long axis goes from the UPPER LEFT to LOWER RIGHT of image, slope exactly +1/2. Width goes up toward right. Flat top parallelogram corners expressed as percent of object's bounds: left end corner (0,30), highest corner (33,0), far right corner (100,59), lowest corner (67,89). Short edge half as long as long edge. Sides very shallow below deck. Ends open and flush so they can join dirt path on both sides. Center the single isolated full object, landscape canvas. Transparent alpha outside including arch. No river, no ground, no shadow outside, no text, no border, no labels, no extra scenery or characters. No black outline, no gradients or antialiasing."
+}

@@ -1115,16 +1115,31 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		label(rect, text, smallSize, !enabled ? color("disabled", { 163, 157, 145 }) : selected ? dark : ink);
 	};
 
-	if (state == BattleInputState::BattleEnded)
+	if (layout.phase.size.x > 0.f)
 	{
 		const auto phaseCenter = layout.phase.position + layout.phase.size * 0.5f;
 		drawUiFrame(out, frameStyle, layout.phase, layout.phase.size.y * frameStyle.phaseCutRatio, trim, frameStyle.stroke);
 		for (float side : { -1.f, 1.f })
 			drawUiGem(out, gem, phaseCenter + sf::Vector2f{ side * (layout.phase.size.x * 0.5f - phaseStyle.endInset), 0.f },
 				phaseStyle.endRadius, gem.inner);
-		const auto phase = battle.outcome() == BattleController::Outcome::Victory
-			? localizedText("battle.victory") : localizedText("battle.defeat");
-		label(layout.phase, phase, headingSize, gold);
+		if (state == BattleInputState::BattleEnded)
+			label(layout.phase, localizedText(battle.outcome() == BattleController::Outcome::Victory
+				? "battle.victory" : "battle.defeat"), headingSize, gold);
+		else
+		{
+			const auto& session = battle.session();
+			const bool player = session.phase() == BattlePhase::PlayerPhase;
+			const auto side = player ? Team::Player : Team::Enemy;
+			int remaining = 0;
+			for (const auto& unit : session.units())
+				if (unit.team == side && (unit.turnState == UnitTurnState::Ready || unit.turnState == UnitTurnState::Moved))
+					++remaining;
+			const auto text = tokenFill(localizedText("battle.hud.round"), { { "number", std::to_string(session.round()) } })
+				+ "   /   " + localizedText(player ? "battle.playerPhase" : "battle.enemyPhase")
+				+ "   ·   " + localizedText("battle.hud.remaining") + " " + std::to_string(remaining);
+			drawCenteredText(out, font, text, fitSize(text, smallSize, layout.phase.size.x - phaseStyle.padding * 2.f),
+				layout.phase, player ? gold : theme.unitHp.enemy);
+		}
 	}
 
 	const auto formatAmount = [&](int value) {
@@ -1162,11 +1177,12 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			pose.animation = directional;
 			pose.mirrored = false;
 		}
-		const auto& faceTexture = assets_.texture(*pose.animation);
+		const auto& faceTexture = assets_.spriteSheet(*pose.animation).texture;
 		const auto size = CharacterFrame(assets_.sheet(), *pose.animation, faceTexture.getSize()).size;
 		// Crop is relative to a single frame, independent of the game's sprite resolution.
 		const int frameIndex = std::clamp(portrait.frameIndex, 0, std::max(0, pose.animation->frames - 1));
-		const auto& region = portrait.crop;
+		// Low enemies can sit entirely below the portrait's face crop.
+		const auto region = unit.team == Team::Enemy ? sf::FloatRect{ { 0.f, 0.f }, { 1.f, 1.f } } : portrait.crop;
 		const int x = std::min(size.x - 1, static_cast<int>(region.position.x * size.x));
 		const int y = std::min(size.y - 1, static_cast<int>(region.position.y * size.y));
 		const sf::IntRect crop{ { x + frameIndex * size.x, y },
@@ -1347,9 +1363,12 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		alignedText({ rect.position + sf::Vector2f{ textX, 0.f }, { rect.size.x - textX - hint.rightPadding, rect.size.y } },
 			text, hintSize, ink);
 	};
-	shortcut(layout.commandHint, commandKey, localizedText("battle.hud.nextCommand"));
+	shortcut(layout.commandHint, commandKey, localizedText(state == BattleInputState::FreeCursor
+		? "battle.hud.nextAlly" : "battle.hud.nextCommand"));
 	shortcut(layout.selectHint, selectKey, localizedText("battle.hud.select"));
-	shortcut(layout.cancelHint, cancelKey, localizedText("battle.hud.cancel"));
+	const bool undo = state == BattleInputState::UnitCommand && battle.selectedUnit()
+		&& battle.selectedUnit()->turnState == UnitTurnState::Moved;
+	shortcut(layout.cancelHint, cancelKey, localizedText(undo ? "battle.hud.undoMove" : "battle.hud.cancel"));
 	if (statusTooltip)
 	{
 		const auto& status = *statusTooltip;

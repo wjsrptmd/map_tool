@@ -461,7 +461,9 @@ void Game::updateStory()
 			const auto d = service_.playerCell() - field_.storyTile(e);
 			const bool near = std::abs(d.x) + std::abs(d.y) <= 1;
 			if (&e == retry_ && !near) retry_ = nullptr;
-			if (e.automatic || (e.onEnter && near && &e != retry_)) running_ = &e;
+			// A blocking encounter starts once the player has landed beside the actor.
+			const bool arriving = !e.actor.empty() && !e.battle.empty() && service_.playerGliding();
+			if (e.automatic || (e.onEnter && near && !arriving && &e != retry_)) running_ = &e;
 		}
 		if (!running_) return;
 		victory_ = false;
@@ -711,7 +713,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				{
 					const BattleViewMetrics metrics;
 					const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
-					const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+					const sf::Vector2f origin = battle_.frameOrigin(center, metrics, battleZoom());
 					const sf::View view = battleZoomView(window.getSize(), fieldView, battleZoom());
 					const sf::Vector2f world = window.mapPixelToCoords(mouse->position, view);
 					if (mouse->button == sf::Mouse::Button::Left)
@@ -745,7 +747,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 						battle_.dragPrimary(world);
 					else
 					{
-						const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+						const sf::Vector2f origin = battle_.frameOrigin(center, metrics, battleZoom());
 						battle_.hoverCell(battle_.cellAt(world, origin, metrics));
 					}
 				}
@@ -790,7 +792,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		{
 			const BattleViewMetrics metrics;
 			const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
-			const sf::Vector2f origin = battle_.frameOrigin(center, metrics);
+			const sf::Vector2f origin = battle_.frameOrigin(center, metrics, battleZoom());
 			const sf::View previousView = window.getView();
 			window.setView(battleZoomView(window.getSize(), fieldView, battleZoom()));
 			battle_.draw(window, origin, metrics, menu_.uiResources());

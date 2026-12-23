@@ -39,6 +39,7 @@ const std::unordered_map<std::string, SkillEffect> skillEffects{
 
 struct CombatConfig
 {
+	BattleTactics tactics;
 	BattleStats ally;
 	BattleStats enemy;
 	std::unordered_map<std::string, StatOverrides> characters;
@@ -64,6 +65,32 @@ void requireKeys(const json& object, std::initializer_list<std::string_view> key
 	for (const auto& entry : object.items())
 		if (std::find(keys.begin(), keys.end(), entry.key()) == keys.end())
 			throw std::runtime_error(field + "." + entry.key() + " is unknown");
+}
+
+BattleTactics readTactics(const json& row)
+{
+	requireKeys(row, { "turnOrder", "sideBonus", "rearBonus", "highGroundBonus", "dashSteps",
+		"dashBonus", "counterFromRear" }, "tactics");
+	BattleTactics rules;
+	const auto order = row.value("turnOrder", json("agility"));
+	if (order != "agility" && order != "team")
+		throw std::runtime_error("tactics.turnOrder must be agility or team");
+	rules.teamTurns = order == "team";
+	const auto amount = [&](const char* name) {
+		if (!row.contains(name)) return 0;
+		const auto value = integer(row.at(name), 0, std::string("tactics.") + name);
+		if (value > 1000) throw std::runtime_error(std::string("tactics.") + name + " exceeds 1000");
+		return value;
+	};
+	rules.sideBonus = amount("sideBonus");
+	rules.rearBonus = amount("rearBonus");
+	rules.highGroundBonus = amount("highGroundBonus");
+	rules.dashSteps = amount("dashSteps");
+	rules.dashBonus = amount("dashBonus");
+	if (row.contains("counterFromRear") && !row.at("counterFromRear").is_boolean())
+		throw std::runtime_error("tactics.counterFromRear must be a boolean");
+	rules.counterFromRear = row.value("counterFromRear", true);
+	return rules;
 }
 
 StatOverrides readStats(const json& object, const std::string& field, const CombatConfig& config)
@@ -150,9 +177,10 @@ void loadCombatConfig(const std::filesystem::path& file)
 		std::ifstream input(file);
 		if (!input) throw std::runtime_error("cannot open file");
 		const auto root = json::parse(input);
-		requireKeys(root, { "version", "defaults", "characters", "skills" }, "combat");
+		requireKeys(root, { "version", "defaults", "characters", "skills", "tactics" }, "combat");
 		if (integer(root.at("version"), 1, "version") != 1) throw std::runtime_error("unsupported version");
 		CombatConfig next;
+		if (root.contains("tactics")) next.tactics = readTactics(root.at("tactics"));
 		const auto& definitions = root.at("skills");
 		if (!definitions.is_object()) throw std::runtime_error("skills must be an object");
 		for (const auto& entry : definitions.items())
@@ -200,6 +228,11 @@ void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<S
 	try { tests(); }
 	catch (...) { std::swap(config, fixture); throw; }
 	std::swap(config, fixture);
+}
+
+BattleTactics battleTactics()
+{
+	return config.tactics;
 }
 
 BattleStats battleStatsFor(Team team, const std::string& actorId)

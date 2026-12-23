@@ -31,7 +31,8 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 }
 
 // Drive the real selection, movement, animation, AI, result and exit paths.
-void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show)
+void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show,
+	const std::function<void(const std::string&)>& preview)
 {
 	auto& session = controller_.session();
 	KeyManager keys;
@@ -55,28 +56,71 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 			if (controller_.inputState() != BattleInputState::ChoosingTarget) fail("cannot select opening skill");
 		};
 		choose();
+		preview("target");
 		clickCell(std::nullopt, false);
 		if (session.unit(id)->skills != actor.skills || session.unit(id)->mp != actor.mp)
 			fail("cancel changed opening skill");
 		choose();
-		clickCell(target.cell, true);
+		// Sample the visible sprite, including pixels above the ground diamond.
+		const BattleViewMetrics metrics;
+		const auto foot = BattleProjection(metrics).project(float(target.cell.x), float(target.cell.y),
+			float(session.board().at(target.cell).elevation));
+		const sf::Vector2f origin{ 37.f, 51.f };
+		std::optional<sf::Vector2f> pixel;
+		for (int y = assets_.sheet().frameHeight; y >= 0 && !pixel; y -= 2)
+			for (int x = -assets_.sheet().frameWidth / 2; x < assets_.sheet().frameWidth / 2; x += 2)
+			{
+				const sf::Vector2f local{ foot.x + x, foot.y - y };
+				if (renderer_.unitAt(controller_, local) != target.cell) continue;
+				pixel = local + origin;
+				break;
+			}
+		if (!pixel || cellAt(*pixel, origin, metrics) != target.cell) fail("cannot click opening target sprite");
+		pressPrimary(*pixel, cellAt(*pixel, origin, metrics));
+		releasePrimary();
 		const auto& skill = *findSkillDefinition(opening.replacement.empty() ? opening.skill : opening.replacement);
 		if (takeOpeningCue() != OpeningCue::Cast || session.unit(id)->skills.at(slot) != skill.id)
 			fail("wrong opening skill at cast");
 		show(OpeningCue::Cast);
-		controller_.update(.50f, keys);
+		const auto& shot = controller_.presentation().projectile();
+		const bool fire = skill.projectile == Projectile::Fire;
+		controller_.update(.10f, keys);
+		if (fire)
+		{
+			if (!shot || shot->kind != Projectile::Fire || shot->source != id || shot->progress() != 0.f)
+				fail("missing fireball charge");
+			preview("charge");
+		}
+		else if (shot) fail("projectile launched during wind-up");
+		controller_.update(.40f, keys);
 		if (skill.projectile != Projectile::None)
 		{
-			const auto& shot = controller_.presentation().projectile();
-			if (!shot || shot->kind != skill.projectile || shot->target != target.id) fail("missing opening projectile");
+			if (!shot || shot->kind != skill.projectile || shot->target != target.id
+				|| shot->progress() <= 0.f || shot->progress() >= 1.f || controller_.presentation().visual(target.id)->hp != target.hp)
+				fail("invalid opening projectile in flight");
 			show(OpeningCue::None);
+			if (fire) preview("flight");
+		}
+		if (fire)
+		{
+			controller_.update(.25f, keys);
+			if (!shot || shot->progress() != 1.f || shot->fade >= 1.f) fail("missing fireball impact");
+			preview("impact");
+			const float impactFade = shot->fade;
+			controller_.update(.17f, keys);
+			if (!shot || shot->fade <= 0.f || shot->fade >= impactFade) fail("missing fireball steam");
+			preview("steam");
 		}
 		controller_.update(10.f, keys);
+		if (shot) fail("projectile remaining after attack");
 		if (takeOpeningCue() != OpeningCue::AfterCast || session.unit(id)->mp != actor.mp - skill.cost
-			|| session.unit(target.id)->hp != std::max(0, target.hp - BattleResolver::skillDamage(actor, target, skill)))
+			|| session.unit(target.id)->hp != std::max(0, target.hp - BattleResolver::forecast(session.board(), session.tactics(), actor, target, skill).damage))
 			fail("opening spell damage or cost mismatch");
 		show(OpeningCue::AfterCast);
 	}
+	bool testedMove = false;
+	bool testedStrike = false;
+	bool testedSwitch = false;
 	bool healed = false;
 	for (int i = 0; i < 600 && active(); ++i)
 	{
@@ -98,7 +142,67 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 			return skill && skill->effect == SkillEffect::Heal && !session.skillTargets(id, skillId).empty();
 		});
 		if (state == BattleInputState::FreeCursor || state == BattleInputState::UnitSelected)
+		{
+			if (!testedSwitch && session.tactics().teamTurns)
+			{
+				for (const auto& ally : session.units())
+				{
+					if (ally.team != Team::Player || ally.id == id || ally.turnState != UnitTurnState::Ready) continue;
+					keys.reset();
+					keys.handle(sf::Event::KeyPressed{ keys.binding(KeyAction::BattleCommandNext) });
+					controller_.update(0.f, keys);
+					keys.reset();
+					if (session.activeId() == id) fail("cannot cycle allies");
+					clickCell(ally.cell, true);
+					if (controller_.selected() != ally.id) fail("cannot select alternate ally");
+					clickCell(actor.cell, true);
+					if (controller_.selected() != id) fail("cannot switch back to the first ally");
+					clickCell(std::nullopt, false);
+					testedSwitch = true;
+					break;
+				}
+			}
 			clickCell(actor.cell, true);
+			if (!testedMove && session.tactics().teamTurns && controller_.moveTiles().reachable.size() > 1)
+			{
+				const auto origin = actor.cell;
+				const auto direction = actor.direction;
+				const auto& reach = controller_.moveTiles();
+				auto dest = reach.reachable.back();
+				// Prefer a path through an ally when the encounter offers one.
+				for (auto it = reach.reachable.rbegin(); it != reach.reachable.rend(); ++it)
+				{
+					const auto path = BattlePathfinder::reconstructPath(reach, origin, *it, session.board().width());
+					if (std::any_of(path.begin(), path.end(), [&](Cell tile) {
+						return tile != origin && session.board().occupant(tile).has_value();
+					}))
+					{
+						dest = *it;
+						break;
+					}
+				}
+				hoverCell(dest);
+				preview("move");
+				clickCell(dest, true);
+				controller_.update(10.f, keys);
+				if (session.unit(id)->cell != dest) fail("test move did not finish");
+				preview("moved");
+				controller_.selectCommand(BattleMenuAction::Defend);
+				if (controller_.inputState() != BattleInputState::ChoosingFacing) fail("missing facing selection");
+				keys.handle(sf::Event::KeyPressed{ keys.binding(KeyAction::MoveUp) });
+				controller_.update(0.f, keys);
+				keys.reset();
+				if (controller_.facing() != Cell{ 0, -1 }) fail("keyboard facing selection");
+				preview("facing");
+				clickCell(std::nullopt, false);
+				if (session.unit(id)->cell != dest) fail("cancel facing undid movement");
+				clickCell(std::nullopt, false);
+				if (session.unit(id)->cell != origin || session.unit(id)->direction != direction ||
+					session.board().occupant(origin) != id || session.board().occupant(dest)) fail("cancel move lost origin");
+				testedMove = true;
+			}
+		}
+		else if (state == BattleInputState::ChoosingFacing) clickCell(actor.cell, true);
 		else if (expectDefeat) controller_.selectCommand(BattleMenuAction::Defend);
 		else if (heal != actor.skills.end())
 		{
@@ -116,6 +220,11 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 		else if (auto targets = session.attackTargets(id); !targets.empty())
 		{
 			controller_.selectCommand(BattleMenuAction::Attack);
+			if (!testedStrike)
+			{
+				preview("attack");
+				testedStrike = true;
+			}
 			clickCell(session.unit(targets.front())->cell, true);
 		}
 		else
@@ -220,7 +329,7 @@ void FieldController::testInteriorView()
 	setInterior(backdrop);
 }
 
-void FieldController::testClickFloor(Cell target)
+void FieldController::testClickFloor(Cell target, const StoryEvent* guard)
 {
 	const auto camera = currentCamera();
 	const auto size = sf::Vector2u(view_.designSize());
@@ -229,11 +338,11 @@ void FieldController::testClickFloor(Cell target)
 	onMouseMove(pixel, size);
 	const auto hover = hoverTarget(camera);
 	if (hover.tile != target || hover.focus != HoverFocus::Walkable || hover.center != center)
-		fail("wrong walkable stair focus");
+		fail("wrong walkable floor focus");
 	onMousePress(sf::Mouse::Button::Left, pixel, size);
 	clearHover();
-	if (approaching_ || clickPath_.empty() || clickPath_.back() != target)
-		fail("stair click did not select a floor path");
+	if (approaching_ != guard || clickPath_.empty() || (!guard && clickPath_.back() != target))
+		fail("floor click did not select the expected path");
 }
 
 // Click visible characters and ground points without relying on a text label.
@@ -580,8 +689,38 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			const bool walkDoor = step.contains("walkDoor");
 			const bool hold = walkDoor && step.value("hold", false);
-			const bool keyboard = walkDoor || step.contains("talkFrom") || step.value("keyboard", false);
+			const auto approachMode = step.value("approach", "");
+			const bool walkAcross = approachMode == "walk";
+			const bool keyboard = walkAcross || walkDoor || step.contains("talkFrom") || step.value("keyboard", false);
 			KeyAction key = KeyAction::Interact;
+			std::optional<Cell> firstStep;
+			if (step.contains("crossing"))
+			{
+				const auto span = step.at("crossing").get<std::array<std::array<int, 2>, 2>>();
+				const Cell first{ span[0][0], span[0][1] }, last{ span[1][0], span[1][1] };
+				const Cell dir = last - first;
+				if (!it->onEnter || !npc || !it->lines.empty() || it->battle.empty() || it->point.tile != last
+					|| manhattan(first, last) != 1 || !maps_.canStep(first, last) || !maps_.canStep(last, first))
+					fail("invalid guarded crossing " + id);
+				firstStep = first;
+				const auto& map = maps_.current();
+				for (int i = 0; i < (dir.x ? map.height : map.width); ++i)
+				{
+					const Cell tile = dir.x ? Cell{first.x, i} : Cell{i, first.y};
+					if (tile != first && (maps_.walkable(tile) || maps_.walkable(tile + dir)))
+						fail("open water beside crossing " + id);
+				}
+				if (walkAcross || approachMode == "click")
+				{
+					service_.relocate(service_.player(), first - dir);
+					keys_.reset();
+					updateField(0.f);
+					if (walkAcross)
+						key = dir.x > 0 ? KeyAction::MoveRight : dir.x < 0 ? KeyAction::MoveLeft
+							: dir.y > 0 ? KeyAction::MoveDown : KeyAction::MoveUp;
+					else field_.testClickFloor(last + dir, it);
+				}
+			}
 			if (step.contains("talkFrom"))
 			{
 				const auto side = CharacterService::directionStep(step.at("talkFrom").get<std::string>());
@@ -679,7 +818,7 @@ void Game::testStory(sf::RenderWindow& window)
 				if (std::equal(focused.getPixelsPtr(), focused.getPixelsPtr() + bytes, plain.getPixelsPtr()))
 					fail("invisible interaction outline " + id);
 			}
-			if (!keyboard && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
+			if (!keyboard && approachMode != "click" && !it->automatic && !field_.testApproachStory(*it)) fail("no route to " + id);
 			// A repeatable boundary can immediately start a one-time event on the destination map.
 			const auto arrival = step.value("arrival", "");
 			auto expectedFlags = state_.flags;
@@ -699,13 +838,15 @@ void Game::testStory(sf::RenderWindow& window)
 				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
 				if (mode_ == GameMode::Battle)
 				{
+					if (firstStep && (service_.playerGliding() || service_.playerCell() != *firstStep || field_.dialogueOpen()))
+						fail("battle did not begin on entering the crossing " + id);
 					const BattleViewMetrics metrics;
 					const auto previousView = window.getView();
 					auto view = previousView;
 					view.zoom(1.f / battleZoom());
 					window.setView(view);
 					window.clear();
-					battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics), metrics, menu_.uiResources());
+					battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
 					battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 					const auto snapshot = [&](const std::string& name) {
 						if (lose || !step.value("preview", false)) return;
@@ -722,7 +863,7 @@ void Game::testStory(sf::RenderWindow& window)
 						do
 						{
 							window.clear();
-							battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics), metrics, menu_.uiResources());
+							battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
 							field_.drawDialogue(window, menu_.uiResources().fieldStyle);
 							if (cue == OpeningCue::None) snapshot(id);
 							else if (cue == OpeningCue::Cast && field_.dialogueOpen()) snapshot(id + "_cast");
@@ -733,6 +874,12 @@ void Game::testStory(sf::RenderWindow& window)
 								updateField(.05f);
 							}
 						} while (field_.dialogueOpen());
+					}, [&](const std::string& name) {
+						if (lose || !step.value("preview", false)) return;
+						window.clear();
+						battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
+						battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
+						snapshot(id + "_" + name);
 					});
 					window.setView(previousView);
 					returnFromBattle();
@@ -772,6 +919,17 @@ void Game::testStory(sf::RenderWindow& window)
 					updateStory();
 				}
 				checkFollowers();
+				if (firstStep && !entryCaptured && mode_ == GameMode::Battle)
+				{
+					Log::info("crossing battle started on landing " + id + " " + approachMode);
+					if (step.value("preview", false))
+					{
+						window.clear();
+						field_.draw(window, menu_.uiResources().fieldStyle);
+						fieldPreview(id + "_entry");
+					}
+					entryCaptured = true;
+				}
 				if (step.contains("captureFollow") && service_.playerGliding() && ++followFrames == 8)
 				{
 					window.clear();
@@ -856,6 +1014,9 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
+			if (firstStep && (!entryCaptured || characters_.findByInstanceId(it->actorInstanceId())
+				|| !service_.standable(it->point.tile, service_.player())))
+				fail("crossing did not open after victory " + id);
 			if (step.value("save", false)) roundTrip();
 			if (step.contains("allocate")) spendPoint(it->growthMember, step.at("allocate").get<std::string>());
 			if (it->unlockHeart && std::none_of(settings_.party.begin(), settings_.party.end(),

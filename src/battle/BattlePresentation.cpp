@@ -95,8 +95,12 @@ void BattlePresentation::syncFromSession(const BattleSession& session)
 		visual.elapsed = idleElapsed_;
 		visual.offsetX = 0.f;
 		visual.offsetY = 0.f;
+		visual.squash = 0.f;
 		visual.alpha = 255.f;
 		visual.hp = unit->hp;
+		visual.dashing = false;
+		visual.popup = 0;
+		visual.popupRise = 0.f;
 		visual.visible = unit->turnState != UnitTurnState::Defeated;
 	}
 }
@@ -138,7 +142,8 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 	for (std::size_t i = 0; i < action.events.size(); ++i)
 	{
 		const auto& event = action.events[i];
-		if (event.type != BattleEventType::Damaged || !event.target) continue;
+		const bool healing = event.type == BattleEventType::Healed;
+		if ((!healing && event.type != BattleEventType::Damaged) || !event.target) continue;
 		const auto* source = session.unit(event.source);
 		const auto* target = session.unit(*event.target);
 		if (!source || !target) continue;
@@ -150,16 +155,17 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		const auto* hurt = assets_.findAnimation(target->actorDefinitionId, "battle_hurt", reactionFacing.key);
 		const float attackSeconds = clipSeconds(attack, kFallbackAttackSeconds);
 		const auto shot = i == 0 ? action.projectile : Projectile::None;
-		const float impact = shot != Projectile::None ? start + 0.67f : start + (attack && attack->frames > 1 && attack->fps > 0.f
+		const float impact = shot != Projectile::None ? start + ProjectileVisual::impactSeconds
+			: start + (attack && attack->frames > 1 && attack->fps > 0.f
 			? static_cast<float>(attack->frames / 2) / attack->fps : attackSeconds * 0.5f);
 		const float attackEnd = start + attackSeconds;
-		const float hurtEnd = impact + clipSeconds(hurt, kFallbackHurtSeconds);
+		const float hurtEnd = impact + std::max(0.38f, clipSeconds(hurt, kFallbackHurtSeconds));
 		const bool defeated = i + 1 < action.events.size() && action.events[i + 1].type == BattleEventType::Defeated
 			&& action.events[i + 1].target == event.target;
 		const float end = std::max(attackEnd, hurtEnd + (defeated ? kDefeatFadeSeconds : 0.f));
 
 		hits_.push_back({ source->id, target->id, event.value, direction, attack != nullptr, hurt != nullptr,
-			defeated, start, impact, attackEnd, hurtEnd, shot });
+			defeated, start, impact, attackEnd, hurtEnd, shot, healing, i == 0 && action.dash });
 		start = end;
 	}
 	return hits_.empty() ? kOtherActionSeconds : start;
@@ -178,24 +184,32 @@ void BattlePresentation::showAction(float elapsed)
 		const float distance = static_cast<float>(std::max(1, manhattan({}, hit.direction)));
 		const float dx = static_cast<float>(hit.direction.x) / distance;
 		const float dy = static_cast<float>(hit.direction.y) / distance;
+		const float age = elapsed - hit.start;
 		if (hit.projectile != Projectile::None)
 		{
-			const float launch = hit.start + 0.14f;
-			const float t = (elapsed - launch) / (hit.impact - launch);
-			if (t >= 0.f && elapsed < hit.hurtEnd)
-				projectile_ = ProjectileVisual{ hit.projectile, hit.source, hit.target,
-					std::min(t, 1.f), std::clamp((hit.hurtEnd - elapsed) / (hit.hurtEnd - hit.impact), 0.f, 1.f) };
+			if ((hit.projectile == Projectile::Fire || age >= ProjectileVisual::launchSeconds) && elapsed < hit.hurtEnd)
+				projectile_ = ProjectileVisual{ hit.projectile, hit.source, hit.target, age,
+					std::clamp((hit.hurtEnd - elapsed) / (hit.hurtEnd - hit.impact), 0.f, 1.f) };
 		}
-		if (elapsed < hit.attackEnd)
+		if (elapsed < hit.attackEnd && !hit.healing)
 		{
+			source->dashing = hit.dash;
 			if (hit.attackSprite)
 			{
 				source->pose = "battle_attack";
-				source->elapsed = elapsed - hit.start;
+				source->elapsed = age;
+			}
+			else if (hit.projectile == Projectile::Fire)
+			{
+				// A short wind-up and release for casters without an attack clip.
+				const auto pulse = [age](float peak) { return std::max(0.f, 1.f - std::abs(age - peak) / .09f); };
+				const float lean = -.047f * pulse(.075f) + .078f * pulse(.18f);
+				source->offsetX = dx * lean;
+				source->offsetY = dy * lean;
 			}
 			else if (hit.projectile == Projectile::None)
 			{
-				const float lunge = 0.27f * (elapsed < hit.impact ? (elapsed - hit.start) / (hit.impact - hit.start)
+				const float lunge = (hit.dash ? 0.56f : 0.27f) * (elapsed < hit.impact ? age / (hit.impact - hit.start)
 					: recoil((elapsed - hit.impact) / (hit.attackEnd - hit.impact)));
 				source->offsetX = dx * lunge;
 				source->offsetY = dy * lunge;
@@ -203,15 +217,29 @@ void BattlePresentation::showAction(float elapsed)
 		}
 
 		if (elapsed < hit.impact) continue;
-		target->hp = std::max(0, target->hp - hit.damage);
-		target->direction = battleDirection({ -hit.direction.x, -hit.direction.y });
 		const float hurtElapsed = elapsed - hit.impact;
+		const int change = hit.healing ? hit.damage : -hit.damage;
+		target->hp = std::max(0, target->hp + change);
+		if (elapsed < hit.hurtEnd)
+		{
+			target->popup = change;
+			target->popupRise = 32.f * hurtElapsed / (hit.hurtEnd - hit.impact);
+		}
+		if (hit.healing) continue;
+		target->direction = battleDirection({ -hit.direction.x, -hit.direction.y });
 		if (hit.hurtSprite && (elapsed < hit.hurtEnd || hit.defeated))
 		{
 			target->pose = "battle_hurt";
 			target->elapsed = std::min(hurtElapsed, hit.hurtEnd - hit.impact);
 		}
-		else if (!hit.hurtSprite && elapsed < hit.hurtEnd)
+		else if (!hit.hurtSprite && hit.projectile == Projectile::Fire && hurtElapsed < .25f)
+		{
+			const float bounce = std::sin(hurtElapsed / .25f * 3.14159265f);
+			target->offsetX = dx * .17f * bounce;
+			target->offsetY = dy * .17f * bounce;
+			target->squash = bounce;
+		}
+		else if (!hit.hurtSprite && hit.projectile != Projectile::Fire && elapsed < hit.hurtEnd)
 		{
 			const float strength = recoil(hurtElapsed / (hit.hurtEnd - hit.impact));
 			const float push = 0.18f * strength;

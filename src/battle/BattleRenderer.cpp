@@ -21,60 +21,6 @@ namespace maptool
 {
 namespace
 {
-// Draw in screen space between projected hands and the target, including on slopes.
-void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, const ProjectileVisual& shot)
-{
-	const auto line = aim - hand;
-	const bool star = shot.kind == Projectile::Star;
-	const auto alpha = [&](float opacity) { return static_cast<std::uint8_t>(opacity * shot.fade); };
-	const auto glow = [&](sf::Vector2f center, float radius, sf::Color color) {
-		radius *= 2.f;
-		sf::CircleShape circle(radius, 16);
-		circle.setOrigin({ radius, radius });
-		circle.setPosition(center);
-		circle.setFillColor(color);
-		out.draw(circle);
-	};
-	const auto head = hand + line * shot.progress;
-	const float tail = std::min(shot.progress, star ? 0.95f : 0.34f);
-	const int count = std::max(1, static_cast<int>(line.length() * tail * 0.5f));
-	for (int i = 0; i < count; ++i)
-	{
-		const float f = static_cast<float>(i) / count;
-		const auto p = head - line * (tail * (1.f - f));
-		glow(p, 0.7f + f * (star ? 1.5f : 3.8f), { 255, star ? std::uint8_t(192) : std::uint8_t(99), 18, alpha(135.f * f) });
-		if (star) glow(p, 0.5f + f, { 255, 244, 152, alpha(180.f * f) });
-	}
-	glow(head, 15.f, { 255, 181, 18, alpha(50) });
-	if (star)
-	{
-		// Use triangles so the five inward corners remain crisp.
-		for (const float scale : { 1.f, 0.75f })
-		{
-			sf::VertexArray fan(sf::PrimitiveType::TriangleFan, 12);
-			fan[0] = { head, { 255, 255, 234, alpha(255) } };
-			for (int i = 0; i <= 10; ++i)
-			{
-				const float angle = (i - 2.5f) * 0.62831853f;
-				const float r = (i % 2 ? 10.8f : 24.f) * scale;
-				const auto edge = scale == 1.f ? sf::Color(212, 128, 10, alpha(255)) : sf::Color(255, 236, 70, alpha(255));
-				fan[i + 1] = { head + sf::Vector2f(std::cos(angle), std::sin(angle)) * r, edge };
-			}
-			out.draw(fan);
-		}
-	}
-	else
-	{
-		glow(head, 8.f, { 249, 79, 14, alpha(255) });
-		glow(head, 6.f, { 255, 162, 22, alpha(255) });
-		glow(head, 4.f, { 255, 247, 147, alpha(255) });
-		if (shot.progress >= 1.f)
-			for (int i = -1; i <= 1; ++i)
-				glow(head + sf::Vector2f(i * 14.f, (shot.fade - 1.f) * 50.f), 8.f - shot.fade * 4.f,
-					{ 248, 251, 255, alpha(172) });
-	}
-}
-
 enum class BattleDrawLayer
 {
 	CliffFace,
@@ -161,8 +107,8 @@ int neighborElevation(const BattleBoard& board, Cell cell, int dx, int dy, bool 
 	return board.at(next).elevation;
 }
 
-void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, int visibleHp, sf::Vector2f foot, float anchorY,
-	const BattleViewMetrics& metrics, bool selected, const BattleUiStyle& style)
+void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, int visibleHp, sf::Vector2f head,
+	float width, bool selected, const BattleUiStyle& style)
 {
 	const auto& hp = style.unitHp;
 	const auto& arrow = style.arrow;
@@ -172,10 +118,9 @@ void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, int visibleHp
 		shape.setFillColor(color);
 		out.draw(shape);
 	};
-	const sf::Vector2f top = foot - sf::Vector2f{ 0.f, anchorY } + hp.offset;
+	const sf::Vector2f top = head + hp.offset - sf::Vector2f{ 0.f, hp.height };
 	if (hp.visible)
 	{
-		const float width = metrics.tileWidth * hp.widthRatio;
 		const sf::Vector2f bar{ top.x - width * 0.5f, top.y };
 		const float fraction = unit.base.maxHp > 0 ? std::clamp(static_cast<float>(visibleHp) / unit.base.maxHp, 0.f, 1.f) : 0.f;
 		block(bar - sf::Vector2f{ hp.border, hp.border }, { width + 2.f * hp.border, hp.height + 2.f * hp.border }, hp.track);
@@ -224,6 +169,32 @@ BattleViewRect BattleRenderer::viewBounds(const BattleMapDefinition& map, const 
 	return projection.boardBounds(map);
 }
 
+std::optional<Cell> BattleRenderer::unitAt(const BattleController& battle, sf::Vector2f local) const
+{
+	const auto state = battle.inputState();
+	if (state != BattleInputState::FreeCursor && state != BattleInputState::UnitCommand
+		&& state != BattleInputState::ChoosingTarget) return std::nullopt;
+	for (auto it = unitSprites_.rbegin(); it != unitSprites_.rend(); ++it)
+	{
+		const auto* unit = battle.session().unit(it->id);
+		if (!unit || unit->turnState == UnitTurnState::Defeated) continue;
+		if (state == BattleInputState::ChoosingTarget)
+		{
+			const auto& targets = battle.attackTargetIds();
+			if (std::find(targets.begin(), targets.end(), it->id) == targets.end()) continue;
+		}
+		const auto& sprite = it->sprite;
+		const auto point = sprite.getInverseTransform().transformPoint(local);
+		if (!sprite.getLocalBounds().contains(point)) continue;
+		const auto* texture = &sprite.getTexture();
+		auto [cached, added] = hitImages_.try_emplace(texture);
+		if (added) cached->second = texture->copyToImage();
+		const auto pixel = sprite.getTextureRect().position + sf::Vector2i(point);
+		if (cached->second.getPixel(sf::Vector2u(pixel)).a >= 128) return unit->cell;
+	}
+	return std::nullopt;
+}
+
 void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui)
 {
@@ -235,7 +206,8 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	const BattleViewMetrics& metrics = projection.metrics();
 	const auto state = battle.inputState();
 	const bool targeting = state == BattleInputState::ChoosingTarget;
-	const bool showGrid = state == BattleInputState::UnitCommand || targeting;
+	const bool facing = state == BattleInputState::ChoosingFacing;
+	const bool showGrid = state == BattleInputState::UnitCommand || targeting || facing;
 	if (map.width != board.width() || map.height != board.height())
 		maptool::fail("battle map definition size does not match the board");
 	if (static_cast<int>(map.tiles.size()) != map.height)
@@ -466,18 +438,28 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 
-	const auto* attackerUnit = targeting && battle.menuAction() == BattleMenuAction::Attack ? battle.selectedUnit() : nullptr;
-	if (attackerUnit)
+	if (facing)
+	{
+		for (const Cell step : { Cell{ -1, 0 }, Cell{ 1, 0 }, Cell{ 0, -1 }, Cell{ 0, 1 } })
+		{
+			const Cell cell = battle.selectedUnit()->cell + step;
+			if (board.inBounds(cell))
+				markCell(cell, BattleDrawLayer::GroundOverlay, 250000 + cell.y * board.width() + cell.x,
+					step == battle.facing() ? tiles.cursorAlly : tiles.move);
+		}
+	}
+	const auto* attackerUnit = targeting ? battle.selectedUnit() : nullptr;
+	if (const auto* skill = battle.targetingSkill(); attackerUnit && skill)
 	{
 		const Cell origin = attackerUnit->cell;
-		const auto* skill = session.usableSkill(attackerUnit->id, attackerUnit->base.basicAttack);
-		const int range = skill ? std::min(skill->range, board.width() + board.height()) : 0;
+		const int range = std::min(skill->range, board.width() + board.height());
 		for (int y = std::max(0, origin.y - range); y <= std::min(board.height() - 1, origin.y + range); ++y)
 		for (int x = std::max(0, origin.x - range); x <= std::min(board.width() - 1, origin.x + range); ++x)
 		{
 			const Cell cell{ x, y };
 			if (!BattleTargeting::inAttackRange(origin, cell, range)) continue;
-			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x, tiles.attackRange);
+			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x,
+				skill->target == SkillTarget::Ally ? tiles.skillAlly : tiles.attackRange);
 		}
 	}
 	if (targeting)
@@ -486,7 +468,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		{
 			const auto* unit = session.unit(id);
 			if (!unit) continue;
-			const auto& tile = attackerUnit ? tiles.attackTarget : unit->team == Team::Player ? tiles.skillAlly : tiles.skillEnemy;
+			const auto& tile = unit->team == Team::Player ? tiles.cursorAlly : tiles.attackTarget;
 			markCell(unit->cell, BattleDrawLayer::GroundOverlay, 300000 + static_cast<int>(id), tile);
 		}
 	}
@@ -507,7 +489,8 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		{
 			if (const auto* unit = session.unit(*occupant))
 				tile = unit->team == Team::Player ? &tiles.cursorAlly : &tiles.cursorEnemy;
-			if (attackerUnit && battle.targetUnit()) tile = &tiles.cursorAttack;
+			if (const auto* target = battle.targetUnit(); attackerUnit && target && target->team == Team::Enemy)
+				tile = &tiles.cursorAttack;
 		}
 		markCell(cursor, BattleDrawLayer::GroundMarker, 400002, *tile);
 	}
@@ -532,7 +515,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		pushSprite(origin.y + sort.y, origin.x + sort.x, BattleDrawLayer::Object, stable++, sprite);
 	}
 
-	struct Marker { const BattleUnit* unit; int hp; sf::Vector2f foot; float anchorY; };
+	struct Marker { const BattleUnit* unit; int hp; sf::Vector2f frameTop, head; };
 	std::vector<Marker> markers;
 	markers.reserve(session.units().size());
 	const auto& sheet = assets_.sheet();
@@ -543,10 +526,12 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		const float screenX = origin.x + foot.x;
 		const float screenY = origin.y + foot.y;
 
+		const auto direction = facing && selected == &unit ? battleDirection(battle.facing()) : visual.direction;
 		const ResolvedBattleAnimation resolved = assets_.resolveAnimation(
-			unit.actorDefinitionId, visual.pose, visual.direction);
+			unit.actorDefinitionId, visual.pose, direction);
 		const Animation& animation = *resolved.animation;
-		const sf::Texture& texture = assets_.texture(animation);
+		const auto& sprites = assets_.spriteSheet(animation);
+		const auto& texture = sprites.texture;
 		const int frame = animationFrame(animation, visual.elapsed);
 		const Character& body = assets_.character(unit.actorDefinitionId);
 
@@ -563,8 +548,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		sprite.x = screenX;
 		sprite.y = screenY;
 		const auto scale = layout.scale(resolved.mirrored);
-		sprite.scaleX = scale.x;
-		sprite.scaleY = scale.y;
+		const float heightScale = 1.f - .25f * visual.squash;
+		sprite.scaleX = scale.x * (1.f + .13f * visual.squash);
+		sprite.scaleY = scale.y * heightScale;
 		const bool acted = unit.turnState == UnitTurnState::Acted;
 		const float dim = acted ? 0.72f : 1.f;
 		const std::uint8_t alpha = static_cast<std::uint8_t>(std::clamp(visual.alpha, 0.f, 255.f));
@@ -573,9 +559,26 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			static_cast<std::uint8_t>(255.f * dim),
 			static_cast<std::uint8_t>(255.f * dim),
 			alpha);
+		if (visual.dashing)
+		{
+			const auto step = facingStep(direction);
+			const auto offset = projection.project(static_cast<float>(step.x), static_cast<float>(step.y));
+			for (int i = 3; i > 0; --i)
+			{
+				auto trail = sprite;
+				trail.x -= i * offset.x * 0.22f;
+				trail.y -= i * offset.y * 0.22f;
+				trail.color.a = static_cast<std::uint8_t>(132 - i * 32);
+				pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, trail);
+			}
+		}
 		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, sprite);
 		if (visual.hp > 0 || visual.alpha == 255.f)
-			markers.push_back({ &unit, visual.hp, { screenX, screenY }, anchor.y });
+		{
+			const sf::Vector2f frameTop{ screenX, screenY - anchor.y };
+			const sf::Vector2f head{ screenX, screenY - (anchor.y - sprites.topInsets.at(frame)) * heightScale };
+			markers.push_back({ &unit, visual.hp, frameTop, head });
+		}
 	};
 	for (const auto& unit : session.units())
 	{
@@ -583,9 +586,10 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		if (visual && visual->visible) drawUnit(unit, *visual, static_cast<int>(unit.id));
 	}
 
-	std::sort(items.begin(), items.end(), drawOrder);
+	std::stable_sort(items.begin(), items.end(), drawOrder);
 
-	auto drawSprite = [&](const SpritePayload& spritePayload)
+	unitSprites_.clear();
+	auto drawSprite = [&](const SpritePayload& spritePayload, const BattleDrawItem& item)
 	{
 		sf::Sprite sprite(*spritePayload.texture, spritePayload.textureRect);
 		sprite.setOrigin({ spritePayload.originX, spritePayload.originY });
@@ -593,6 +597,11 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		sprite.setPosition({ spritePayload.x, spritePayload.y });
 		sprite.setColor(spritePayload.color);
 		out.draw(sprite);
+		if (interactive && item.layer == BattleDrawLayer::Unit)
+		{
+			sprite.move(-origin);
+			unitSprites_.push_back({ static_cast<BattleUnitId>(item.stableId), sprite });
+		}
 	};
 	sf::ConvexShape diamond = makeDiamond(metrics.tileWidth, metrics.tileHeight);
 	auto drawDiamond = [&](const DiamondPayload& diamondPayload)
@@ -609,7 +618,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		if (const auto* diamondPayload = std::get_if<DiamondPayload>(&item.payload))
 			drawDiamond(*diamondPayload);
 		else if (const auto* spritePayload = std::get_if<SpritePayload>(&item.payload))
-			drawSprite(*spritePayload);
+			drawSprite(*spritePayload, item);
 		else if (const auto* quad = std::get_if<QuadPayload>(&item.payload))
 		{
 			sf::RenderStates states;
@@ -617,8 +626,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			out.draw(quad->verts, 4, sf::PrimitiveType::TriangleStrip, states);
 		}
 	}
-	if (const auto& shot = battle.presentation().projectile())
-	{
+	const auto& shot = battle.presentation().projectile();
+	const bool fireball = shot && shot->kind == Projectile::Fire;
+	const auto renderShot = [&] {
 		auto point = [&](BattleUnitId id, float height) {
 			const auto& v = *battle.presentation().visual(id);
 			const auto foot = projection.project(v.visualX, v.visualY, v.elevation);
@@ -628,9 +638,61 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		const auto aim = point(shot->target, 36.f);
 		hand.x += aim.x < hand.x ? -20.f : 20.f;
 		drawProjectile(out, hand, aim, *shot);
+	};
+	if (shot && !fireball) renderShot();
+	if (state == BattleInputState::UnitCommand && selected && selected->cell != cursor)
+	{
+		const auto path = BattlePathfinder::reconstructPath(battle.moveTiles(), selected->cell, cursor, board.width());
+		sf::CircleShape dot(metrics.tileHeight * .065f, 4);
+		dot.setOrigin({ dot.getRadius(), dot.getRadius() });
+		dot.setFillColor(tiles.cursor.outline);
+		dot.setOutlineColor(style.unitHp.track);
+		dot.setOutlineThickness(1.f);
+		for (std::size_t i = 1; i < path.size(); ++i)
+		{
+			const auto cell = path[i];
+			const auto p = projection.project(float(cell.x), float(cell.y), float(board.at(cell).elevation));
+			dot.setPosition(origin + sf::Vector2f{ p.x, p.y });
+			out.draw(dot);
+		}
 	}
+	const auto& hp = style.unitHp;
+	const float barWidth = metrics.tileWidth * hp.widthRatio;
+	const float spacing = barWidth + 3.f * hp.border; // Two outlines and a border-sized gap.
 	for (const auto& marker : markers)
-		drawUnitMarker(out, *marker.unit, marker.hp, marker.foot, marker.anchorY, metrics, marker.unit->id == session.activeId(), style);
+	{
+		const auto& unit = *marker.unit;
+		auto head = marker.head;
+		// Share a small edge overlap equally. Keep bars near their units as sprites cross.
+		for (const auto& other : markers)
+		{
+			const auto delta = marker.head - other.head;
+			if (std::abs(delta.y) >= hp.height + 2.f * hp.border) continue;
+			const float dx = std::abs(delta.x);
+			if (dx < barWidth * 0.5f || dx >= spacing) continue;
+			head.x += std::copysign((spacing - dx) * 0.5f, delta.x);
+		}
+		if (marker.hp > 0 || !fireball || unit.id != shot->target)
+			drawUnitMarker(out, unit, marker.hp, head, barWidth, unit.id == session.activeId(), style);
+	}
+	// Keep the burst and rising steam in front of the bars, with damage text on top.
+	if (fireball) renderShot();
+	for (const auto& marker : markers)
+	{
+		const auto& visual = *battle.presentation().visual(marker.unit->id);
+		if (ui.available() && visual.popup != 0)
+		{
+			sf::Text value(ui.font(), (visual.popup > 0 ? "+" : "") + std::to_string(visual.popup),
+				static_cast<unsigned>(ui.fontBody));
+			const auto bounds = value.getLocalBounds();
+			value.setOrigin(bounds.position + bounds.size * .5f);
+			value.setPosition(marker.frameTop - sf::Vector2f{ 0.f, 24.f + visual.popupRise });
+			value.setFillColor(visual.popup > 0 ? style.unitHp.ally : sf::Color::White);
+			value.setOutlineColor(style.unitHp.track);
+			value.setOutlineThickness(2.f);
+			out.draw(value);
+		}
+	}
 }
 
 const BattleUnit* BattleRenderer::previewTarget(const BattleController& battle)
@@ -659,7 +721,7 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 		rect.position.y = std::clamp(rect.position.y, 0.f, std::max(0.f, canvas.y - rect.size.y));
 	};
 	HudLayout layout;
-	if (state == BattleInputState::BattleEnded)
+	if (state == BattleInputState::BattleEnded || battle.session().tactics().teamTurns)
 	{
 		layout.phase = centered({ std::min(config.phase.x, canvas.x - 2.f * margin), config.phase.y }, margin);
 		offset(layout.phase, placement.phaseOffset);
@@ -684,7 +746,7 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	const float commandX = std::clamp((canvas.x - commandWidth) * 0.5f + placement.commandOffset.x,
 		0.f, std::max(0.f, canvas.x - commandWidth));
 	const bool commands = state == BattleInputState::UnitCommand || state == BattleInputState::ChoosingSkill
-		|| state == BattleInputState::ChoosingTarget;
+		|| state == BattleInputState::ChoosingTarget || state == BattleInputState::ChoosingFacing;
 	if (commands)
 	{
 		for (std::size_t i = 0; i < layout.commands.size(); ++i)
@@ -713,9 +775,10 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 			top += hint.y + hints.rowGap;
 			return rect;
 		};
-		if (state == BattleInputState::UnitCommand) layout.commandHint = nextHint();
+		if (state == BattleInputState::UnitCommand || (state == BattleInputState::FreeCursor && battle.session().tactics().teamTurns))
+			layout.commandHint = nextHint();
 		else if (state != BattleInputState::ChoosingTarget || !battle.attackTargetIds().empty()) layout.selectHint = nextHint();
-		if (state != BattleInputState::FreeCursor && (state != BattleInputState::UnitCommand || battle.canDeselectUnit()))
+		if (state != BattleInputState::FreeCursor && (state != BattleInputState::UnitCommand || battle.canCancelCommand()))
 			layout.cancelHint = nextHint();
 	}
 

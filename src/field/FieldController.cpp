@@ -1629,6 +1629,13 @@ void main()
 		auto path = findClickPath(here, *cell);
 		if (path.empty())
 		{
+			// A story opponent can guard the only route to the clicked tile.
+			// Walk up to it only if the destination is reachable from its position.
+			for (const auto* event : markers_)
+			{
+				if (!event->onEnter || event->battle.empty() || event->actor.empty()) continue;
+				if (!findClickPath(storyTile(*event), *cell).empty() && approachStory(*event)) return;
+			}
 			clearClickPath();
 			Log::warning("click move unreachable " + std::to_string(cell->x) + "," + std::to_string(cell->y));
 			return;

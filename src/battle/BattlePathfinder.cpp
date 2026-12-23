@@ -17,8 +17,8 @@ struct Node
 };
 }
 
-MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int movePoints, std::optional<BattleUnitId> mover,
-	std::optional<int> maxStepCost)
+MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int movePoints,
+	const std::function<bool(BattleUnitId)>& canPass, std::optional<int> maxStepCost)
 {
 	MoveReach result;
 	if (!board.inBounds(origin) || movePoints < 0) return result;
@@ -26,7 +26,7 @@ MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int
 	const int width = board.width();
 	std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
 	open.push({ origin, 0 });
-	result.costSoFar[key(origin, width)] = 0;
+	result.steps[key(origin, width)] = { origin, 0, true };
 	result.reachable.push_back(origin);
 
 	while (!open.empty())
@@ -34,8 +34,7 @@ MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int
 		const Node current = open.top();
 		open.pop();
 		const int currentKey = key(current.cell, width);
-		const auto known = result.costSoFar.find(currentKey);
-		if (known == result.costSoFar.end() || current.cost > known->second) continue;
+		if (current.cost > result.steps.at(currentKey).cost) continue;
 
 		for (const Cell step : kDirs)
 		{
@@ -43,21 +42,20 @@ MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int
 			if (!board.inBounds(next)) continue;
 			const BattleCell& tile = board.at(next);
 			if (!tile.enterable) continue;
-			if (tile.occupant && tile.occupant != mover) continue;
-			if (!board.canTraverse(current.cell, next)) continue;
+			if (tile.occupant && (!canPass || !canPass(*tile.occupant))) continue;
 
 			const int stepCost = board.traversalCost(current.cell, next);
 			if (stepCost < 1 || stepCost > movePoints - current.cost || (maxStepCost && stepCost > *maxStepCost)) continue;
 			const int nextCost = current.cost + stepCost;
 			const int nextKey = key(next, width);
-			const auto existing = result.costSoFar.find(nextKey);
-			if (existing != result.costSoFar.end() && nextCost >= existing->second) continue;
+			const auto existing = result.steps.find(nextKey);
+			if (existing != result.steps.end() && nextCost >= existing->second.cost) continue;
 
-			const bool discovered = existing == result.costSoFar.end();
-			result.costSoFar[nextKey] = nextCost;
-			result.cameFrom[nextKey] = current.cell;
+			const bool discovered = existing == result.steps.end();
+			const bool canStop = !tile.occupant;
+			result.steps[nextKey] = { current.cell, nextCost, canStop };
 			open.push({ next, nextCost });
-			if (discovered)
+			if (discovered && canStop)
 				result.reachable.push_back(next);
 		}
 	}
@@ -72,15 +70,16 @@ std::vector<Cell> BattlePathfinder::reconstructPath(const MoveReach& reach, Cell
 		path.push_back(origin);
 		return path;
 	}
-	if (!reach.costSoFar.count(key(destination, width))) return path;
+	const auto end = reach.steps.find(key(destination, width));
+	if (end == reach.steps.end() || !end->second.canStop) return path;
 
 	Cell current = destination;
 	path.push_back(current);
 	while (current != origin)
 	{
-		const auto found = reach.cameFrom.find(key(current, width));
-		if (found == reach.cameFrom.end()) return {};
-		current = found->second;
+		const auto found = reach.steps.find(key(current, width));
+		if (found == reach.steps.end() || found->second.previous == current) return {};
+		current = found->second.previous;
 		path.push_back(current);
 	}
 	std::reverse(path.begin(), path.end());

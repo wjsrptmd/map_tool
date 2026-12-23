@@ -73,7 +73,9 @@ public:
 	BattleMenuAction menuAction() const noexcept { return menuAction_; }
 	std::size_t skillIndex() const noexcept { return skillIndex_; }
 	const BattleUnit* selectedUnit() const;
-	bool canDeselectUnit() const;
+	bool canCancelCommand() const { return opening_.skill.empty(); }
+	const SkillDefinition* targetingSkill() const;
+	Cell facing() const noexcept { return facing_; }
 	const BattleUnit* targetUnit() const;
 	bool actionAvailable(BattleMenuAction action) const;
 	bool skillAvailable(const std::string& skillId) const;
@@ -85,6 +87,8 @@ private:
 	bool castingOpening_ = false;
 	void moveCursor(Cell step);
 	void onInteract();
+	bool chooseAlly(BattleUnitId id);
+	void cycleAlly();
 	void onCancel();
 	void clearSelection();
 	void actOnTarget(Cell cell);
@@ -116,6 +120,7 @@ private:
 	BattleSession session_;
 	BattleInputState inputState_ = BattleInputState::FreeCursor;
 	Cell cursor_;
+	Cell facing_;
 	Cell focus_;
 	std::optional<BattleUnitId> selected_;
 	std::vector<Cell> movementPath_;

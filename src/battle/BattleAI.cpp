@@ -15,12 +15,9 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 	const SkillDefinition& skill)
 {
 	const auto& target = session.damageRecipient(selected, attacker);
-	const int raw = BattleResolver::skillDamage(attacker, target, skill);
-	const int damage = target.defending ? raw / 2 + raw % 2 : raw;
-	std::int64_t score = static_cast<std::int64_t>(damage) * 10;
-	if (damage >= target.hp) score += 1000;
-	if (skill.id == attacker.base.basicAttack && BattleTargeting::canCounter(attacker.cell, target, target.hp - damage))
-		score -= static_cast<std::int64_t>(BattleResolver::physicalDamage(target, attacker)) * 6;
+	const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill);
+	std::int64_t score = static_cast<std::int64_t>(hit.damage) * 10 - static_cast<std::int64_t>(hit.counter) * 6;
+	if (hit.damage >= target.hp) score += 1000;
 	return score;
 }
 
@@ -30,13 +27,12 @@ BattleCommand approach(const BattleSession& session, const BattleUnit& actor,
 {
 	if (attacks.empty() || actor.movement() <= 0) return WaitCommand{ actor.id };
 	const auto& board = session.board();
-	const MoveReach route = BattlePathfinder::reachable(board, actor.cell,
-		std::numeric_limits<int>::max(), actor.id, actor.movement());
+	const MoveReach route = session.moveReach(actor.id, std::numeric_limits<int>::max());
 	int bestCost = std::numeric_limits<int>::max();
 	Cell goal = actor.cell;
 	for (const Cell cell : route.reachable)
 	{
-		const int cost = route.costSoFar.at(BattlePathfinder::key(cell, board.width()));
+		const int cost = route.steps.at(BattlePathfinder::key(cell, board.width())).cost;
 		if (cost >= bestCost) continue;
 		if (std::none_of(attacks.begin(), attacks.end(), [&](const auto* skill) {
 			return !BattleTargeting::targetsInRange(board, session.units(), actor, *skill, cell).empty();
@@ -48,8 +44,9 @@ BattleCommand approach(const BattleSession& session, const BattleUnit& actor,
 	Cell destination = actor.cell;
 	for (const Cell cell : path)
 	{
-		if (route.costSoFar.at(BattlePathfinder::key(cell, board.width())) > actor.movement()) break;
-		destination = cell;
+		const auto& step = route.steps.at(BattlePathfinder::key(cell, board.width()));
+		if (step.cost > actor.movement()) break;
+		if (step.canStop) destination = cell;
 	}
 	if (destination == actor.cell) return WaitCommand{ actor.id };
 	return MoveCommand{ actor.id, destination };
@@ -101,6 +98,9 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	for (const Cell dest : reach.reachable)
 	{
 		candidate.cell = dest;
+		if (!moved && session.tactics().dashSteps > 0)
+			candidate.dashVector = BattleResolver::straightMove(
+				BattlePathfinder::reconstructPath(reach, actor->cell, dest, session.board().width()));
 		for (const auto* skill : attacks)
 		{
 			for (const auto id : session.skillTargets(actor->id, skill->id, dest))

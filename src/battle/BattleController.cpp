@@ -1,6 +1,7 @@
 #include "BattleController.hpp"
 #include "BattleCharacterAssets.hpp"
 #include "BattleSkills.hpp"
+#include "BattleResolver.hpp"
 #include "SkillNames.hpp"
 #include "../model/Localization.hpp"
 #include "../util/Log.hpp"
@@ -48,19 +49,29 @@ void BattleController::beginSession(BattleSession session)
 void BattleController::setOpening(const BattleOpening& opening)
 {
 	if (opening.skill.empty()) return;
+	if (session_.tactics().teamTurns)
+		for (const auto& u : session_.units())
+			if (u.team == Team::Player && u.actorDefinitionId == opening.actor && session_.selectAlly(u.id))
+			{
+				cursor_ = focus_ = u.cell;
+				break;
+			}
 	const auto* actor = session_.unit(session_.activeId());
 	if (!actor || actor->team != Team::Player || actor->actorDefinitionId != opening.actor
 		|| std::find(actor->skills.begin(), actor->skills.end(), opening.skill) == actor->skills.end()
 		|| session_.skillTargets(actor->id, opening.skill).empty())
 		maptool::fail("unplayable opening on " + session_.mapId());
 	opening_ = opening;
-	for (const auto& enemy : session_.units())
-		if (enemy.team == Team::Enemy)
+	for (const auto& unit : session_.units())
+	{
+		const BattleUnit* closest = nullptr;
+		for (const auto& other : session_.units())
 		{
-			const auto delta = actor->cell - enemy.cell;
-			session_.unit(enemy.id)->direction = battleDirection(std::abs(delta.y) > std::abs(delta.x)
-				? Cell{ 0, delta.y } : Cell{ delta.x, 0 });
+			if (unit.team == other.team || other.turnState == UnitTurnState::Defeated) continue;
+			if (!closest || manhattan(other.cell, unit.cell) < manhattan(closest->cell, unit.cell)) closest = &other;
 		}
+		if (closest) session_.unit(unit.id)->direction = battleDirection(closest->cell - unit.cell);
+	}
 	presentation_.update(0.f, session_);
 	onInteract();
 }
@@ -190,14 +201,16 @@ const BattleUnit* BattleController::selectedUnit() const
 	return selected_ ? session_.unit(*selected_) : nullptr;
 }
 
-bool BattleController::canDeselectUnit() const
+const SkillDefinition* BattleController::targetingSkill() const
 {
-	const auto* unit = selectedUnit();
-	return opening_.skill.empty() && (!unit || unit->turnState != UnitTurnState::Moved);
+	const auto* actor = selectedUnit();
+	if (!actor || inputState_ != BattleInputState::ChoosingTarget) return nullptr;
+	return session_.usableSkill(actor->id, commandSkill_.empty() ? actor->base.basicAttack : commandSkill_);
 }
 
 const BattleUnit* BattleController::targetUnit() const
 {
+	if (inputState_ == BattleInputState::ChoosingFacing) return nullptr;
 	const auto id = session_.board().occupant(cursor_);
 	if (!id || id == selected_) return nullptr;
 	const auto* target = session_.unit(*id);
@@ -236,13 +249,36 @@ std::string BattleController::contextText() const
 		return moveTiles_.reachable.size() > 1 ? localizedText("battle.hud.chooseMoveOrAction")
 			: localizedText("battle.hud.chooseAction");
 	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill");
+	case BattleInputState::ChoosingFacing: return localizedText("battle.hud.face");
 	case BattleInputState::ChoosingTarget:
 	{
 		if (attackTargetIds_.empty()) return localizedText("battle.hud.noAttackTarget");
-		const auto* skill = findSkillDefinition(commandSkill_);
-		const auto target = localizedText("battle.hud.chooseTarget");
-		if (!skill) return target;
-		return skillDisplayName(commandSkill_) + " · " + localizedText("ui.status.gauges.mp") + " " + std::to_string(skill->cost) + "  |  " + target;
+		const auto* skill = targetingSkill();
+		const auto* target = targetUnit();
+		if (!skill || !target) return localizedText("battle.hud.chooseTarget");
+		const auto& actor = *selectedUnit();
+		const auto cost = localizedText("ui.status.gauges.mp") + " " + std::to_string(skill->cost);
+		// A scripted replacement is revealed only when the player commits.
+		if (!opening_.replacement.empty())
+			return skillDisplayName(skill->id) + " · " + cost + "  |  " + localizedText("battle.hud.chooseTarget");
+		if (skill->effect == SkillEffect::Heal)
+			return localizedText("battle.hud.heal") + " +" + std::to_string(std::min(skill->power, target->base.maxHp - target->hp)) + "  |  " + cost;
+		if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
+			return skillDisplayName(skill->id) + " · " + cost + "  |  " + localizedText("battle.hud.chooseTarget");
+		const auto& recipient = session_.damageRecipient(*target, actor);
+		const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill);
+		std::string text;
+		if (!commandSkill_.empty()) text = skillDisplayName(skill->id) + " · ";
+		if (recipient.id != target->id) text += localizedText("battle.hud.tooltip.coverTitle") + " · ";
+		if (hit.dash) text += localizedText("battle.hud.dash") + " · ";
+		if (hit.flank) text += localizedText("battle.hud.flank") + " · ";
+		if (hit.rear) text += localizedText("battle.hud.rear") + " · ";
+		if (hit.highGround) text += localizedText("battle.hud.high") + " · ";
+		text += localizedText("battle.hud.damage") + " " + std::to_string(hit.damage);
+		if (skill->id == actor.base.basicAttack)
+			text += "  |  " + localizedText("battle.hud.counter") + " " + (hit.counter ? std::to_string(hit.counter) : "–");
+		if (skill->cost) text += "  |  " + cost;
+		return text;
 	}
 	case BattleInputState::Animating:
 		if (movingUnit_) return localizedText("battle.executingMove");
@@ -251,7 +287,7 @@ std::string BattleController::contextText() const
 		return localizedText("battle.hud.acting");
 	case BattleInputState::EnemyThinking: return localizedText("battle.enemyThinking");
 	case BattleInputState::BattleEnded: return localizedText("battle.hud.return");
-	default: return localizedText("battle.hud.chooseUnit");
+	default: return localizedText(session_.tactics().teamTurns ? "battle.hud.chooseAlly" : "battle.hud.chooseUnit");
 	}
 }
 
@@ -272,6 +308,11 @@ void BattleController::moveCursor(Cell step)
 	if (step.x == 0 && step.y == 0) return;
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking
 		|| inputState_ == BattleInputState::BattleEnded) return;
+	if (inputState_ == BattleInputState::ChoosingFacing)
+	{
+		facing_ = step;
+		return;
+	}
 	Cell next = cursor_ + step;
 
 	if (inputState_ == BattleInputState::ChoosingTarget)
@@ -453,7 +494,12 @@ void BattleController::selectCommand(BattleMenuAction action)
 		inputState_ = BattleInputState::ChoosingSkill;
 		break;
 	case BattleMenuAction::Defend:
-		executeAction(DefendCommand{ *selected_ });
+		if (session_.tactics().teamTurns)
+		{
+			facing_ = facingStep(selectedUnit()->direction);
+			inputState_ = BattleInputState::ChoosingFacing;
+		}
+		else executeAction(DefendCommand{ *selected_ });
 		break;
 	}
 }
@@ -518,7 +564,7 @@ void BattleController::onCancel()
 	}
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
 		return;
-	if (inputState_ == BattleInputState::ChoosingSkill)
+	if (inputState_ == BattleInputState::ChoosingSkill || inputState_ == BattleInputState::ChoosingFacing)
 	{
 		inputState_ = BattleInputState::UnitCommand;
 		return;
@@ -532,9 +578,39 @@ void BattleController::onCancel()
 		commandSkill_.clear();
 		return;
 	}
-	if ((inputState_ == BattleInputState::UnitSelected || inputState_ == BattleInputState::UnitCommand) && canDeselectUnit())
+	if (inputState_ != BattleInputState::UnitCommand || !canCancelCommand()) return;
+	if (session_.undoMove())
 	{
-		clearSelection();
+		presentation_.update(0.f, session_);
+		chooseAlly(*selected_);
+	}
+	else clearSelection();
+}
+
+bool BattleController::chooseAlly(BattleUnitId id)
+{
+	if ((!opening_.skill.empty() && id != session_.activeId()) || !session_.selectAlly(id)) return false;
+	selected_ = id;
+	cursor_ = focus_ = selectedUnit()->cell;
+	moveTiles_ = opening_.skill.empty() ? session_.moveReach(id) : MoveReach{};
+	menuAction_ = opening_.skill.empty() ? BattleMenuAction::Attack : BattleMenuAction::Skill;
+	inputState_ = BattleInputState::UnitCommand;
+	return true;
+}
+
+void BattleController::cycleAlly()
+{
+	const auto& units = session_.units();
+	const auto current = session_.board().occupant(cursor_).value_or(session_.activeId());
+	const auto it = std::find_if(units.begin(), units.end(), [&](const auto& u) { return u.id == current; });
+	for (std::size_t i = 1; i <= units.size(); ++i)
+	{
+		const auto& u = units[(static_cast<std::size_t>(it - units.begin()) + i) % units.size()];
+		if (session_.selectAlly(u.id))
+		{
+			cursor_ = focus_ = u.cell;
+			return;
+		}
 	}
 }
 
@@ -551,22 +627,29 @@ void BattleController::onInteract()
 
 	if (inputState_ == BattleInputState::FreeCursor || inputState_ == BattleInputState::UnitSelected)
 	{
-		const auto occ = session_.board().occupant(cursor_);
-		if (!occ) return;
-		const BattleUnit* unit = session_.unit(*occ);
-		if (!unit || unit->id != session_.activeId() || unit->team != Team::Player) return;
-		if (unit->turnState != UnitTurnState::Ready && unit->turnState != UnitTurnState::Moved) return;
-		selected_ = unit->id;
-		moveTiles_ = opening_.skill.empty() ? session_.moveReach(unit->id) : MoveReach{};
-		menuAction_ = opening_.skill.empty() ? BattleMenuAction::Attack : BattleMenuAction::Skill;
-		inputState_ = BattleInputState::UnitCommand;
+		if (const auto occ = session_.board().occupant(cursor_)) chooseAlly(*occ);
+		return;
+	}
+
+	if (inputState_ == BattleInputState::ChoosingFacing)
+	{
+		executeAction(DefendCommand{ *selected_, facing_ });
 		return;
 	}
 
 	if (inputState_ == BattleInputState::UnitCommand)
 	{
-		if (moveTiles_.reachable.size() <= 1 || cursor_ == selectedUnit()->cell) selectCommand(menuAction_);
-		else moveTo(cursor_);
+		if (!opening_.skill.empty() || cursor_ == selectedUnit()->cell) selectCommand(menuAction_);
+		else if (const auto occ = session_.board().occupant(cursor_))
+		{
+			if (chooseAlly(*occ) || !actionAvailable(BattleMenuAction::Attack)) return;
+			const auto targets = session_.attackTargets(*selected_);
+			if (std::find(targets.begin(), targets.end(), *occ) == targets.end()) return;
+			menuAction_ = BattleMenuAction::Attack;
+			chooseTarget({});
+			cursor_ = focus_ = session_.unit(*occ)->cell;
+		}
+		else if (moveTiles_.reachable.size() > 1) moveTo(cursor_);
 		return;
 	}
 
@@ -586,6 +669,11 @@ void BattleController::hoverCell(std::optional<Cell> cell)
 		|| inputState_ == BattleInputState::ChoosingSkill)
 		return;
 	if (!session_.board().inBounds(*cell)) return;
+	if (inputState_ == BattleInputState::ChoosingFacing)
+	{
+		if (manhattan(*cell, selectedUnit()->cell) == 1) facing_ = *cell - selectedUnit()->cell;
+		return;
+	}
 	if (inputState_ == BattleInputState::ChoosingTarget)
 	{
 		const auto occ = session_.board().occupant(*cell);
@@ -621,9 +709,20 @@ void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 		actOnTarget(*cell);
 		return;
 	}
+	if (inputState_ == BattleInputState::ChoosingFacing)
+	{
+		if (manhattan(*cell, selectedUnit()->cell) > 1) return;
+		hoverCell(cell);
+		onInteract();
+		return;
+	}
 	if (inputState_ == BattleInputState::UnitCommand)
 	{
-		moveTo(*cell);
+		if (opening_.skill.empty() && *cell != selectedUnit()->cell)
+		{
+			cursor_ = *cell;
+			onInteract();
+		}
 		return;
 	}
 	hoverCell(cell);
@@ -813,7 +912,13 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 		return;
 	}
 
-	if (keys.pressed(KeyAction::Cancel)) onCancel();
+	if (keys.pressed(KeyAction::Cancel))
+	{
+		onCancel();
+		return;
+	}
+	if (inputState_ == BattleInputState::FreeCursor && session_.tactics().teamTurns && keys.pressed(KeyAction::BattleCommandNext))
+		cycleAlly();
 	if (inputState_ == BattleInputState::UnitCommand && keys.pressed(KeyAction::BattleCommandNext))
 	{
 		constexpr int commandCount = static_cast<int>(BattleMenuAction::Defend) + 1;

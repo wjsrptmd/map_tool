@@ -1,5 +1,6 @@
 #pragma once
 #include "BattleTypes.hpp"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -10,11 +11,19 @@ class BattleSession;
 
 struct ProjectileVisual
 {
+	static constexpr float launchSeconds = 0.14f;
+	static constexpr float impactSeconds = 0.67f;
+
 	Projectile kind;
 	BattleUnitId source;
 	BattleUnitId target;
-	float progress;
+	float elapsed; // From cast start, including the wind-up.
 	float fade;
+
+	float progress() const noexcept
+	{
+		return std::clamp((elapsed - launchSeconds) / (impactSeconds - launchSeconds), 0.f, 1.f);
+	}
 };
 
 struct BattleUnitVisualState
@@ -28,9 +37,13 @@ struct BattleUnitVisualState
 	float elevation = 0.f;
 	float offsetX = 0.f;
 	float offsetY = 0.f;
+	float squash = 0.f;
 	float alpha = 255.f;
 	int hp = 0;
 	bool visible = true;
+	bool dashing = false;
+	int popup = 0;
+	float popupRise = 0.f;
 };
 
 // Per-unit screen state. Semantic battle_idle checks go through BattleCharacterAssets.
@@ -65,6 +78,8 @@ private:
 		float attackEnd;
 		float hurtEnd;
 		Projectile projectile;
+		bool healing;
+		bool dash;
 	};
 
 	void syncFromSession(const BattleSession& session);

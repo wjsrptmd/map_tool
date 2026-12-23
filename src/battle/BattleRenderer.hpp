@@ -14,6 +14,7 @@ class BattleCharacterAssets;
 class MapManger;
 class BattleController;
 struct BattleUnit;
+struct ProjectileVisual;
 struct UiResources;
 
 enum class BattleHudControl { Surface, Attack, SkillMenu, Defend, Skill, Return };
@@ -36,6 +37,7 @@ public:
 		const std::string& selectKey, const std::string& cancelKey, const std::string& commandKey, std::optional<sf::Vector2f> pointer);
 	std::optional<BattleHudHit> hudHit(const BattleController& battle, const UiResources& ui, sf::Vector2f point) const;
 
+	std::optional<Cell> unitAt(const BattleController& battle, sf::Vector2f local) const;
 	BattleViewRect viewBounds(const BattleMapDefinition& map, const BattleViewMetrics& metrics) const;
 
 private:
@@ -47,10 +49,15 @@ private:
 		std::vector<sf::FloatRect> skillRows;
 		std::size_t firstSkill = 0;
 	};
+	static void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, const ProjectileVisual& shot);
 	static const BattleUnit* previewTarget(const BattleController& battle);
 	HudLayout hudLayout(const BattleController& battle, const UiResources& ui) const;
 	const sf::Texture& tileTexture(const std::filesystem::path& image);
 
+	// The last rendered, interactive frames in draw order, relative to the board.
+	struct UnitSprite { BattleUnitId id; sf::Sprite sprite; };
+	std::vector<UnitSprite> unitSprites_;
+	mutable std::map<const sf::Texture*, sf::Image> hitImages_;
 	BattleCharacterAssets& assets_;
 	const MapManger& maps_;
 	std::map<std::string, sf::Texture> tileTextures_;

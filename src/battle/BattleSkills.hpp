@@ -44,6 +44,7 @@ void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<S
 	const std::function<void()>& tests);
 std::string skillEffectKey(SkillEffect effect);
 void loadCombatConfig(const std::filesystem::path& file);
+BattleTactics battleTactics();
 BattleStats battleStatsFor(Team team, const std::string& actorId);
 std::vector<std::string> combatSkillsFor(const std::string& actorId);
 const SkillDefinition* findSkillDefinition(const std::string& id);

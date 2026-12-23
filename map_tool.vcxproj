@@ -214,6 +214,7 @@
     <ClInclude Include="src\battle\BattleCharacterAssets.hpp" />
     <ClCompile Include="src\battle\BattlePresentation.cpp" />
     <ClInclude Include="src\battle\BattlePresentation.hpp" />
+    <ClCompile Include="src\battle\BattleProjectile.cpp" />
     <ClCompile Include="src\battle\BattleRenderer.cpp" />
     <ClInclude Include="src\battle\BattleRenderer.hpp" />
     <ClCompile Include="src\battle\BattleScene.cpp" />

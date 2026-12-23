@@ -23,16 +23,6 @@ void expect(bool ok, const char* message)
 	if (!ok) maptool::fail(std::string("battle self-test failed: ") + message);
 }
 
-int applyDefense(BattleUnit& unit, int damage)
-{
-	if (!unit.defending) return damage;
-	unit.defending = false;
-	return damage / 2 + damage % 2;
-}
-}
-
-namespace
-{
 BattleUnit makeUnit(BattleUnitId id, Team team, Cell cell, BattleStats stats, const std::string& instance, const std::string& actor)
 {
 	BattleUnit unit;
@@ -174,6 +164,7 @@ BattleSession BattleSession::makeEncounter(
 
 	BattleSession session;
 	session.mapId_ = map.id;
+	session.tactics_ = battleTactics();
 	session.battleRandomSeed_ = battleRandomSeed;
 	session.board_ = BattleBoard(map.width, map.height, map.defaultMoveCost);
 	session.board_.useFieldMovement(map.fieldMovement);
@@ -264,39 +255,87 @@ void BattleSession::rebuildOccupancy()
 
 void BattleSession::beginBattle()
 {
+	if (phase_ != BattlePhase::Starting) return;
 	CommandResult ignored;
-	startNextTurn(ignored);
+	checkEnd(ignored);
+	if (phase_ != BattlePhase::Finished) startNextTurn(ignored);
+}
+
+bool BattleSession::selectAlly(BattleUnitId id)
+{
+	const auto* ally = unit(id);
+	const auto* current = unit(activeId_);
+	if (phase_ != BattlePhase::PlayerPhase || !ally || ally->team != Team::Player
+		|| ally->turnState != UnitTurnState::Ready || !current || current->turnState != UnitTurnState::Ready
+		|| (!tactics_.teamTurns && id != activeId_)) return false;
+	activeId_ = id;
+	return true;
+}
+
+bool BattleSession::undoMove()
+{
+	auto* actor = unit(activeId_);
+	if (phase_ != BattlePhase::PlayerPhase || !actor || actor->turnState != UnitTurnState::Moved || !moveOrigin_)
+		return false;
+	board_.moveOccupant(actor->cell, moveOrigin_->cell);
+	actor->cell = moveOrigin_->cell;
+	actor->direction = moveOrigin_->direction;
+	actor->dashVector = {};
+	actor->turnState = UnitTurnState::Ready;
+	moveOrigin_.reset();
+	return true;
 }
 
 void BattleSession::startNextTurn(CommandResult& result)
 {
-	// Units stay in participant order, including when agility ties.
+	// Agility determines the suggested unit within a side. Choosing a different
+	// ally never reapplies regeneration or resets an effect.
+	const auto refresh = [&](BattleUnit& u) {
+		u.coverAlly.reset();
+		u.defending = false;
+		if (round_ > 1)
+			u.mp += std::min(std::max(0, u.base.maxMp - u.mp), std::max(0, u.mpRegen));
+	};
+	const auto pick = [&](std::optional<Team> team) {
+		BattleUnit* next = nullptr;
+		for (auto& u : units_)
+			if (u.turnState == UnitTurnState::Ready && (!team || u.team == *team)
+				&& (!next || u.attributes.agility > next->attributes.agility)) next = &u;
+		return next;
+	};
 	BattleUnit* next = nullptr;
-	for (auto& candidate : units_)
+	if (tactics_.teamTurns)
 	{
-		if (candidate.turnState != UnitTurnState::Ready) continue;
-		if (!next || candidate.attributes.agility > next->attributes.agility)
-			next = &candidate;
-	}
-	if (!next)
-	{
-		if (!living(Team::Enemy) || !living(Team::Player))
+		if (phase_ != BattlePhase::Starting)
+			next = pick(phase_ == BattlePhase::PlayerPhase ? Team::Player : Team::Enemy);
+		if (!next)
 		{
-			checkEnd(result);
-			return;
+			const Team side = phase_ == BattlePhase::PlayerPhase ? Team::Enemy : Team::Player;
+			if (phase_ == BattlePhase::EnemyPhase) ++round_;
+			for (auto& u : units_)
+			{
+				if (u.team != side || u.turnState == UnitTurnState::Defeated) continue;
+				u.turnState = UnitTurnState::Ready;
+				refresh(u);
+			}
+			next = pick(side);
 		}
-		++round_;
-		for (auto& candidate : units_)
-			if (candidate.turnState != UnitTurnState::Defeated) candidate.turnState = UnitTurnState::Ready;
-		startNextTurn(result);
-		return;
+	}
+	else
+	{
+		next = pick(std::nullopt);
+		if (!next)
+		{
+			++round_;
+			for (auto& u : units_)
+				if (u.turnState != UnitTurnState::Defeated) u.turnState = UnitTurnState::Ready;
+			next = pick(std::nullopt);
+		}
+		refresh(*next);
 	}
 	activeId_ = next->id;
-	next->coverAlly.reset();
-	next->defending = false;
-	if (round_ > 1)
-		next->mp += std::min(std::max(0, next->base.maxMp - next->mp), std::max(0, next->mpRegen));
-	setPhase(next->team == Team::Player ? BattlePhase::PlayerPhase : BattlePhase::EnemyPhase, result);
+	const auto phase = next->team == Team::Player ? BattlePhase::PlayerPhase : BattlePhase::EnemyPhase;
+	if (phase_ != phase) setPhase(phase, result);
 }
 
 bool BattleSession::living(Team team) const
@@ -307,12 +346,16 @@ bool BattleSession::living(Team team) const
 	return false;
 }
 
-MoveReach BattleSession::moveReach(BattleUnitId id) const
+MoveReach BattleSession::moveReach(BattleUnitId id, std::optional<int> searchBudget) const
 {
 	const BattleUnit* u = unit(id);
 	if (!u || u->turnState == UnitTurnState::Defeated) return {};
 	if (id != activeId_ || u->turnState != UnitTurnState::Ready) return {};
-	return BattlePathfinder::reachable(board_, u->cell, u->movement(), u->id);
+	const auto ally = [&](BattleUnitId occupant) {
+		const auto* other = unit(occupant);
+		return other && other->team == u->team;
+	};
+	return BattlePathfinder::reachable(board_, u->cell, searchBudget.value_or(u->movement()), ally, u->movement());
 }
 
 std::vector<BattleUnitId> BattleSession::attackTargets(BattleUnitId id, std::optional<Cell> from) const
@@ -366,7 +409,8 @@ CommandResult BattleSession::execute(const BattleCommand& command)
 		else if constexpr (std::is_same_v<T, AttackCommand>)
 			return executeSkill({ cmd.attacker, cmd.target, unit(cmd.attacker)->base.basicAttack });
 		else if constexpr (std::is_same_v<T, SkillCommand>) return executeSkill(cmd);
-		else return endUnitTurn(cmd.unit, std::is_same_v<T, DefendCommand>);
+		else if constexpr (std::is_same_v<T, DefendCommand>) return endUnitTurn(cmd.unit, true, cmd.facing);
+		else return endUnitTurn(cmd.unit, false);
 	}, command);
 	if (result.ok) afterCommand(result);
 	return result;
@@ -398,20 +442,20 @@ CommandResult BattleSession::executeMove(const MoveCommand& command)
 		return result;
 	}
 
-	const MoveReach reach = BattlePathfinder::reachable(board_, u->cell, u->movement(), u->id);
-	const int width = board_.width();
-	if (!reach.costSoFar.count(BattlePathfinder::key(command.destination, width)))
+	if (!board_.inBounds(command.destination) || board_.occupant(command.destination))
 	{
 		result.error = "destination is not reachable";
 		return result;
 	}
-	const auto path = BattlePathfinder::reconstructPath(reach, u->cell, command.destination, width);
+	const auto path = BattlePathfinder::reconstructPath(moveReach(u->id), u->cell, command.destination, board_.width());
 	if (path.empty())
 	{
 		result.error = "no path to destination";
 		return result;
 	}
 
+	if (u->team == Team::Player) moveOrigin_ = MoveOrigin{ u->cell, u->direction };
+	u->dashVector = BattleResolver::straightMove(path);
 	board_.moveOccupant(u->cell, command.destination);
 	u->cell = command.destination;
 	if (path.size() >= 2)
@@ -487,10 +531,17 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 
 	if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
 	{
+		caster->direction = battleDirection(target->cell - caster->cell);
 		switch (skill->effect)
 		{
 		case SkillEffect::Cover: caster->coverAlly = target->id; break;
-		case SkillEffect::Heal: target->hp += std::min(skill->power, target->base.maxHp - target->hp); break;
+		case SkillEffect::Heal:
+		{
+			const int amount = std::min(skill->power, target->base.maxHp - target->hp);
+			target->hp += amount;
+			result.events.push_back({ BattleEventType::Healed, caster->id, target->id, amount, target->cell });
+			break;
+		}
 		case SkillEffect::Empower: target->attackBonus = skill->power; break;
 		case SkillEffect::Expose: target->exposed = skill->power; break;
 		case SkillEffect::Slow: target->moveBonus = -skill->power; break;
@@ -503,10 +554,13 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	}
 
 	BattleUnit* recipient = interceptCover(*target, *caster);
-	const int baseDamage = BattleResolver::skillDamage(*caster, *recipient, *skill);
+	const auto hit = BattleResolver::forecast(board_, tactics_, *caster, *recipient, *skill);
+	caster->direction = battleDirection(recipient->cell - caster->cell);
+	result.dash = hit.dash;
 	caster->attackBonus = 0;
 	recipient->exposed = 0;
-	const int damage = applyDefense(*recipient, baseDamage);
+	recipient->defending = false;
+	const int damage = hit.damage;
 	recipient->hp = std::max(0, recipient->hp - damage);
 	result.ok = true;
 	result.events.push_back({ BattleEventType::Damaged, caster->id, recipient->id, damage, recipient->cell });
@@ -516,9 +570,11 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		board_.clear(recipient->cell);
 		result.events.push_back({ BattleEventType::Defeated, caster->id, recipient->id, 0, recipient->cell });
 	}
-	else if (skill->id == caster->base.basicAttack && BattleTargeting::canCounter(caster->cell, *recipient, recipient->hp))
+	else if (hit.counter)
 	{
-		const int counter = applyDefense(*caster, BattleResolver::physicalDamage(*recipient, *caster));
+		recipient->direction = battleDirection(caster->cell - recipient->cell);
+		caster->defending = false;
+		const int counter = hit.counter;
 		caster->hp = std::max(0, caster->hp - counter);
 		result.events.push_back({ BattleEventType::Damaged, recipient->id, caster->id, counter, caster->cell });
 		if (caster->hp <= 0)
@@ -533,7 +589,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	return result;
 }
 
-CommandResult BattleSession::endUnitTurn(BattleUnitId id, bool defend)
+CommandResult BattleSession::endUnitTurn(BattleUnitId id, bool defend, Cell facing)
 {
 	CommandResult result;
 	BattleUnit* u = unit(id);
@@ -552,6 +608,12 @@ CommandResult BattleSession::endUnitTurn(BattleUnitId id, bool defend)
 	{
 		result.error = defend ? "unit cannot defend" : "unit cannot wait";
 		return result;
+	}
+	if (facing != Cell{})
+	{
+		if (facing != Cell{ 0, 1 } && facing != Cell{ 0, -1 } && facing != Cell{ -1, 0 } && facing != Cell{ 1, 0 })
+			return { false, "invalid facing", {} };
+		u->direction = battleDirection(facing);
 	}
 	u->turnState = UnitTurnState::Acted;
 	u->defending = defend;
@@ -585,8 +647,12 @@ void BattleSession::checkEnd(CommandResult& result)
 
 void BattleSession::afterCommand(CommandResult& result)
 {
-	if (auto* actor = unit(activeId_); actor && actor->turnState == UnitTurnState::Acted)
+	if (auto* actor = unit(activeId_); actor && actor->turnState != UnitTurnState::Moved)
+	{
+		moveOrigin_.reset();
+		actor->dashVector = {};
 		actor->moveBonus = 0;
+	}
 	checkEnd(result);
 	if (phase_ == BattlePhase::Finished)
 	{
@@ -599,6 +665,81 @@ void BattleSession::afterCommand(CommandResult& result)
 
 void BattleSession::runSelfTests()
 {
+	const BattleTactics teams{ true, 20, 40, 15, 3, 50, false };
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		battle.unit(4)->attributes.agility = 100;
+		for (auto& u : battle.units_)
+		{
+			u.base.maxMp = 10;
+			u.mp = 1;
+			u.mpRegen = 2;
+		}
+		battle.beginBattle();
+		expect(battle.activeId() == 1 && battle.selectAlly(2) && !battle.selectAlly(3), "choose ready allies before fast enemies");
+		const auto start = battle.unit(2)->cell;
+		const auto facing = battle.unit(2)->direction;
+		expect(battle.execute(MoveCommand{ 2, { 1, 6 } }).ok && !battle.selectAlly(1), "movement locks the actor");
+		expect(battle.undoMove() && !battle.undoMove() && battle.board_.occupant(start) == 2
+			&& !battle.board_.occupant({ 1, 6 }) && battle.unit(2)->direction == facing
+			&& battle.unit(2)->dashVector == Cell{} && battle.selectAlly(1), "undo restores position and facing");
+		expect(battle.selectAlly(2) && !battle.execute(DefendCommand{ 2, { 1, 1 } }).ok
+			&& battle.execute(DefendCommand{ 2, { 0, -1 } }).ok && !battle.selectAlly(2)
+			&& battle.unit(2)->direction == "up" && !battle.undoMove(), "wait commits one cardinal direction");
+		expect(battle.execute(WaitCommand{ 1 }).ok && battle.activeId() == 4 && battle.unit(2)->defending
+			&& !battle.selectAlly(1) && battle.unit(4)->mp == 1, "enemy phase follows all players");
+		expect(battle.execute(WaitCommand{ 4 }).ok && battle.activeId() == 3 && battle.execute(WaitCommand{ 3 }).ok
+			&& battle.round() == 2 && !battle.unit(2)->defending, "one round includes both sides");
+		expect(battle.selectAlly(2) && battle.selectAlly(1) && battle.unit(1)->mp == 3
+			&& battle.unit(2)->mp == 3 && battle.unit(3)->mp == 1, "team regeneration applies once");
+	}
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		auto& actor = *battle.unit(1);
+		auto& enemy = *battle.unit(3);
+		actor.cell = { 1, 1 };
+		enemy.cell = { 5, 1 };
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		expect(battle.execute(MoveCommand{ 1, { 4, 1 } }).ok, "straight approach");
+		const auto& melee = *findSkillDefinition(actor.base.basicAttack);
+		const auto forecast = [&] { return BattleResolver::forecast(battle.board_, teams, actor, enemy, melee); };
+		auto hit = forecast();
+		expect(hit.dash && !hit.rear && !hit.flank && hit.damage == 11 && hit.counter == 3, "frontal charge");
+		enemy.direction = "up";
+		hit = forecast();
+		expect(hit.flank && hit.damage == 12 && hit.counter == 3, "flank stacks additively with charge");
+		enemy.direction = "right";
+		enemy.defending = true;
+		battle.board_.setElevation(actor.cell, 1);
+		hit = forecast();
+		expect(hit.highGround && hit.dash && hit.rear && hit.damage == 7 && !hit.counter, "high ground, rear and defense");
+		const auto cast = BattleResolver::forecast(battle.board_, teams, actor, enemy, *findSkillDefinition("test_spell"));
+		expect(!cast.dash && !cast.highGround && !cast.rear && !cast.counter && cast.damage == 2, "spell ignores position bonuses");
+		const auto result = battle.execute(AttackCommand{ 1, 3 });
+		expect(result.ok && result.dash && enemy.hp == enemy.base.maxHp - hit.damage && actor.hp == actor.base.maxHp
+			&& !enemy.defending && actor.dashVector == Cell{} && !battle.undoMove(), "forecast agrees with committed hit");
+		expect(BattleResolver::straightMove({ { 0, 0 }, { 1, 0 }, { 1, 1 }, { 1, 2 } }) == Cell{}, "turns break charge");
+	}
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		battle.unit(1)->cell = { 2, 1 };
+		battle.unit(3)->cell = { 4, 1 };
+		battle.unit(3)->base.move = 5;
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		battle.execute(WaitCommand{ 1 });
+		battle.execute(WaitCommand{ 2 });
+		const auto move = BattleAI::nextCommand(battle);
+		expect(move && std::holds_alternative<MoveCommand>(*move) && battle.execute(*move).ok
+			&& battle.unit(3)->cell == Cell{ 1, 1 }, "AI finds the exposed rear");
+		const auto strike = BattleAI::nextCommand(battle);
+		expect(strike && std::holds_alternative<AttackCommand>(*strike) && battle.execute(*strike).ok
+			&& battle.unit(3)->hp == battle.unit(3)->base.maxHp, "AI rear attack avoids counter");
+	}
 	{
 		auto session = makeTestBattle();
 		auto& enemy = *session.unit(3);
@@ -710,7 +851,7 @@ void BattleSession::runSelfTests()
 		const BattleUnit& hero = *session.unit(1);
 		const MoveReach reach = session.moveReach(hero.id);
 		expect(!reach.reachable.empty(), "hero has move tiles");
-		expect(!reach.costSoFar.count(BattlePathfinder::key({ 3, 3 }, session.board().width())), "wall blocks cell");
+		expect(!reach.steps.count(BattlePathfinder::key({ 3, 3 }, session.board().width())), "wall blocks cell");
 	}
 	{
 		BattleSession session = makeTestBattle();
@@ -767,9 +908,50 @@ void BattleSession::runSelfTests()
 		expect(won, "battle won event");
 	}
 	{
-		// Cancel-move restoration is controller-side; pathfinder path stays inside move budget.
+		// A narrow lane leaves no alternate route around the occupied cells.
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		battle.board_ = BattleBoard(7, 1);
+		battle.board_.setEnterable({ 1, 0 }, true, 2);
+		battle.unit(1)->cell = { 0, 0 };
+		battle.unit(2)->cell = { 1, 0 };
+		battle.unit(3)->cell = { 3, 0 };
+		battle.unit(4)->cell = { 6, 0 };
+		battle.unit(1)->base.move = 5;
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		const auto reach = battle.moveReach(1);
+		expect(reach.reachable == std::vector<Cell>{ { 0, 0 }, { 2, 0 } }
+			&& reach.steps.at(2).cost == 3 && !reach.steps.contains(3) && !reach.steps.contains(4),
+			"ally costs movement but cannot be a destination, enemy blocks passage");
+		expect(BattlePathfinder::reconstructPath(reach, { 0, 0 }, { 1, 0 }, 7).empty()
+			&& BattlePathfinder::reconstructPath(reach, { 0, 0 }, { 2, 0 }, 7)
+				== std::vector<Cell>{ { 0, 0 }, { 1, 0 }, { 2, 0 } }, "ally is an intermediate path step only");
+		for (const int x : { 1, 3, 4 })
+			expect(!battle.execute(MoveCommand{ 1, { x, 0 } }).ok, "reject occupied or enemy-blocked destination");
+		expect(battle.execute(MoveCommand{ 1, { 2, 0 } }).ok && battle.board_.occupant({ 1, 0 }) == 2
+			&& battle.board_.occupant({ 2, 0 }) == 1 && battle.undoMove()
+			&& battle.board_.occupant({ 0, 0 }) == 1 && battle.board_.occupant({ 1, 0 }) == 2
+			&& !battle.board_.occupant({ 2, 0 }), "moving through an ally and undo preserve both occupants");
+
+		battle.unit(3)->cell = { 6, 0 };
+		battle.unit(4)->cell = { 4, 0 };
+		battle.rebuildOccupancy();
+		battle.execute(WaitCommand{ 1 });
+		battle.execute(WaitCommand{ 2 });
+		for (const int budget : { 2, 3 })
+		{
+			battle.unit(3)->base.move = budget;
+			const auto command = BattleAI::nextCommand(battle);
+			const auto* move = command ? std::get_if<MoveCommand>(&*command) : nullptr;
+			expect(move && move->unit == 3 && move->destination == Cell{ budget == 2 ? 5 : 3, 0 },
+				"AI stops short of its ally or passes it when movement allows");
+		}
+	}
+	{
+		// Pathfinder paths stay inside the move budget.
 		BattleBoard board(5, 5, 1);
-		const MoveReach reach = BattlePathfinder::reachable(board, { 2, 2 }, 2, std::nullopt);
+		const MoveReach reach = BattlePathfinder::reachable(board, { 2, 2 }, 2);
 		const auto path = BattlePathfinder::reconstructPath(reach, { 2, 2 }, { 2, 4 }, 5);
 		expect(path.size() == 3, "path length for dist 2");
 		expect(path.front() == Cell{ 2, 2 } && path.back() == Cell{ 2, 4 }, "path ends");
@@ -783,9 +965,9 @@ void BattleSession::runSelfTests()
 		board.setSlope({ 0, 1 }, "right");
 		expect(board.canTraverse({ 0, 1 }, { 1, 1 }), "slope up allowed");
 		expect(board.canTraverse({ 1, 1 }, { 0, 1 }), "slope down allowed");
-		const MoveReach reach = BattlePathfinder::reachable(board, { 0, 1 }, 3, std::nullopt);
-		expect(reach.costSoFar.count(BattlePathfinder::key({ 1, 1 }, 4)) != 0, "pathfinder uses slope");
-		expect(reach.costSoFar.count(BattlePathfinder::key({ 2, 1 }, 4)) == 0, "pathfinder blocks height 2");
+		const MoveReach reach = BattlePathfinder::reachable(board, { 0, 1 }, 3);
+		expect(reach.steps.count(BattlePathfinder::key({ 1, 1 }, 4)) != 0, "pathfinder uses slope");
+		expect(reach.steps.count(BattlePathfinder::key({ 2, 1 }, 4)) == 0, "pathfinder blocks height 2");
 	}
 	{
 		BattleProjection projection;

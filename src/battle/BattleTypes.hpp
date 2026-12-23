@@ -1,6 +1,7 @@
 #pragma once
 #include "../manager/MapManger.hpp"
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <variant>
@@ -29,6 +30,17 @@ enum class Team
 	Enemy
 };
 
+struct BattleTactics
+{
+	bool teamTurns = false;
+	int sideBonus = 0;
+	int rearBonus = 0;
+	int highGroundBonus = 0;
+	int dashSteps = 0;
+	int dashBonus = 0;
+	bool counterFromRear = true;
+};
+
 enum class UnitTurnState
 {
 	Ready,
@@ -54,6 +66,7 @@ enum class BattleInputState
 	UnitCommand,
 	ChoosingSkill,
 	ChoosingTarget,
+	ChoosingFacing,
 	Animating,
 	EnemyThinking,
 	BattleEnded
@@ -70,6 +83,7 @@ enum class BattleEventType
 {
 	Moved,
 	Damaged,
+	Healed,
 	Defeated,
 	Waited,
 	Defended,
@@ -164,6 +178,8 @@ struct BattleUnit
 		const std::int64_t value = static_cast<std::int64_t>(base.move) + moveBonus;
 		return value < 0 ? 0 : value > INT32_MAX ? INT32_MAX : static_cast<int>(value);
 	}
+	// Straight displacement of the completed move, zero for a bent path.
+	Cell dashVector{};
 	UnitTurnState turnState = UnitTurnState::Ready;
 };
 
@@ -208,6 +224,7 @@ struct WaitCommand
 struct DefendCommand
 {
 	BattleUnitId unit = 0;
+	Cell facing{};
 };
 
 // Confirmed skill. Cost and effect come from the shared definition. The caster must own skillId.
@@ -226,6 +243,7 @@ struct CommandResult
 	std::string error;
 	std::vector<BattleEvent> events;
 	Projectile projectile = Projectile::None;
+	bool dash = false;
 };
 
 inline int manhattan(Cell a, Cell b) noexcept
@@ -243,9 +261,18 @@ inline bool coversAlly(const BattleUnit& guard, const BattleUnit& ally) noexcept
 
 inline const char* battleDirection(Cell step) noexcept
 {
+	if (std::abs(step.y) > std::abs(step.x)) return step.y < 0 ? "up" : "down";
 	if (step.x > 0) return "right";
 	if (step.x < 0) return "left";
 	return step.y < 0 ? "up" : "down";
+}
+
+inline Cell facingStep(const std::string& direction) noexcept
+{
+	if (direction == "up") return { 0, -1 };
+	if (direction == "down") return { 0, 1 };
+	if (direction == "left") return { -1, 0 };
+	return { 1, 0 };
 }
 
 inline const char* teamName(Team team) noexcept

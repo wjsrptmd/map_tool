@@ -10,6 +10,17 @@ namespace maptool
 namespace
 {
 constexpr const char* kBattleFacings[] = { "front", "back" };
+
+// Measure once at load time, using the same opacity threshold as unit picking.
+float visibleTop(const sf::Image& image, const CharacterFrame& layout, int frame)
+{
+	const auto rect = layout.rect(frame);
+	for (int y = 0; y < rect.size.y; ++y)
+		for (int x = 0; x < rect.size.x; ++x)
+			if (image.getPixel(sf::Vector2u(rect.position + sf::Vector2i{ x, y })).a >= 128)
+				return static_cast<float>(y) / layout.scaleFactor;
+	return 0.f;
+}
 }
 
 BattleCharacterAssets::BattleCharacterAssets(CharacterManager& characters)
@@ -70,21 +81,25 @@ void BattleCharacterAssets::validateAnchor(const Character& character) const
 		maptool::fail("character " + character.id + " anchor is out of range");
 }
 
-const sf::Texture& BattleCharacterAssets::texture(const Animation& animation)
+const BattleSpriteSheet& BattleCharacterAssets::spriteSheet(const Animation& animation)
 {
 	const auto key = animation.image.generic_string();
-	if (const auto found = textures_.find(key); found != textures_.end())
+	if (const auto found = sheets_.find(key); found != sheets_.end())
 		return found->second;
 
 	if (!std::filesystem::is_regular_file(animation.image))
 		maptool::fail("missing character image " + key);
 
-	sf::Texture loaded(animation.image);
-	loaded.setSmooth(sheet().textureSmooth);
-	const auto size = loaded.getSize();
-	(void)CharacterFrame(sheet(), animation, size);
+	const sf::Image image(animation.image);
+	const auto size = image.getSize();
+	const CharacterFrame layout(sheet(), animation, size);
+	BattleSpriteSheet loaded{ sf::Texture(image), {} };
+	loaded.texture.setSmooth(sheet().textureSmooth);
+	loaded.topInsets.reserve(animation.frames);
+	for (int frame = 0; frame < animation.frames; ++frame)
+		loaded.topInsets.push_back(visibleTop(image, layout, frame));
 	Log::info("loaded battle sprite " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
-	return textures_.emplace(key, std::move(loaded)).first->second;
+	return sheets_.emplace(key, std::move(loaded)).first->second;
 }
 
 void BattleCharacterAssets::ensureBattleIdle(const std::string& actorDefinitionId)
@@ -96,7 +111,7 @@ void BattleCharacterAssets::ensureBattleIdle(const std::string& actorDefinitionI
 		const Animation* animation = body.findAnimation("battle_idle", facing);
 		if (!animation)
 			maptool::fail("character " + actorDefinitionId + " missing battle_idle/" + facing);
-		texture(*animation);
+		spriteSheet(*animation);
 	}
 }
 
@@ -172,6 +187,14 @@ void BattleCharacterAssets::runSelfTests()
 		|| native.scale(true) != doubleSize.scale(true, 2.f)
 		|| doubleSize.origin(foot) * doubleSize.scale(false).x != native.origin(foot))
 		maptool::fail("character sheet scale must preserve the logical frame and foot");
+
+	sf::Image pixels({ 1024, 256 }, sf::Color::Transparent);
+	pixels.setPixel({ 0, 32 }, sf::Color::White);
+	pixels.setPixel({ 290, 4 }, sf::Color{ 255, 255, 255, 127 });
+	pixels.setPixel({ 511, 110 }, sf::Color::White);
+	if (visibleTop(pixels, doubleSize, 0) != 16.f || visibleTop(pixels, doubleSize, 1) != 55.f
+		|| visibleTop(pixels, doubleSize, 2) != 0.f)
+		maptool::fail("battle HP bars must follow the visible top of each scaled frame");
 
 	const sf::Texture texture;
 	const CharacterFrame faceSheet(base, idle, { 2048, 256 });

@@ -65,7 +65,7 @@ public:
 	const StoryEvent* storyInteraction(bool interact);
 	std::string stairSound(Cell from, Cell to) const;
 	void testInteriorView();
-	void testClickFloor(Cell target);
+	void testClickFloor(Cell target, const StoryEvent* guard = nullptr);
 	bool testInteractionFocus(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,

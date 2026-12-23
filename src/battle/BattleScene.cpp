@@ -173,6 +173,7 @@ std::optional<Cell> BattleScene::cellAt(sf::Vector2f design, sf::Vector2f origin
 	if (!controller_.active()) return std::nullopt;
 	const BattleBoard& board = controller_.session().board();
 	if (board.width() <= 0 || board.height() <= 0 || !(metrics.elevationStep > 0.f)) return std::nullopt;
+	if (const auto hit = renderer_.unitAt(controller_, design - origin)) return hit;
 
 	BattleProjection projection(metrics);
 	const float localX = design.x - origin.x;
@@ -211,9 +212,20 @@ std::optional<Cell> BattleScene::cellAt(sf::Vector2f design, sf::Vector2f origin
 	return best;
 }
 
-sf::Vector2f BattleScene::frameOrigin(sf::Vector2f viewCenter, const BattleViewMetrics& metrics) const
+sf::Vector2f BattleScene::frameOrigin(sf::Vector2f viewCenter, const BattleViewMetrics& metrics, float zoom) const
 {
 	BattleProjection projection(metrics);
+	// Keep the board stationary between commands when the whole arena fits.
+	// Use the same origin for input, drawing and the story preview.
+	const auto& map = controller_.mapDefinition();
+	if (controller_.session().tactics().teamTurns && !map.fieldMovement
+		&& (map.width + map.height) * metrics.tileWidth * zoom <= 4.f * viewCenter.x)
+	{
+		const auto bounds = projection.boardBounds(map);
+		if (bounds.height * zoom <= 2.f * viewCenter.y)
+			return viewCenter + cameraPan_ - sf::Vector2f{ bounds.left + bounds.width * .5f,
+				bounds.top + (bounds.height + metrics.statusUiHeight) * .5f };
+	}
 	const Cell cursor = controller_.cameraCell();
 	float elevation = 0.f;
 	const BattleBoard& board = controller_.session().board();

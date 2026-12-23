@@ -36,10 +36,14 @@ public:
 	const BattleUnit* unit(BattleUnitId id) const;
 
 	void beginBattle();
+	const BattleTactics& tactics() const noexcept { return tactics_; }
+	bool selectAlly(BattleUnitId id);
+	bool undoMove();
 	BattleUnitId activeId() const noexcept { return activeId_; }
 	bool living(Team team) const;
 
-	MoveReach moveReach(BattleUnitId id) const;
+	// AI may plan farther ahead. Commands always use the current movement allowance.
+	MoveReach moveReach(BattleUnitId id, std::optional<int> searchBudget = std::nullopt) const;
 	const SkillDefinition* usableSkill(BattleUnitId id, const std::string& skillId,
 		std::optional<Cell> from = std::nullopt) const;
 	std::vector<BattleUnitId> attackTargets(BattleUnitId id, std::optional<Cell> from = std::nullopt) const;
@@ -53,7 +57,7 @@ public:
 
 private:
 	CommandResult executeMove(const MoveCommand& command);
-	CommandResult endUnitTurn(BattleUnitId id, bool defend);
+	CommandResult endUnitTurn(BattleUnitId id, bool defend, Cell facing = {});
 	CommandResult executeSkill(const SkillCommand& command);
 	void startNextTurn(CommandResult& result);
 	void afterCommand(CommandResult& result);
@@ -63,6 +67,13 @@ private:
 	BattleUnit& requireLiving(BattleUnitId id, Team expected);
 	BattleUnit* interceptCover(BattleUnit& target, const BattleUnit& attacker);
 
+	struct MoveOrigin
+	{
+		Cell cell;
+		std::string direction;
+	};
+	std::optional<MoveOrigin> moveOrigin_;
+	BattleTactics tactics_;
 	BattleBoard board_;
 	std::vector<BattleUnit> units_;
 	BattlePhase phase_ = BattlePhase::Starting;
