@@ -26,6 +26,7 @@ public:
     void setPlayerSpeed(float tilesPerSecond);
     enum class BoundaryMove { Walk, StayOnMap, ClickDestination };
     void advancePlayer(float seconds, Cell desired, BoundaryMove boundary = BoundaryMove::Walk);
+    bool stepInStory(Cell step, float seconds);
     void clearPlayerInput();
     void arrive(Cell cell);
     void advanceNpcs(float seconds, int waitingForPlayer = -1);
@@ -127,7 +128,7 @@ private:
     void spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn);
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
-    bool beginPlayerStep(Cell step, BoundaryMove boundary);
+    bool beginPlayerStep(Cell step, BoundaryMove boundary, float duration = 0.f);
     void noteBattleContact(int enemyInstance, Cell contact, Cell ally, Cell enemy);
     void scanHostileContact();
     static int manhattan(Cell a, Cell b) noexcept;

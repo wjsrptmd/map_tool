@@ -37,9 +37,11 @@ public:
 	void setFitScale(float scale) noexcept { fitScale_ = scale; }
 	void setCameraZoom(float zoom);
 	float cameraZoom() const noexcept { return config_.cameraZoom; }
+	void setShotZoom(float zoom) noexcept { shotZoom_ = zoom; }
+	float effectiveZoom() const noexcept { return shotZoom_ > 0.f ? shotZoom_ : cameraZoom(); }
 
 	// Uniform scale for world drawables (characters, objects, hover). Matches designFromWorld zoom.
-	float worldDrawScale() const noexcept { return fitScale_ * config_.cameraZoom; }
+	float worldDrawScale() const noexcept { return fitScale_ * effectiveZoom(); }
 	// Tile sprite scale: world zoom plus a constant screen-pixel seam overlap.
 	sf::Vector2f tileDrawScale() const noexcept;
 
@@ -55,6 +57,7 @@ public:
 private:
 	FieldViewConfig config_;
 	float fitScale_ = 1.f;
+	float shotZoom_ = 0.f;
 	IsometricProjection projection_;
 };
 }

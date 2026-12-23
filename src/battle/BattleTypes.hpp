@@ -2,6 +2,7 @@
 #include "../manager/MapManger.hpp"
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -11,7 +12,19 @@ namespace maptool
 {
 using BattleUnitId = std::uint32_t;
 
-enum class Projectile { None, Fire, Star };
+enum class AttackMode { Melee, Projectile, Instant };
+struct AttackVisual;
+
+// Delivery and timing are independent of the skill's damage or support rule.
+struct AttackMotion
+{
+	AttackMode mode = AttackMode::Melee;
+	float cast = -1.f; // Negative internally selects the melee animation's contact frame.
+	float travel = 0.f;
+	float arcHeight = 0.f;
+	float acceleration = 0.f;
+	std::shared_ptr<const AttackVisual> visual;
+};
 
 // An optional first-turn instruction from the encounter definition.
 struct BattleOpening
@@ -84,6 +97,7 @@ enum class BattleEventType
 	Moved,
 	Damaged,
 	Healed,
+	Applied,
 	Defeated,
 	Waited,
 	Defended,
@@ -242,7 +256,7 @@ struct CommandResult
 	bool ok = false;
 	std::string error;
 	std::vector<BattleEvent> events;
-	Projectile projectile = Projectile::None;
+	AttackMotion motion;
 	bool dash = false;
 };
 

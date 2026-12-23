@@ -466,18 +466,22 @@ CommandResult BattleSession::executeMove(const MoveCommand& command)
 	return result;
 }
 
-const BattleUnit& BattleSession::damageRecipient(const BattleUnit& target, const BattleUnit& attacker) const
+std::vector<BattleUnitId> BattleSession::recipients(const BattleUnit& caster, const BattleUnit& target, const SkillDefinition& skill) const
 {
-	for (const auto& guard : units_)
-		if (guard.id != attacker.id && coversAlly(guard, target)) return guard;
-	return target;
-}
+	// Cover can intercept a direct hit. A blast affects each eligible occupant just once.
+	if (skill.radius == 0 && (skill.effect == SkillEffect::Strike || skill.effect == SkillEffect::Spell))
+		for (const auto& guard : units_)
+			if (guard.id != caster.id && coversAlly(guard, target)) return { guard.id };
 
-BattleUnit* BattleSession::interceptCover(BattleUnit& target, const BattleUnit& attacker)
-{
-	BattleUnit* recipient = unit(damageRecipient(target, attacker).id);
-	if (recipient != &target) recipient->coverAlly.reset();
-	return recipient;
+	std::vector<BattleUnitId> ids{ target.id };
+	if (skill.radius == 0) return ids;
+	for (const auto& other : units_)
+	{
+		if (other.team != target.team || other.id == target.id || other.id == caster.id
+			|| other.turnState == UnitTurnState::Defeated) continue;
+		if (manhattan(target.cell, other.cell) <= skill.radius) ids.push_back(other.id);
+	}
+	return ids;
 }
 
 CommandResult BattleSession::executeSkill(const SkillCommand& command)
@@ -527,62 +531,65 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 
 	// Spend once the command is accepted. A later miss still keeps the cost.
 	caster->mp -= skill->cost;
-	result.projectile = skill->projectile;
+	result.motion = skill->motion;
+	const auto affected = recipients(*caster, *target, *skill);
+	auto* primary = unit(affected.front());
+	if (primary != target) primary->coverAlly.reset();
+	caster->direction = battleDirection(primary->cell - caster->cell);
+	result.ok = true;
+	const bool offensive = skill->effect == SkillEffect::Strike || skill->effect == SkillEffect::Spell;
+	int counter = 0;
+	const auto damage = [&](BattleUnit& from, BattleUnit& to, int amount) {
+		to.defending = false;
+		to.hp = std::max(0, to.hp - amount);
+		result.events.push_back({ BattleEventType::Damaged, from.id, to.id, amount, to.cell });
+		if (to.hp == 0)
+		{
+			to.turnState = UnitTurnState::Defeated;
+			board_.clear(to.cell);
+			result.events.push_back({ BattleEventType::Defeated, from.id, to.id, 0, to.cell });
+		}
+	};
 
-	if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
+	for (const auto id : affected)
 	{
-		caster->direction = battleDirection(target->cell - caster->cell);
+		auto& recipient = *unit(id);
+		if (offensive)
+		{
+			const auto hit = BattleResolver::forecast(board_, tactics_, *caster, recipient, *skill);
+			if (id == primary->id)
+			{
+				result.dash = hit.dash;
+				counter = hit.counter;
+			}
+			recipient.exposed = 0;
+			damage(*caster, recipient, hit.damage);
+			continue;
+		}
 		switch (skill->effect)
 		{
-		case SkillEffect::Cover: caster->coverAlly = target->id; break;
+		case SkillEffect::Cover: caster->coverAlly = recipient.id; break;
 		case SkillEffect::Heal:
 		{
-			const int amount = std::min(skill->power, target->base.maxHp - target->hp);
-			target->hp += amount;
-			result.events.push_back({ BattleEventType::Healed, caster->id, target->id, amount, target->cell });
-			break;
+			const int amount = std::min(skill->power, recipient.base.maxHp - recipient.hp);
+			recipient.hp += amount;
+			result.events.push_back({ BattleEventType::Healed, caster->id, recipient.id, amount, recipient.cell });
+			continue;
 		}
-		case SkillEffect::Empower: target->attackBonus = skill->power; break;
-		case SkillEffect::Expose: target->exposed = skill->power; break;
-		case SkillEffect::Slow: target->moveBonus = -skill->power; break;
-		case SkillEffect::Haste: target->moveBonus = skill->power; break;
+		case SkillEffect::Empower: recipient.attackBonus = skill->power; break;
+		case SkillEffect::Expose: recipient.exposed = skill->power; break;
+		case SkillEffect::Slow: recipient.moveBonus = -skill->power; break;
+		case SkillEffect::Haste: recipient.moveBonus = skill->power; break;
 		default: break;
 		}
-		caster->turnState = UnitTurnState::Acted;
-		result.ok = true;
-		return result;
+		if (skill->motion.visual)
+			result.events.push_back({ BattleEventType::Applied, caster->id, recipient.id, 0, recipient.cell });
 	}
-
-	BattleUnit* recipient = interceptCover(*target, *caster);
-	const auto hit = BattleResolver::forecast(board_, tactics_, *caster, *recipient, *skill);
-	caster->direction = battleDirection(recipient->cell - caster->cell);
-	result.dash = hit.dash;
-	caster->attackBonus = 0;
-	recipient->exposed = 0;
-	recipient->defending = false;
-	const int damage = hit.damage;
-	recipient->hp = std::max(0, recipient->hp - damage);
-	result.ok = true;
-	result.events.push_back({ BattleEventType::Damaged, caster->id, recipient->id, damage, recipient->cell });
-	if (recipient->hp <= 0)
+	if (offensive) caster->attackBonus = 0;
+	if (counter)
 	{
-		recipient->turnState = UnitTurnState::Defeated;
-		board_.clear(recipient->cell);
-		result.events.push_back({ BattleEventType::Defeated, caster->id, recipient->id, 0, recipient->cell });
-	}
-	else if (hit.counter)
-	{
-		recipient->direction = battleDirection(caster->cell - recipient->cell);
-		caster->defending = false;
-		const int counter = hit.counter;
-		caster->hp = std::max(0, caster->hp - counter);
-		result.events.push_back({ BattleEventType::Damaged, recipient->id, caster->id, counter, caster->cell });
-		if (caster->hp <= 0)
-		{
-			caster->turnState = UnitTurnState::Defeated;
-			board_.clear(caster->cell);
-			result.events.push_back({ BattleEventType::Defeated, recipient->id, caster->id, 0, caster->cell });
-		}
+		primary->direction = battleDirection(caster->cell - primary->cell);
+		damage(*primary, *caster, counter);
 	}
 	if (caster->turnState != UnitTurnState::Defeated)
 		caster->turnState = UnitTurnState::Acted;
@@ -666,6 +673,20 @@ void BattleSession::afterCommand(CommandResult& result)
 void BattleSession::runSelfTests()
 {
 	const BattleTactics teams{ true, 20, 40, 15, 3, 50, false };
+	{
+		auto battle = makeTestBattle();
+		auto& caster = *battle.unit(1);
+		caster.skills = { "test_area" };
+		caster.mp = caster.base.maxMp = 10;
+		battle.unit(3)->cell = { 2, 3 };
+		battle.unit(4)->cell = { 2, 4 };
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		const auto result = battle.execute(SkillCommand{ 1, 3, "test_area" });
+		expect(result.ok && result.motion.mode == AttackMode::Instant && caster.mp == 7
+			&& battle.unit(3)->hp == 10 && battle.unit(4)->hp == 10
+			&& battle.unit(2)->hp == 16 && caster.hp == 20, "area attack hits each enemy once for one cost");
+	}
 	{
 		auto battle = makeTestBattle();
 		battle.tactics_ = teams;

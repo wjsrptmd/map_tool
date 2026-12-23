@@ -14,7 +14,7 @@ class BattleCharacterAssets;
 class MapManger;
 class BattleController;
 struct BattleUnit;
-struct ProjectileVisual;
+struct AttackPlayback;
 struct UiResources;
 
 enum class BattleHudControl { Surface, Attack, SkillMenu, Defend, Skill, Return };
@@ -49,7 +49,7 @@ private:
 		std::vector<sf::FloatRect> skillRows;
 		std::size_t firstSkill = 0;
 	};
-	static void drawProjectile(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, const ProjectileVisual& shot);
+	void drawAttackEffect(sf::RenderTarget& out, sf::Vector2f hand, sf::Vector2f aim, const AttackPlayback& effect);
 	static const BattleUnit* previewTarget(const BattleController& battle);
 	HudLayout hudLayout(const BattleController& battle, const UiResources& ui) const;
 	const sf::Texture& tileTexture(const std::filesystem::path& image);

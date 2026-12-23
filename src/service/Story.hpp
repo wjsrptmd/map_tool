@@ -5,6 +5,7 @@
 #include "../manager/MapManger.hpp"
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -27,6 +28,44 @@ struct StoryProgress
 	std::string objective;
 };
 
+using StoryColor = std::array<std::uint8_t, 4>;
+
+struct Atmosphere
+{
+	StoryColor top{}, bottom{}, color{};
+	int count = 0;
+	float dx = 0.f, dy = 0.f, sway = 0.f, size = 2.f;
+	bool glint = false;
+};
+
+struct StoryCard
+{
+	std::string heading, title, footer;
+	Atmosphere backdrop;
+	StoryColor accent{255, 212, 125, 255}, ink{255, 246, 213, 255};
+	float fade = .6f;
+};
+
+struct StoryAction
+{
+	enum class Kind { Wait, Face, Move, Pose, Hop, Sound, Audio, Camera, Screen };
+	Kind kind = Kind::Wait;
+	std::string actor;
+	std::string direction;
+	std::string target;
+	std::optional<Cell> to;
+	bool returnToOrigin = false;
+	std::string state;
+	std::string cue;
+	float seconds = 0.f;
+	float height = 0.f;
+	float zoom = 1.f;
+	Cell offset{};
+	StoryColor color{};
+	std::optional<StoryColor> from;
+	std::string source;
+};
+
 struct StoryLine
 {
 	std::string speaker;
@@ -35,6 +74,8 @@ struct StoryLine
 	std::string unless;
 	std::string effect;
 	std::filesystem::path illustration;
+	std::optional<StoryAction> action;
+	std::optional<StoryCard> card;
 };
 
 struct StoryPoint
@@ -45,12 +86,14 @@ struct StoryPoint
 
 struct StoryEvent
 {
+	std::optional<Atmosphere> atmosphere;
 	std::string id;
 	std::vector<std::string> after;
 	std::vector<std::string> until;
 	bool repeat = false;
 	bool automatic = false;
 	bool onEnter = false;
+	bool waitHere = false;
 	Cell boundaryStep{};
 	bool wholeEdge = false;
 	bool boundary() const { return boundaryStep != Cell{}; }
@@ -128,7 +171,9 @@ struct StoryScene
 	std::string when;
 	std::string unless;
 	std::array<std::uint8_t, 4> tint{};
+	std::optional<Atmosphere> atmosphere;
 	std::vector<Extra> extras;
+	std::string journal;
 	std::string backdrop;
 };
 
@@ -161,8 +206,10 @@ public:
 	StoryState initial;
 	bool explicitExits = false;
 	bool partyFollows = false;
+	bool worldFallback = false;
 private:
 	Cell startMap_;
+	void loadVisuals(const std::filesystem::path& path, const MapManger& maps, const std::set<std::string>& flags);
 	std::map<std::string, PartyMember> profiles_;
 };
 }

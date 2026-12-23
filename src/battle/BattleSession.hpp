@@ -49,7 +49,8 @@ public:
 	std::vector<BattleUnitId> attackTargets(BattleUnitId id, std::optional<Cell> from = std::nullopt) const;
 	std::vector<BattleUnitId> skillTargets(BattleUnitId id, const std::string& skillId, std::optional<Cell> from = std::nullopt) const;
 
-	const BattleUnit& damageRecipient(const BattleUnit& target, const BattleUnit& attacker) const;
+	// The first unit is the direct target. Remaining units share its impact time.
+	std::vector<BattleUnitId> recipients(const BattleUnit& caster, const BattleUnit& target, const SkillDefinition& skill) const;
 	CommandResult execute(const BattleCommand& command);
 
 	// Throws on failure. Used by debugMode self-check.
@@ -65,7 +66,6 @@ private:
 	void setPhase(BattlePhase phase, CommandResult& result);
 	void rebuildOccupancy();
 	BattleUnit& requireLiving(BattleUnitId id, Team expected);
-	BattleUnit* interceptCover(BattleUnit& target, const BattleUnit& attacker);
 
 	struct MoveOrigin
 	{

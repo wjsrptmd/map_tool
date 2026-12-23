@@ -548,10 +548,10 @@ bool UiResources::load(const sf::Font& fallback)
 		{
 			try
 			{
-				for (const char* cue : { "open", "move", "confirm", "back", "wind", "door", "doorOpen", "doorClose", "stairStep", "stairUp", "stairDown" })
+				for (const auto& [cue, path] : config.at("audio").items())
 				{
-					if (!config.at("audio").contains(cue)) continue;
-					const auto file = childPath(root, config.at("audio").at(cue).get<std::string>());
+					if (!path.is_string()) continue; // enabled and volume are settings.
+					const auto file = childPath(root, path.get<std::string>());
 					sf::SoundBuffer buffer;
 					if (!file || !buffer.loadFromFile(*file))
 						Log::warning(std::string("ui sound missing ") + cue);

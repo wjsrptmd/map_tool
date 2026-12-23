@@ -4,6 +4,7 @@
 #include "field/FieldController.hpp"
 #include "ui/FieldMenu.hpp"
 #include "service/CharacterService.hpp"
+#include "service/WorldAudio.hpp"
 #include "manager/DialogueManager.hpp"
 #include "manager/KeyManager.hpp"
 #include "manager/MapManger.hpp"
@@ -65,6 +66,7 @@ private:
 	void refreshStory();
 	void updateField(float seconds);
 	void updateStory();
+	void updateAudio(float seconds, float volume, bool focused);
 	float battleZoom() const;
 	void startStoryBattle();
 	void showBattleCue(OpeningCue cue);
@@ -89,6 +91,7 @@ private:
 	GameMode mode_ = GameMode::Field;
 	GameSettings settings_;
 	Story story_;
+	WorldAudio audio_;
 	StoryState state_;
 	const StoryEvent* running_ = nullptr;
 	const StoryEvent* retry_ = nullptr;

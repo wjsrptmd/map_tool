@@ -265,7 +265,7 @@ std::string BattleController::contextText() const
 			return localizedText("battle.hud.heal") + " +" + std::to_string(std::min(skill->power, target->base.maxHp - target->hp)) + "  |  " + cost;
 		if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
 			return skillDisplayName(skill->id) + " · " + cost + "  |  " + localizedText("battle.hud.chooseTarget");
-		const auto& recipient = session_.damageRecipient(*target, actor);
+		const auto& recipient = *session_.unit(session_.recipients(actor, *target, *skill).front());
 		const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill);
 		std::string text;
 		if (!commandSkill_.empty()) text = skillDisplayName(skill->id) + " · ";

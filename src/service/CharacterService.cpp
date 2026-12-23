@@ -677,7 +677,15 @@ bool CharacterService::outwardBoundary(Cell cell, Cell step) const noexcept
     return false;
 }
 
-bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary)
+bool CharacterService::stepInStory(Cell step, float seconds)
+{
+    const auto here = playerCell();
+    if (manhattan({}, step) != 1 || !maps_.canStep(here, here + step) || !standable(here + step, player_))
+        return false;
+    return beginPlayerStep(step, BoundaryMove::StayOnMap, seconds);
+}
+
+bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary, float duration)
 {
     if (step == Cell{} || maps_.loading() || player_ < 0 || glide_.active) return false;
     const Cell before = playerCell();
@@ -712,12 +720,12 @@ bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary)
         return false;
     }
     body.walk(facing);
-    if (speed_ > 0.f)
+    if (duration > 0.f || speed_ > 0.f)
     {
         glide_.from = before;
         glide_.to = playerCell();
         glide_.elapsed = 0.f;
-        glide_.duration = 1.f / speed_;
+        glide_.duration = duration > 0.f ? duration : 1.f / speed_;
         glide_.active = true;
     }
     stepFollowers(before);

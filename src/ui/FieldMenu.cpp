@@ -238,7 +238,7 @@ bool FieldMenu::load(const sf::Font& fallback, bool useLanguageFont)
 	return true;
 }
 
-void FieldMenu::setStory(const StoryState& state)
+void FieldMenu::setStory(const StoryState& state, const std::string& journal)
 {
 	story_ = {};
 	for (const auto& id : state.items)
@@ -252,8 +252,8 @@ void FieldMenu::setStory(const StoryState& state)
 		item.key = true;
 		story_.items.push_back(std::move(item));
 	}
-	if (!state.progress.objective.empty())
-		story_.records.push_back({ "objective", "story.current", state.progress.objective,
+	if (!journal.empty())
+		story_.records.push_back({ "objective", "story.current", journal,
 			state.items.empty() ? std::string{} : state.items.back() });
 	for (const auto& item : story_.items)
 		story_.records.push_back({ item.id, item.name, item.description, item.id });

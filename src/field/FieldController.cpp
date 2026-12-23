@@ -46,6 +46,8 @@ namespace maptool
 
 	void FieldController::onChapterOpened()
 	{
+		resetShot();
+		atmosphereSeconds_ = 0.0;
 		objectRenderStates_.clear();
 		focusOutlines_.clear();
 		actorFocus_ = {};
@@ -383,6 +385,7 @@ namespace maptool
 
 	FieldCameraState FieldController::currentCamera() const
 	{
+		if (shotCamera_) return *shotCamera_;
 		float focusX = static_cast<float>(maps_.view().origin.x + maps_.viewColumns() / 2);
 		float focusY = static_cast<float>(maps_.view().origin.y + maps_.viewRows() / 2);
 		for (const auto& actor : characters_.actors())
@@ -503,7 +506,7 @@ namespace maptool
 				+ " (expected sprites/" + pose + "/{front,back}.png)");
 		const auto& animation = disguise ? *disguise : body.animation(pose, facing.key);
 		float along = 0.f;
-		const bool sliding = service_.slide(actor.instance, tileX, tileY, along);
+		const bool sliding = actorSlide(actor.instance, tileX, tileY, along);
 		int frame = animationFrame(animation, body.elapsed);
 		if (sliding && !actor.player && actor.body.movement && animation.frames > 0)
 		{
@@ -522,6 +525,11 @@ namespace maptool
 		sprite.setOrigin(layout.origin(animation.anchorForFrame(frame, body.anchor)));
 		sprite.setScale(layout.scale(!disguise && facing.mirrored, zoom));
 		sprite.setPosition({ screenX, screenY });
+		if (action_ && action_->actor == actor.instance && action_->step.kind == StoryAction::Kind::Hop)
+		{
+			const float t = action_->elapsed / action_->step.seconds;
+			sprite.move({ 0.f, -std::round(4.f * t * (1.f - t) * action_->step.height * zoom) });
+		}
 		if (dialogueEffect_ == "pickup" && actor.instanceId == dialogueActor_)
 		{
 			// Keep collision until the choice is committed, but lift the item off its tile immediately.
@@ -1003,7 +1011,7 @@ void main()
 			float tileX = static_cast<float>(actor.x);
 			float tileY = static_cast<float>(actor.y);
 			float along = 0.f;
-			service_.slide(actor.instance, tileX, tileY, along);
+			actorSlide(actor.instance, tileX, tileY, along);
 			const IsoPoint foot = view_.projection().project(tileX, tileY, 0.f);
 			if (actor.player)
 				playerFoot = standingPoint(tileX, tileY);
@@ -1069,6 +1077,7 @@ void main()
 			out.draw(border);
 			out.draw(shade);
 		}
+		drawAtmosphere(out, camera, eventAtmosphere_ ? *eventAtmosphere_ : mapAtmosphere_);
 		if (dialogueEffect_ == "threads" && !dialogueActor_.empty())
 		{
 			if (const auto* subject = characters_.findByInstanceId(dialogueActor_))
@@ -1308,9 +1317,14 @@ void main()
 
 	std::deque<Cell> FieldController::findClickPath(Cell from, Cell to) const
 	{
+		return walkPath(from, to, service_.player());
+	}
+
+	std::deque<Cell> FieldController::walkPath(Cell from, Cell to, int instance) const
+	{
 		std::deque<Cell> empty;
 		if (from == to) return empty;
-		if (!service_.standable(to, service_.player())) return empty;
+		if (!service_.standable(to, instance)) return empty;
 
 		const auto& map = maps_.current();
 		const int width = map.width;
@@ -1336,7 +1350,7 @@ void main()
 				const Cell next = current + step;
 				if (cameFrom.contains(key(next))) continue;
 				if (!maps_.canStep(current, next)) continue;
-				if (!service_.standable(next, service_.player())) continue;
+				if (!service_.standable(next, instance)) continue;
 				cameFrom.emplace(key(next), current);
 				frontier.push(next);
 			}
@@ -1564,18 +1578,18 @@ void main()
 	void FieldController::onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize)
 	{
 		if (button != sf::Mouse::Button::Left) return;
-		if (maps_.loading() || transitioning() || blackoutLeft_ > 0.f) return;
+		if (maps_.loading() || transitioning() || blackoutLeft_ > 0.f || playingAction()) return;
 		if (dialogueOpen_)
 		{
+			if (delivery_.reveal()) return;
 			if (dialogueLastLine_ && option_ >= 0)
 			{
 				const auto point = view_.windowToDesign(pixel, windowSize);
 				for (int i = 0; i < 2; ++i)
-					if (point && optionRects_[i].contains(*point)) { option_ = i; closeDialogue(); }
+					if (point && optionRects_[i].contains(*point)) { option_ = i; advanceDialogue(); }
 				return;
 			}
-			if (dialogueLastLine_) closeDialogue();
-			else showDialogueLine();
+			advanceDialogue();
 			return;
 		}
 		pointer_ = view_.windowToDesign(pixel, windowSize);
@@ -1736,18 +1750,27 @@ void main()
 	}
 
 	void FieldController::showStory(const std::vector<StoryLine>& lines, const StoryState& state,
-		const StoryEvent* interaction)
+		const StoryEvent* interaction, const std::string& actorInstance)
 	{
 		clearPlayerInput();
 		clearHover();
 		storyLines_.clear();
+		dialogueSpeaker_ = -1;
+		directed_.clear();
+		audioMix_.clear();
+		resetShot();
+		if (interaction) eventAtmosphere_ = interaction->atmosphere;
 		for (const auto& line : lines)
 			if (state.visible(line)) storyLines_.push_back(line);
-		dialogueActor_ = interaction && !interaction->actor.empty() ? interaction->actorInstanceId() : std::string{};
+		dialogueActor_ = interaction && !interaction->actor.empty() ? interaction->actorInstanceId() : actorInstance;
 		options_ = interaction ? interaction->options : std::array<std::string, 2>{};
 		option_ = options_[0].empty() ? -1 : 0;
 		optionRects_ = {};
-		if (!storyLines_.empty()) showDialogueLine();
+		if (!storyLines_.empty())
+		{
+			dialogueOpen_ = true;
+			nextStoryLine();
+		}
 	}
 
 	const CharacterManager::Actor* FieldController::storyActor(const StoryEvent& event) const
@@ -1855,7 +1878,7 @@ void main()
 
 	void FieldController::drawStory(sf::RenderTarget& out, const FieldUiStyle& style)
 	{
-		const bool choosing = dialogueOpen_ && dialogueLastLine_ && option_ >= 0;
+		const bool choosing = dialogueOpen_ && dialogueLastLine_ && option_ >= 0 && !delivery_.typing();
 		if (!choosing && (dialogueOpen_ || markers_.empty())) return;
 		const auto design = view_.designSize();
 		const auto previous = out.getView();
@@ -1919,6 +1942,43 @@ void main()
 
 	void FieldController::showDialogueLine()
 	{
+		if (dialogueSpeaker_ < 0)
+		{
+			nextStoryLine();
+			return;
+		}
+		const auto& actor = characters_.actor(dialogueSpeaker_);
+		const auto line = dialogues_.next(actor.instanceId, actor.dialogueSetId);
+		dialogueLastLine_ = line.last;
+		dialogueLine_ = line.text;
+		delivery_.begin(dialogueSpeakerKey_, {}, dialogueLine_);
+		dialogueWrappedSize_ = 0;
+		dialogueOpen_ = true;
+		dialogueBobSeconds_ = 0.f;
+	}
+
+	void FieldController::nextStoryLine()
+	{
+		delivery_.clear();
+		card_.reset();
+		while (!storyLines_.empty() || returnFollower_)
+		{
+			const auto* next = !storyLines_.empty() && storyLines_.front().action ? &*storyLines_.front().action : nullptr;
+			// Restore the party trail before another actor walks or control returns.
+			if (returnFollower_ && (storyLines_.empty() || (next && next->kind == StoryAction::Kind::Move && next->actor != returnFollower_->actor)))
+			{
+				auto back = std::move(*returnFollower_);
+				returnFollower_.reset();
+				if (startAction(back, true)) { setIllustration({}); return; }
+				continue;
+			}
+			if (!next) break;
+			auto row = std::move(storyLines_.front());
+			storyLines_.pop_front();
+			if (!startAction(*row.action)) continue;
+			setIllustration(row.illustration);
+			return;
+		}
 		if (!storyLines_.empty())
 		{
 			const auto& line = storyLines_.front();
@@ -1930,44 +1990,56 @@ void main()
 					revealedActor_ = actor.instanceId;
 					characters_.at(actor.instance).elapsed = 0.f;
 				}
-				if (actor.body.movement) service_.faceTowardPlayer(actor.instance);
+				if (actor.body.movement && !directedActor(actor.instance)) service_.faceTowardPlayer(actor.instance);
 			}
 			setIllustration(line.illustration);
 			setDialogueSpeaker(line.speaker);
 			dialogueLine_ = localizedText(line.text);
-			if (line.effect != dialogueEffect_) dialogueBobSeconds_ = 0.f;
+			card_ = line.card;
+			if (!card_) delivery_.begin(line.speaker, line.text, dialogueLine_);
+			if (card_ || line.effect != dialogueEffect_) dialogueBobSeconds_ = 0.f;
 			dialogueEffect_ = line.effect;
 			blackoutLeft_ = dialogueEffect_ == "blackout" ? 2.f : 0.f;
 			storyLines_.pop_front();
-			dialogueLastLine_ = storyLines_.empty();
+			// A choice belongs to the last visible text, even when silent actions follow it.
+			dialogueLastLine_ = option_ >= 0
+				? std::none_of(storyLines_.begin(), storyLines_.end(), [](const auto& row) { return !row.action; })
+				: storyLines_.empty() && !returnFollower_;
 			dialogueWrappedSize_ = 0;
 			dialogueOpen_ = true;
 			return;
 		}
-		const auto& actor = characters_.actor(dialogueSpeaker_);
-		const auto line = dialogues_.next(actor.instanceId, actor.dialogueSetId);
-		dialogueLastLine_ = line.last;
-		dialogueLine_ = line.text;
-		dialogueWrappedSize_ = 0;
-		dialogueOpen_ = true;
-		dialogueBobSeconds_ = 0.f;
+		closeDialogue();
+	}
+
+	void FieldController::advanceDialogue()
+	{
+		if (delivery_.reveal()) return;
+		if (dialogueLastLine_ && storyLines_.empty() && !returnFollower_) closeDialogue();
+		else showDialogueLine();
 	}
 
 	void FieldController::closeDialogue()
 	{
 		if (!dialogueOpen_) return;
+		if (action_) finishAction();
+		returnFollower_.reset();
+		directed_.clear();
 		if (const auto* actor = characters_.findByInstanceId(dialogueActor_);
 			actor && actor->body.dialogueFacing == DialogueFacing::Temporary)
 			characters_.at(actor->instance).idle(actor->body.defaultDirection);
 		dialogueOpen_ = false;
 		dialogueSpeaker_ = -1;
+		audioMix_.clear();
 		setDialogueSpeaker({});
+		resetShot();
 		setIllustration({});
 		storyLines_.clear();
 		dialogueEffect_.clear();
 		dialogueActor_.clear();
 		blackoutLeft_ = 0.f;
 		dialogueLine_.clear();
+		delivery_.clear();
 		dialogueWrapped_.clear();
 		dialogueWrappedSize_ = 0;
 		Log::info("dialogue close");
@@ -1975,7 +2047,7 @@ void main()
 
 	void FieldController::drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style)
 	{
-		if (!dialogueOpen_) return;
+		if (!dialogueOpen_ || (playingAction() && !showingIllustration() && !screenColor_[3])) return;
 		const auto design = view_.designSize();
 		const sf::View previousView = out.getView();
 		sf::View view({ design.x * 0.5f, design.y * 0.5f }, design);
@@ -1994,7 +2066,7 @@ void main()
 		const auto& frame = style.window;
 		const auto box = dialogueBox(maps_, d);
 		std::optional<float> portraitCenter;
-		if (!illustrationPath_.empty())
+		if (showingIllustration())
 		{
 			// Keep the entire image visible and mask the world behind any margins.
 			out.clear(sf::Color::Black);
@@ -2018,11 +2090,30 @@ void main()
 				out.draw(text);
 			}
 		}
-		else if (const auto it = d.portraits.find(dialogueSpeakerKey_); it != d.portraits.end() && d.portraitHeightTiles > 0.f)
+		if (screenColor_[3])
 		{
-			const auto& texture = it->second;
-			const sf::Vector2f pixels(texture.getSize());
-			// Align within the free space after fitting the image, keeping the nameplate centered.
+			sf::RectangleShape overlay(design);
+			overlay.setFillColor({screenColor_[0], screenColor_[1], screenColor_[2], screenColor_[3]});
+			out.draw(overlay);
+		}
+		if (playingAction())
+		{
+			out.setView(previousView);
+			return;
+		}
+		if (card_)
+		{
+			drawCard(out);
+			out.setView(previousView);
+			return;
+		}
+		auto sprite = delivery_.portrait();
+		if (!sprite)
+			if (const auto it = d.portraits.find(dialogueSpeakerKey_); it != d.portraits.end())
+				sprite.emplace(it->second);
+		if (!showingIllustration() && sprite && d.portraitHeightTiles > 0.f)
+		{
+			const sf::Vector2f pixels(sprite->getTextureRect().size);
 			const float height = std::min(d.portraitHeightTiles * maps_.config().viewUnit(), box.rect.position.y - box.padding);
 			const float ratio = std::min(height / pixels.y, box.rect.size.x * d.portraitMaxWidthRatio / pixels.x);
 			if (ratio > 0.f)
@@ -2030,12 +2121,16 @@ void main()
 				const auto size = pixels * ratio;
 				const float left = box.rect.position.x + (box.rect.size.x - size.x) * d.portraitAlignment;
 				portraitCenter = left + size.x * .5f;
-				sf::Sprite sprite(texture);
-				sprite.setScale({ ratio, ratio });
-				sprite.setPosition({ std::round(left), std::round(box.rect.position.y - size.y + box.padding * .5f) });
-				out.draw(sprite);
+				const float top = box.rect.position.y - size.y + box.padding * .5f;
+				sprite->setScale({ ratio, ratio });
+				sprite->setPosition({ std::round(left), std::round(top) });
+				out.draw(*sprite);
+				const float x = left + size.x + 18.f;
+				delivery_.drawBubble(out, { x + 40.f < design.x ? x : left - 18.f, std::max(44.f, top + size.y * .17f) });
 			}
 		}
+		else if (!showingIllustration())
+			delivery_.drawBubble(out, { box.rect.position.x + box.padding + 44.f, box.rect.position.y - 102.f });
 		drawUiFrame(out, frame, box.rect, frame.cut, frame.trim, frame.stroke);
 		if (style.gem.showCorners)
 		{
@@ -2044,7 +2139,7 @@ void main()
 				drawUiGem(out, style.gem, box.rect.position + sf::Vector2f{ x, corner }, style.cornerRadius, style.gem.accent);
 		}
 		// Next-line marker: a small down triangle that bobs up and down. The last line shows none.
-		if (!dialogueLastLine_ && d.markerScale > 0.f)
+		if (!delivery_.typing() && !dialogueLastLine_ && d.markerScale > 0.f)
 		{
 			const float size = static_cast<float>(box.characterSize) * d.markerScale;
 			const float bob = std::sin(dialogueBobSeconds_ * 2.f * 3.14159265f) * d.bob;
@@ -2100,13 +2195,14 @@ void main()
 		text.setFillColor(d.text);
 		text.setPosition({ std::round(originX + (box.rect.position.x + box.padding) * scale),
 			std::round(originY + (box.rect.position.y + box.padding) * scale) });
-		out.draw(text);
+		delivery_.drawText(out, text);
 		out.setView(previousView);
 	}
 
 
 	void FieldController::update(float deltaSeconds, KeyManager& keys)
 	{
+		atmosphereSeconds_ += deltaSeconds;
 		if (transitioning())
 		{
 			if (!doorFadeOut_ && !keys.moving()) ignoreHeldMove_ = false;
@@ -2114,12 +2210,18 @@ void main()
 			doorOpacity_ = std::clamp(doorOpacity_ + (doorFadeOut_ ? step : -step), 0.f, 1.f);
 			return;
 		}
+		if (playingAction())
+		{
+			updateAction(deltaSeconds);
+			updateObjectFade(deltaSeconds);
+			return;
+		}
 		if (blackoutLeft_ > 0.f)
 		{
 			blackoutLeft_ = std::max(0.f, blackoutLeft_ - deltaSeconds);
 			return;
 		}
-		if (dialogueOpen_ && dialogueLastLine_ && option_ >= 0)
+		if (dialogueOpen_ && dialogueLastLine_ && option_ >= 0 && !delivery_.typing())
 		{
 			if (keys.pressed(KeyAction::MoveLeft) || keys.pressed(KeyAction::MoveUp)) option_ = 0;
 			if (keys.pressed(KeyAction::MoveRight) || keys.pressed(KeyAction::MoveDown)) option_ = 1;
@@ -2134,8 +2236,7 @@ void main()
 		{
 			if (dialogueOpen_)
 			{
-				if (dialogueLastLine_) closeDialogue();
-				else showDialogueLine();
+				advanceDialogue();
 				return;
 			}
 			else if (!maps_.loading())
@@ -2159,7 +2260,11 @@ void main()
 		if (ignoreHeldMove_ && !keys.moving()) ignoreHeldMove_ = false;
 
 		const bool talking = dialogueOpen_;
-		if (talking) dialogueBobSeconds_ += deltaSeconds;
+		if (talking)
+		{
+			dialogueBobSeconds_ += deltaSeconds;
+			delivery_.update(deltaSeconds);
+		}
 		if (talking)
 		{
 			clearClickMove();
@@ -2256,7 +2361,7 @@ void main()
 			drawLoading(out, style);
 			return;
 		}
-		if (illustrationPath_.empty() || blackoutLeft_ > 0.f)
+		if (!showingIllustration() || blackoutLeft_ > 0.f)
 		{
 			const auto camera = currentCamera();
 			const auto hover = hoverTarget(camera);

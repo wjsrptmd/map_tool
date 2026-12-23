@@ -43,6 +43,7 @@ Game::Game()
 	, battle_(characters_, maps_)
 {
 	maps_.bind(objects_);
+	field_.setStorySound([this](const std::string& cue) { menu_.playSound(cue); });
 }
 
 sf::Color Game::toSf(Color color)
@@ -119,6 +120,8 @@ void Game::openChapter(const GameSettings& settings)
 	for (const auto& id : service_.dialogueSetIds()) dialogues_.load(id);
 	field_.onChapterOpened();
 	story_.load(maps_, characters_, settings.party);
+	audio_.load(projectDirectory(), maps_, story_);
+	field_.delivery().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps_.currentChapter())), story_);
 	state_ = story_.initial;
 	refreshStory();
 }
@@ -189,6 +192,13 @@ void Game::restoreSave(const SaveRecord& record)
 	service.restorePlayer(record);
 	for (const auto& id : service.dialogueSetIds()) dialogues.load(id);
 	maps.follow(camera_.focus(maps, service.playerCell()));
+	std::optional<WorldAudio> restoredAudio;
+	std::optional<DialogueDelivery> restoredDialogue;
+	if (maps.currentChapter() != maps_.currentChapter())
+	{
+		restoredAudio.emplace().load(projectDirectory(), maps, story_);
+		restoredDialogue.emplace().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps.currentChapter())), story_);
+	}
 	auto menuParty = party;
 	state.party = party;
 
@@ -198,6 +208,8 @@ void Game::restoreSave(const SaveRecord& record)
 	maps_.bind(objects_);
 	characters_ = std::move(characters);
 	service_.adoptRestoredState(std::move(service));
+	if (restoredAudio) audio_ = std::move(*restoredAudio);
+	if (restoredDialogue) field_.delivery() = std::move(*restoredDialogue);
 	dialogues_ = std::move(dialogues);
 	settings_.party = std::move(party);
 	menu_.setParty(std::move(menuParty));
@@ -337,6 +349,9 @@ void Game::refreshStory()
 		for (const auto& member : state_.party)
 			if (member.id != settings_.characterId) followers.push_back(member.id);
 	field_.setSceneTint(sf::Color::Transparent);
+	Atmosphere atmosphere;
+	// Map-specific directions do not change the saved objective or quest history.
+	auto journal = state_.progress.objective;
 	std::string backdrop;
 	int index = 0;
 	for (const auto& scene : story_.scenes)
@@ -345,6 +360,8 @@ void Game::refreshStory()
 			&& (scene.when.empty() || state_.flags.contains(scene.when))
 			&& (scene.unless.empty() || !state_.flags.contains(scene.unless));
 		if (show && !scene.backdrop.empty()) backdrop = scene.backdrop;
+		if (show && !scene.journal.empty() && !state_.progress.objective.empty()) journal = scene.journal;
+		if (show && scene.atmosphere) atmosphere = *scene.atmosphere;
 		if (show && scene.tint[3])
 			field_.setSceneTint({ scene.tint[0], scene.tint[1], scene.tint[2], scene.tint[3] });
 		for (const auto& extra : scene.extras)
@@ -367,7 +384,7 @@ void Game::refreshStory()
 		if (visible) markers.push_back(&event);
 		if (event.actor.empty()) continue;
 		// A visible story role takes the place of that party member on the field.
-		if (visible) std::erase(followers, event.actor);
+		if (visible || (event.waitHere && state_.available(event))) std::erase(followers, event.actor);
 		ActorSpawn actor;
 		actor.instanceId = event.actorInstanceId();
 		actor.collision = true;
@@ -376,8 +393,9 @@ void Game::refreshStory()
 	service_.syncFollowers(followers);
 	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
 	field_.setInterior(backdrop);
+	field_.setMapVisuals(atmosphere, story_.worldFallback);
 	field_.setStoryMarkers(std::move(markers));
-	menu_.setStory(state_);
+	menu_.setStory(state_, journal);
 }
 
 float Game::battleZoom() const
@@ -430,7 +448,7 @@ void Game::finishStoryBattle(bool won)
 		if (!running_->replay)
 		{
 			battle_.session().updatePartyResources(state_.party);
-			field_.showStory(story_.battles.at(running_->battle).victory, state_);
+			field_.showStory(story_.battles.at(running_->battle).victory, state_, nullptr, running_->actor.empty() ? std::string{} : running_->actorInstanceId());
 		}
 	}
 	mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
@@ -445,6 +463,14 @@ void Game::updateField(float seconds)
 	if (from == to || maps_.loading()) return;
 	const auto cue = field_.stairSound(from, to);
 	if (!cue.empty()) menu_.playSound(cue);
+}
+
+void Game::updateAudio(float seconds, float volume, bool focused)
+{
+	if (maps_.loading()) return;
+	audio_.update(maps_.currentMapX(), maps_.currentMapY(), state_.flags,
+		running_ ? running_->id : "", mode_ == GameMode::Battle, running_ ? running_->battle : "",
+		field_.audioMix(), seconds, volume, focused);
 }
 
 void Game::updateStory()
@@ -606,6 +632,8 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	if (demoSelfTest)
 	{
 		SaveService::runSelfTests();
+		audio_.testPlayback();
+		field_.delivery().test(window, dialogueFont_);
 		menu_.runPreviewSelfTest();
 		menu_.runLanguageSelfTest();
 		ObjectManager::runSelfTests();
@@ -773,6 +801,8 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		float deltaSeconds = animation.restart().asSeconds();
 		if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
 		menu_.tickSaveNotice(deltaSeconds);
+		const auto& sound = menu_.uiResources();
+		field_.delivery().setVolume(sound.audio && window.hasFocus() ? sound.volume : 0.f);
 
 		window.clear(toSf(config.background));
 
@@ -863,6 +893,12 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			}
 		}
 
+		if (window.isOpen())
+		{
+			const auto& ui = menu_.uiResources();
+			if (ui.audio) updateAudio(deltaSeconds, ui.volume, window.hasFocus());
+			else audio_.stop();
+		}
 		const auto* language = menu_.takeLanguageRequest();
 		if (language) menu_.drawLanguageLoading(window);
 		window.display();
@@ -875,6 +911,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		}
 		menu_.flushPointerSound();
 	}
+	audio_.stop();
 	return 0;
 }
 

@@ -461,6 +461,19 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x,
 				skill->target == SkillTarget::Ally ? tiles.skillAlly : tiles.attackRange);
 		}
+		if (skill->radius > 0 && battle.targetUnit())
+		{
+			const Cell center = battle.targetUnit()->cell;
+			const int radius = std::min(skill->radius, board.width() + board.height());
+			for (int y = std::max(0, center.y - radius); y <= std::min(board.height() - 1, center.y + radius); ++y)
+			for (int x = std::max(0, center.x - radius); x <= std::min(board.width() - 1, center.x + radius); ++x)
+			{
+				const Cell cell{ x, y };
+				if (manhattan(cell, center) <= radius)
+					markCell(cell, BattleDrawLayer::GroundMarker, 350000 + y * board.width() + x,
+						skill->target == SkillTarget::Ally ? tiles.cursorAlly : tiles.cursorAttack);
+			}
+		}
 	}
 	if (targeting)
 	{
@@ -626,20 +639,20 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			out.draw(quad->verts, 4, sf::PrimitiveType::TriangleStrip, states);
 		}
 	}
-	const auto& shot = battle.presentation().projectile();
-	const bool fireball = shot && shot->kind == Projectile::Fire;
+	const auto& shot = battle.presentation().effect();
+	const bool foreground = shot && shot->motion.visual->aboveBars;
 	const auto renderShot = [&] {
 		auto point = [&](BattleUnitId id, float height) {
 			const auto& v = *battle.presentation().visual(id);
 			const auto foot = projection.project(v.visualX, v.visualY, v.elevation);
 			return origin + sf::Vector2f(foot.x, foot.y - height);
 		};
-		auto hand = point(shot->source, 44.f);
-		const auto aim = point(shot->target, 36.f);
+		auto hand = point(shot->source, shot->motion.visual->sourceHeight);
+		const auto aim = point(shot->target, shot->motion.visual->targetHeight);
 		hand.x += aim.x < hand.x ? -20.f : 20.f;
-		drawProjectile(out, hand, aim, *shot);
+		drawAttackEffect(out, hand, aim, *shot);
 	};
-	if (shot && !fireball) renderShot();
+	if (shot && !foreground) renderShot();
 	if (state == BattleInputState::UnitCommand && selected && selected->cell != cursor)
 	{
 		const auto path = BattlePathfinder::reconstructPath(battle.moveTiles(), selected->cell, cursor, board.width());
@@ -672,11 +685,11 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			if (dx < barWidth * 0.5f || dx >= spacing) continue;
 			head.x += std::copysign((spacing - dx) * 0.5f, delta.x);
 		}
-		if (marker.hp > 0 || !fireball || unit.id != shot->target)
+		if (marker.hp > 0 || !foreground || unit.id != shot->target)
 			drawUnitMarker(out, unit, marker.hp, head, barWidth, unit.id == session.activeId(), style);
 	}
-	// Keep the burst and rising steam in front of the bars, with damage text on top.
-	if (fireball) renderShot();
+	// Floating damage numbers always remain above the effect.
+	if (foreground) renderShot();
 	for (const auto& marker : markers)
 	{
 		const auto& visual = *battle.presentation().visual(marker.unit->id);

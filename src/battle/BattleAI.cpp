@@ -14,10 +14,15 @@ namespace
 std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacker, const BattleUnit& selected,
 	const SkillDefinition& skill)
 {
-	const auto& target = session.damageRecipient(selected, attacker);
-	const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill);
-	std::int64_t score = static_cast<std::int64_t>(hit.damage) * 10 - static_cast<std::int64_t>(hit.counter) * 6;
-	if (hit.damage >= target.hp) score += 1000;
+	std::int64_t score = 0;
+	for (const auto id : session.recipients(attacker, selected, skill))
+	{
+		const auto& target = *session.unit(id);
+		const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill);
+		score += static_cast<std::int64_t>(hit.damage) * 10;
+		if (id == selected.id || !skill.radius) score -= static_cast<std::int64_t>(hit.counter) * 6;
+		if (hit.damage >= target.hp) score += 1000;
+	}
 	return score;
 }
 
@@ -65,12 +70,18 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 		const auto* skill = session.usableSkill(actor->id, id);
 		if (!skill || skill->effect != SkillEffect::Heal) continue;
 		const BattleUnit* patient = nullptr;
-		int missing = 0;
+		std::int64_t missing = 0;
 		for (const auto target : session.skillTargets(actor->id, id))
 		{
 			const auto* unit = session.unit(target);
-			if (unit->base.maxHp - unit->hp <= missing) continue;
-			missing = unit->base.maxHp - unit->hp;
+			std::int64_t total = 0;
+			for (const auto affected : session.recipients(*actor, *unit, *skill))
+			{
+				const auto* ally = session.unit(affected);
+				total += ally->base.maxHp - ally->hp;
+			}
+			if (total <= missing) continue;
+			missing = total;
 			patient = unit;
 		}
 		if (patient) return SkillCommand{ actor->id, patient->id, id };

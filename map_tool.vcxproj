@@ -153,7 +153,11 @@
     <ClCompile Include="src\StoryTests.cpp" />
     <ClInclude Include="src\Game.hpp" />
     <ClCompile Include="src\field\FieldController.cpp" />
+    <ClCompile Include="src\field\StorySequence.cpp" />
+    <ClCompile Include="src\field\StoryVisuals.cpp" />
+    <ClCompile Include="src\field\DialogueDelivery.cpp" />
     <ClInclude Include="src\field\FieldController.hpp" />
+    <ClInclude Include="src\field\DialogueDelivery.hpp" />
     <ClCompile Include="src\Camera.cpp" />
     <ClInclude Include="src\Camera.hpp" />
     <ClCompile Include="src\render\IsometricProjection.cpp" />
@@ -168,8 +172,10 @@
     <ClInclude Include="src\model\Character.hpp" />
     <ClCompile Include="src\service\CharacterService.cpp" />
     <ClCompile Include="src\service\Story.cpp" />
+    <ClCompile Include="src\service\WorldAudio.cpp" />
     <ClInclude Include="src\service\CharacterService.hpp" />
     <ClInclude Include="src\service\Story.hpp" />
+    <ClInclude Include="src\service\WorldAudio.hpp" />
     <ClCompile Include="src\service\SaveService.cpp" />
     <ClInclude Include="src\service\SaveService.hpp" />
   </ItemGroup>

@@ -20,7 +20,9 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 		{ "test_bow", PrimaryStat::None, 0, 3, SkillTarget::Enemy, SkillEffect::Strike, 0, false },
 		{ "test_strike", PrimaryStat::Strength, 4, 1 },
 		{ "test_cover", PrimaryStat::None, 3, 1, SkillTarget::Ally, SkillEffect::Cover },
-		{ "test_spell", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell, 3, false }
+		{ "test_spell", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell, 3, false },
+		{ "test_area", PrimaryStat::None, 3, 2, SkillTarget::Enemy, SkillEffect::Spell, 4, true,
+			{ AttackMode::Instant, 0.f }, false, 1 }
 	};
 	withTestCombat(allies, enemies, skills, [&] {
 		menu_.runStatusSelfTest();
@@ -31,7 +33,8 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 }
 
 // Drive the real selection, movement, animation, AI, result and exit paths.
-void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(OpeningCue)>& show,
+std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, const std::string& preferSkill,
+	const std::function<void(OpeningCue)>& show,
 	const std::function<void(const std::string&)>& preview)
 {
 	auto& session = controller_.session();
@@ -40,6 +43,7 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 		for (const auto& unit : session.units())
 			if (unit.team == Team::Player) session.unit(unit.id)->hp = 1;
 	const auto opening = controller_.opening();
+	std::map<std::string, int> stats{ {"heals", 0}, {"preferredCasts", 0}, {"survivors", 0}, {"partyHp", 0} };
 	if (!opening.skill.empty())
 	{
 		const auto id = session.activeId();
@@ -82,41 +86,39 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 		if (takeOpeningCue() != OpeningCue::Cast || session.unit(id)->skills.at(slot) != skill.id)
 			fail("wrong opening skill at cast");
 		show(OpeningCue::Cast);
-		const auto& shot = controller_.presentation().projectile();
-		const bool fire = skill.projectile == Projectile::Fire;
-		controller_.update(.10f, keys);
-		if (fire)
+		const auto& playback = controller_.presentation().effect();
+		const auto& motion = skill.motion;
+		const auto checkPhase = [&](EffectPhase phase, float delta, const char* name) {
+			controller_.update(delta, keys);
+			if (!playback || playback->motion.visual != motion.visual || playback->source != id
+				|| playback->target != target.id || playback->phase != phase
+				|| playback->progress < 0.f || playback->progress > 1.f) fail("wrong opening effect phase");
+			preview(name);
+		};
+		if (motion.visual && motion.cast >= 0.f)
 		{
-			if (!shot || shot->kind != Projectile::Fire || shot->source != id || shot->progress() != 0.f)
-				fail("missing fireball charge");
-			preview("charge");
-		}
-		else if (shot) fail("projectile launched during wind-up");
-		controller_.update(.40f, keys);
-		if (skill.projectile != Projectile::None)
-		{
-			if (!shot || shot->kind != skill.projectile || shot->target != target.id
-				|| shot->progress() <= 0.f || shot->progress() >= 1.f || controller_.presentation().visual(target.id)->hp != target.hp)
-				fail("invalid opening projectile in flight");
-			show(OpeningCue::None);
-			if (fire) preview("flight");
-		}
-		if (fire)
-		{
-			controller_.update(.25f, keys);
-			if (!shot || shot->progress() != 1.f || shot->fade >= 1.f) fail("missing fireball impact");
-			preview("impact");
-			const float impactFade = shot->fade;
-			controller_.update(.17f, keys);
-			if (!shot || shot->fade <= 0.f || shot->fade >= impactFade) fail("missing fireball steam");
-			preview("steam");
+			if (motion.cast > 0.f) checkPhase(EffectPhase::Cast, motion.cast * .7f, "charge");
+			const float toLaunch = motion.cast * .3f;
+			if (motion.mode == AttackMode::Projectile)
+			{
+				checkPhase(EffectPhase::Flight, toLaunch + motion.travel * .68f, "flight");
+				if (controller_.presentation().visual(target.id)->hp != target.hp) fail("damage before impact");
+				show(OpeningCue::None);
+			}
+			const float toImpact = motion.mode == AttackMode::Projectile ? motion.travel * .32f : toLaunch;
+			checkPhase(EffectPhase::Impact, toImpact + motion.visual->duration * .21f, "impact");
+			checkPhase(EffectPhase::Impact, motion.visual->duration * .45f, "aftermath");
 		}
 		controller_.update(10.f, keys);
-		if (shot) fail("projectile remaining after attack");
+		if (playback) fail("effect remaining after attack");
 		if (takeOpeningCue() != OpeningCue::AfterCast || session.unit(id)->mp != actor.mp - skill.cost
 			|| session.unit(target.id)->hp != std::max(0, target.hp - BattleResolver::forecast(session.board(), session.tactics(), actor, target, skill).damage))
 			fail("opening spell damage or cost mismatch");
 		show(OpeningCue::AfterCast);
+		stats["openingTargets"] = static_cast<int>(targets.size());
+		stats["openingDamage"] = target.hp - session.unit(target.id)->hp;
+		stats["openingCost"] = actor.mp - session.unit(id)->mp;
+		stats["openingKO"] = session.unit(target.id)->hp == 0;
 	}
 	bool testedMove = false;
 	bool testedStrike = false;
@@ -216,6 +218,18 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 			if (session.unit(ally.id)->hp != std::min(ally.base.maxHp, ally.hp + skill.power) || session.unit(id)->mp != previousMp - skill.cost)
 				fail("healing skill did not restore HP");
 			healed = true;
+			++stats["heals"];
+		}
+		else if (!preferSkill.empty() && controller_.skillAvailable(preferSkill))
+		{
+			const auto slot = std::find(actor.skills.begin(), actor.skills.end(), preferSkill);
+			const auto targets = session.skillTargets(id, preferSkill);
+			if (slot == actor.skills.end() || targets.empty()) fail("invalid test skill " + preferSkill);
+			controller_.selectCommand(BattleMenuAction::Skill);
+			controller_.selectSkill(static_cast<std::size_t>(slot - actor.skills.begin()));
+			clickCell(session.unit(targets.front())->cell, true);
+			if (controller_.inputState() != BattleInputState::Animating) fail("cannot cast " + preferSkill);
+			++stats["preferredCasts"];
 		}
 		else if (auto targets = session.attackTargets(id); !targets.empty())
 		{
@@ -246,6 +260,14 @@ void BattleScene::playTestEncounter(bool expectDefeat, const std::function<void(
 	}
 	const auto expected = expectDefeat ? BattleController::Outcome::Defeat : BattleController::Outcome::Victory;
 	if (active() || outcome() != expected) fail("unexpected story battle outcome on " + session.mapId());
+	stats["rounds"] = session.round();
+	for (const auto& unit : session.units())
+		if (unit.team == Team::Player && unit.hp > 0)
+		{
+			++stats["survivors"];
+			stats["partyHp"] += unit.hp;
+		}
+	return stats;
 }
 
 void FieldController::testInteriorView()
@@ -469,6 +491,119 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 	return approaching_ == &event;
 }
 
+void FieldController::testStorySequence(KeyManager& keys)
+{
+	using Kind = StoryAction::Kind;
+	StoryState state;
+	auto& player = characters_.at(service_.player());
+	const auto facing = player.direction;
+	const auto tile = service_.playerCell();
+	StoryLine wait, face, pose, conditional;
+	wait.action.emplace().seconds = .25f;
+	face.action.emplace().kind = Kind::Face;
+	face.action->actor = "player";
+	face.action->direction = facing == "left" ? "right" : "left";
+	pose.action.emplace().kind = Kind::Pose;
+	pose.action->actor = "player";
+	pose.action->state = "idle";
+	pose.action->seconds = .5f;
+	conditional = wait;
+	conditional.when = "not-yet";
+	StoryLine message{ {}, "story.retry" };
+	showStory({ face, wait, conditional, pose, message, wait }, state);
+	if (!playingAction() || player.direction != face.action->direction) fail("initial facing/wait");
+	keys.reset();
+	keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::Interact)});
+	onMousePress(sf::Mouse::Button::Left, {3, 3}, {800, 600});
+	update(.375f, keys);
+	if (!action_ || action_->step.kind != Kind::Pose || action_->elapsed != .125f)
+		fail("automatic step input, condition or frame carry");
+	keys.reset();
+	update(1.f, keys);
+	delivery_.reveal();
+	if (!dialogueOpen() || playingAction() || dialogueLastLine_) fail("dialogue must wait for input");
+	keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::Interact)});
+	update(.01f, keys);
+	if (!playingAction()) fail("trailing action skipped");
+	keys.reset();
+	update(.25f, keys);
+	if (dialogueOpen() || service_.playerCell() != tile) fail("automatic close");
+	showStory({wait}, state);
+	update(.5f, keys);
+	if (dialogueOpen()) fail("silent sequence did not end");
+	StoryEvent choice;
+	choice.options = { "yes", "no" };
+	showStory({message, wait}, state, &choice);
+	delivery_.reveal();
+	if (!dialogueLastLine_) fail("choice lost behind trailing action");
+	keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::MoveRight)});
+	keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::Interact)});
+	update(.01f, keys);
+	keys.reset();
+	if (!playingAction() || selectedOption() != 1) fail("choice skipped trailing action");
+	update(.5f, keys);
+	if (dialogueOpen() || selectedOption() != 1) fail("choice not retained after action");
+
+	const float base = cameraZoom();
+	const auto before = currentCamera();
+	StoryLine focus, fade, restore;
+	auto& shot = focus.action.emplace();
+	shot.kind = Kind::Camera;
+	shot.actor = "player";
+	shot.offset = {14, -7};
+	shot.seconds = .5f;
+	shot.zoom = base == 2.f ? 1.5f : 2.f;
+	auto& shade = fade.action.emplace();
+	shade.kind = Kind::Screen;
+	shade.color = {248, 180, 34, 180};
+	shade.seconds = .5f;
+	auto& back = restore.action.emplace();
+	back.kind = Kind::Camera;
+	back.seconds = .25f;
+	StoryEvent staged;
+	staged.atmosphere.emplace().count = 8;
+	showStory({focus, fade, message, restore}, state, &staged);
+	update(.25f, keys);
+	if (cameraZoom() != base || view_.effectiveZoom() != (base + shot.zoom) * .5f || !shotCamera_)
+		fail("camera change leaked into user zoom or missed midpoint");
+	update(.5f, keys);
+	if (screenColor_[3] != 90 || view_.effectiveZoom() != shot.zoom || !eventAtmosphere_)
+		fail("screen fade midpoint or shot hold");
+	update(.25f, keys);
+	delivery_.reveal();
+	if (playingAction() || !dialogueOpen_ || screenColor_ != shade.color) fail("missing shot hold during text");
+	advanceDialogue();
+	update(.25f, keys);
+	const auto restored = [&] {
+		const auto now = currentCamera();
+		if (dialogueOpen_ || eventAtmosphere_ || shotCamera_ || screenColor_[3] || view_.effectiveZoom() != base
+			|| now.centerX != before.centerX || now.centerY != before.centerY || service_.playerCell() != tile)
+			fail("shot cleanup did not restore field");
+	};
+	restored();
+	showStory({focus, fade, message}, state);
+	update(.625f, keys);
+	closeDialogue();
+	restored();
+	Log::info("camera, screen fade, event atmosphere and interrupted shot restoration passed");
+	player.idle(facing);
+	Log::info("story action order, input, timing and completion passed");
+}
+
+void FieldMenu::testJournal(const std::string& expected, const std::function<void()>& draw)
+{
+	if (story_.records.empty() || story_.records.front().id != "objective" || story_.records.front().body != expected)
+		fail("unexpected journal entry, expected " + expected);
+	const auto oldScreen = screen_;
+	const auto oldIndex = listIndex_, oldScroll = listScroll_;
+	screen_ = UiScreen::Journal;
+	listIndex_ = listScroll_ = 0;
+	draw();
+	screen_ = oldScreen;
+	listIndex_ = oldIndex;
+	listScroll_ = oldScroll;
+}
+
 void Game::testStory(sf::RenderWindow& window)
 {
 	namespace fs = std::filesystem;
@@ -476,23 +611,33 @@ void Game::testStory(sf::RenderWindow& window)
 	if (!fs::exists(file)) return;
 	std::ifstream input(file);
 	const auto script = nlohmann::json::parse(input);
+	nlohmann::json report = { {"battles", nlohmann::json::array()}, {"routes", nlohmann::json::array()} };
+	std::string route = "common";
 	const auto folder = fs::temp_directory_path() / ("story-test-" + std::to_string(_getpid())
 		+ "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	if (!fs::create_directory(folder)) fail("cannot isolate story saves");
 	struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{ folder };
 	menu_.runSettingsSelfTest(window, folder / "resources");
+	field_.testStorySequence(keys_);
 	fs::create_directories(folder / "resources" / "config");
 	fs::copy_file(projectDirectory() / "config" / "save_config.json", folder / "resources" / "config" / "save_config.json");
 	SaveService slots(folder / "resources");
 	bool testLoadMenu = menu_.available() && fs::exists(projectDirectory() / "ui" / "title.png");
 	const auto checkFollowers = [&] {
-		if (!story_.partyFollows || maps_.loading()) return;
+		if (!story_.partyFollows || maps_.loading() || field_.playingAction() || field_.followerOnCue()) return;
 		Cell ahead = service_.playerCell();
 		bool first = true;
 		for (const auto& member : state_.party)
 		{
 			if (member.id == settings_.characterId) continue;
 			const auto& actors = characters_.actors();
+			if (std::any_of(story_.events.begin(), story_.events.end(), [&](const auto& event) {
+				return event.waitHere && event.actor == member.id && state_.available(event) && event.point.map != storyMap_;
+			}))
+			{
+				if (characters_.findByInstanceId("follower:" + member.id)) fail("waiting companion still follows " + member.id);
+				continue;
+			}
 			if (std::count_if(actors.begin(), actors.end(), [&](const auto& a) { return a.body.id == member.id; }) != 1)
 				fail("missing or duplicate companion " + member.id);
 			const auto* actor = characters_.findByInstanceId("follower:" + member.id);
@@ -831,8 +976,10 @@ void Game::testStory(sf::RenderWindow& window)
 			std::size_t dialogueNumber = 0;
 			bool spoke = false;
 			std::size_t dialogueTick = 0;
+			int actionTick = 0;
 			for (int tick = 0; tick < 600; ++tick)
 			{
+				updateAudio(.05f, 0.f, true);
 				if (hold && tick > 0) keys_.beginFrame();
 				else keys_.reset();
 				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
@@ -858,10 +1005,12 @@ void Game::testStory(sf::RenderWindow& window)
 					};
 					snapshot(id + "_opening");
 					window.display();
-					battle_.playTestEncounter(lose, [&](OpeningCue cue) {
+					const auto preferred = step.value("preferSkill", "");
+					const auto stats = battle_.playTestEncounter(lose, preferred, [&](OpeningCue cue) {
 						showBattleCue(cue);
 						do
 						{
+							updateAudio(.05f, 0.f, true);
 							window.clear();
 							battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
 							field_.drawDialogue(window, menu_.uiResources().fieldStyle);
@@ -881,6 +1030,23 @@ void Game::testStory(sf::RenderWindow& window)
 						battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 						snapshot(id + "_" + name);
 					});
+					const nlohmann::json entry = { {"route", route}, {"event", id}, {"defeat", lose},
+						{"preferSkill", preferred}, {"stats", stats} };
+					report["battles"].push_back(entry);
+					Log::info("story encounter " + entry.dump());
+					// Deliberate losses test retry only, never the balance of a normal run.
+					if (!lose && step.contains("balance"))
+					{
+						const auto& limits = step.at("balance");
+						if (!limits.is_object()) fail("expected balance ranges for " + id);
+						for (const auto& [name, range] : limits.items())
+						{
+							if (!stats.contains(name) || !range.is_array() || range.size() != 2
+								|| !range[0].is_number_integer() || !range[1].is_number_integer()
+								|| stats.at(name) < range[0] || stats.at(name) > range[1])
+								fail("story balance " + id + " " + name + " expected " + range.dump() + " got " + entry.dump());
+						}
+					}
 					window.setView(previousView);
 					returnFromBattle();
 					if (lose)
@@ -893,13 +1059,40 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 				else
 				{
-					if (field_.dialogueOpen())
+					if (field_.playingAction())
 					{
+						// Pressing confirm while a command plays must not advance the next line.
+						keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
+						if (++actionTick == 3)
+						{
+							window.clear();
+							field_.draw(window, menu_.uiResources().fieldStyle);
+							fieldPreview(id + "_action_" + std::to_string(dialogueNumber));
+						}
+					}
+					else if (field_.dialogueOpen())
+					{
+						actionTick = 0;
+						if (const auto shots = step.find("captureTyping"); shots != step.end() && field_.delivery().typing())
+						{
+							if (const auto shot = shots->find(std::to_string(dialogueNumber)); shot != shots->end())
+							{
+								field_.delivery().update(.22f);
+								window.clear();
+								field_.draw(window, menu_.uiResources().fieldStyle);
+								fieldPreview(shot->get<std::string>());
+							}
+						}
+						if (field_.delivery().typing())
+						{
+							field_.onMousePress(sf::Mouse::Button::Left, {3, 3}, window.getSize());
+							if (!field_.dialogueOpen() || field_.delivery().typing() || field_.playingAction())
+								fail("confirm skipped a line while revealing text " + id);
+						}
 						// Let pickup and memory effects reach their final pose before taking a preview.
 						const bool previewLine = step.contains("captureLine") && dialogueNumber == step.at("captureLine");
-						if (step.contains("captureLine") && dialogueNumber < it->lines.size()
-							&& it->lines[dialogueNumber].effect == "blackout") updateField(2.05f);
-						if (it->hasChoice() || previewLine) updateField(.75f);
+						if (step.contains("captureLine") && field_.blackingOut()) updateField(2.05f);
+						if (it->hasChoice() || previewLine || field_.showingCard()) updateField(.75f);
 						window.clear();
 						field_.draw(window, menu_.uiResources().fieldStyle);
 						if (it->hasChoice()) fieldPreview("choice_" + id);
@@ -960,9 +1153,11 @@ void Game::testStory(sf::RenderWindow& window)
 						entryCaptured = true;
 					}
 				}
-				if (running_ == &*it && field_.dialogueOpen() && !it->actor.empty() && !it->onEnter)
+				if (running_ == &*it && field_.dialogueOpen() && !field_.playingAction() && !it->actor.empty() && !it->onEnter)
 				{
-					checkSpeaker(*it, step.value("fixed", false) ? restFacing : "");
+					const auto* speaker = characters_.findByInstanceId(it->actorInstanceId());
+					if (!speaker || !field_.directedActor(speaker->instance))
+						checkSpeaker(*it, step.value("fixed", false) ? restFacing : "");
 					if (!spoke && (walkingTest || (!restFacing.empty() && step.contains("capture"))))
 					{
 						window.clear();
@@ -972,7 +1167,7 @@ void Game::testStory(sf::RenderWindow& window)
 					spoke = true;
 				}
 				if (running_ == &*it && field_.dialogueOpen() && it->actor.empty()) spoke = true;
-				if (it->disguise.has_value() && field_.dialogueOpen() && ++dialogueTick == 3)
+				if (it->disguise.has_value() && field_.dialogueOpen() && !field_.playingAction() && ++dialogueTick == 3)
 				{
 					window.clear();
 					field_.draw(window, menu_.uiResources().fieldStyle);
@@ -1018,6 +1213,16 @@ void Game::testStory(sf::RenderWindow& window)
 				|| !service_.standable(it->point.tile, service_.player())))
 				fail("crossing did not open after victory " + id);
 			if (step.value("save", false)) roundTrip();
+			for (const bool wanted : { true, false })
+			{
+				const auto field = wanted ? "available" : "unavailable";
+				for (const auto& name : step.value(field, std::vector<std::string>{}))
+				{
+					const auto event = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) { return e.id == name; });
+					if (event == story_.events.end() || state_.available(*event) != wanted)
+						fail("expected " + name + " " + field + " after " + id);
+				}
+			}
 			if (step.contains("allocate")) spendPoint(it->growthMember, step.at("allocate").get<std::string>());
 			if (it->unlockHeart && std::none_of(settings_.party.begin(), settings_.party.end(),
 				[&](const auto& m) { return m.id == it->growthMember && m.heartUnlocked; }))
@@ -1035,6 +1240,12 @@ void Game::testStory(sf::RenderWindow& window)
 			menu_.drawHud(window, maps_, {});
 			if (step.contains("capture")) fieldPreview(step.at("capture").get<std::string>());
 			if (step.value("preview", false)) fieldPreview(std::to_string(state_.progress.history.size()));
+			if (step.contains("journal"))
+				menu_.testJournal(step.at("journal").get<std::string>(), [&] {
+					if (!step.contains("captureJournal")) return;
+					menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
+					fieldPreview(step.at("captureJournal").get<std::string>());
+				});
 			window.display();
 		}
 	};
@@ -1077,6 +1288,7 @@ void Game::testStory(sf::RenderWindow& window)
 	Log::info("resident range and facing self-tests passed for " + std::to_string(moved.size()) + " residents");
 	for (const auto& test : script.at("branches"))
 	{
+		route = test.value("name", std::to_string(report["routes"].size() + 1));
 		restoreSave(branch);
 		play(test.at("steps"));
 		roundTrip();
@@ -1089,6 +1301,8 @@ void Game::testStory(sf::RenderWindow& window)
 		const auto expected = test.at("party").get<std::vector<std::string>>();
 		if (!std::equal(expected.begin(), expected.end(), settings_.party.begin(), settings_.party.end(),
 			[](const auto& id, const auto& member) { return id == member.id; })) fail("wrong departure roster");
+		report["routes"].push_back({ {"name", route}, {"steps", test.at("steps").size()},
+			{"objective", state_.progress.objective}, {"items", state_.items}, {"events", state_.progress.history.size()} });
 	}
 	const auto reject = [&](const SaveRecord& bad) {
 		const auto before = state_.flags;
@@ -1111,6 +1325,10 @@ void Game::testStory(sf::RenderWindow& window)
 	if (bad.story->history.empty()) bad.story->history.push_back({ "", -1 });
 	else bad.story->history.push_back(bad.story->history.front());
 	reject(bad);
+	const auto reportDir = projectDirectory().parent_path() / "tmp" / "story-preview";
+	fs::create_directories(reportDir);
+	std::ofstream summary(reportDir / "playtest.json");
+	if (!(summary << report.dump(2) << std::endl)) fail("cannot write story playtest report");
 	Log::info("story route, combat, retry, choices and save self-tests passed");
 }
 }

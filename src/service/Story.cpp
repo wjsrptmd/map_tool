@@ -1,4 +1,5 @@
 #include "Story.hpp"
+#include "CharacterService.hpp"
 #include "../battle/BattleMapPool.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../manager/CharacterManager.hpp"
@@ -33,14 +34,152 @@ StoryPoint readPoint(const json& row, const MapManger& maps, bool edgeAnchor = f
 	fail("unreachable story point " + row.at("map").dump() + " " + row.at("at").dump());
 }
 
-std::vector<StoryLine> lines(const json& rows)
+StoryColor rgba(const json& value)
+{
+	if (!value.is_array() || value.size() != 4) fail("expected RGBA");
+	StoryColor out{};
+	for (std::size_t i = 0; i < out.size(); ++i)
+	{
+		if (!value[i].is_number_integer() || value[i] < 0 || value[i] > 255) fail("invalid RGBA channel");
+		out[i] = value[i].get<std::uint8_t>();
+	}
+	return out;
+}
+
+StoryAction readAction(const json& row, const std::string& path, bool onBattlefield)
+{
+	using Kind = StoryAction::Kind;
+	StoryAction a;
+	a.source = path;
+	const auto name = row.at("action").get<std::string>();
+	std::set<std::string> fields{ "action", "when", "unless" };
+	const auto text = [&](const std::string& key) {
+		fields.insert(key);
+		const auto value = row.at(key).get<std::string>();
+		if (value.empty()) fail("empty " + key);
+		return value;
+	};
+	const auto duration = [&] {
+		fields.insert("seconds");
+		if (!row.at("seconds").is_number()) fail("seconds must be numeric");
+		a.seconds = row.at("seconds").get<float>();
+		if (!(a.seconds > 0.f && a.seconds <= 60.f)) fail("seconds must be in (0,60]");
+	};
+	if (name == "wait")
+	{
+		fields.insert("illustration");
+		duration();
+	}
+	else if (name == "screen")
+	{
+		fields.insert({"color", "from", "illustration"});
+		a.kind = Kind::Screen;
+		a.color = rgba(row.at("color"));
+		if (row.contains("from")) a.from = rgba(row.at("from"));
+		duration();
+	}
+	else if (name == "camera")
+	{
+		if (onBattlefield) fail("field camera unavailable during battle");
+		a.kind = Kind::Camera;
+		duration();
+		if (row.contains("reset"))
+		{
+			fields.insert("reset");
+			if (!row.at("reset").get<bool>()) fail("expected reset: true");
+		}
+		else
+		{
+			if (row.contains("actor")) a.actor = text("actor");
+			else
+			{
+				fields.insert("at");
+				a.to = cell(row.at("at"));
+			}
+			fields.insert({"zoom", "offset"});
+			a.zoom = row.value("zoom", 1.f);
+			if (!(a.zoom >= .5f && a.zoom <= 3.f)) fail("camera zoom must be in [0.5,3]");
+			if (row.contains("offset")) a.offset = cell(row.at("offset"));
+		}
+	}
+	else if (name == "audio")
+	{
+		fields.insert("mix");
+		a.kind = Kind::Audio;
+		if (!row.at("mix").is_null()) a.cue = text("mix");
+	}
+	else if (name == "sound")
+	{
+		a.kind = Kind::Sound;
+		a.cue = text("cue");
+	}
+	else
+	{
+		if (name == "face") a.kind = Kind::Face;
+		else if (name == "move") a.kind = Kind::Move;
+		else if (name == "pose") a.kind = Kind::Pose;
+		else if (name == "hop") a.kind = Kind::Hop;
+		else fail("unknown action " + name);
+		if (onBattlefield) fail("field actor action unavailable during battle");
+		a.actor = text("actor");
+		if (a.kind != Kind::Face) duration();
+		if (a.kind == Kind::Face || a.kind == Kind::Move)
+		{
+			if (row.contains("direction"))
+			{
+				a.direction = text("direction");
+				if (CharacterService::directionStep(a.direction) == Cell{}) fail("invalid direction " + a.direction);
+			}
+			else if (a.kind == Kind::Face) a.target = text("target");
+			else
+			{
+				fields.insert("to");
+				const auto& to = row.at("to");
+				if (to == "origin") a.returnToOrigin = true;
+				else
+				{
+					a.to = cell(to);
+					for (const auto& n : to)
+						if (n < 0 || n > std::numeric_limits<int>::max()) fail("invalid move destination");
+				}
+			}
+		}
+		if (a.kind == Kind::Pose) a.state = text("state");
+		if (a.kind == Kind::Hop)
+		{
+			fields.insert("height");
+			if (!row.at("height").is_number()) fail("height must be numeric");
+			a.height = row.at("height").get<float>();
+			if (!(a.height > 0.f && a.height <= 256.f)) fail("height must be in (0,256]");
+		}
+	}
+	for (const auto& [key, value] : row.items())
+		if (!fields.contains(key)) fail("unexpected field " + key + " for action " + name);
+	return a;
+}
+
+std::vector<StoryLine> lines(const json& rows, std::string& context, const std::string path, bool onBattlefield = false)
 {
 	if (!rows.is_array()) fail("dialogue lines must be an array");
 	std::vector<StoryLine> result;
+	const auto saved = context;
 	for (const auto& row : rows)
-		result.push_back({ row.value("speaker", ""), row.at("text").get<std::string>(),
-			row.value("when", ""), row.value("unless", ""), row.value("effect", ""),
-			row.value("illustration", "") });
+	{
+		context = path + "[" + std::to_string(result.size()) + "]";
+		auto& line = result.emplace_back();
+		line.when = row.value("when", "");
+		line.unless = row.value("unless", "");
+		line.illustration = row.value("illustration", "");
+		if (row.contains("action"))
+			line.action = readAction(row, context, onBattlefield);
+		else
+		{
+			line.speaker = row.value("speaker", "");
+			line.text = row.at("text").get<std::string>();
+			line.effect = row.value("effect", "");
+		}
+	}
+	context = saved;
 	return result;
 }
 }
@@ -154,10 +293,10 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 							|| next->cost > skill->cost || next->id == skill->id)
 							fail("incompatible opening replacement");
 					}
-					b.cast = lines(opening.value("cast", json::array()));
-					b.afterCast = lines(opening.value("afterCast", json::array()));
+					b.cast = lines(opening.value("cast", json::array()), context, context + ".opening.cast", true);
+					b.afterCast = lines(opening.value("afterCast", json::array()), context, context + ".opening.afterCast", true);
 				}
-				b.victory = lines(row.value("victory", json::array()));
+				b.victory = lines(row.value("victory", json::array()), context, context + ".victory");
 			}
 		}
 		std::set<std::string> flags;
@@ -186,7 +325,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				e.actor = row.value("actor", "");
 				if (!e.actor.empty()) characters.character(e.actor);
 			}
-			e.lines = lines(row.value("lines", json::array()));
+			e.lines = lines(row.value("lines", json::array()), context, context + ".lines");
 			if (row.contains("to")) e.destination = readPoint(row.at("to"), maps, e.wholeEdge);
 			if (row.contains("hit"))
 			{
@@ -273,6 +412,8 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					|| !std::filesystem::is_regular_file(pose.image) || pose.frames < 1 || pose.fps <= 0.f)
 					fail("invalid character disguise");
 			}
+			e.waitHere = row.value("waitHere", false);
+			if (e.waitHere && (e.actor.empty() || e.automatic)) fail("waitHere requires a placed actor");
 			e.sound = row.value("sound", "");
 			e.battle = row.value("battle", "");
 			e.replay = row.value("replay", false);
@@ -325,7 +466,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			{
 				auto& line = dialogue[i];
 				context = path + "[" + std::to_string(i) + "]";
-				if (line.text.empty()) fail("text must be a non-empty key");
+				if (!line.action && line.text.empty()) fail("text must be a non-empty key");
 				if (!line.when.empty() && !flags.contains(line.when)) fail("unknown when " + line.when);
 				if (!line.unless.empty() && !flags.contains(line.unless)) fail("unknown unless " + line.unless);
 				if (!line.illustration.empty())
@@ -353,6 +494,28 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			for (const auto& id : e.after) if (!flags.contains(id)) fail("unknown prerequisite " + id);
 			for (const auto& id : e.until) if (!flags.contains(id)) fail("unknown exclusion " + id);
 			validateLines("event " + e.id + ".lines", e.lines);
+			const auto checkFieldActions = [&](const std::vector<StoryLine>& sequence) {
+				for (const auto& line : sequence)
+				{
+					if (!line.action) continue;
+					const auto& a = *line.action;
+					if (e.actor.empty() && (a.actor == "event" || a.target == "event"))
+						fail(a.source + " requires an event actor");
+					if (a.kind == StoryAction::Kind::Camera && a.to)
+					{
+						const auto& bounds = maps.chapterMaps();
+						const auto map = std::find_if(bounds.begin(), bounds.end(), [&](const MapBounds& m) {
+							return m.x == e.point.map.x && m.y == e.point.map.y;
+						});
+						if (map == bounds.end() || a.to->x < 0 || a.to->y < 0 || a.to->x >= map->width || a.to->y >= map->height)
+							fail(a.source + " camera tile outside event map");
+					}
+				}
+			};
+			checkFieldActions(e.lines);
+			if (!e.battle.empty()) checkFieldActions(battles.at(e.battle).victory);
+			if (e.hasChoice() && std::none_of(e.lines.begin(), e.lines.end(), [](const auto& line) { return !line.action; }))
+				fail("choice requires a dialogue line");
 		}
 		for (const auto& row : data.value("scenes", json::array()))
 		{
@@ -364,16 +527,15 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			scene.unless = row.value("unless", "");
 			for (const auto& flag : { scene.when, scene.unless })
 				if (!flag.empty() && !flags.contains(flag)) fail("unknown condition " + flag);
-			if (row.contains("tint"))
+			if (row.contains("journal"))
 			{
-				const auto& tint = row.at("tint");
-				if (!tint.is_array() || tint.size() != 4) fail("expected RGBA");
-				for (int i = 0; i < 4; ++i)
-				{
-					if (!tint[i].is_number_integer() || tint[i] < 0 || tint[i] > 255) fail("invalid tint");
-					scene.tint[i] = tint[i].get<std::uint8_t>();
-				}
+				scene.journal = row.at("journal").get<std::string>();
+				if (scene.journal.empty()) fail("empty journal key");
+				if (std::none_of(maps.chapterMaps().begin(), maps.chapterMaps().end(), [&](const MapBounds& m) {
+					return m.x == scene.map.x && m.y == scene.map.y;
+				})) fail("unknown journal map");
 			}
+			if (row.contains("tint")) scene.tint = rgba(row.at("tint"));
 			for (const auto& extra : row.value("actors", json::array()))
 			{
 				auto& person = scene.extras.emplace_back();
@@ -383,9 +545,124 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				characters.character(person.actor).animation("idle", person.direction);
 			}
 		}
+		context = "visuals.json";
+		loadVisuals(file.parent_path() / "visuals.json", maps, flags);
 		Log::info("story loaded " + std::to_string(events.size()) + " events");
 	}
 	catch (const std::exception& ex) { fail(file.generic_string() + " " + context + ": " + ex.what()); }
+}
+
+void Story::loadVisuals(const std::filesystem::path& path, const MapManger& maps, const std::set<std::string>& flags)
+{
+	if (!std::filesystem::exists(path)) return;
+	std::string context;
+	try
+	{
+		const auto data = json::parse(std::ifstream(path));
+		const auto fields = [](const json& row, std::initializer_list<std::string_view> names) {
+			if (!row.is_object()) fail("expected object");
+			for (const auto& entry : row.items())
+				if (std::find(names.begin(), names.end(), entry.key()) == names.end())
+					fail("unknown property " + entry.key());
+		};
+		fields(data, {"version", "missingIllustration", "presets", "maps", "events", "cards"});
+		if (data.at("version") != 1) fail("unsupported version");
+		const auto fallback = data.value("missingIllustration", "placeholder");
+		if (fallback != "placeholder" && fallback != "world") fail("invalid missingIllustration");
+		worldFallback = fallback == "world";
+		std::map<std::string, Atmosphere> presets;
+		const auto definitions = data.value("presets", json::object());
+		if (!definitions.is_object()) fail("expected presets object");
+		for (const auto& [name, row] : definitions.items())
+		{
+			context = "presets." + name;
+			if (name.empty()) fail("empty preset name");
+			fields(row, {"top", "bottom", "particles"});
+			auto& preset = presets[name];
+			if (row.contains("top")) preset.top = rgba(row.at("top"));
+			if (row.contains("bottom")) preset.bottom = rgba(row.at("bottom"));
+			if (!row.contains("particles")) continue;
+			const auto& p = row.at("particles");
+			fields(p, {"color", "count", "velocity", "size", "sway", "glint"});
+			preset.color = rgba(p.at("color"));
+			if (!p.at("count").is_number_integer() || p.at("count") < 0 || p.at("count") > 256)
+				fail("particle count must be in [0,256]");
+			preset.count = p.at("count").get<int>();
+			const auto velocity = p.value("velocity", json::array({0, -8}));
+			if (!velocity.is_array() || velocity.size() != 2) fail("expected velocity [x,y]");
+			preset.dx = velocity.at(0).get<float>();
+			preset.dy = velocity.at(1).get<float>();
+			preset.sway = p.value("sway", 0.f);
+			preset.size = p.value("size", 2.f);
+			preset.glint = p.value("glint", false);
+			if (std::abs(preset.dx) > 1024 || std::abs(preset.dy) > 1024 || preset.sway < 0 || preset.sway > 256
+				|| preset.size < 1 || preset.size > 16) fail("invalid particle motion or size");
+		}
+		const auto lookup = [&](const json& value) {
+			const auto key = value.get<std::string>();
+			if (!presets.contains(key)) fail("unknown preset " + key);
+			return presets.at(key);
+		};
+		context = "maps";
+		const auto rules = data.value("maps", json::array());
+		if (!rules.is_array()) fail("expected array");
+		for (const auto& [index, row] : rules.items())
+		{
+			context = "maps[" + index + "]";
+			fields(row, {"map", "when", "unless", "preset"});
+			auto& scene = scenes.emplace_back();
+			scene.map = cell(row.at("map"));
+			if (std::none_of(maps.chapterMaps().begin(), maps.chapterMaps().end(), [&](const MapBounds& m) {
+				return m.x == scene.map.x && m.y == scene.map.y;
+			})) fail("unknown map");
+			scene.when = row.value("when", "");
+			scene.unless = row.value("unless", "");
+			for (const auto& flag : {scene.when, scene.unless})
+				if (!flag.empty() && !flags.contains(flag)) fail("unknown condition " + flag);
+			scene.atmosphere = lookup(row.at("preset"));
+		}
+		context = "events";
+		const auto overrides = data.value("events", json::object());
+		if (!overrides.is_object()) fail("expected object");
+		for (const auto& [id, value] : overrides.items())
+		{
+			context = "events." + id;
+			auto it = std::find_if(events.begin(), events.end(), [&](const auto& e) { return e.id == id; });
+			if (it == events.end()) fail("unknown event");
+			it->atmosphere = lookup(value);
+		}
+		context = "cards";
+		const auto cards = data.value("cards", json::object());
+		if (!cards.is_object()) fail("expected object");
+		for (const auto& [key, row] : cards.items())
+		{
+			context = "cards." + key;
+			fields(row, {"heading", "title", "footer", "preset", "accent", "ink", "fade"});
+			StoryCard card;
+			card.heading = row.value("heading", "");
+			card.title = row.value("title", key);
+			card.footer = row.value("footer", "");
+			if (key.empty() || card.title.empty()) fail("empty card text");
+			if (row.contains("preset")) card.backdrop = lookup(row.at("preset"));
+			if (row.contains("accent")) card.accent = rgba(row.at("accent"));
+			if (row.contains("ink")) card.ink = rgba(row.at("ink"));
+			card.fade = row.value("fade", .6f);
+			if (card.fade < 0.f || card.fade > 30.f) fail("card fade must be in [0,30]");
+			bool found = false;
+			const auto bind = [&](auto& sequence) {
+				for (auto& line : sequence)
+					if (line.text == key)
+					{
+						line.card = card;
+						found = true;
+					}
+			};
+			for (auto& e : events) bind(e.lines);
+			for (auto& [id, b] : battles) { bind(b.cast); bind(b.afterCast); bind(b.victory); }
+			if (!found) fail("unknown dialogue key");
+		}
+	}
+	catch (const std::exception& ex) { fail(context + " " + ex.what()); }
 }
 
 void Story::commit(StoryState& state, const StoryEvent& e, int option) const

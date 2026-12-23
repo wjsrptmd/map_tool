@@ -1,5 +1,5 @@
 #pragma once
-#include "BattleTypes.hpp"
+#include "BattleSkills.hpp"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -9,21 +9,13 @@ namespace maptool
 class BattleCharacterAssets;
 class BattleSession;
 
-struct ProjectileVisual
+struct AttackPlayback
 {
-	static constexpr float launchSeconds = 0.14f;
-	static constexpr float impactSeconds = 0.67f;
-
-	Projectile kind;
+	AttackMotion motion;
 	BattleUnitId source;
 	BattleUnitId target;
-	float elapsed; // From cast start, including the wind-up.
-	float fade;
-
-	float progress() const noexcept
-	{
-		return std::clamp((elapsed - launchSeconds) / (impactSeconds - launchSeconds), 0.f, 1.f);
-	}
+	EffectPhase phase;
+	float progress; // 0..1 within this phase.
 };
 
 struct BattleUnitVisualState
@@ -59,7 +51,7 @@ public:
 	void showAction(float elapsed);
 	void clear();
 
-	const std::optional<ProjectileVisual>& projectile() const noexcept { return projectile_; }
+	const std::optional<AttackPlayback>& effect() const noexcept { return effect_; }
 	const BattleUnitVisualState* visual(BattleUnitId unitId) const noexcept;
 	const std::vector<BattleUnitVisualState>& visuals() const noexcept { return visuals_; }
 
@@ -77,7 +69,8 @@ private:
 		float impact;
 		float attackEnd;
 		float hurtEnd;
-		Projectile projectile;
+		AttackMotion motion;
+		bool secondary;
 		bool healing;
 		bool dash;
 	};
@@ -89,7 +82,7 @@ private:
 	BattleCharacterAssets& assets_;
 	std::vector<BattleUnitVisualState> visuals_;
 	std::vector<HitCue> hits_;
-	std::optional<ProjectileVisual> projectile_;
+	std::optional<AttackPlayback> effect_;
 	float idleElapsed_ = 0.f;
 };
 }

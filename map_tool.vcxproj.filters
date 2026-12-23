@@ -30,7 +30,19 @@
     <ClCompile Include="src\field\FieldController.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="src\field\StorySequence.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="src\field\StoryVisuals.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="src\field\DialogueDelivery.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClInclude Include="src\field\FieldController.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\field\DialogueDelivery.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClCompile Include="src\Camera.cpp">
@@ -72,7 +84,13 @@
     <ClCompile Include="src\service\Story.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="src\service\WorldAudio.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClInclude Include="src\service\Story.hpp">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="src\service\WorldAudio.hpp">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClCompile Include="src\service\CharacterService.cpp">

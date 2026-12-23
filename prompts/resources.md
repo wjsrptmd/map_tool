@@ -1,6 +1,6 @@
 # 리소스 규격과 제작 기준
 
-[개발 원칙](principles.md) · [코드 동작과 검증](code.md) · [이미지 제작](#이미지-제작) · [별빛 도트](#별빛-도트) · [필드](#필드와-오브젝트) · [사건](#챕터-사건) · [전투](#파티와-전투) · [화면](#언어와-화면) · [캐릭터](#캐릭터-제작) · [1장](#1장-제작과-확인)
+[개발 원칙](principles.md) · [코드 동작과 검증](code.md) · [이미지 제작](#이미지-제작) · [별빛 도트](#별빛-도트) · [필드](#필드와-오브젝트) · [사건](#챕터-사건) · [연출](#맵과-이벤트-화면-연출) · [대화](#표정과-대사-연출) · [전투](#파티와-전투) · [화면](#언어와-화면) · [캐릭터](#캐릭터-제작) · [1장](#1장-제작과-확인)
 
 게임 데이터 경로는 `resources/` 기준이다. **`resources/` 전체는 Git 추적 대상에서 제외된다.** 배포할 때 실행 파일과 함께 게임 데이터·번역·이미지·음원을 준비한다. 개인 저장 기록은 배포에서 제외한다.
 
@@ -93,12 +93,217 @@
 - `battle`은 `battles`의 키다. `arena`와 참가 순서대로 `allies/enemies`를 지정한다. `zoom`은 필드 배율에 곱하는 선택값이다. 범위는 0.5~3이며 기본값은 1이다. 1장의 물슬라임전과 산늑대전에서는 `zoom`을 생략해 필드 배율을 그대로 유지한다. `victory`는 승리 대사, `replay`는 회상에 쓴다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
 - 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고 사거리가 짧아지지 않으며 비용이 늘지 않는 다른 기술이어야 한다.
 
+### 공통 이벤트 연출
+
+게임은 `resources/maps/world/chapterN/story.json`의 사건별 `lines`를 위에서 아래로 재생한다. `text`가 있는 줄은 확인 입력을 기다린다. 같은 배열에 `action`을 넣으면 대화창을 잠시 걷고 자동으로 실행한다. 한 줄에 한 명령만 쓴다. 대사가 없는 사건도 만들 수 있다. 각 줄에 기존 `when`, `unless` 조건을 붙일 수 있다. 선택지는 조건을 통과한 마지막 대사에서 고르고 뒤에 남은 동작까지 끝낸 후 보상을 확정한다.
+
+아래는 나루가 바위 쪽으로 걸어간 뒤 루나를 돌아보는 예다. 좌표는 현재 맵의 타일 기준이다.
+
+```json
+[
+  {"action": "move", "actor": "follower:00000121", "to": [14, 12], "seconds": 0.32},
+  {"action": "face", "actor": "follower:00000121", "target": "player"},
+  {"action": "wait", "seconds": 0.42},
+  {"speaker": "character.00000121.name", "text": "story.spark.30"},
+  {"action": "move", "actor": "follower:00000121", "to": "origin", "seconds": 0.25}
+]
+```
+
+| 명령 | 설정과 동작 |
+|---|---|
+| `face` | `actor`가 `direction` 방향을 보거나 `target` 인물을 바라본다. 둘 중 하나만 지정한다. |
+| `move` | `actor`가 `direction`으로 한 칸 걷거나 `to: [x, y]`까지 경로를 찾아간다. `seconds`는 한 칸에 걸리는 시간이다. `to: "origin"`은 독립 이동 중인 동료를 출발점으로 돌려보낸다. |
+| `pose` | `actor`의 캐릭터 리소스에서 현재 방향의 `state` 애니메이션을 처음부터 `seconds` 동안 재생한 후 대기 자세로 돌아간다. |
+| `hop` | `actor`가 `seconds` 동안 제자리에서 뛰어오른다. `height`는 확대 전 픽셀 단위이며 0 초과 256 이하다. |
+| `wait` | `seconds` 동안 기다린다. `illustration`에 챕터 기준 상대 경로를 지정하면 그림만 띄운다. |
+| `camera` | 필드 카메라의 중심과 배율을 조절하거나 원래 시점으로 돌아간다. [설정 예시](#맵과-이벤트-화면-연출) |
+| `screen` | `seconds` 동안 배경 화면에 `color` 색을 입힌다. 암전과 빛 번짐에 쓴다. |
+| `sound` | `cue`에 `resources/ui/ui_config.json`의 `audio`에 등록한 음원 키를 쓴다. 바로 다음 줄로 넘어간다. |
+| `audio` | `mix`에 [음악과 환경음 설정](#맵과-이벤트-음악)의 `cues` 키를 쓴다. `null`은 현재 대사의 음향 변경을 해제한다. |
+
+- `actor`와 `target`은 `player`(조작 캐릭터), `event`(현재 사건의 배우), 또는 맵에 있는 인스턴스 ID다. 동료는 `follower:인물ID`, 다른 사건 인물은 `story:사건ID`를 쓴다. `direction`은 `up`, `down`, `left`, `right` 중 하나다. `seconds`는 0 초과 60 이하의 초 단위 값이다.
+- 이동은 경계와 출입문을 넘지 않는다. 막힌 길, 현장에 없는 인물, 없는 자세는 로그에 기록하고 다음 줄로 넘어간다. 동료가 따로 걸었으면 다른 인물이 이동하기 전이나 사건 종료 직전에 자동 복귀한다. 조작 캐릭터가 걸으면 동료가 뒤따른다.
+- 전투의 `opening.cast`와 `opening.afterCast`에서는 `wait`, `sound`, `audio`, `screen`을 쓴다. 전투가 끝난 뒤 필드에서 재생하는 `victory`에는 인물 동작도 넣을 수 있다. 문과 경계 이동은 기존 전환 규칙을 따른다.
+- 1장은 [staging.json](../resources/sources/chapter1/staging.json)에 사건 ID별로 명령을 모은다. 각 번역 키 아래 배열은 그 대사 직전에 삽입한다. `$end`는 마지막 대사 뒤를 뜻한다. 원본을 바꾼 뒤 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하고 게임을 다시 시작한다. 설치된 [story.json](../resources/maps/world/chapter1/story.json)을 직접 편집해 시험할 수도 있다. 이 경우 다음 설치에서 덮어쓰므로 유지할 내용은 제작 원본에도 반영한다.
+
+### 맵과 이벤트 음악
+
+각 장의 `resources/maps/world/chapterN/audio.json`에서 BGM과 환경음을 따로 지정한다. [1장 적용 파일](../resources/maps/world/chapter1/audio.json)을 직접 편집하고 게임을 다시 시작하면 바로 시험할 수 있다. 음향 명령을 쓰지 않는 장은 이 파일을 생략할 수 있다.
+
+아래는 1장 설정의 일부다. 숲에서는 탐험 음악과 새소리가 들린다. 다리 사건이 시작되면 물소리로 바뀌고, 전투 중에는 물소리를 낮추면서 전투곡을 튼다.
+
+```json
+{
+  "version": 1,
+  "tracks": {
+    "trail": {"file": "chapter1/trail.wav", "resume": true},
+    "birds": {"file": "chapter1/birds.wav"},
+    "brook": {"file": "chapter1/brook.wav"},
+    "battle": {"file": "chapter1/battle.wav"}
+  },
+  "defaults": {"bgmVolume": 70, "ambienceVolume": 53, "fade": 1.15},
+  "maps": [
+    {"map": [3, 1], "bgm": "trail", "ambience": "birds"}
+  ],
+  "events": {"creek": {"ambience": "brook", "ambienceVolume": 62}},
+  "battleDefaults": {"bgm": "battle", "fade": 0.48},
+  "battles": {"creek": {"ambienceVolume": 46}},
+  "cues": {"quiet": {"bgm": null, "ambience": null, "fade": 0.31}}
+}
+```
+
+- `tracks`의 키는 자유롭게 정한다. `file`은 `resources/audio/` 기준 상대 경로다. `loop`는 기본값이 `true`이고, `false`이면 한 번 재생한다. `resume`의 기본값은 `false`다. `true`로 두면 같은 장에서 다른 음원으로 전환했다가 돌아올 때 이전 재생 위치를 이어 쓴다.
+- 아래 순서대로 **지정한 항목만** 바뀐다. `bgm`과 `ambience`에는 음원 키를 쓴다. `null`은 해당 소리를 끄고, 생략하면 앞 단계 값을 유지한다. `bgmVolume`과 `ambienceVolume`은 각각 0~100으로 기본값은 100이다. 전체 음량은 `resources/ui/ui_config.json`의 `audio.enabled`와 `audio.volume`을 따른다.
+- `fade`는 두 소리의 전환 시간으로 0~30초이며 기본값은 0.75초다. 0이면 즉시 바뀐다. 다음 장면에 들어갈 때는 그 장면의 전환 시간을 쓴다.
+
+| 순서 | 적용 범위 |
+|---|---|
+| 1. `defaults` | 장 전체에 쓰는 기본값이다. 지정한 곡이 없으면 무음으로 시작한다. |
+| 2. `maps` | `map: [x, y]`는 월드 맵 좌표다. `when`은 필요한 진행 플래그, `unless`는 없어야 하는 플래그다. 일치하는 행을 위에서부터 모두 적용한다. |
+| 3. `events` | `story.json`의 사건 ID별로 지정한다. 승리 대사를 포함해 사건이 끝날 때까지 유지한다. |
+| 4. `battleDefaults` → `battles` | 접촉 전투와 이야기 전투의 공통값을 먼저 적용하고, 이야기 전투는 전투 ID별 설정을 추가한다. |
+| 5. `cues` | 대사 사이의 `audio` 명령으로 선택한다. 새 명령은 기존 명령을 대체한다. 대화가 닫히면 자동으로 해제한다. |
+
+예를 들어 아래 명령을 대사 앞에 넣으면 두 소리가 0.31초 동안 잦아든다. 0.8초 뒤 현재 사건의 소리로 돌아간다. `audio`는 즉시 다음 줄로 넘어가므로 명령을 유지하려면 뒤에 대사나 `wait` 등 시간이 걸리는 연출을 둔다.
+
+```json
+[
+  {"action": "audio", "mix": "quiet"},
+  {"action": "wait", "seconds": 0.8},
+  {"action": "audio", "mix": null}
+]
+```
+
+1장 재설치 후에도 유지하려면 [제작용 audio.json](../resources/sources/chapter1/audio.json)과 [대사별 staging.json](../resources/sources/chapter1/staging.json)을 편집한다. 게임용 WAV를 `resources/sources/chapter1/loops/`에 두고 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행한다. 기존 1장 원음에서 음량과 반복 구간을 다시 가공할 때만 NumPy가 설치된 환경에서 [prepare_audio.py](../resources/sources/chapter1/prepare_audio.py)를 먼저 실행한다. 다른 형식의 음원은 `resources/audio/`에 직접 두고 `file` 경로를 지정한다.
+
+### 맵과 이벤트 화면 연출
+
+챕터 폴더의 [visuals.json](../resources/maps/world/chapter1/visuals.json)에 필드의 조명과 입자 효과를 지정한다. 대사에 맞춘 확대·이동·암전은 [story.json](../resources/maps/world/chapter1/story.json)의 연출 명령으로 넣는다. 두 파일을 직접 바꾸고 게임을 다시 시작하면 재빌드 없이 확인할 수 있다.
+
+아래 예시는 하산 후 숲의 저녁빛과 찻잔 장면의 정적을 표현한다. 이 파일을 생략하면 추가 조명과 입자는 꺼지고 기존의 누락 그림 안내가 유지된다.
+
+```json
+{
+  "version": 1,
+  "missingIllustration": "world",
+  "presets": {
+    "dusk": {
+      "top": [255, 130, 61, 72],
+      "bottom": [75, 43, 121, 45],
+      "particles": {
+        "color": [255, 219, 126, 226], "count": 28,
+        "velocity": [9, -12], "size": 3, "sway": 18, "glint": true
+      }
+    },
+    "hush": {"top": [45, 68, 134, 34], "bottom": [25, 31, 90, 56]}
+  },
+  "maps": [{"map": [3, 1], "when": "descent", "preset": "dusk"}],
+  "events": {"spark": "hush"}
+}
+```
+
+- `maps`는 월드 좌표 `map`과 진행 플래그 `when`, `unless`를 검사한다. 여러 행이 일치하면 마지막 행의 `preset`을 쓴다. `events`는 사건 ID별로 대화 연출 동안 적용할 프리셋을 지정한다. 프리셋 전체가 교체되며, `{}`을 등록하면 해당 장면에서 추가 효과를 모두 끌 수 있다. 기존 `scenes.tint`는 그대로 유지한다.
+- 색상은 빨강·초록·파랑·불투명도 순으로 각각 0~255의 정수다. `top`과 `bottom`은 화면 위아래의 색으로 생략하면 투명하다. 조명과 입자는 필드와 인물 위에 그리며 삽화, 초상화와 대화창은 가리지 않는다.
+- `particles`를 넣을 때는 `color`와 `count`(0~256)를 지정한다. `velocity`는 초당 이동할 화면 픽셀 [가로, 세로]로 오른쪽과 아래가 양수다. 각 축은 −1024~1024이고 기본값은 [0, −8]이다. `size`는 1~16픽셀, `sway`는 좌우 흔들림 0~256픽셀, `glint`는 밝아질 때 작은 십자 빛을 더할지 정한다. 기본값은 각각 2, 0, false다.
+- `missingIllustration`의 기본값 `placeholder`는 삽화를 열지 못하면 검은 바탕에 누락 안내를 표시한다. 1장의 `world`는 그동안 필드 또는 전투 화면과 대화 초상화를 보여 준다. 같은 경로에 삽화가 있으면 언제나 그림이 우선이다.
+
+아래 배열은 사건의 배우에게 시선을 옮기고, 금빛이 번졌다 사라진 뒤 플레이어의 카메라로 돌아오는 예시다.
+
+```json
+[
+  {"action": "camera", "actor": "event", "zoom": 2.15, "offset": [35, 0], "seconds": 0.66},
+  {"action": "screen", "color": [255, 220, 117, 174], "seconds": 0.32},
+  {"action": "screen", "color": [0, 0, 0, 0], "seconds": 0.42},
+  {"action": "camera", "reset": true, "seconds": 0.45}
+]
+```
+
+- `camera`는 필드에서만 쓴다. `actor` 또는 맵 안의 타일 좌표 `at: [x, y]` 중 하나를 넣는다. 시작 시점의 발 위치나 칸 중심이 기준이다. `offset`은 확대 전 픽셀 단위의 카메라 중심 이동량으로 기본값은 [0, 0]이다. `zoom`은 0.5~3배이며 기본값은 1이다. 실내에서는 방을 화면에 맞춘 크기가 1배다. `reset: true`로 복귀할 때는 대상·배율·위치를 생략한다.
+- `screen`은 `from`에서 `color`까지 바탕 화면을 물들인다. 시작색을 생략하면 현재 색에서 이어진다. 불투명도 255인 검정색으로 암전하고 `wait` 뒤에 불투명도 0으로 되돌릴 수 있다. 삽화를 유지하며 전환하려면 그 명령에도 `illustration`을 넣는다.
+- 두 명령은 `seconds` 동안 자동 재생한 뒤 다음 줄로 넘어간다. 결과는 다음 명령이 바꾸거나 대화가 끝날 때까지 유지한다. 연출 종료 뒤 플레이어의 배율 설정과 필드 색상이 복원된다.
+
+특정 대사 대신 장 제목이나 종료 화면을 띄우려면 `visuals.json`의 `cards`에 대사의 번역 키를 등록한다. 예를 들어 `"cards": {"story.road.9": {"heading": "story.opening.chapter", "title": "story.opening.title", "footer": "story.ending.end", "preset": "nightSky", "fade": 0.64}}`는 1장 마지막 줄에 밤하늘과 장 제목을 띄운다. `heading`, `title`, `footer`는 위·가운데·아래의 번역 키다. `title`을 생략하면 해당 대사의 번역을 쓰고, 위와 아래는 생략할 수 있다. `ink`와 `accent`는 제목과 장식의 RGBA 색상이다. `fade`는 등장 시간으로 0~30초, 기본값 0.6초다. 확인 입력으로 다음 줄에 넘어간다.
+
+1장의 영구 변경은 [제작용 visuals.json](../resources/sources/chapter1/visuals.json)과 [대사별 staging.json](../resources/sources/chapter1/staging.json)에 반영하고 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행한다.
+
+### 표정과 대사 연출
+
+각 장의 [dialogue.json](../resources/maps/world/chapter1/dialogue.json)으로 대화 연출을 바꾼다. 실행본은 `resources/maps/world/chapterN/`에서 읽는다. 파일을 직접 수정하고 게임을 다시 시작해 시험할 수 있다. 기존 대화창 크기와 기본 초상화는 UI 설정을 따른다.
+
+다음은 나루가 출발을 재촉하는 한 줄의 예시다. `defaults`에서 시작해 화자별 `style`과 `lines`의 지정 항목을 차례로 덮어쓴다. 문장을 번역하거나 연출 명령의 순서를 바꿔도 같은 번역 키를 쓰면 표정이 유지된다.
+
+```json
+{
+  "version": 1,
+  "defaults": {"speed": 0, "pause": 0.12, "accent": [255, 212, 113]},
+  "speakers": {
+    "character.00000121.name": {
+      "image": "dialogue/naru.png",
+      "frames": {
+        "calm": [44, 0, 462, 456],
+        "happy": [524, 0, 462, 456]
+      },
+      "style": {
+        "expression": "calm", "speed": 43,
+        "voice": "dialogue/pluck.wav", "volume": 23, "interval": 0.103
+      }
+    }
+  },
+  "bubbles": {
+    "glint": {
+      "ink": [231, 146, 33],
+      "pixels": ["..#..", ".###.", "#####", ".###.", "..#.."]
+    }
+  },
+  "lines": {
+    "story.pack.17": {
+      "expression": "happy", "bubble": "glint",
+      "emphasis": {"ko": ["별 주우러 가자"], "en": ["catch a star"]}
+    }
+  }
+}
+```
+
+| 항목 | 설정 방법 |
+|---|---|
+| `speakers` · `lines` | 각각 이야기의 `speaker`와 `text` 키를 쓴다. 전투의 첫 시전과 승리 대사에도 적용된다. 일반 NPC 대화는 화자별 설정까지 적용된다. |
+| `image` · `frames` | 챕터 기준 상대 경로로 시트를 지정한다. 각 표정은 시트의 [왼쪽, 위, 너비, 높이] 픽셀 좌표나 개별 PNG 경로다. 표정 이름은 자유롭게 정한다. |
+| `expression` | 화자의 `frames` 키다. `null`이면 UI의 기본 초상화로 돌아간다. |
+| `bubble` | `bubbles`의 아이콘 키다. `null`이면 숨긴다. `pixels`는 가로·세로 각각 1~20칸인 직사각형이다. `#`은 `ink` 색, `.`은 빈칸이다. |
+| `speed` · `pause` | 초당 0~300글자, 문장부호에서 추가로 쉴 시간 0~2초다. 기본값은 0과 0.12초다. 속도 0은 즉시 전체를 표시한다. |
+| `emphasis` · `accent` | 언어 코드별로 강조할 구절을 배열에 넣는다. 번역문에 일치하는 모든 곳에 적용한다. 색상은 빨강·초록·파랑 순으로 각각 0~255다. |
+| `voice` · `volume` · `interval` | 챕터 기준 상대 경로의 짧은 말하기 효과음, UI 전체 음량에 대한 비율 0~100, 최소 재생 간격 0.03~2초다. 기본 음량은 30, 간격은 0.105초다. `voice: null`로 해당 줄을 무음 처리한다. |
+
+1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. [표정 시트 제작 기록](dialogue_expressions.imagegen.json)
+
+프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하면 다음 설치에도 변경이 유지된다. 실행본만 직접 편집했다면 설치 전에 제작용 파일에도 같은 내용을 반영한다.
+
 ### 장면 일러스트
 
 장면 전체를 그릴 때는 `story.json`의 각 대사에 `"illustration": "illustrations/01.png"`처럼 해당 챕터 폴더 기준의 상대 경로를 넣는다. 절대 경로와 상위 폴더 참조는 허용하지 않는다. 일반 대사와 전투의 `opening.cast`, `opening.afterCast`, `victory`에서 같은 형식을 쓴다. 같은 그림이 이어지는 대사마다 경로를 넣고, 평소 화면으로 돌아갈 대사부터 생략한다. [표시와 누락 처리](code.md#필드-메뉴와-언어)
 
-- 1장 제작 원본은 `resources/sources/chapter1/illustrations/NN.png`다. [대본의 일러스트 번호](../story/chapter1_story.md#일러스트-목록)는 두 자리로 적는다. `resources/sources/chapter1/dialogue.py`에서 해당 줄 끝에 `|illustration=NN`을 붙인다. 그림은 한·영 공용이며 하단 대화창 위에 주요 동작이 보이도록 제작한다.
-- 설치 시 `resources/maps/world/chapter1/illustrations/`에 준비된 파일을 복사한다. 01은 루나가 나루를 기다리다 찻잔 두 개를 챙기는 동안 혼잣말 네 줄에 걸쳐 유지한다. 02는 낚싯줄을 묻는 대사부터 뒷산에 별이 떨어졌다는 나루의 답까지 네 줄에 표시한다. 03~11은 경로가 등록되어 있어 해당 번호의 원본 PNG를 추가한 뒤 `--story-only`로 설치할 수 있다. `resources/references/`의 시안은 자동으로 설치하지 않는다.
+1장에서는 [illustrations.json](../resources/sources/chapter1/illustrations.json)에서 그림과 표시 구간을 함께 정한다. [대본의 번호](../story/chapter1_story.md#일러스트-목록)에 맞춰 [원본 폴더](../resources/sources/chapter1/illustrations/)에 한·영 공용 PNG를 넣는다. 기존 그림은 1672×941이며 중요한 손동작과 소품을 화면 위쪽 3분의 2에 배치했다. [03~11 제작 기록](chapter1_illustrations.imagegen.json)
+
+| 항목 | 적용 방법 |
+|---|---|
+| `file` | 원본 폴더의 PNG 파일명이다. 같은 이름으로 교체하면 구간을 유지한다. |
+| `from`, `through` | 시작과 끝 대사 키를 모두 포함한다. 끝을 생략하면 한 줄이다. 장면 안의 `wait`와 `screen`에도 그림이 유지된다. |
+| `leadIn`, `hold` | 각각 첫 대사 전과 마지막 대사 후에 대화창을 숨기고 그림만 보여 주는 시간이다. 생략하면 바로 진행한다. 지정할 때는 0초 초과 60초 이하다. |
+| `after`와 `hold` | 대사 없이 한 장만 보여 줄 때 쓴다. 지정한 대사를 넘긴 직후 `hold`초 동안 표시한다. |
+| `fadeOut` | `true`로 설정하면 구간 직후의 `screen`에도 그림을 유지한다. 색과 전환 시간은 [staging.json](../resources/sources/chapter1/staging.json)에서 정한다. |
+
+```json
+[
+  {"file": "07_ripple.png", "from": "story.spark.40", "leadIn": 0.75},
+  {"file": "07.png", "from": "story.spark.41", "hold": 0.95},
+  {"file": "08.png", "after": "story.fall_cast.2", "hold": 1.35}
+]
+```
+
+07은 물결이 잦아들면서 두 얼굴이 보인다. 08은 첫 시전의 마지막 말과 실제 발사 사이에만 나온다. 09는 공터를 처음 조사할 때 나타난다. 11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
+
+- [스토리만 설치](#1장-제작과-확인)하면 원본 PNG와 구간 설정을 `resources/maps/world/chapter1/illustrations/`와 `story.json`에 반영한다. 실행 파일은 그대로 쓴다. 00과 01 사이의 오프닝 전환은 `opening.json`에서 설정한다.
+- 설치 시 파일 누락, 잘못된 대사 키, 서로 겹치거나 다른 사건이나 전투 단계에 걸친 범위를 검사한다. 카메라와 캐릭터 동작은 그림 구간 전후로 옮긴다. 기존 `dialogue.py`의 단일 행 지정 방식인 `|illustration=NN`도 쓸 수 있다. 같은 대사를 두 곳에 설정하면 설치가 중단된다.
 
 ## 파티와 전투
 
@@ -106,9 +311,52 @@
 - `config/combat.json`은 필수다. `defaults.ally`와 `defaults.enemy` 각각에 `maxHp`, `maxMp`, `attack`, `defense`, `magic`, `resistance`, `agi`, `move`, `basicAttack`을 지정한다. 기본 공격을 포함한 모든 기술을 `skills`에 정의한다. 인물별 기술 목록에서도 중복과 미등록 참조를 거부한다.
 - 구형 1장 묶음을 갱신할 때는 생략했던 `agi`에 아군 5, 적군 3을 지정한다. 기본 공격 정의가 이전 실행 파일에만 있었다면 해당 기술의 효과·비용·사거리를 옮긴다. 저장 기록을 이어 쓰려면 기존 게임의 ID를 유지한다. 예전에 설정을 생략해 `saves/1/`에 저장했다면 해당 기록의 게임을 확인하고 그 게임에만 1을 지정한다.
 - `combat.json` 버전 1에서 `characters.{id}`가 `defaults.ally/enemy`보다 우선한다. 민첩은 파티의 `stats.agi`를 먼저 쓴다. `basicAttack`에는 `strike` 또는 `spell` 기술 ID를 넣는다. 보유 `skills`는 표시 순서대로 쓰며 빈 목록은 허용하고 중복·미등록 ID는 거부한다.
-- `skills.{id}`의 필수값은 `effect`, MP 비용 `cost`(0 이상), `range`(1 이상)다. `primary`는 최대 하나로 기본값은 `none`이다. `power`와 `canAttackAfterMove`의 기본값은 각각 0과 `true`다. `projectile`은 `fire` 또는 `star`를 쓴다. `usesHeart`가 참인 기술은 피해 계산 시 위력에 시전자의 마음 수치를 더한다.
+- `skills.{id}`의 필수값은 공격 방식 `mode`, 판정 `effect`, MP 비용 `cost`(0 이상), 사거리 `range`(1 이상)다. `primary`는 최대 하나로 기본값은 `none`이다. `power`와 `canAttackAfterMove`의 기본값은 각각 0과 `true`다. `usesHeart`가 참인 기술은 피해 계산 시 위력에 시전자의 마음 수치를 더한다.
 - `heal`은 최대 HP까지 회복하고 `cover`는 인접 아군을 엄호한다. `empower/expose`는 각각 다음 공격·받는 피해에 위력을 더한다. `haste/slow`는 대상의 행동 종료까지 이동력을 보정한다. 같은 보정은 마지막 값으로 교체한다.
 - 고정 전장은 `battles/map_pool.json` 버전 1에 풀과 맵을 등록한다. `battles/maps/{id}/map.json` 버전 2에는 크기, 타일, 차단 칸, 이동 비용, 높이·경사, `playerSpawns/enemySpawns`를 둔다. 시작 칸은 통행 가능한 서로 다른 칸으로 잡고 `requireSpawnConnectivity`에 따라 연결성을 검사한다. [전투 동작](code.md#전투)
+
+### 공격 방식과 연출
+
+[전투 설정](../resources/config/combat.json)의 `skills`에 원하는 ID로 기술을 추가한다. [한국어](../resources/locales/ko/skills.json)와 [영어](../resources/locales/en/skills.json)의 `skill.{id}.name`과 `skill.{id}.description`을 채우고 `basicAttack` 또는 보유 `skills`에 연결한다. 실행 파일은 그대로 두고 변경한 묶음으로 게임을 다시 시작한다.
+
+| 항목 | 의미 |
+|---|---|
+| `mode` | `melee`는 근접 동작, `projectile`은 투사체 이동, `instant`는 선택한 대상 위치에 바로 발현한다. 빈칸은 선택할 수 없다. |
+| `effect`, `primary`, `power` | 물리 `strike`와 마법 `spell`은 각각 공격력과 마력에 주 능력치와 위력을 더하고 방어력과 저항력을 뺀다. 회복·보조 판정도 같은 방식으로 연출과 따로 지정한다. |
+| `range`, `radius` | 사거리는 시전자에서 중심 대상까지의 거리다. 반경은 대상에서 주변까지의 맨해튼 거리다. 생략하거나 0이면 단일 대상, 1이면 중심과 상하좌우다. 시전자를 제외한 대상 진영에만 한 번씩 적용한다. 엄호 기술은 단일 대상만 허용한다. |
+| `cast` | 시전 시간(초). 생략하면 근접은 공격 모션의 타격 시점, 다른 두 방식은 0초를 쓴다. |
+| `travel`, `arcHeight`, `acceleration` | 투사체만 사용한다. 비행 시간(초)은 양수로 지정한다. 최대 곡사 높이(px)와 가속 정도(0~0.99)는 기본 0으로 직선 등속 이동한다. 명중은 시전과 비행 시간이 지난 시점이다. |
+| `visual` | 선택 사항이다. `battles/effects/{visual}/effect.json`을 불러온다. 같은 폴더를 여러 기술이 공유할 수 있다. |
+
+예를 들어 아래 기술은 4칸 안의 적을 골라 주변 1칸까지 공격한다. 직사로 바꾸려면 `arcHeight`를 0으로 놓는다. 위치 발현은 `mode`를 `instant`로 바꾸고 `travel`, `arcHeight`, `acceleration`을 뺀다.
+
+```json
+{
+  "mode": "projectile",
+  "effect": "spell",
+  "primary": "intelligence",
+  "power": 5,
+  "cost": 3,
+  "range": 4,
+  "radius": 1,
+  "cast": 0.14,
+  "travel": 0.53,
+  "arcHeight": 24,
+  "visual": "ember"
+}
+```
+
+#### 효과 폴더
+
+[불꽃 연출 예시](../resources/battles/effects/ember/effect.json)와 [빛 연출 예시](../resources/battles/effects/starlight/effect.json)를 참고한다. 새 폴더에 `effect.json`과 PNG 시트를 둔다. `layers`의 순서대로 그린다.
+
+- `phase`는 `cast`(시전), `flight`(비행), `impact`(명중 후) 중 하나다. 재생 시간이 없는 단계는 건너뛴다. `duration`은 명중 후 재생 시간으로 기본 0.38초다.
+- 각 레이어에 파일명 `image`와 한 프레임 안의 기준점 `anchor: [x, y]`를 지정한다. `frames`는 전체 프레임 수로 기본값은 1이다. `columns`는 한 행에 들어갈 수로 기본값은 전체 프레임 수다. 같은 크기의 프레임을 왼쪽에서 오른쪽으로 채우고 다음 줄로 넘어간다. 마지막 행의 남는 칸도 확보한다.
+- `at`은 `source`, `moving`, `target`을 지원한다. 시전·비행·명중 단계의 기본 위치가 각각 이 순서다. `sourceHeight`와 `targetHeight`는 발에서 위로 잰 기준 높이로 기본 44px, 36px이다. 바닥 효과는 `targetHeight`를 0으로 둔다.
+- `blend`는 기본 `alpha`, 발광용은 `add`다. 오른쪽을 향한 그림에 `orient: true`를 지정하면 비행 방향에 맞춰 회전한다. `stretch: true`는 오른쪽 끝을 기준점으로 둔 꼬리 그림을 시전자부터 현재 위치까지 늘린다.
+- `aboveBars`는 체력바 앞에 그릴지 결정한다. `lean`과 `bounce`는 전용 동작이 없는 시전자와 피격자의 반동 크기를 칸 단위로 정한다. 기본값은 0이다.
+
+이전 묶음의 개별 `projectile` 값은 제거하고 각 기술에 `mode`를 지정한다. 1장 [설치 원본](../resources/sources/chapter1/skills.json)과 [시트 내보내기 도구](../resources/sources/chapter1/BakeEffects.ps1)는 제작용이다. 게임은 배포된 설정과 시트만 읽는다. 다른 게임의 효과를 추가할 때 이 도구를 수정할 필요가 없다.
 
 ### 전투 순서와 위치 보정
 
@@ -245,10 +493,40 @@
 - **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. 오른쪽 모서리(`houses.py`의 `stair_origin`)에 1층은 난간이 있는 2칸 계단(`00000154`·`00000158`, Y0~1), 2층은 난간 없는 1칸 입구(`00000159`, 128×64px, Y0)를 둔다. 1층 계단은 두 칸 모두 통과 가능하며 꼭대기 기준점은 `[164, 88]`이다. `stairs.base`인 Y2에서 Y1을 거쳐 Y0까지 높이 0→1→2로 직접 걷는다. 계단참 중심은 꼭대기 칸보다 오른쪽 24px, 위쪽 32px이다. 보행과 클릭은 같은 `stairs.topOffset`을 쓴다. 필드 경사로와 같은 속도로 이동하며 클릭은 가리킨 칸까지만 이동한다. 상호작용 키 없이 꼭대기에 도착하면 2층 입구 바로 왼쪽에 선다. 2층 입구는 중앙 기준점 `[64, 32]`에 충돌이 없는 바닥이다. 왼쪽 또는 Y1에서 계단 칸까지 이동을 마쳐야 내려간다(`stepOn: true`). 배경에 계단이나 계단 충돌을 넣지 않는다.
 - **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`, 바위 회상에는 `threads`를 지정한다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
 
-기존 리소스와 루나 팩이 설치된 프로젝트의 루트에서 다음 명령으로 대사·사건과 장면 일러스트를 갱신한다. `--story-only`는 맵·건물·전투 수치를 유지한다. 전체 설치 명령인 `python -B resources/sources/chapter1/install.py`를 실행하면 시작 설정·맵·건물·전투·타이틀도 갱신한다. 두 방식 모두 기존 파일의 내용이 바뀔 때만 변경 전 파일을 `resources/backup/chapter1-날짜-시각/` 아래에 원래 폴더 구조대로 보관한다.
+기존 리소스와 루나 팩이 설치된 프로젝트의 루트에서 다음 명령으로 대사와 표정·말하기 효과음, 사건, 장면 일러스트와 화면 연출, BGM과 환경음을 갱신한다. `--story-only`는 맵·건물·전투 수치를 유지한다. 전체 설치 명령인 `python -B resources/sources/chapter1/install.py`를 실행하면 시작 설정·맵·건물·전투·타이틀도 갱신한다. 두 방식 모두 기존 파일의 내용이 바뀔 때만 변경 전 파일을 `resources/backup/chapter1-날짜-시각/` 아래에 원래 폴더 구조대로 보관한다.
 
 ```powershell
 python -B resources/sources/chapter1/install.py --story-only
 ```
 
 [자동 검사](code.md#변경-후-검증)에서 열 채의 현관 출입·조사, 세 집의 계단 왕복과 층별 저장·복원, 두 전투의 패배와 재도전, 첫 시전 비용·피해와 치유량을 확인한다. 마지막 기록 복원 후 루나는 별똥별, 나루는 치유의 손길을 보유하고 지도·솔가지·별의 돌·소개장은 하나씩 있어야 한다. 당근을 지나치는 경로와 두 선택 경로를 끝까지 확인하고 공터 재방문, 배분 전후 저장 복원, 별똥별 피해 증가도 검사한다.
+
+### 1장 전투 조정과 진행 검수
+
+다음 세 파일은 `resources/sources/chapter1/`에 있다. 원본을 바꾸고 프로젝트 루트에서 설치하면 같은 실행 파일로 확인할 수 있다.
+
+| 파일 | 조정 항목 | 설치 결과 |
+|---|---|---|
+| [balance.json](../resources/sources/chapter1/balance.json) | `characters` 아래에 캐릭터 ID와 바꿀 수치만 지정한다. 산늑대의 공격력은 `00000123.attack`이다. | [combat.json](../resources/config/combat.json)의 인물별 설정에 병합한다. |
+| [directions.json](../resources/sources/chapter1/directions.json) | `journal`에 위치, 사건 조건, 한·영 문구를 적는다. `waitHere`에는 동행을 멈추고 지정 위치에서 기다리는 인물의 사건 ID를 적는다. | [story.json](../resources/maps/world/chapter1/story.json)의 장면과 사건, 두 언어의 `chapter1.json`에 반영한다. |
+| [playtest.json](../resources/sources/chapter1/playtest.json) | `balance`는 전투별 허용 범위, `strategies`는 경로별 우선 기술, `checks`는 사건 직후 검증하는 조건이다. | [story_test.json](../resources/maps/world/chapter1/story_test.json)의 검사 단계에 반영한다. |
+
+전투 수치까지 반영할 때는 다음 명령을 쓴다. `--story-only`만 사용하면 기존 전투 수치를 그대로 둔다. 기술 비용·범위·위력은 [공격 방식과 연출](#공격-방식과-연출)을 따른다.
+
+```powershell
+python -B resources/sources/chapter1/install.py --story-only --apply-balance
+.\x64\Release\map_tool.exe --demo-self-test
+```
+
+**수첩과 동행**
+
+- 예를 들어 `{"id":"hill","map":[4,2],"when":"wish","unless":"pack","ko":"언덕 위 파란 지붕 집에 들러 나루를 찾아보자.","en":"Look for Naru in the blue-roofed house on the hill."}`은 첫 대화 후부터 나루가 합류하기 전까지 별바라기 언덕에서만 적용된다.
+- 게임은 `scenes[].journal`에 적힌 번역 키로 수첩의 현재 목표 문구를 표시한다. 현재 목표가 있고 맵과 조건이 맞을 때 적용하며 여러 항목이 겹치면 마지막 항목을 쓴다. 조건을 벗어나면 원래 목표로 돌아간다. 저장 데이터에는 사건의 `objective` 키를 유지한다.
+- `events[].waitHere`가 참인 사건이 열려 있으면 해당 동료가 다른 맵에서는 따라오지 않는다. 지정한 맵에서는 사건 인물로만 표시하고, 사건이 끝나면 동행을 재개한다. 파티 정보와 전투 수치는 유지된다.
+
+**검수 기준**
+
+- [검사 경로](../resources/sources/chapter1/scenario.py)는 합류·경계·실내 검사를 따로 두고 본편을 네 가지 방식으로 끝까지 진행한다. `main`은 당근을 지나치고 두 전투에서 패배 후 재시도한다. `eat`과 `keep`은 당근 선택 후 바위를 조사한다. `skip_memory`는 당근을 보관하고 바위를 조사하지 않은 채 하산한 뒤 다시 능선에 오른다.
+- 범위는 양 끝을 포함하는 `[최솟값, 최댓값]`이다. `openingTargets`는 첫 기술의 선택 가능 대상 수, `openingDamage`는 대상의 실제 HP 감소량, `openingCost`는 소모 MP, `openingKO`는 대상 처치 여부(0 또는 1)다. `rounds`, `survivors`, `partyHp`는 각각 승리 라운드, 아군 생존 인원, 생존자의 남은 HP 합계다.
+- 첫 주문 뒤 `preferSkill`로 지정한 기술이 사용 가능하면 기본 공격보다 먼저 선택한다. `preferredCasts`는 이 기술의 사용 횟수, `heals`는 치유 시전 횟수다. 설치된 파티가 배운 기술로만 검사한다. 의도적 패배는 보고서에 별도로 남기고 승리 범위 검사에서 제외한다.
+- `available`과 `unavailable`에는 완료 조건에 따라 열리거나 닫혀야 하는 사건 ID 목록을 넣는다. `journal`은 표시할 번역 키다. `captureJournal`을 함께 지정하면 수첩 화면을 저장한다. [실행 결과 확인](code.md#변경-후-검증)

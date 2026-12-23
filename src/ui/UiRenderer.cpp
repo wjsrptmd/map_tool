@@ -78,7 +78,7 @@ std::string ellipsis(const sf::Font& font, const std::string& text, unsigned siz
 	return kept.empty() ? "…" : kept + "…";
 }
 
-std::vector<std::string> wrapText(const sf::Font& font, const std::string& text, unsigned size, float width)
+std::vector<std::string> wrapText(const sf::Font& font, const std::string& text, unsigned size, float width, bool words = false)
 {
 	std::vector<std::string> lines;
 	std::string line;
@@ -92,10 +92,20 @@ std::vector<std::string> wrapText(const sf::Font& font, const std::string& text,
 		}
 		if (!line.empty() && textWidth(font, line + point, size) > width)
 		{
-			lines.push_back(line);
-			line.clear();
+			const auto split = words ? line.find_last_of(' ') : std::string::npos;
+			if (split != std::string::npos && split > 0 && point != " "
+				&& textWidth(font, line.substr(split + 1) + point, size) <= width)
+			{
+				lines.push_back(line.substr(0, split));
+				line.erase(0, split + 1);
+			}
+			else
+			{
+				lines.push_back(line);
+				line.clear();
+			}
 		}
-		line += point;
+		if (!words || !line.empty() || point != " ") line += point;
 	}
 	if (!line.empty() || lines.empty()) lines.push_back(line);
 	return lines;
@@ -720,20 +730,25 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const float textX = panel.position.x + resources_.padding + width + resources_.sectionGap;
 				const float textW = panel.position.x + panel.size.x - resources_.padding - textX;
 				const auto place = tokenFill(labelOf(labels, "chapter"), { { "chapter", std::to_string(live.chapter) }, { "map", live.preview ? mapLabel(maps) : live.map } });
-				drawText(target, resources_.font(), place, static_cast<unsigned>(resources_.fontSmall), { textX, body }, gold);
-				float lineY = body + 40.f;
-				for (const auto& line : wrapText(resources_.font(), localizedText(record.body), static_cast<unsigned>(resources_.fontSmall), textW))
-				{
-					drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { textX, lineY }, ink);
-					lineY += resources_.fontSmall * resources_.lineHeight;
-				}
+				float lineY = body;
+				const auto paragraph = [&](const std::string& value, sf::Color color) {
+					const auto size = static_cast<unsigned>(resources_.fontSmall);
+					for (const auto& line : wrapText(resources_.font(), value, size, textW, true))
+					{
+						drawText(target, resources_.font(), line, size, { textX, lineY }, color);
+						lineY += resources_.fontSmall * resources_.lineHeight;
+					}
+					lineY += resources_.rowGap;
+				};
+				paragraph(place, gold);
+				paragraph(localizedText(record.body), ink);
 				const bool held = !record.itemId.empty() && std::any_of(live.items.begin(), live.items.end(), [&](const UiItem& item) { return item.id == record.itemId && item.count > 0; });
 				if (held)
 				{
 					std::string heldName = record.itemId;
 					for (const auto& item : live.items)
 						if (item.id == record.itemId) heldName = localizedText(item.name);
-					drawText(target, resources_.font(), tokenFill(labelOf(labels, "item"), { { "name", heldName } }), static_cast<unsigned>(resources_.fontSmall), { textX, lineY + 8.f }, gold);
+					paragraph(tokenFill(labelOf(labels, "item"), { { "name", heldName } }), gold);
 				}
 			}
 		}

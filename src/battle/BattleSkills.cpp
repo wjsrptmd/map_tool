@@ -139,12 +139,111 @@ void applyStats(BattleStats& stats, const StatOverrides& overrides)
 		stats.*stat = value;
 }
 
-SkillDefinition readSkill(const std::string& id, const json& value)
+float number(const json& row, const char* key, float fallback, float maximum, const std::string& field)
+{
+	if (!row.contains(key)) return fallback;
+	const auto& value = row.at(key);
+	if (!value.is_number() || !(value.get<double>() >= 0 && value.get<double>() <= maximum))
+		throw std::runtime_error(field + "." + key + " is out of range");
+	return value.get<float>();
+}
+
+std::string fileName(const json& value, const std::string& field)
+{
+	const auto name = value.get<std::string>();
+	if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos)
+		throw std::runtime_error(field + " must be a single file or directory name");
+	return name;
+}
+
+std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& directory)
+{
+	const auto path = directory / "effect.json";
+	std::ifstream input(path);
+	if (!input) throw std::runtime_error("missing effect " + path.generic_string());
+	const auto root = json::parse(input);
+	const auto field = path.generic_string();
+	requireKeys(root, { "aboveBars", "duration", "lean", "bounce", "sourceHeight", "targetHeight", "layers" }, field);
+	auto result = std::make_shared<AttackVisual>();
+	result->aboveBars = root.value("aboveBars", false);
+	result->duration = number(root, "duration", .38f, 60.f, field);
+	result->lean = number(root, "lean", 0.f, 1.f, field);
+	result->bounce = number(root, "bounce", 0.f, 1.f, field);
+	result->sourceHeight = number(root, "sourceHeight", 44.f, 4096.f, field);
+	result->targetHeight = number(root, "targetHeight", 36.f, 4096.f, field);
+	const auto& layers = root.at("layers");
+	if (!layers.is_array() || layers.empty() || result->duration <= 0.f)
+		throw std::runtime_error(field + " requires layers and a positive duration");
+	for (const auto& row : layers)
+	{
+		const auto key = field + ".layers[" + std::to_string(result->layers.size()) + "]";
+		requireKeys(row, { "phase", "image", "anchor", "frames", "columns", "blend", "at", "orient", "stretch" }, key);
+		EffectLayer layer;
+		const auto phase = row.at("phase").get<std::string>();
+		if (phase == "cast") layer.phase = EffectPhase::Cast;
+		else if (phase == "flight") layer.phase = EffectPhase::Flight;
+		else if (phase == "impact") layer.phase = EffectPhase::Impact;
+		else throw std::runtime_error(key + ".phase is unknown");
+		const auto at = row.value("at", phase == "cast" ? "source" : phase == "flight" ? "moving" : "target");
+		if (at == "source") layer.at = EffectAnchor::Source;
+		else if (at == "moving") layer.at = EffectAnchor::Moving;
+		else if (at == "target") layer.at = EffectAnchor::Target;
+		else throw std::runtime_error(key + ".at is unknown");
+		const auto blend = row.value("blend", "alpha");
+		if (blend != "alpha" && blend != "add") throw std::runtime_error(key + ".blend is unknown");
+		layer.additive = blend == "add";
+		layer.orient = row.value("orient", false);
+		layer.stretch = row.value("stretch", false);
+		layer.image = directory / fileName(row.at("image"), key + ".image");
+		if (!std::filesystem::is_regular_file(layer.image))
+			throw std::runtime_error(key + " missing " + layer.image.generic_string());
+		layer.frames = integer(row.value("frames", json(1)), 1, key + ".frames");
+		layer.columns = integer(row.value("columns", json(layer.frames)), 1, key + ".columns");
+		if (layer.columns > layer.frames) throw std::runtime_error(key + ".columns exceeds frames");
+		const auto& anchor = row.at("anchor");
+		if (!anchor.is_array() || anchor.size() != 2) throw std::runtime_error(key + ".anchor expects [x, y]");
+		layer.anchorX = integer(anchor.at(0), 0, key + ".anchor.x");
+		layer.anchorY = integer(anchor.at(1), 0, key + ".anchor.y");
+		result->layers.push_back(std::move(layer));
+	}
+	return result;
+}
+
+using VisualCache = std::unordered_map<std::string, std::shared_ptr<const AttackVisual>>;
+
+AttackMotion readMotion(const json& value, const std::string& field, const std::filesystem::path& dir, VisualCache& cache)
+{
+	AttackMotion motion;
+	const auto mode = value.at("mode").get<std::string>();
+	if (mode == "melee") motion.mode = AttackMode::Melee;
+	else if (mode == "projectile") motion.mode = AttackMode::Projectile;
+	else if (mode == "instant") motion.mode = AttackMode::Instant;
+	else throw std::runtime_error(field + ".mode is unknown");
+	motion.cast = number(value, "cast", motion.mode == AttackMode::Melee ? -1.f : 0.f, 60.f, field);
+	motion.travel = number(value, "travel", 0.f, 60.f, field);
+	motion.arcHeight = number(value, "arcHeight", 0.f, 4096.f, field);
+	motion.acceleration = number(value, "acceleration", 0.f, .99f, field);
+	if (motion.mode == AttackMode::Projectile && motion.travel <= 0.f)
+		throw std::runtime_error(field + ".travel must be positive for projectiles");
+	if (motion.mode != AttackMode::Projectile && (motion.travel || motion.arcHeight || motion.acceleration))
+		throw std::runtime_error(field + " only projectiles may have flight options");
+	if (value.contains("visual"))
+	{
+		const auto id = fileName(value.at("visual"), field + ".visual");
+		auto& visual = cache[id];
+		if (!visual) visual = readVisual(dir / id);
+		motion.visual = visual;
+	}
+	return motion;
+}
+
+SkillDefinition readSkill(const std::string& id, const json& value, const std::filesystem::path& dir, VisualCache& cache)
 {
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
-	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "projectile", "usesHeart" }, field);
-	for (const auto* required : { "effect", "cost", "range" })
+	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "usesHeart",
+		"mode", "radius", "cast", "travel", "arcHeight", "acceleration", "visual" }, field);
+	for (const auto* required : { "effect", "cost", "range", "mode" })
 		if (!value.contains(required)) throw std::runtime_error(field + "." + required + " is required");
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
 	const auto effect = skillEffects.find(value.at("effect").get<std::string>());
@@ -160,13 +259,13 @@ SkillDefinition readSkill(const std::string& id, const json& value)
 		throw std::runtime_error(field + ".canAttackAfterMove must be a boolean");
 	const bool ally = cover || effect->second == SkillEffect::Heal || effect->second == SkillEffect::Empower
 		|| effect->second == SkillEffect::Haste;
-	const auto visual = value.value("projectile", "");
-	Projectile projectile = Projectile::None;
-	if (visual == "fire") projectile = Projectile::Fire;
-	else if (visual == "star") projectile = Projectile::Star;
-	else if (!visual.empty()) throw std::runtime_error(field + ".projectile is unknown");
+	const int radius = integer(value.value("radius", json(0)), 0, field + ".radius");
+	if (cover && radius) throw std::runtime_error(field + " cover requires one ally");
+	if (value.contains("usesHeart") && !value.at("usesHeart").is_boolean())
+		throw std::runtime_error(field + ".usesHeart must be a boolean");
 	return { id, primary->second, cost, range, ally ? SkillTarget::Ally : SkillTarget::Enemy,
-		effect->second, power, value.value("canAttackAfterMove", true), projectile, value.value("usesHeart", false) };
+		effect->second, power, value.value("canAttackAfterMove", true), readMotion(value, field, dir, cache),
+		value.value("usesHeart", false), radius };
 }
 }
 
@@ -183,8 +282,10 @@ void loadCombatConfig(const std::filesystem::path& file)
 		if (root.contains("tactics")) next.tactics = readTactics(root.at("tactics"));
 		const auto& definitions = root.at("skills");
 		if (!definitions.is_object()) throw std::runtime_error("skills must be an object");
+		const auto effects = file.parent_path().parent_path() / "battles" / "effects";
+		VisualCache cache;
 		for (const auto& entry : definitions.items())
-			next.skills.emplace(entry.key(), readSkill(entry.key(), entry.value()));
+			next.skills.emplace(entry.key(), readSkill(entry.key(), entry.value(), effects, cache));
 		const auto& defaults = root.at("defaults");
 		requireKeys(defaults, { "ally", "enemy" }, "defaults");
 		const auto readDefaults = [&](const std::string& team, BattleStats& stats) {

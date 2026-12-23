@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "UiResources.hpp"
 #include "WindowPlacement.hpp"
 #include "../battle/BattleSkills.hpp"
@@ -86,7 +87,7 @@ public:
 	explicit FieldMenu(FieldController& field) : field_(field) {}
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
-	void setStory(const StoryState& state);
+	void setStory(const StoryState& state, const std::string& journal);
 	using Allocation = std::pair<std::string, std::string>;
 	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
 	std::optional<SaveRequest> takeSaveRequest();
@@ -125,6 +126,7 @@ public:
 	void runStatusSelfTest();
 	void runSettingsSelfTest(sf::RenderWindow& window, const std::filesystem::path& resources);
 	void runLanguageSelfTest();
+	void testJournal(const std::string& expected, const std::function<void()>& draw);
 
 private:
 	struct Live

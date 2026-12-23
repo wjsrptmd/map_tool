@@ -1,6 +1,7 @@
 #pragma once
 #include "../Camera.hpp"
 #include "FieldView.hpp"
+#include "DialogueDelivery.hpp"
 #include "../manager/DialogueManager.hpp"
 #include "../manager/KeyManager.hpp"
 #include "../manager/MapManger.hpp"
@@ -10,9 +11,11 @@
 #include <SFML/Graphics.hpp>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -61,6 +64,11 @@ public:
 	bool readyToEnter() const { return doorFadeOut_ && doorOpacity_ >= 1.f; }
 	void finishDoorFade();
 	void setSceneTint(sf::Color tint) { sceneTint_ = tint; }
+	void setMapVisuals(const Atmosphere& atmosphere, bool fallback)
+	{
+		mapAtmosphere_ = atmosphere;
+		worldFallback_ = fallback;
+	}
 	Cell storyTile(const StoryEvent& event) const;
 	const StoryEvent* storyInteraction(bool interact);
 	std::string stairSound(Cell from, Cell to) const;
@@ -69,9 +77,18 @@ public:
 	bool testInteractionFocus(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
-		const StoryEvent* interaction = nullptr);
+		const StoryEvent* interaction = nullptr, const std::string& actorInstance = {});
+	const std::string& audioMix() const noexcept { return audioMix_; }
+	void setStorySound(std::function<void(const std::string&)> play) { storySound_ = std::move(play); }
+	bool playingAction() const noexcept { return action_.has_value(); }
+	bool blackingOut() const noexcept { return blackoutLeft_ > 0.f; }
+	bool showingCard() const noexcept { return card_.has_value(); }
+	bool followerOnCue() const noexcept { return returnFollower_.has_value(); }
+	bool directedActor(int actor) const { return directed_.contains(actor); }
+	void testStorySequence(KeyManager& keys);
 	int selectedOption() const { return option_; }
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
+	DialogueDelivery& delivery() { return delivery_; }
 	// Hostile instance that touched the player during the last update, if any.
 	std::optional<CharacterService::FieldBattleContact> pollBattleContact();
 	void defeatHostile(const std::string& instanceId);
@@ -133,7 +150,20 @@ private:
 	void openDialogue(int speaker);
 	void setDialogueSpeaker(const std::string& nameKey);
 	void setIllustration(const std::filesystem::path& path);
+	bool showingIllustration() const { return !illustrationPath_.empty() && (illustration_ || !worldFallback_); }
+	void drawAtmosphere(sf::RenderTarget& out, const FieldCameraState& camera, const Atmosphere& atmosphere) const;
+	void drawCard(sf::RenderTarget& out) const;
+	void resetShot();
 	void showDialogueLine();
+	void advanceDialogue();
+	void nextStoryLine();
+	bool startAction(const StoryAction& step, bool returning = false);
+	void updateAction(float seconds);
+	void finishAction();
+	bool beginActionStep();
+	bool actorSlide(int instance, float& x, float& y, float& along) const;
+	const CharacterManager::Actor* actionActor(const std::string& name) const;
+	std::deque<Cell> walkPath(Cell from, Cell to, int instance) const;
 	void drawStory(sf::RenderTarget& out, const FieldUiStyle& style);
 	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
 	const CharacterManager::Actor* storyActor(const StoryEvent& event) const;
@@ -213,7 +243,9 @@ private:
 	bool ignoreHeldMove_ = false;
 	bool dialogueOpen_ = false;
 	std::string dialogueLine_;
+	DialogueDelivery delivery_;
 	std::string dialogueEffect_;
+	std::string audioMix_;
 	std::filesystem::path illustrationPath_;
 	std::optional<sf::Texture> illustration_;
 	std::string dialogueActor_;
@@ -227,8 +259,33 @@ private:
 	int dialogueSpeaker_ = -1;
 	std::vector<const StoryEvent*> markers_;
 	sf::Color sceneTint_ = sf::Color::Transparent;
+	Atmosphere mapAtmosphere_;
+	std::optional<Atmosphere> eventAtmosphere_;
+	double atmosphereSeconds_ = 0.0;
+	bool worldFallback_ = false;
+	std::optional<FieldCameraState> shotCamera_;
+	StoryColor screenColor_{};
+	std::optional<StoryCard> card_;
 	const StoryEvent* approaching_ = nullptr;
 	std::deque<StoryLine> storyLines_;
+	struct PlayingAction
+	{
+		StoryAction step;
+		int actor = -1;
+		float elapsed = 0.f;
+		Cell from{};
+		FieldCameraState start;
+		std::optional<FieldCameraState> end;
+		float startZoom = 1.f;
+		StoryColor fromColor{};
+		std::deque<Cell> path;
+	};
+	bool beginVisual(PlayingAction& play);
+	void advanceVisual(const PlayingAction& play);
+	std::optional<PlayingAction> action_;
+	std::optional<StoryAction> returnFollower_;
+	std::set<int> directed_;
+	std::function<void(const std::string&)> storySound_;
 	std::array<std::string, 2> options_;
 	std::array<sf::FloatRect, 2> optionRects_;
 	int option_ = -1;
