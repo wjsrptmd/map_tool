@@ -284,13 +284,13 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const ProjectedPoint center = projection.project(static_cast<float>(x), static_cast<float>(y), elev);
 			const float screenX = origin.x + center.x;
 			const float screenY = origin.y + center.y;
-			// Flat ground is a backdrop, as on the field. Raised cells sort with objects.
+			// In a field encounter only a rise can cover actors on lower ground behind it.
+			// Group the remaining tops by height so their shadows follow all overlapping tiles.
+			const bool sortedRise = info.elevation > 0 && (!fieldCliffs
+				|| info.elevation > haloAt(x - 1, y) || info.elevation > haloAt(x, y - 1));
 			const ProjectedPoint ground = projection.project(static_cast<float>(x), static_cast<float>(y), 0.f);
-			// Finish overlapping flat tops before applying the shared shadow layer and movement grid.
-			const float depthY = info.elevation <= 0
-				? -1000000.f
-				: origin.y + ground.y - metrics.tileHeight * 0.25f;
-			const float depthX = info.elevation <= 0 ? 0.f : origin.x + ground.x;
+			const float depthY = sortedRise ? origin.y + ground.y - metrics.tileHeight * 0.25f : -1000000.f + elev;
+			const float depthX = sortedRise ? origin.x + ground.x : 0.f;
 			const int baseId = stable++;
 
 			const int elevRight = fieldCliffs ? haloAt(x + 1, y) : neighborElevation(board, cell, 1, 0, map.drawOuterCliffs);
@@ -377,19 +377,33 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 				top = &tileTexture(image->second);
 			}
 
-			SpritePayload topSprite;
-			topSprite.texture = top;
-			topSprite.textureRect = sf::IntRect({ 0, 0 },
-				{ static_cast<int>(top->getSize().x), static_cast<int>(top->getSize().y) });
-			const float topScale = metrics.tileWidth / static_cast<float>(top->getSize().x);
-			topSprite.originX = static_cast<float>(top->getSize().x) * 0.5f;
-			topSprite.originY = static_cast<float>(top->getSize().y)
-				- metrics.tileHeight / (2.f * topScale);
-			topSprite.x = screenX;
-			topSprite.y = screenY;
-			topSprite.scaleX = (mirrorSlope ? -1.f : 1.f) * topScale;
-			topSprite.scaleY = topScale;
-			pushSprite(depthY, depthX, BattleDrawLayer::TileTop, baseId, topSprite);
+			const sf::Vector2f size(top->getSize());
+			if (fieldCliffs && sortedRise && size.x == 2.f * size.y)
+			{
+				// A separately sorted tile must not paint its texture's extra margin
+				// over neighboring shadows. Clip its top to the same diamond as the mask.
+				QuadPayload surface;
+				surface.texture = top;
+				surface.verts[0] = { {screenX, screenY - halfH}, sf::Color::White, {size.x * .5f, 0.f} };
+				surface.verts[1] = { {screenX - halfW, screenY}, sf::Color::White, {0.f, size.y * .5f} };
+				surface.verts[2] = { {screenX + halfW, screenY}, sf::Color::White, {size.x, size.y * .5f} };
+				surface.verts[3] = { front, sf::Color::White, {size.x * .5f, size.y} };
+				pushQuad(depthY, depthX, BattleDrawLayer::TileTop, baseId, std::move(surface));
+			}
+			else
+			{
+				SpritePayload topSprite;
+				topSprite.texture = top;
+				topSprite.textureRect = sf::IntRect({ 0, 0 }, sf::Vector2i(top->getSize()));
+				const float topScale = metrics.tileWidth / size.x;
+				topSprite.originX = size.x * 0.5f;
+				topSprite.originY = size.y - metrics.tileHeight / (2.f * topScale);
+				topSprite.x = screenX;
+				topSprite.y = screenY;
+				topSprite.scaleX = (mirrorSlope ? -1.f : 1.f) * topScale;
+				topSprite.scaleY = topScale;
+				pushSprite(depthY, depthX, BattleDrawLayer::TileTop, baseId, topSprite);
+			}
 			if (shadows)
 			{
 				QuadPayload shade;
