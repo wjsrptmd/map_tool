@@ -274,11 +274,18 @@ void FieldController::testInteriorView()
 {
 	if (!interior_) return;
 	const auto backdrop = interior_->backdrop;
-	const auto previousZoom = outdoorZoom();
-	const float fit = view_.worldDrawScale();
-	if (cameraZoom() != 1.f) fail("room did not start at 1x");
+	const auto previousZoom = cameraZoom();
+	// Check the floor and room edges at native scale regardless of the user's zoom.
+	setCameraZoom(1.f);
+	if (view_.worldDrawScale() != 1.f) fail("room changed the 1x drawing scale");
 	const auto size = sf::Vector2u(view_.designSize());
 	const auto camera = currentCamera();
+	const auto bounds = interior_->cameraBounds();
+	const auto play = view_.playArea();
+	const auto corner = view_.designFromWorld({ bounds.left, bounds.top }, camera);
+	if ((bounds.width <= play.size.x && (corner.x < play.position.x || corner.x + bounds.width > play.position.x + play.size.x))
+		|| (bounds.height <= play.size.y && (corner.y < play.position.y || corner.y + bounds.height > play.position.y + play.size.y)))
+		fail("room artwork clipped at 1x " + backdrop);
 	const auto& map = maps_.current();
 	for (int y = 0; y < map.height; ++y)
 		for (int x = 0; x < map.width; ++x)
@@ -308,17 +315,20 @@ void FieldController::testInteriorView()
 	clearHover();
 
 	adjustCameraZoomBySteps(-20);
-	onMouseWheel(-1.f);
-	if (cameraZoom() != zoomPresets_.front()) fail("wheel below minimum");
-	for (std::size_t i = 1; i < zoomPresets_.size(); ++i)
+	if (onMouseWheel(-1.f) || cameraZoom() != zoomPresets_.front()) fail("wheel below minimum");
+	for (std::size_t i = 0; i < zoomPresets_.size(); ++i)
 	{
-		onMouseWheel(1.f);
-		if (cameraZoom() != zoomPresets_[i] || view_.worldDrawScale() != fit * cameraZoom())
-			fail("wheel skipped a zoom preset");
+		const float zoom = zoomPresets_[i];
+		if (i && !onMouseWheel(1.f)) fail("wheel failed to zoom inside room");
+		if (cameraZoom() != zoom || view_.worldDrawScale() != zoom) fail("room wheel zoom mismatch");
+		setInterior({});
+		if (cameraZoom() != zoom || view_.worldDrawScale() != zoom) fail("zoom changed on leaving a room");
+		setInterior(backdrop);
+		if (cameraZoom() != zoom || view_.worldDrawScale() != zoom) fail("zoom changed on entering a room");
 	}
-	onMouseWheel(1.f);
+	if (onMouseWheel(1.f)) fail("wheel exceeded maximum");
 	setInterior(backdrop);
-	if (cameraZoom() != zoomPresets_.back()) fail("wheel exceeded maximum or room zoom lost on refresh");
+	if (cameraZoom() != zoomPresets_.back()) fail("room zoom lost on refresh");
 	const auto tile = service_.playerCell();
 	const auto foot = standingPoint(float(tile.x), float(tile.y));
 	const auto point = view_.designFromWorld(foot, currentCamera());
@@ -332,23 +342,8 @@ void FieldController::testInteriorView()
 		onMouseWheel(-1.f);
 		if (cameraZoom() != zoomPresets_[i - 1]) fail("wheel skipped a lower zoom preset");
 	}
-	setInterior({});
-	if (cameraZoom() != previousZoom || view_.worldDrawScale() != previousZoom)
-		fail("outdoor zoom changed inside room");
-	adjustCameraZoomBySteps(-20);
-	for (const auto zoom : zoomPresets_)
-	{
-		if (cameraZoom() != zoom || view_.worldDrawScale() != zoom) fail("outdoor wheel zoom mismatch");
-		adjustCameraZoomBySteps(1);
-	}
-	setInterior(backdrop);
-	if (cameraZoom() != 1.f || view_.worldDrawScale() != fit) fail("room did not fit on re-entry");
-	setCameraZoom(zoomPresets_.front());
-	if (cameraZoom() != 1.f || outdoorZoom() != zoomPresets_.front()) fail("zoom preset changed fitted room view");
-	setInterior({});
-	if (cameraZoom() != zoomPresets_.front()) fail("zoom preset lost on leaving a room");
 	setCameraZoom(previousZoom);
-	setInterior(backdrop);
+	if (view_.worldDrawScale() != previousZoom) fail("zoom selection did not apply inside room");
 }
 
 void FieldController::testClickFloor(Cell target, const StoryEvent* guard)
@@ -564,10 +559,10 @@ void FieldController::testStorySequence(KeyManager& keys)
 	staged.atmosphere.emplace().count = 8;
 	showStory({focus, fade, message, restore}, state, &staged);
 	update(.25f, keys);
-	if (cameraZoom() != base || view_.effectiveZoom() != (base + shot.zoom) * .5f || !shotCamera_)
+	if (cameraZoom() != base || view_.worldDrawScale() != (base + shot.zoom) * .5f || !shotCamera_)
 		fail("camera change leaked into user zoom or missed midpoint");
 	update(.5f, keys);
-	if (screenColor_[3] != 90 || view_.effectiveZoom() != shot.zoom || !eventAtmosphere_)
+	if (screenColor_[3] != 90 || view_.worldDrawScale() != shot.zoom || !eventAtmosphere_)
 		fail("screen fade midpoint or shot hold");
 	update(.25f, keys);
 	delivery_.reveal();
@@ -576,7 +571,7 @@ void FieldController::testStorySequence(KeyManager& keys)
 	update(.25f, keys);
 	const auto restored = [&] {
 		const auto now = currentCamera();
-		if (dialogueOpen_ || eventAtmosphere_ || shotCamera_ || screenColor_[3] || view_.effectiveZoom() != base
+		if (dialogueOpen_ || eventAtmosphere_ || shotCamera_ || screenColor_[3] || view_.worldDrawScale() != base
 			|| now.centerX != before.centerX || now.centerY != before.centerY || service_.playerCell() != tile)
 			fail("shot cleanup did not restore field");
 	};

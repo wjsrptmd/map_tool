@@ -177,7 +177,7 @@ private:
 	struct SettingsLayout
 	{
 		sf::FloatRect panel;
-		std::array<SettingsGroup, 12> groups;
+		std::array<SettingsGroup, 10> groups;
 		sf::Vector2f message;
 	};
 	struct KeySettingsLayout

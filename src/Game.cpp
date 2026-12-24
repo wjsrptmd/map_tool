@@ -11,6 +11,7 @@
 #include "model/UserSettings.hpp"
 #include "ui/WindowPlacement.hpp"
 #include "util/Log.hpp"
+#include <SFML/Audio/Listener.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -632,8 +633,14 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
 	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
 	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
+	if (demoSelfTest)
+	{
+		// Attenuate the final mix even when the menu tests turn every channel up.
+		sf::Listener::setGlobalVolume(menu_.uiResources().selfTestVolume);
+		Log::info("self-test output volume " + std::to_string(sf::Listener::getGlobalVolume()) + "%");
+	}
 	field_.configureCameraZoom(menu_.uiResources().cameraZoomPresets, settings.cameraZoom);
-	settings_.cameraZoom = field_.outdoorZoom();
+	settings_.cameraZoom = field_.cameraZoom();
 	Log::info("field cameraZoom " + std::to_string(settings_.cameraZoom));
 	if (!demoSelfTest)
 	{
@@ -806,8 +813,8 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
 				if (fieldIdle && menu_.isOpen())
 					menu_.handleMouse(*event, window.getSize());
-				else if (wheel->wheel == sf::Mouse::Wheel::Vertical)
-					field_.onMouseWheel(wheel->delta);
+				else if (wheel->wheel == sf::Mouse::Wheel::Vertical && field_.onMouseWheel(wheel->delta))
+					UserSettings::saveCameraZoom(resources, field_.cameraZoom());
 			}
 			else
 			{

@@ -1,6 +1,5 @@
 #include "FieldController.hpp"
 #include "../model/Localization.hpp"
-#include "../model/UserSettings.hpp"
 #include "../ui/FieldUiStyle.hpp"
 #include "../model/MapFile.hpp"
 #include "../render/FacingResolve.hpp"
@@ -60,6 +59,31 @@ namespace maptool
 		doorOpacity_ = 0.f;
 	}
 
+	// Compute once per backdrop. Padding should neither shrink the world nor cause camera movement.
+	static IsoRect roomArtwork(const sf::Image& pixels, sf::Vector2f size)
+	{
+		const auto dims = pixels.getSize();
+		const auto* rgba = pixels.getPixelsPtr();
+		unsigned left = dims.x, top = dims.y, right = 0, bottom = 0;
+		for (unsigned y = 0; y < dims.y; ++y)
+			for (unsigned x = 0; x < dims.x; ++x)
+			{
+				if (!rgba[4 * (std::size_t(y) * dims.x + x) + 3]) continue;
+				left = std::min(left, x);
+				top = std::min(top, y);
+				right = std::max(right, x + 1);
+				bottom = y + 1;
+			}
+		if (!right) return { 0.f, 0.f, size.x, size.y };
+		const float sx = size.x / dims.x, sy = size.y / dims.y;
+		return { left * sx, top * sy, (right - left) * sx, (bottom - top) * sy };
+	}
+
+	IsoRect FieldController::Interior::cameraBounds() const
+	{
+		return { bounds.left + artwork.left, bounds.top + artwork.top, artwork.width, artwork.height };
+	}
+
 	bool FieldController::Interior::contains(IsoPoint point) const
 	{
 		const float x = point.x - bounds.left, y = point.y - bounds.top;
@@ -72,11 +96,6 @@ namespace maptool
 	{
 		if (backdrop.empty())
 		{
-			if (interior_)
-			{
-				view_.setFitScale(1.f);
-				view_.setCameraZoom(interior_->outdoorZoom);
-			}
 			interior_.reset();
 			return;
 		}
@@ -86,17 +105,12 @@ namespace maptool
 		if (found == instances.end()) fail("missing room backdrop " + backdrop);
 		const auto& info = objects_.object(backdrop);
 		const auto& part = info.renderParts.front();
-		const auto& texture = objectTexture(part.image);
 		const sf::Vector2f size{ static_cast<float>(info.imageWidth), static_cast<float>(info.imageHeight) };
-		const float savedZoom = outdoorZoom();
-		// Fit the whole room on entry, keeping the player's zoom across story updates.
 		if (!interior_ || interior_->backdrop != backdrop)
 		{
-			const auto play = view_.playArea().size;
-			view_.setFitScale(std::min(play.x / size.x, play.y / size.y) * .97f);
-			view_.setCameraZoom(1.f);
-			// Exit steps extend past the tile grid. Keep the cutout for pointer tests only while inside.
-			interior_ = Interior{ backdrop, 0, {}, savedZoom, texture.copyToImage() };
+			auto pixels = objectTexture(part.image).copyToImage();
+			// Keep the full image for pointer tests, including steps beyond the tile grid.
+			interior_ = Interior{ backdrop, 0, {}, roomArtwork(pixels, size), std::move(pixels) };
 		}
 		const float x = found->position.x + info.sortAnchor.x;
 		const float y = found->position.y + info.sortAnchor.y;
@@ -130,8 +144,7 @@ namespace maptool
 	{
 		// Old configs may contain intermediate values from continuous wheel zoom.
 		const float nearest = std::ranges::min(zoomPresets_, {}, [zoom](float value) { return std::abs(value - zoom); });
-		if (interior_) interior_->outdoorZoom = nearest;
-		else view_.setCameraZoom(nearest);
+		view_.setCameraZoom(nearest);
 	}
 
 	void FieldController::setOcclusionFade(std::uint8_t alpha, float fadeSpeed)
@@ -291,7 +304,13 @@ namespace maptool
 		return &*shadows_;
 	}
 
-	sf::Vector2f FieldController::drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera)
+	static void appendQuad(sf::VertexArray& batch, const sf::Vertex (&quad)[4])
+	{
+		for (int i : { 0, 1, 2, 2, 1, 3 }) batch.append(quad[i]);
+	}
+
+	sf::Vector2f FieldController::drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera,
+		sf::VertexArray* floorShading)
 	{
 		const auto& map = maps_.current();
 		const auto& projection = view_.projection();
@@ -332,6 +351,12 @@ namespace maptool
 		drawDiamondTile(out, maps_.tileAt(cell.x, cell.y), {std::round(center.x), std::round(center.y)});
 		if (map.maxElevation == 0) return center;
 
+		// Overlapping floor sprites must all be in place before their shading.
+		// Depth-sorted rises keep their shading at the same depth as their tile.
+		const auto shade = [&](const sf::Vertex (&quad)[4]) {
+			if (floorShading) appendQuad(*floorShading, quad);
+			else out.draw(quad, 4, sf::PrimitiveType::TriangleStrip);
+		};
 		const sf::Vector2f back{center.x, center.y - halfH};
 		const sf::Vector2f left{center.x - halfW, center.y};
 		const sf::Vector2f right{center.x + halfW, center.y};
@@ -339,14 +364,11 @@ namespace maptool
 		{
 			const sf::Color light{249, 232, 142, static_cast<std::uint8_t>(std::min(36, 12 * level))};
 			const sf::Vertex turf[] = {{back, light}, {left, light}, {right, light}, {{center.x, center.y + halfH}, light}};
-			out.draw(turf, 4, sf::PrimitiveType::TriangleStrip);
+			shade(turf);
 		}
 
-		const auto drawBand = [&](const auto& band) {
-			out.draw(band, 4, sf::PrimitiveType::TriangleStrip);
-		};
-		shadeBank(back, left, map.elevationAt(cell.x - 1, cell.y) - level, shadowSettings_, drawBand);
-		shadeBank(back, right, map.elevationAt(cell.x, cell.y - 1) - level, shadowSettings_, drawBand);
+		shadeBank(back, left, map.elevationAt(cell.x - 1, cell.y) - level, shadowSettings_, shade);
+		shadeBank(back, right, map.elevationAt(cell.x, cell.y - 1) - level, shadowSettings_, shade);
 		return center;
 	}
 
@@ -410,7 +432,7 @@ namespace maptool
 		if (interior_)
 		{
 			const auto focus = standingPoint(focusX, focusY);
-			return view_.clampCamera({ focus.x, focus.y }, interior_->bounds);
+			return view_.clampCamera({ focus.x, focus.y }, interior_->cameraBounds());
 		}
 		return camera_.viewCamera(view_, maps_, focusX, focusY, maps_.current().surfaceHeight(focusX, focusY));
 	}
@@ -955,13 +977,14 @@ void main()
 		const auto* shadows = objectShadows();
 		const auto& metrics = view_.projection().metrics();
 		const auto halfTile = sf::Vector2f{ metrics.tileWidth, metrics.tileHeight } * (.5f * view_.worldDrawScale());
+		sf::VertexArray floorShading(sf::PrimitiveType::Triangles);
 		sf::VertexArray groundShadows(sf::PrimitiveType::Triangles);
 		const auto drawCell = [&](Cell cell, bool raisedEdge) {
 			const auto center = interior_ ? view_.designFromWorld(view_.projection().project(float(cell.x),
-				float(cell.y), float(map.elevationAt(cell.x, cell.y))), camera) : drawTerrainCell(out, cell, camera);
+				float(cell.y), float(map.elevationAt(cell.x, cell.y))), camera)
+				: drawTerrainCell(out, cell, camera, raisedEdge ? nullptr : &floorShading);
 			if (!shadows || center.x < -halfTile.x || center.x > design.x + halfTile.x
 				|| center.y < -halfTile.y || center.y > design.y + halfTile.y) return;
-			// Flat tiles overlap by a pixel to hide seams. Shade them together after that overlap.
 			sf::Vertex surface[4];
 			const float level = float(map.elevationAt(cell.x, cell.y));
 			if (raisedEdge)
@@ -975,7 +998,7 @@ void main()
 				return;
 			}
 			shadows->tile(surface, cell.x, cell.y, level, center, halfTile);
-			for (int i : { 0, 1, 2, 2, 1, 3 }) groundShadows.append(surface[i]);
+			appendQuad(groundShadows, surface);
 		};
 		// Draw at the selected layer's depth so a passing character can cover the outline.
 		const auto focusFor = [&](const ObjectInstance& instance, const ObjectRenderPart& part) -> const StoryEvent* {
@@ -997,7 +1020,9 @@ void main()
 				for (int y = 0; y < map.height; ++y)
 					for (int x = 0; x < map.width; ++x) drawCell({ x, y }, false);
 		}
-		// A cutaway replaces the visible ground but keeps the same tile grid and collision rules.
+		// Draw terraces from low to high so the overlap of a lower tile cannot
+		// paint over the foot of the cliff where its shadow begins.
+		std::vector<std::vector<Cell>> terraces(map.maxElevation);
 		for (int mapY = 0; !interior_ && mapY < map.height; ++mapY)
 		{
 			for (int mapX = 0; mapX < map.width; ++mapX)
@@ -1018,9 +1043,13 @@ void main()
 					if (hover.tile == Cell{ mapX, mapY }) hoverOnFloor = false;
 					continue;
 				}
-				drawCell({mapX, mapY}, false);
+				if (level == 0) drawCell({mapX, mapY}, false);
+				else terraces[level - 1].push_back({mapX, mapY});
 			}
 		}
+		for (const auto& terrace : terraces)
+			for (Cell cell : terrace) drawCell(cell, false);
+		if (floorShading.getVertexCount()) out.draw(floorShading);
 		if (groundShadows.getVertexCount()) out.draw(groundShadows, &shadows->texture());
 
 		std::optional<IsoPoint> playerFoot;
@@ -1716,12 +1745,12 @@ void main()
 		pointer_ = view_.windowToDesign(pixel, windowSize);
 	}
 
-	void FieldController::onMouseWheel(float delta)
+	bool FieldController::onMouseWheel(float delta)
 	{
-		if (maps_.loading() || delta == 0.f) return;
-		const float before = outdoorZoom();
+		if (maps_.loading() || delta == 0.f) return false;
+		const float before = cameraZoom();
 		adjustCameraZoomBySteps(delta > 0.f ? 1 : -1);
-		if (outdoorZoom() != before) UserSettings::saveCameraZoom(projectDirectory(), outdoorZoom());
+		return cameraZoom() != before;
 	}
 
 	bool FieldController::hoverInteractableObject(Cell cell) const

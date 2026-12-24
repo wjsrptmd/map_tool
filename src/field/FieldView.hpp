@@ -33,15 +33,12 @@ public:
 	const IsometricProjection& projection() const noexcept { return projection_; }
 	sf::Vector2f designSize() const noexcept { return { config_.designWidth, config_.designHeight }; }
 	sf::FloatRect playArea() const noexcept;
-	// A room fits inside the play area at 1x, independently of the user's zoom level.
-	void setFitScale(float scale) noexcept { fitScale_ = scale; }
 	void setCameraZoom(float zoom);
 	float cameraZoom() const noexcept { return config_.cameraZoom; }
 	void setShotZoom(float zoom) noexcept { shotZoom_ = zoom; }
-	float effectiveZoom() const noexcept { return shotZoom_ > 0.f ? shotZoom_ : cameraZoom(); }
 
 	// Uniform scale for world drawables (characters, objects, hover). Matches designFromWorld zoom.
-	float worldDrawScale() const noexcept { return fitScale_ * effectiveZoom(); }
+	float worldDrawScale() const noexcept { return shotZoom_ > 0.f ? shotZoom_ : cameraZoom(); }
 	// Tile sprite scale: world zoom plus a constant screen-pixel seam overlap.
 	sf::Vector2f tileDrawScale() const noexcept;
 
@@ -56,7 +53,6 @@ public:
 
 private:
 	FieldViewConfig config_;
-	float fitScale_ = 1.f;
 	float shotZoom_ = 0.f;
 	IsometricProjection projection_;
 };

@@ -290,33 +290,26 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		menu_.applyDisplayRequest(window);
 		if (!menu_.fullscreen() || !menu_.isOpen()) fail("title fullscreen selection failed");
 		preview("title_fullscreen.png");
-		const auto zoom = field_.outdoorZoom();
+		const auto zoom = field_.cameraZoom();
 		press(KeyAction::MoveDown);
 		for (std::size_t i = 1; i < menu_.uiResources().cameraZoomPresets.size(); ++i) press(KeyAction::MoveLeft);
 		press(KeyAction::Interact);
 		menu_.applyDisplayRequest(window);
-		if (field_.outdoorZoom() != menu_.uiResources().cameraZoomPresets.front()) fail("title zoom selection failed");
+		if (field_.cameraZoom() != menu_.uiResources().cameraZoomPresets.front()) fail("title zoom selection failed");
 		press(KeyAction::MoveDown);
 		press(KeyAction::MoveRight);
 		press(KeyAction::Interact);
 		menu_.applyDisplayRequest(window);
 		if (field_.showFollowers()) fail("title follower selection failed");
-		for (int i = 0; i < 4; ++i)
-		{
-			press(KeyAction::MoveDown);
-			press(KeyAction::MoveRight);
-			press(KeyAction::Interact);
-			menu_.applyDisplayRequest(window);
-		}
+		press(KeyAction::MoveDown);
+		press(KeyAction::MoveRight);
+		press(KeyAction::Interact);
+		menu_.applyDisplayRequest(window);
 		if (field_.shadowSettings() != ShadowSettings{ false, false, false, false }) fail("title shadow selection failed");
 		preview("title_settings_solo.png");
-		for (int i = 0; i < 4; ++i)
-		{
-			if (i) press(KeyAction::MoveUp);
-			press(KeyAction::MoveLeft);
-			press(KeyAction::Interact);
-			menu_.applyDisplayRequest(window);
-		}
+		press(KeyAction::MoveLeft);
+		press(KeyAction::Interact);
+		menu_.applyDisplayRequest(window);
 		if (field_.shadowSettings() != ShadowSettings{}) fail("title shadow restore failed");
 		field_.setCameraZoom(zoom);
 		field_.setShowFollowers(true);
@@ -326,7 +319,9 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 			if (increase) press(KeyAction::MoveRight);
 			for (int i = 0; i < steps; ++i) press(KeyAction::Interact);
 		};
-		for (int i = 0; i < 4; ++i) press(KeyAction::MoveDown);
+		press(KeyAction::MoveDown);
+		adjustVolume(false, 5);
+		press(KeyAction::MoveDown);
 		adjustVolume(false, 7);
 		press(KeyAction::MoveDown);
 		adjustVolume(false, 12);
@@ -335,7 +330,7 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		press(KeyAction::MoveDown);
 		adjustVolume(false, 14);
 		menu_.applyDisplayRequest(window);
-		if (menu_.uiResources().audioSettings() != AudioSettings{ true, 65, false, 40, true, 30 })
+		if (menu_.uiResources().audioSettings() != AudioSettings{ true, 65, false, 40, true, 30, true, 75 })
 			fail("title sound settings failed");
 		preview("title_settings_audio.png");
 		press(KeyAction::MoveRight);
@@ -346,6 +341,8 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		adjustVolume(true, 12);
 		press(KeyAction::MoveUp);
 		adjustVolume(true, 7);
+		press(KeyAction::MoveUp);
+		adjustVolume(true, 5);
 		menu_.applyDisplayRequest(window);
 		if (menu_.uiResources().audioSettings() != AudioSettings{}) fail("title sound restore failed");
 		press(KeyAction::Cancel);

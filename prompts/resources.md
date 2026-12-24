@@ -33,17 +33,17 @@
 
 > 별빛 도트 스타일로 [대상]을 그린다. 루나 원안의 색면 표현과 게임 화면의 픽셀 밀도에 맞추고 [대상]의 고유한 실루엣을 유지한다. 따뜻한 파스텔 빛과 차가운 그림자를 또렷한 사각 픽셀로 나눈다. 그늘과 겹침에만 가는 색 윤곽을 쓰고 밝은 점은 드물게 둔다. 검은 외곽선, 흐림, 디더링, 매끈한 그라데이션과 번지는 광채는 피한다.
 
-**적용 후 확인** — 야외는 `cameraZoom=1`, 실내는 입장 직후의 맞춤 배율에서 루나와 새 리소스를 한 화면에 놓고 비교한다. 색 대비·픽셀 크기·그림자 방향이 어울리는지, 발과 바닥이 맞닿는지, 포커스가 실제 대상과 일치하는지 확인한다. 프레임과 타일 크기는 [캐릭터 제작](#캐릭터-제작)과 [필드와 오브젝트](#필드와-오브젝트)를 따른다.
+**적용 후 확인** — 야외와 실내 모두 `cameraZoom=1`에서 루나와 새 리소스를 한 화면에 놓고 비교한다. 색 대비·픽셀 크기·그림자 방향이 어울리는지, 발과 바닥이 맞닿는지, 포커스가 실제 대상과 일치하는지 확인한다. 프레임과 타일 크기는 [캐릭터 제작](#캐릭터-제작)과 [필드와 오브젝트](#필드와-오브젝트)를 따른다.
 
 ## 설정과 저장
 
 | 파일 | 핵심 항목 |
 |---|---|
-| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 환경설정과 야외 휠 조작에서 선택한 `cameraZoomPresets` 값 저장), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
+| `config/game_config.json` | `startMap`의 챕터와 월드 좌표, `character.id`와 속도, `cameraZoom`(기본 1, 환경설정과 실내외 휠 조작에서 선택한 `cameraZoomPresets` 값 저장), `occlusion.alpha`·`fadeSpeed`, `battleRadius`, `debugMode` |
 | `config/start_member.json` | `members`가 시작 편성과 표시 순서다. 첫 ID는 `character.id`와 같아야 한다. |
 | `config/combat.json` | 진영 기본값, 캐릭터별 전투 설정, 기술 정의 |
 | `config/save_config.json` | 양의 정수 `gameId`와 `slots`. 저장을 사용하려면 두 값 모두 필요하다. 누락된 설정으로 공용 슬롯을 생성하지 않는다. 게임마다 ID를 구분하고 같은 게임의 업데이트에서는 유지한다. |
-| `config/user_settings.json` | 버전 1. 언어 `language`, 배경 밝기 `shade`, 전체화면 여부 `fullscreen`, 필드 동료 표시 `showFollowers`, 오브젝트 그림자 `castShadows`, 캐릭터 발밑 그림자 `blobShadows`, 접촉 그림자 `contactShadows`, 주변광 차폐 `ambientOcclusion`을 저장한다. 배경음악은 `musicEnabled`와 `musicVolume`, 효과음은 `effectsEnabled`와 `effectsVolume`, 환경음은 `ambienceEnabled`와 `ambienceVolume`에 저장한다. 동료 표시와 그림자, 소리는 기본으로 켜져 있고 각 음량은 0~100의 정수로 기본값은 100이다. 환경음 설정이 없는 이전 파일은 효과음의 켬·끔과 음량을 환경음 초깃값으로 사용한다. |
+| `config/user_settings.json` | 버전 1. 언어 `language`, 배경 밝기 `shade`, 전체화면 여부 `fullscreen`, 필드 동료 표시 `showFollowers`, 그림자 효과 `shadowsEnabled`를 저장한다. 마스터 볼륨은 `masterEnabled`와 `masterVolume`, 배경음악은 `musicEnabled`와 `musicVolume`, 효과음은 `effectsEnabled`와 `effectsVolume`, 환경음은 `ambienceEnabled`와 `ambienceVolume`에 저장한다. 동료 표시와 그림자, 소리는 기본으로 켜져 있고 각 음량은 0~100의 정수로 기본값은 100이다. 환경음 설정이 없는 이전 파일은 효과음의 켬·끔과 음량을 환경음 초깃값으로 사용한다. |
 
 `saves/`는 프로젝트 루트에서 `resources/`와 나란히 둔다. 1장은 `gameId=102`, 슬롯 3개다. 첫 슬롯은 `saves/102/slot-01.json`, 백업은 같은 이름 뒤에 `.bak`을 붙인다. [저장과 복원](code.md#사건과-저장)
 
@@ -57,8 +57,9 @@
 - `objects/{id}/info.json`에 `id`, `name`, `image`, `size`, 기준 픽셀 `anchor`, 칸 기준 `sortAnchor`, `collision`, `isOcclusion`을 둔다. 충돌은 폭만큼의 문자열을 높이만큼 쌓고 `0`은 통과, `1`은 차단으로 쓴다. `object_placements.json`에서 맵별 `instanceId`, `objectId`, 점유 영역 좌상단 `position`을 정한다.
 - 오브젝트 본체·마당·분할 이미지와 전투 소품은 필드 타일과 같은 배율로 제작한다. 현재 배율은 1이며 `anchor`는 원본 이미지의 픽셀 좌표다.
 - `renderParts`의 각 파트는 고유 `name`, `image`, 공통 `anchor`, 점유 범위 안의 `sortAnchor`와 `isOcclusion`을 갖는다. 원본 캔버스와 배치 발을 공유하며 충돌은 본체에만 둔다. 지붕과 벽을 합치면 원본과 같아야 한다. `groundImage`는 충돌·가림에서 제외한다.
-- 야외에서 본체의 `isOcclusion`이 `true`인 나무·건물 등은 `image`의 불투명한 부분을 기준으로 그림자를 드리운다. 분할 건물도 본체 그림자 하나만 그린다. 시작 화면과 필드의 **환경 설정 → 오브젝트 그림자**에서 켜거나 끌 수 있다.
-- 시작 화면과 필드의 **환경 설정**에서 캐릭터 발밑 그림자, 접촉 그림자, 주변광 차폐(AO)도 각각 켜거나 끌 수 있다. 접촉 그림자와 AO는 `isOcclusion`이 켜져 있거나 충돌 칸이 있는 물체의 하단 불투명 픽셀과 지형 단차를 사용한다. 실내 방 배경은 제외한다. 별도의 그림자 이미지가 필요하지 않다.
+- 시작 화면과 필드의 **환경 설정 → 그림자 효과**에서 오브젝트 그림자, 캐릭터 발밑 그림자, 접촉 그림자, 주변광 차폐(AO)를 함께 켜거나 끈다. 전투에도 같은 설정을 적용한다.
+- `shadowsEnabled`가 없는 이전 설정에서 `castShadows`, `blobShadows`, `contactShadows`, `ambientOcclusion` 중 하나라도 `false`이면 전체를 끈다. 다음에 환경 설정을 저장할 때는 그림자 항목으로 `shadowsEnabled`만 기록한다.
+- 야외에서 본체의 `isOcclusion`이 `true`인 나무·건물 등은 `image`의 불투명한 부분을 기준으로 그림자를 드리운다. 분할 건물도 본체 그림자 하나만 그린다. 접촉 그림자와 AO는 `isOcclusion`이 켜져 있거나 충돌 칸이 있는 물체의 하단 불투명 픽셀과 지형 단차를 사용한다. 실내 방 배경은 제외한다. 별도의 그림자 이미지가 필요하지 않다.
 
 ## 인물과 대화
 
@@ -143,19 +144,22 @@
     "brook": {"file": "chapter1/brook.wav"},
     "battle": {"file": "chapter1/battle.wav"}
   },
-  "defaults": {"bgmVolume": 70, "ambienceVolume": 53, "fade": 1.15},
+  "defaults": {"bgmVolume": 68, "ambienceVolume": 42, "fade": 1.15},
   "maps": [
-    {"map": [3, 1], "bgm": "trail", "ambience": "birds"}
+    {"map": [3, 1], "bgm": "trail", "bgmVolume": 90, "ambience": "birds", "ambienceVolume": 53}
   ],
-  "events": {"creek": {"ambience": "brook", "ambienceVolume": 62}},
-  "battleDefaults": {"bgm": "battle", "fade": 0.48},
-  "battles": {"creek": {"ambienceVolume": 46}},
+  "events": {"creek": {"ambience": "brook", "ambienceVolume": 52}},
+  "battleDefaults": {"bgm": "battle", "bgmVolume": 92, "ambienceVolume": 23, "fade": 0.48},
+  "battles": {"creek": {"ambience": "brook", "ambienceVolume": 38, "bgmVolume": 88}},
   "cues": {"quiet": {"bgm": null, "ambience": null, "fade": 0.31}}
 }
 ```
 
 - `tracks`의 키는 자유롭게 정한다. `file`은 `resources/audio/` 기준 상대 경로다. `loop`는 기본값이 `true`이고, `false`이면 한 번 재생한다. `resume`의 기본값은 `false`다. `true`로 두면 같은 장에서 다른 음원으로 전환했다가 돌아올 때 이전 재생 위치를 이어 쓴다.
-- 아래 순서대로 **지정한 항목만** 바뀐다. `bgm`과 `ambience`에는 음원 키를 쓴다. `null`은 해당 소리를 끄고, 생략하면 앞 단계 값을 유지한다. `bgmVolume`과 `ambienceVolume`은 각각 0~100으로 기본값은 100이다. 기준 음량은 `resources/ui/ui_config.json`의 `audio.enabled`와 `audio.volume`을 따른다. 배경음악과 환경음은 각각 플레이어가 설정한 음량 비율을 따로 곱한다. 효과음을 꺼도 환경음은 유지된다. 소리를 꺼도 해당 음량은 유지된다.
+- 아래 순서대로 **지정한 항목만** 바뀐다. `bgm`과 `ambience`에는 음원 키를 쓴다. `null`은 해당 소리를 끄고, 생략하면 앞 단계 값을 유지한다. `bgmVolume`과 `ambienceVolume`은 각각 0~100으로 기본값은 100이다.
+- [ui_config.json](../resources/ui/ui_config.json)의 `audio.enabled`는 전체 소리를 켜고 끈다. 음악·효과음·환경음에 공통으로 적용하는 `audio.volume`은 현재 100이다. 이 키를 생략하면 32가 적용된다.
+- 같은 파일의 `audio.selfTestVolume`은 `--demo-self-test`에서만 최종 출력에 곱하는 비율이다. 0~100 사이에서 지정하며 기본값은 10이다. 0이면 자동 검사 중 모든 소리가 꺼진다. 일반 플레이와 저장된 환경 설정에는 영향을 주지 않는다.
+- 기준 음량에 마스터 볼륨, 항목별 음량, 장면별 음량을 각각 백분율로 곱한다. 예를 들어 기준 음량이 100이고 마스터 볼륨이 50%, 배경음악이 80%이면 숲의 음악(90%)은 원본 신호의 36%로 재생된다. 마스터 설정이 없는 이전 파일은 전체 소리 켬, 마스터 볼륨 100%로 불러온다.
 - `fade`는 두 소리의 전환 시간으로 0~30초이며 기본값은 0.75초다. 0이면 즉시 바뀐다. 다음 장면에 들어갈 때는 그 장면의 전환 시간을 쓴다.
 
 | 순서 | 적용 범위 |
@@ -220,7 +224,7 @@
 ]
 ```
 
-- `camera`는 필드에서만 쓴다. `actor` 또는 맵 안의 타일 좌표 `at: [x, y]` 중 하나를 넣는다. 시작 시점의 발 위치나 칸 중심이 기준이다. `offset`은 확대 전 픽셀 단위의 카메라 중심 이동량으로 기본값은 [0, 0]이다. `zoom`은 0.5~3배이며 기본값은 1이다. 실내에서는 방을 화면에 맞춘 크기가 1배다. `reset: true`로 복귀할 때는 대상·배율·위치를 생략한다.
+- `camera`는 필드에서만 쓴다. `actor` 또는 맵 안의 타일 좌표 `at: [x, y]` 중 하나를 넣는다. 시작 시점의 발 위치나 칸 중심이 기준이다. `offset`은 확대 전 픽셀 단위의 카메라 중심 이동량으로 기본값은 [0, 0]이다. `zoom`은 0.5~3배이며 기본값은 1이다. 실내와 야외에서 1배는 같은 크기다. 방의 크기와 배경의 투명 여백은 배율에 영향을 주지 않는다. `reset: true`로 복귀할 때는 대상·배율·위치를 생략한다.
 - `screen`은 `from`에서 `color`까지 바탕 화면을 물들인다. 시작색을 생략하면 현재 색에서 이어진다. 불투명도 255인 검정색으로 암전하고 `wait` 뒤에 불투명도 0으로 되돌릴 수 있다. 삽화를 유지하며 전환하려면 그 명령에도 `illustration`을 넣는다.
 - 두 명령은 `seconds` 동안 자동 재생한 뒤 다음 줄로 넘어간다. 결과는 다음 명령이 바꾸거나 대화가 끝날 때까지 유지한다. 연출 종료 뒤 플레이어의 배율 설정과 필드 색상이 복원된다.
 

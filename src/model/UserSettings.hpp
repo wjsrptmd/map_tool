@@ -12,6 +12,8 @@ struct AudioSettings
 	int effectsVolume = 100;
 	bool ambienceEnabled = true;
 	int ambienceVolume = 100;
+	bool masterEnabled = true;
+	int masterVolume = 100;
 
 	bool operator==(const AudioSettings&) const = default;
 };
@@ -23,6 +25,8 @@ struct ShadowSettings
 	bool contact = true;
 	bool ambient = true;
 
+	void setEnabled(bool enabled) { cast = blob = contact = ambient = enabled; }
+	bool allEnabled() const { return cast && blob && contact && ambient; }
 	bool hasGroundShadows() const { return cast || contact || ambient; }
 	bool sameGround(const ShadowSettings& other) const
 	{
@@ -40,7 +44,7 @@ struct UserSettings
 	std::string shade;
 	bool fullscreen = false;
 	bool showFollowers = true;
-	ShadowSettings shadows;
+	bool shadowsEnabled = true;
 	AudioSettings audio;
 
 private:

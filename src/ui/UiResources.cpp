@@ -183,25 +183,32 @@ const sf::Texture* UiResources::panelTexture(const std::string& id) const
 }
 
 // The resource pack sets the overall level. Player percentages scale that mix.
+float UiResources::channelVolume(bool enabled, int percent) const
+{
+	if (!audio || !audioSettings_.masterEnabled || !enabled) return 0.f;
+	return volume * audioSettings_.masterVolume / 100.f * percent / 100.f;
+}
+
 float UiResources::musicVolume() const
 {
-	return audio && audioSettings_.musicEnabled ? volume * audioSettings_.musicVolume / 100.f : 0.f;
+	return channelVolume(audioSettings_.musicEnabled, audioSettings_.musicVolume);
 }
 
 float UiResources::effectsVolume() const
 {
-	return audio && audioSettings_.effectsEnabled ? volume * audioSettings_.effectsVolume / 100.f : 0.f;
+	return channelVolume(audioSettings_.effectsEnabled, audioSettings_.effectsVolume);
 }
 
 float UiResources::ambienceVolume() const
 {
-	return audio && audioSettings_.ambienceEnabled ? volume * audioSettings_.ambienceVolume / 100.f : 0.f;
+	return channelVolume(audioSettings_.ambienceEnabled, audioSettings_.ambienceVolume);
 }
 
 void UiResources::setAudioSettings(const AudioSettings& settings)
 {
 	const float previous = effectsVolume();
 	audioSettings_ = settings;
+	audioSettings_.masterVolume = std::clamp(settings.masterVolume, 0, 100);
 	audioSettings_.musicVolume = std::clamp(settings.musicVolume, 0, 100);
 	audioSettings_.effectsVolume = std::clamp(settings.effectsVolume, 0, 100);
 	audioSettings_.ambienceVolume = std::clamp(settings.ambienceVolume, 0, 100);
@@ -551,6 +558,7 @@ bool UiResources::load(const sf::Font& fallback)
 		rightClickBack = config.at("input").value("rightClickBack", true);
 		audio = config.at("audio").value("enabled", false);
 		volume = std::clamp(config.at("audio").value("volume", 32.f), 0.f, 100.f);
+		selfTestVolume = std::clamp(config.at("audio").value("selfTestVolume", 10.f), 0.f, 100.f);
 		previewEnabled = config.at("preview").value("enabled", false);
 		previewFile = config.at("preview").value("file", "");
 		if (previewEnabled && !childPath(root, previewFile)) throw std::runtime_error("preview path");
@@ -584,7 +592,7 @@ bool UiResources::load(const sf::Font& fallback)
 			{
 				for (const auto& [cue, path] : config.at("audio").items())
 				{
-					if (!path.is_string()) continue; // enabled and volume are settings.
+					if (!path.is_string()) continue; // Only sound cues have file paths.
 					const auto file = childPath(root, path.get<std::string>());
 					sf::SoundBuffer buffer;
 					if (!file || !buffer.loadFromFile(*file))

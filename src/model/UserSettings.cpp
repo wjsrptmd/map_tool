@@ -26,10 +26,14 @@ UserSettings::UserSettings(const std::filesystem::path& resources)
 			const auto it = data.find(key);
 			if (it != data.end() && it->is_boolean()) value = it->get<bool>();
 		};
-		readToggle("castShadows", shadows.cast);
-		readToggle("blobShadows", shadows.blob);
-		readToggle("contactShadows", shadows.contact);
-		readToggle("ambientOcclusion", shadows.ambient);
+		// Keep any opt-out in older files unless the unified setting overrides it.
+		for (const char* key : { "castShadows", "blobShadows", "contactShadows", "ambientOcclusion" })
+		{
+			const auto it = data.find(key);
+			if (it != data.end() && it->is_boolean() && !it->get<bool>()) shadowsEnabled = false;
+		}
+		readToggle("shadowsEnabled", shadowsEnabled);
+		readToggle("masterEnabled", audio.masterEnabled);
 		readToggle("musicEnabled", audio.musicEnabled);
 		readToggle("effectsEnabled", audio.effectsEnabled);
 		const auto readVolume = [&](const char* key, int& percent) {
@@ -37,6 +41,7 @@ UserSettings::UserSettings(const std::filesystem::path& resources)
 			if (it != data.end() && it->is_number())
 				percent = static_cast<int>(std::round(std::clamp(it->get<double>(), 0., 100.)));
 		};
+		readVolume("masterVolume", audio.masterVolume);
 		readVolume("musicVolume", audio.musicVolume);
 		readVolume("effectsVolume", audio.effectsVolume);
 		// Older preferences used the effects controls for ambience as well.
@@ -82,8 +87,8 @@ bool writeConfig(const std::filesystem::path& file, const nlohmann::json& data)
 bool UserSettings::save() const
 {
 	nlohmann::json data{ { "version", 1 }, { "language", language }, { "fullscreen", fullscreen },
-		{ "showFollowers", showFollowers }, { "castShadows", shadows.cast }, { "blobShadows", shadows.blob },
-		{ "contactShadows", shadows.contact }, { "ambientOcclusion", shadows.ambient },
+		{ "showFollowers", showFollowers }, { "shadowsEnabled", shadowsEnabled },
+		{ "masterEnabled", audio.masterEnabled }, { "masterVolume", audio.masterVolume },
 		{ "musicEnabled", audio.musicEnabled }, { "musicVolume", audio.musicVolume },
 		{ "effectsEnabled", audio.effectsEnabled }, { "effectsVolume", audio.effectsVolume },
 		{ "ambienceEnabled", audio.ambienceEnabled }, { "ambienceVolume", audio.ambienceVolume } };
@@ -91,7 +96,7 @@ bool UserSettings::save() const
 	return writeConfig(file_, data);
 }
 
-// Wheel and menu share the existing outdoor zoom in game_config.json.
+// Wheel and menu share the same camera zoom indoors and outdoors.
 bool UserSettings::saveCameraZoom(const std::filesystem::path& resources, float zoom)
 {
 	const auto file = resources / "config" / "game_config.json";

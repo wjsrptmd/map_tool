@@ -177,6 +177,7 @@ struct UiResources
 	bool rightClickBack = true;
 	bool audio = false;
 	float volume = 32.f;
+	float selfTestVolume = 10.f;
 	bool previewEnabled = false;
 	std::string previewFile;
 
@@ -194,6 +195,7 @@ struct UiResources
 	void play(const std::string& cue);
 
 private:
+	float channelVolume(bool enabled, int percent) const;
 	void loadBattleStyle(const std::filesystem::path& file);
 	std::unordered_map<std::string, std::string> textKeys_;
 	bool ok_ = false;

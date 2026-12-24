@@ -41,7 +41,7 @@ bool FieldController::beginVisual(PlayingAction& play)
 	}
 
 	play.start = currentCamera();
-	play.startZoom = view_.effectiveZoom();
+	play.startZoom = view_.worldDrawScale();
 	if (step.actor.empty() && !step.to) return true; // Return to the live player view.
 	Cell tile;
 	if (step.to) tile = *step.to;
@@ -71,7 +71,7 @@ void FieldController::advanceVisual(const PlayingAction& play)
 		return;
 	}
 
-	// The zoom override never changes user settings or the fitted room scale.
+	// A scripted shot leaves the shared camera preference intact.
 	shotCamera_.reset();
 	view_.setShotZoom(0.f);
 	if (!play.end && t >= 1.f) return;

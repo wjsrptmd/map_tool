@@ -47,7 +47,6 @@ public:
 	void onChapterOpened();
 	void configureCameraZoom(const std::vector<float>& presets, float savedZoom);
 	void setCameraZoom(float zoom);
-	float outdoorZoom() const noexcept { return interior_ ? interior_->outdoorZoom : cameraZoom(); }
 	void setShowFollowers(bool visible) noexcept { showFollowers_ = visible; }
 	bool showFollowers() const noexcept { return showFollowers_; }
 	ShadowSettings& shadowSettings() noexcept { return shadowSettings_; }
@@ -103,7 +102,7 @@ public:
 	void onMousePress(sf::Mouse::Button button, sf::Vector2i pixel, sf::Vector2u windowSize);
 	// Keep the pointer in screen space so zoom and camera movement can change the target.
 	void onMouseMove(sf::Vector2i pixel, sf::Vector2u windowSize);
-	void onMouseWheel(float delta);
+	bool onMouseWheel(float delta);
 	void clearHover();
 
 	// Advance field or dialogue. Does nothing useful while maps are loading except that draw still works.
@@ -130,7 +129,8 @@ private:
 	static Cell directionStep(KeyAction action);
 	const sf::Texture& spriteTexture(const Animation& animation);
 	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
-	sf::Vector2f drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera);
+	sf::Vector2f drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera,
+		sf::VertexArray* floorShading);
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera, bool focused);
 	const sf::Texture& objectTexture(const std::filesystem::path& image);
@@ -239,8 +239,9 @@ private:
 		std::string backdrop;
 		int backdropIndex;
 		IsoRect bounds;
-		float outdoorZoom;
+		IsoRect artwork; // Local bounds excluding transparent padding.
 		sf::Image pixels;
+		IsoRect cameraBounds() const;
 		bool contains(IsoPoint point) const;
 	};
 	std::optional<Interior> interior_;
