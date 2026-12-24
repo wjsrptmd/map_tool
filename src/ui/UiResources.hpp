@@ -1,6 +1,7 @@
 #pragma once
 #include "BattleUiStyle.hpp"
 #include "FieldUiStyle.hpp"
+#include "../model/UserSettings.hpp"
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
 #include <cstdint>
@@ -185,6 +186,11 @@ struct UiResources
 	const sf::Texture* panelTexture(const std::string& id) const;
 	const sf::Texture* iconTexture() const { return iconSheet_ ? &*iconSheet_ : nullptr; }
 	const sf::Texture* grain() const { return grain_ ? &*grain_ : nullptr; }
+	void setAudioSettings(const AudioSettings& settings);
+	const AudioSettings& audioSettings() const { return audioSettings_; }
+	float musicVolume() const;
+	float effectsVolume() const;
+	float ambienceVolume() const;
 	void play(const std::string& cue);
 
 private:
@@ -197,6 +203,7 @@ private:
 	std::unordered_map<std::string, sf::Texture> frames_;
 	std::optional<sf::Texture> iconSheet_;
 	std::optional<sf::Texture> grain_;
+	AudioSettings audioSettings_;
 	std::unordered_map<std::string, sf::SoundBuffer> buffers_;
 	std::unordered_map<std::string, sf::Sound> voices_;
 };

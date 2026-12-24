@@ -66,8 +66,9 @@ private:
 	void refreshStory();
 	void updateField(float seconds);
 	void updateStory();
-	void updateAudio(float seconds, float volume, bool focused);
+	void updateAudio(float seconds, float gain, bool focused);
 	float battleZoom() const;
+	void drawBattle(sf::RenderTarget& target);
 	void startStoryBattle();
 	void showBattleCue(OpeningCue cue);
 	void finishStoryBattle(bool won);
@@ -88,6 +89,7 @@ private:
 	FieldController field_;
 	FieldMenu menu_;
 	BattleScene battle_;
+	std::optional<ObjectShadows> arenaShadows_;
 	GameMode mode_ = GameMode::Field;
 	GameSettings settings_;
 	Story story_;

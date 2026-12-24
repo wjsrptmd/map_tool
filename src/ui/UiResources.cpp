@@ -182,14 +182,48 @@ const sf::Texture* UiResources::panelTexture(const std::string& id) const
 	return found == frames_.end() ? nullptr : &found->second;
 }
 
+// The resource pack sets the overall level. Player percentages scale that mix.
+float UiResources::musicVolume() const
+{
+	return audio && audioSettings_.musicEnabled ? volume * audioSettings_.musicVolume / 100.f : 0.f;
+}
+
+float UiResources::effectsVolume() const
+{
+	return audio && audioSettings_.effectsEnabled ? volume * audioSettings_.effectsVolume / 100.f : 0.f;
+}
+
+float UiResources::ambienceVolume() const
+{
+	return audio && audioSettings_.ambienceEnabled ? volume * audioSettings_.ambienceVolume / 100.f : 0.f;
+}
+
+void UiResources::setAudioSettings(const AudioSettings& settings)
+{
+	const float previous = effectsVolume();
+	audioSettings_ = settings;
+	audioSettings_.musicVolume = std::clamp(settings.musicVolume, 0, 100);
+	audioSettings_.effectsVolume = std::clamp(settings.effectsVolume, 0, 100);
+	audioSettings_.ambienceVolume = std::clamp(settings.ambienceVolume, 0, 100);
+	const float level = effectsVolume();
+	if (level == previous) return;
+	for (auto& [cue, voice] : voices_)
+	{
+		if (voice.getStatus() == sf::SoundSource::Status::Stopped) continue;
+		if (level == 0.f) voice.stop();
+		else voice.setVolume(level);
+	}
+}
+
 void UiResources::play(const std::string& cue)
 {
-	if (!audio) return;
+	const float level = effectsVolume();
+	if (level == 0.f) return;
 	const auto found = voices_.find(cue);
 	if (found == voices_.end()) return;
 	try
 	{
-		found->second.setVolume(std::clamp(volume, 0.f, 100.f));
+		found->second.setVolume(level);
 		found->second.play();
 	}
 	catch (const std::exception& error)

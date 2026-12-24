@@ -43,7 +43,7 @@
 | `config/start_member.json` | `members`가 시작 편성과 표시 순서다. 첫 ID는 `character.id`와 같아야 한다. |
 | `config/combat.json` | 진영 기본값, 캐릭터별 전투 설정, 기술 정의 |
 | `config/save_config.json` | 양의 정수 `gameId`와 `slots`. 저장을 사용하려면 두 값 모두 필요하다. 누락된 설정으로 공용 슬롯을 생성하지 않는다. 게임마다 ID를 구분하고 같은 게임의 업데이트에서는 유지한다. |
-| `config/user_settings.json` | 버전 1. `language`, 배경 밝기 `shade`, 전체화면 여부 `fullscreen`, 필드 동료 표시 `showFollowers`를 저장한다. `showFollowers`가 없으면 `true`로 처리한다. |
+| `config/user_settings.json` | 버전 1. 언어 `language`, 배경 밝기 `shade`, 전체화면 여부 `fullscreen`, 필드 동료 표시 `showFollowers`, 오브젝트 그림자 `castShadows`, 캐릭터 발밑 그림자 `blobShadows`, 접촉 그림자 `contactShadows`, 주변광 차폐 `ambientOcclusion`을 저장한다. 배경음악은 `musicEnabled`와 `musicVolume`, 효과음은 `effectsEnabled`와 `effectsVolume`, 환경음은 `ambienceEnabled`와 `ambienceVolume`에 저장한다. 동료 표시와 그림자, 소리는 기본으로 켜져 있고 각 음량은 0~100의 정수로 기본값은 100이다. 환경음 설정이 없는 이전 파일은 효과음의 켬·끔과 음량을 환경음 초깃값으로 사용한다. |
 
 `saves/`는 프로젝트 루트에서 `resources/`와 나란히 둔다. 1장은 `gameId=102`, 슬롯 3개다. 첫 슬롯은 `saves/102/slot-01.json`, 백업은 같은 이름 뒤에 `.bak`을 붙인다. [저장과 복원](code.md#사건과-저장)
 
@@ -57,6 +57,8 @@
 - `objects/{id}/info.json`에 `id`, `name`, `image`, `size`, 기준 픽셀 `anchor`, 칸 기준 `sortAnchor`, `collision`, `isOcclusion`을 둔다. 충돌은 폭만큼의 문자열을 높이만큼 쌓고 `0`은 통과, `1`은 차단으로 쓴다. `object_placements.json`에서 맵별 `instanceId`, `objectId`, 점유 영역 좌상단 `position`을 정한다.
 - 오브젝트 본체·마당·분할 이미지와 전투 소품은 필드 타일과 같은 배율로 제작한다. 현재 배율은 1이며 `anchor`는 원본 이미지의 픽셀 좌표다.
 - `renderParts`의 각 파트는 고유 `name`, `image`, 공통 `anchor`, 점유 범위 안의 `sortAnchor`와 `isOcclusion`을 갖는다. 원본 캔버스와 배치 발을 공유하며 충돌은 본체에만 둔다. 지붕과 벽을 합치면 원본과 같아야 한다. `groundImage`는 충돌·가림에서 제외한다.
+- 야외에서 본체의 `isOcclusion`이 `true`인 나무·건물 등은 `image`의 불투명한 부분을 기준으로 그림자를 드리운다. 분할 건물도 본체 그림자 하나만 그린다. 시작 화면과 필드의 **환경 설정 → 오브젝트 그림자**에서 켜거나 끌 수 있다.
+- 시작 화면과 필드의 **환경 설정**에서 캐릭터 발밑 그림자, 접촉 그림자, 주변광 차폐(AO)도 각각 켜거나 끌 수 있다. 접촉 그림자와 AO는 `isOcclusion`이 켜져 있거나 충돌 칸이 있는 물체의 하단 불투명 픽셀과 지형 단차를 사용한다. 실내 방 배경은 제외한다. 별도의 그림자 이미지가 필요하지 않다.
 
 ## 인물과 대화
 
@@ -153,7 +155,7 @@
 ```
 
 - `tracks`의 키는 자유롭게 정한다. `file`은 `resources/audio/` 기준 상대 경로다. `loop`는 기본값이 `true`이고, `false`이면 한 번 재생한다. `resume`의 기본값은 `false`다. `true`로 두면 같은 장에서 다른 음원으로 전환했다가 돌아올 때 이전 재생 위치를 이어 쓴다.
-- 아래 순서대로 **지정한 항목만** 바뀐다. `bgm`과 `ambience`에는 음원 키를 쓴다. `null`은 해당 소리를 끄고, 생략하면 앞 단계 값을 유지한다. `bgmVolume`과 `ambienceVolume`은 각각 0~100으로 기본값은 100이다. 전체 음량은 `resources/ui/ui_config.json`의 `audio.enabled`와 `audio.volume`을 따른다.
+- 아래 순서대로 **지정한 항목만** 바뀐다. `bgm`과 `ambience`에는 음원 키를 쓴다. `null`은 해당 소리를 끄고, 생략하면 앞 단계 값을 유지한다. `bgmVolume`과 `ambienceVolume`은 각각 0~100으로 기본값은 100이다. 기준 음량은 `resources/ui/ui_config.json`의 `audio.enabled`와 `audio.volume`을 따른다. 배경음악과 환경음은 각각 플레이어가 설정한 음량 비율을 따로 곱한다. 효과음을 꺼도 환경음은 유지된다. 소리를 꺼도 해당 음량은 유지된다.
 - `fade`는 두 소리의 전환 시간으로 0~30초이며 기본값은 0.75초다. 0이면 즉시 바뀐다. 다음 장면에 들어갈 때는 그 장면의 전환 시간을 쓴다.
 
 | 순서 | 적용 범위 |
@@ -314,6 +316,7 @@
 - `skills.{id}`의 필수값은 공격 방식 `mode`, 판정 `effect`, MP 비용 `cost`(0 이상), 사거리 `range`(1 이상)다. `primary`는 최대 하나로 기본값은 `none`이다. `power`와 `canAttackAfterMove`의 기본값은 각각 0과 `true`다. `usesHeart`가 참인 기술은 피해 계산 시 위력에 시전자의 마음 수치를 더한다.
 - `heal`은 최대 HP까지 회복하고 `cover`는 인접 아군을 엄호한다. `empower/expose`는 각각 다음 공격·받는 피해에 위력을 더한다. `haste/slow`는 대상의 행동 종료까지 이동력을 보정한다. 같은 보정은 마지막 값으로 교체한다.
 - 고정 전장은 `battles/map_pool.json` 버전 1에 풀과 맵을 등록한다. `battles/maps/{id}/map.json` 버전 2에는 크기, 타일, 차단 칸, 이동 비용, 높이·경사, `playerSpawns/enemySpawns`를 둔다. 시작 칸은 통행 가능한 서로 다른 칸으로 잡고 `requireSpawnConnectivity`에 따라 연결성을 검사한다. [전투 동작](code.md#전투)
+- 고정 전장에서는 `map_pool.json`의 `maps.<id>.props` 항목에 `"castShadow": true`를 지정한 소품만 방향성 그림자를 드리운다. 생략하면 꺼진다. 1장 설치 시 필드 원본의 `isOcclusion` 값을 반영한다. 접촉 그림자와 AO는 이 소품들과 이동 불가 칸의 소품에 적용한다. 전투도 필드와 같은 환경 설정을 따른다.
 
 ### 공격 방식과 연출
 

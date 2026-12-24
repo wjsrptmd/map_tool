@@ -14,14 +14,15 @@ namespace maptool
 class Story;
 class MapManger;
 
-// Two independent streams with temporary overrides. The title, opening and
+// Music and ambience have independent levels and overrides. The title, opening and
 // one-shot effects keep their own playback and never enter the field mixer.
 class WorldAudio
 {
 public:
 	void load(const std::filesystem::path& resources, const MapManger& maps, const Story& story);
 	void update(int x, int y, const std::set<std::string>& flags, const std::string& event,
-		bool inBattle, const std::string& battle, const std::string& cue, float seconds, float volume, bool focused);
+		bool inBattle, const std::string& battle, const std::string& cue, float seconds,
+		float musicVolume, float ambienceVolume, bool focused);
 	void testPlayback();
 	void stop();
 

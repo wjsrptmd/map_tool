@@ -712,6 +712,30 @@ void Game::testStory(sf::RenderWindow& window)
 		if (!image.saveToFile(dir / (name + ".png"))) fail("cannot save story preview");
 		return image;
 	};
+	const auto checkShadows = [&](const std::string& name, const auto& draw) {
+		const auto original = field_.shadowSettings();
+		const ShadowSettings disabled{ false, false, false, false };
+		const auto render = [&](ShadowSettings settings, const char* suffix) {
+			field_.shadowSettings() = settings;
+			window.clear();
+			draw();
+			return fieldPreview(name + suffix);
+		};
+		const auto unshaded = render(disabled, "_no_shadows");
+		const auto bytes = unshaded.getSize().x * unshaded.getSize().y * 4;
+		const auto check = [&](bool ShadowSettings::*member, const char* suffix) {
+			auto isolated = disabled;
+			isolated.*member = true;
+			const auto frame = render(isolated, suffix);
+			if (std::equal(frame.getPixelsPtr(), frame.getPixelsPtr() + bytes, unshaded.getPixelsPtr()))
+				fail("shadow effect did not change the frame: " + name + suffix);
+		};
+		check(&ShadowSettings::cast, "_cast_only");
+		check(&ShadowSettings::blob, "_blob_only");
+		check(&ShadowSettings::contact, "_contact_only");
+		check(&ShadowSettings::ambient, "_ao_only");
+		field_.shadowSettings() = original;
+	};
 	const auto spendPoint = [&](const std::string& recipient, const std::string& stat) {
 		const auto member = std::find_if(settings_.party.begin(), settings_.party.end(),
 			[&](const auto& entry) { return entry.id == recipient; });
@@ -987,13 +1011,17 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					if (firstStep && (service_.playerGliding() || service_.playerCell() != *firstStep || field_.dialogueOpen()))
 						fail("battle did not begin on entering the crossing " + id);
-					const BattleViewMetrics metrics;
 					const auto previousView = window.getView();
 					auto view = previousView;
 					view.zoom(1.f / battleZoom());
 					window.setView(view);
+					const auto& props = battle_.mapDefinition().props;
+					const bool previewShadows = !lose && step.value("preview", false)
+						&& std::any_of(props.begin(), props.end(), [](const auto& prop) { return prop.castShadow; });
+					if (previewShadows) checkShadows(id, [&] { drawBattle(window); });
 					window.clear();
-					battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
+					drawBattle(window);
+					if (previewShadows) fieldPreview(id + "_shadows");
 					battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 					const auto snapshot = [&](const std::string& name) {
 						if (lose || !step.value("preview", false)) return;
@@ -1012,7 +1040,7 @@ void Game::testStory(sf::RenderWindow& window)
 						{
 							updateAudio(.05f, 0.f, true);
 							window.clear();
-							battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
+							drawBattle(window);
 							field_.drawDialogue(window, menu_.uiResources().fieldStyle);
 							if (cue == OpeningCue::None) snapshot(id);
 							else if (cue == OpeningCue::Cast && field_.dialogueOpen()) snapshot(id + "_cast");
@@ -1026,7 +1054,7 @@ void Game::testStory(sf::RenderWindow& window)
 					}, [&](const std::string& name) {
 						if (lose || !step.value("preview", false)) return;
 						window.clear();
-						battle_.draw(window, battle_.frameOrigin(window.getView().getCenter(), metrics, battleZoom()), metrics, menu_.uiResources());
+						drawBattle(window);
 						battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 						snapshot(id + "_" + name);
 					});
@@ -1129,13 +1157,14 @@ void Game::testStory(sf::RenderWindow& window)
 					field_.draw(window, menu_.uiResources().fieldStyle);
 					const auto name = step.at("captureFollow").get<std::string>();
 					const auto together = fieldPreview(name);
+					checkShadows(name, [&] { field_.draw(window, menu_.uiResources().fieldStyle); });
+					const auto bytes = together.getSize().x * together.getSize().y * 4;
 					field_.setShowFollowers(false);
 					checkFollowers();
 					window.clear();
 					field_.draw(window, menu_.uiResources().fieldStyle);
 					const auto solo = fieldPreview(name + "_solo");
 					field_.setShowFollowers(true);
-					const auto bytes = together.getSize().x * together.getSize().y * 4;
 					if (std::equal(together.getPixelsPtr(), together.getPixelsPtr() + bytes, solo.getPixelsPtr()))
 						fail("follower visibility had no effect on the field");
 				}

@@ -54,7 +54,8 @@ public:
 	std::optional<Cell> cellAt(sf::Vector2f design, sf::Vector2f origin,
 		const BattleViewMetrics& metrics = {}) const;
 	sf::Vector2f frameOrigin(sf::Vector2f viewCenter, const BattleViewMetrics& metrics, float zoom) const;
-	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics, const UiResources& ui);
+	void draw(sf::RenderTarget& target, sf::Vector2f origin, const BattleViewMetrics& metrics,
+		const UiResources& ui, const ObjectShadows* shadows, const ShadowSettings& settings);
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
 	void runAnimationSelfTests(const std::string& lead, const std::string& opponent);

@@ -217,6 +217,7 @@ void WorldAudio::advance(Channel& channel, float seconds, float volume, bool foc
 		if (!focused)
 		{
 			if (stream.getStatus() == sf::SoundSource::Status::Playing) stream.pause();
+			stream.setVolume(volume * voice.gain);
 			++it;
 			continue;
 		}
@@ -229,6 +230,8 @@ void WorldAudio::advance(Channel& channel, float seconds, float volume, bool foc
 			it = channel.voices.erase(it);
 			continue;
 		}
+		// Set the gain before playback so resume cannot briefly use the old level.
+		stream.setVolume(volume * voice.gain);
 		if (!voice.started)
 		{
 			stream.play();
@@ -237,13 +240,13 @@ void WorldAudio::advance(Channel& channel, float seconds, float volume, bool foc
 			voice.started = true;
 		}
 		else if (stream.getStatus() == sf::SoundSource::Status::Paused) stream.play();
-		stream.setVolume(volume * voice.gain);
 		++it;
 	}
 }
 
 void WorldAudio::update(int x, int y, const std::set<std::string>& flags, const std::string& event,
-	bool inBattle, const std::string& battle, const std::string& cue, float seconds, float volume, bool focused)
+	bool inBattle, const std::string& battle, const std::string& cue, float seconds,
+	float musicVolume, float ambienceVolume, bool focused)
 {
 	if (tracks_.empty()) return;
 	const auto mix = resolve(x, y, flags, event, inBattle, battle, cue);
@@ -262,7 +265,8 @@ void WorldAudio::update(int x, int y, const std::set<std::string>& flags, const 
 		for (int i = 0; i < 2; ++i)
 		{
 			select(channels_[i], mix.ids[i], mix.levels[i], mix.fade);
-			advance(channels_[i], seconds, volume, focused);
+			// Apply the player's channel volume without interrupting the chapter's fade.
+			advance(channels_[i], seconds, i == 0 ? musicVolume : ambienceVolume, focused);
 		}
 	}
 	catch (const std::exception& e)
@@ -301,6 +305,27 @@ void WorldAudio::testPlayback()
 	if (!muted.ids[0].empty() || muted.fade != 0.f || muted.ids[1] != "ambient" || muted.levels[1] != .4f
 		|| fight.ids[0] != "combat" || fight.levels[0] != .7f || field.ids[0] != "base" || !field.ids[1].empty())
 		fail("world audio override or restoration failed");
+
+	// Keep both streams paused at different points in their fades while testing channel changes.
+	rules.tracks_["base"] = rules.tracks_["ambient"] = tracks_.begin()->second;
+	const auto levels = [&](float musicVolume, float ambienceVolume) {
+		rules.update(1, 2, {"done"}, "", false, "", "", .1f, musicVolume, ambienceVolume, false);
+	};
+	levels(0.f, 0.f);
+	auto& bgm = rules.channels_[0].voices.at("base");
+	auto& ambience = rules.channels_[1].voices.at("ambient");
+	bgm.gain = .5f;
+	ambience.gain = .25f;
+	levels(40.f, 0.f);
+	if (std::abs(bgm.stream->getVolume() - 20.f) > .001f || ambience.stream->getVolume() != 0.f)
+		fail("music volume changed ambience or lost fade gain");
+	levels(0.f, 60.f);
+	if (bgm.stream->getVolume() != 0.f || std::abs(ambience.stream->getVolume() - 15.f) > .001f)
+		fail("ambience volume changed music or lost fade gain");
+	levels(40.f, 60.f);
+	if (std::abs(bgm.stream->getVolume() - 20.f) > .001f || std::abs(ambience.stream->getVolume() - 15.f) > .001f)
+		fail("independent music and ambience levels were not restored together");
+	rules.stop();
 
 	// Decode the installed files and run the normal mixer with its output muted.
 	for (const auto& [name, track] : tracks_)

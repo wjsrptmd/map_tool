@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+namespace sf { class Image; }
+
 namespace maptool
 {
 // Required pixel point inside the object image. y == imageHeight is the bottom edge.
@@ -35,6 +37,8 @@ struct ObjectRenderPart
 // One object definition from resources/objects/<id>/info.json.
 struct ObjectInfo
 {
+    static constexpr unsigned coverCellSize = 2;
+    void readCoverage(const sf::Image& image, unsigned density);
     std::string name;
     std::filesystem::path image;
     unsigned imageWidth = 0;
@@ -47,7 +51,7 @@ struct ObjectInfo
     std::vector<std::string> collision;
     // When true, this object may fade. Alpha and speed come from game_config.json.
     bool isOcclusion = false;
-    // Same coverage mask as ObjectRenderPart, filled only for occluding objects.
+    // Whole-sprite coverage for occlusion and the bases of solid objects.
     std::vector<std::uint8_t> opaque;
     // False when renderParts was omitted and the loader made one part from the fields above.
     bool authoredParts = false;

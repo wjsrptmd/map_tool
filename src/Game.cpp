@@ -404,6 +404,22 @@ float Game::battleZoom() const
 	return field_.cameraZoom() * scale;
 }
 
+void Game::drawBattle(sf::RenderTarget& target)
+{
+	const BattleViewMetrics metrics;
+	const auto origin = battle_.frameOrigin(target.getView().getCenter(), metrics, battleZoom());
+	const ObjectShadows* shadows = nullptr;
+	const auto& settings = field_.shadowSettings();
+	if (battle_.fieldOrigin()) shadows = field_.objectShadows();
+	else if (settings.hasGroundShadows() && !battle_.mapDefinition().props.empty())
+	{
+		if (!arenaShadows_ || !arenaShadows_->matches(settings))
+			arenaShadows_.emplace(battle_.mapDefinition(), maps_.objectScale(), settings);
+		shadows = &*arenaShadows_;
+	}
+	battle_.draw(target, origin, metrics, menu_.uiResources(), shadows, settings);
+}
+
 void Game::startStoryBattle()
 {
 	const auto& battle = story_.battles.at(running_->battle);
@@ -418,6 +434,7 @@ void Game::startStoryBattle()
 	}
 	for (const auto& id : battle.enemies) enemies.push_back({ id, {} });
 	battle_.startEncounterWithSeed(allies, enemies, state_.progress.history.size() + 1, battle.arena);
+	arenaShadows_.reset();
 	battle_.setOpening(battle.opening);
 	keys_.reset();
 	mode_ = GameMode::Battle;
@@ -433,6 +450,7 @@ void Game::showBattleCue(OpeningCue cue)
 
 void Game::finishStoryBattle(bool won)
 {
+	arenaShadows_.reset();
 	keys_.reset();
 	field_.clearPlayerInput();
 	if (!won)
@@ -465,12 +483,13 @@ void Game::updateField(float seconds)
 	if (!cue.empty()) menu_.playSound(cue);
 }
 
-void Game::updateAudio(float seconds, float volume, bool focused)
+void Game::updateAudio(float seconds, float gain, bool focused)
 {
 	if (maps_.loading()) return;
+	const auto& ui = menu_.uiResources();
 	audio_.update(maps_.currentMapX(), maps_.currentMapY(), state_.flags,
 		running_ ? running_->id : "", mode_ == GameMode::Battle, running_ ? running_->battle : "",
-		field_.audioMix(), seconds, volume, focused);
+		field_.audioMix(), seconds, gain * ui.musicVolume(), gain * ui.ambienceVolume(), focused);
 }
 
 void Game::updateStory()
@@ -802,7 +821,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
 		menu_.tickSaveNotice(deltaSeconds);
 		const auto& sound = menu_.uiResources();
-		field_.delivery().setVolume(sound.audio && window.hasFocus() ? sound.volume : 0.f);
+		field_.delivery().setVolume(window.hasFocus() ? sound.effectsVolume() : 0.f);
 
 		window.clear(toSf(config.background));
 
@@ -820,12 +839,9 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 
 		if (mode_ == GameMode::Battle)
 		{
-			const BattleViewMetrics metrics;
-			const sf::Vector2f center{ fieldView.designWidth * 0.5f, fieldView.designHeight * 0.5f };
-			const sf::Vector2f origin = battle_.frameOrigin(center, metrics, battleZoom());
 			const sf::View previousView = window.getView();
 			window.setView(battleZoomView(window.getSize(), fieldView, battleZoom()));
-			battle_.draw(window, origin, metrics, menu_.uiResources());
+			drawBattle(window);
 			if (field_.dialogueOpen()) field_.drawDialogue(window, menu_.uiResources().fieldStyle);
 			else battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
 			window.setView(previousView);
@@ -896,7 +912,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		if (window.isOpen())
 		{
 			const auto& ui = menu_.uiResources();
-			if (ui.audio) updateAudio(deltaSeconds, ui.volume, window.hasFocus());
+			if (ui.audio) updateAudio(deltaSeconds, 1.f, window.hasFocus());
 			else audio_.stop();
 		}
 		const auto* language = menu_.takeLanguageRequest();

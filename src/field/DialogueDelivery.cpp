@@ -220,6 +220,16 @@ bool DialogueDelivery::reveal()
 	return true;
 }
 
+void DialogueDelivery::setVolume(float volume)
+{
+	if (master_ == volume) return;
+	master_ = volume;
+	// A tick can still be sounding when the window loses focus or SFX are muted.
+	const auto it = ticks_.find(style_.voice);
+	if (it != ticks_.end() && it->second->sound)
+		it->second->sound->setVolume(std::clamp(master_ * style_.volume, 0.f, 100.f));
+}
+
 void DialogueDelivery::update(float seconds)
 {
 	age_ += seconds;
@@ -363,6 +373,17 @@ void DialogueDelivery::test(sf::RenderTarget& out, const sf::Font& font)
 	}
 	for (const auto& [file, texture] : textures_)
 		if (!texture.getSize().x) fail("invalid dialogue portrait " + file);
+	if (!ticks_.empty())
+	{
+		sample.style_.voice = "test";
+		sample.style_.volume = .25f;
+		auto& tick = sample.ticks_["test"] = std::make_unique<Tick>();
+		auto& sound = tick->sound.emplace(ticks_.begin()->second->buffer);
+		sample.setVolume(40.f);
+		if (std::abs(sound.getVolume() - 10.f) > .001f) fail("dialogue effects level lost its line volume");
+		sample.setVolume(0.f);
+		if (sound.getVolume() != 0.f) fail("dialogue effect did not mute");
+	}
 	for (auto& [file, tick] : ticks_)
 	{
 		if (!tick->sound || tick->buffer.getSampleCount() == 0) fail("invalid dialogue tick " + file);

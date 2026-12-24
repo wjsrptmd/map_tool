@@ -20,7 +20,7 @@ public:
 	void load(const std::filesystem::path& folder, const Story& story);
 	void begin(const std::string& speaker, const std::string& key, const std::string& text);
 	void clear();
-	void setVolume(float volume) { master_ = volume; }
+	void setVolume(float volume);
 	void update(float seconds);
 	bool typing() const { return shown_ < text_.size(); }
 	bool reveal();

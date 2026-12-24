@@ -32,6 +32,7 @@ struct BattleProp
 	float elevation = 0.f;
 	float sortX = 0.f;
 	float sortY = 0.f;
+	bool castShadow = false;
 };
 
 struct BattleTerrainImages

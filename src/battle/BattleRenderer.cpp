@@ -6,6 +6,7 @@
 #include "../model/Character.hpp"
 #include "../render/CharacterFrame.hpp"
 #include "../render/IsometricProjection.hpp"
+#include "../render/ObjectShadows.hpp"
 #include "../model/MapFile.hpp"
 #include "../manager/MapManger.hpp"
 #include "../ui/UiResources.hpp"
@@ -25,6 +26,7 @@ enum class BattleDrawLayer
 {
 	CliffFace,
 	TileTop,
+	ObjectShadow,
 	TileTint,
 	GroundOverlay,
 	GroundMarker,
@@ -53,6 +55,7 @@ struct SpritePayload
 	float originY = 0.f;
 	float scaleX = 1.f;
 	float scaleY = 1.f;
+	float blobRadius = 0.f;
 	sf::Color color = sf::Color::White;
 };
 
@@ -196,7 +199,8 @@ std::optional<Cell> BattleRenderer::unitAt(const BattleController& battle, sf::V
 }
 
 void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
-	const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui)
+	const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui,
+	const ObjectShadows* shadows, const ShadowSettings& settings)
 {
 	const auto& style = ui.battleHud.style;
 	const auto& tiles = style.tiles;
@@ -282,8 +286,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const float screenY = origin.y + center.y;
 			// Flat ground is a backdrop, as on the field. Raised cells sort with objects.
 			const ProjectedPoint ground = projection.project(static_cast<float>(x), static_cast<float>(y), 0.f);
+			// Finish overlapping flat tops before applying the shared shadow layer and movement grid.
 			const float depthY = info.elevation <= 0
-				? -1000000.f + static_cast<float>(y * board.width() + x)
+				? -1000000.f
 				: origin.y + ground.y - metrics.tileHeight * 0.25f;
 			const float depthX = info.elevation <= 0 ? 0.f : origin.x + ground.x;
 			const int baseId = stable++;
@@ -385,13 +390,20 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			topSprite.scaleX = (mirrorSlope ? -1.f : 1.f) * topScale;
 			topSprite.scaleY = topScale;
 			pushSprite(depthY, depthX, BattleDrawLayer::TileTop, baseId, topSprite);
+			if (shadows)
+			{
+				QuadPayload shade;
+				shade.texture = &shadows->texture();
+				shadows->tile(shade.verts, map.cliffSampleOrigin.x + x, map.cliffSampleOrigin.y + y,
+					elev, topCenter, { halfW, halfH });
+				pushQuad(depthY, depthX, BattleDrawLayer::ObjectShadow, baseId, std::move(shade));
+			}
 			if (showGrid && info.enterable)
 			{
 				pushDiamond(depthY, depthX, BattleDrawLayer::GroundOverlay, baseId, screenX, screenY, tiles.grid);
 			}
 
-			if (!fieldCliffs) continue;
-			if (info.elevation > 0)
+			if (fieldCliffs && info.elevation > 0)
 			{
 				const sf::Color light{ 249, 232, 142, static_cast<std::uint8_t>(std::min(36, 12 * info.elevation)) };
 				QuadPayload turf;
@@ -401,23 +413,21 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 				turf.verts[3] = { front, light };
 				pushQuad(depthY, depthX, BattleDrawLayer::TileTint, baseId + 1, std::move(turf));
 			}
-			const auto shadow = [&](sf::Vector2f end, int neighborHeight, float direction, int stableOffset)
-			{
-				if (neighborHeight <= info.elevation) return;
-				const float width = 0.16f + 0.05f * static_cast<float>(std::min(3, neighborHeight - info.elevation));
-				const sf::Vector2f inset{ direction * width * halfW, width * halfH };
-				const sf::Vector2f back{ topCenter.x, topCenter.y - halfH };
-				const sf::Color dark{ 42, 51, 24, 78 };
-				const sf::Color clear{ 42, 51, 24, 0 };
-				QuadPayload band;
-				band.verts[0] = { back, dark };
-				band.verts[1] = { end, dark };
-				band.verts[2] = { back + inset, clear };
-				band.verts[3] = { end + inset, clear };
-				pushQuad(depthY, depthX, BattleDrawLayer::TileTint, baseId + stableOffset, std::move(band));
+			if (!settings.contact && !settings.ambient) continue;
+			const auto riseBehind = [&](Cell neighbor) {
+				if (fieldCliffs) return haloAt(neighbor.x, neighbor.y) - info.elevation;
+				if (!board.inBounds(neighbor) || !info.slopeDirection.empty()
+					|| !board.at(neighbor).slopeDirection.empty()) return 0;
+				return board.at(neighbor).elevation - info.elevation;
 			};
-			shadow({ topCenter.x - halfW, topCenter.y }, haloAt(x - 1, y), 1.f, 2);
-			shadow({ topCenter.x + halfW, topCenter.y }, haloAt(x, y - 1), -1.f, 3);
+			const sf::Vector2f back{ topCenter.x, topCenter.y - halfH };
+			const auto drawBand = [&](const auto& vertices) {
+				QuadPayload band;
+				std::copy_n(vertices, 4, band.verts);
+				pushQuad(depthY, depthX, BattleDrawLayer::TileTint, baseId + 2, std::move(band));
+			};
+			shadeBank(back, { screenX - halfW, screenY }, riseBehind({ x - 1, y }), settings, drawBand);
+			shadeBank(back, { screenX + halfW, screenY }, riseBehind({ x, y - 1 }), settings, drawBand);
 		}
 	}
 
@@ -585,6 +595,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 				pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, trail);
 			}
 		}
+		if (settings.blob) sprite.blobRadius = blobShadowRadius(body.collisionRadius);
 		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, sprite);
 		if (visual.hp > 0 || visual.alpha == 255.f)
 		{
@@ -609,6 +620,8 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		sprite.setScale({ spritePayload.scaleX, spritePayload.scaleY });
 		sprite.setPosition({ spritePayload.x, spritePayload.y });
 		sprite.setColor(spritePayload.color);
+		if (spritePayload.blobRadius > 0.f)
+			drawBlobShadow(out, sprite.getPosition(), spritePayload.blobRadius, spritePayload.color.a / 255.f);
 		out.draw(sprite);
 		if (interactive && item.layer == BattleDrawLayer::Unit)
 		{

@@ -49,6 +49,7 @@ namespace maptool
 		resetShot();
 		atmosphereSeconds_ = 0.0;
 		objectRenderStates_.clear();
+		shadows_.reset();
 		focusOutlines_.clear();
 		actorFocus_ = {};
 		fadeChapter_ = -1;
@@ -205,14 +206,24 @@ namespace maptool
 	}
 
 
-	const sf::Texture* FieldController::TilePictures::get(const MapManger& maps, const std::string& id) const
+	const FieldController::TilePictures::Picture& FieldController::TilePictures::get(const MapManger& maps, const std::string& id) const
 	{
-		if (id.empty()) return nullptr;
 		const auto found = loaded_.find(id);
-		if (found != loaded_.end()) return &found->second;
-		sf::Texture texture(maps.tile(id).image);
-		texture.setSmooth(false);
-		return &loaded_.try_emplace(id, std::move(texture)).first->second;
+		if (found != loaded_.end()) return found->second;
+		const sf::Image pixels(maps.tile(id).image);
+		Picture picture{ sf::Texture(pixels) };
+		// A 2:1 diamond has two pixels in its top row. Measure any extra painted
+		// margin there so a separately sorted tile doesn't erase its neighbor's shade.
+		const auto size = pixels.getSize();
+		if (size.x == size.y * 2)
+		{
+			const unsigned middle = size.x / 2;
+			unsigned span = 1;
+			while (span < middle / 4 && pixels.getPixel({ middle + span, 0 }).a >= 128
+				&& pixels.getPixel({ middle - span - 1, 0 }).a >= 128) ++span;
+			if (span < middle / 4) picture.coverage += float(span - 1) / middle;
+		}
+		return loaded_.try_emplace(id, std::move(picture)).first->second;
 	}
 
 	sf::Color FieldController::toSf(Color color)
@@ -250,10 +261,8 @@ namespace maptool
 			return;
 		}
 
-		const sf::Texture* texture = pictures_.get(maps_, tileId);
-		if (!texture)
-			maptool::fail("missing field iso tile texture for " + tileId);
-		const auto size = texture->getSize();
+		const auto& texture = pictures_.get(maps_, tileId).texture;
+		const auto size = texture.getSize();
 		const auto expectW = static_cast<unsigned>(std::lround(metrics.tileWidth));
 		const auto expectH = static_cast<unsigned>(std::lround(metrics.tileHeight));
 		const unsigned density = expectW ? size.x / expectW : 0;
@@ -261,7 +270,7 @@ namespace maptool
 			maptool::fail("field iso tile " + tileId + " is " + std::to_string(size.x) + "x" + std::to_string(size.y)
 				+ ", expected a positive integral multiple of " + std::to_string(expectW) + "x" + std::to_string(expectH) + " or taller"
 				+ " (do not squash orthogonal tiles)");
-		sf::Sprite sprite(*texture);
+		sf::Sprite sprite(texture);
 		// Tall one-cell sprites (for example triangular-prism ramps) keep their
 		// ground contact at the diamond's bottom point instead of being squashed.
 		sprite.setOrigin({ size.x * 0.5f,
@@ -271,13 +280,27 @@ namespace maptool
 		out.draw(sprite);
 	}
 
-	void FieldController::drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera)
+	const ObjectShadows* FieldController::objectShadows()
+	{
+		auto settings = shadowSettings_;
+		if (interior_) settings.cast = false;
+		if (!settings.hasGroundShadows()) return nullptr;
+		const int backdrop = interior_ ? interior_->backdropIndex : -1;
+		if (!shadows_ || !shadows_->matches(maps_, settings, backdrop))
+			shadows_.emplace(maps_, objects_, view_.projection(), settings, backdrop);
+		return &*shadows_;
+	}
+
+	sf::Vector2f FieldController::drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera)
 	{
 		const auto& map = maps_.current();
 		const auto& projection = view_.projection();
 		const auto& metrics = projection.metrics();
 		const int level = map.elevationAt(cell.x, cell.y);
 		const auto center = view_.designFromWorld(projection.project(float(cell.x), float(cell.y), float(level)), camera);
+		const float zoom = view_.worldDrawScale();
+		const float halfW = metrics.tileWidth * 0.5f * zoom;
+		const float halfH = metrics.tileHeight * 0.5f * zoom;
 		const int leftDrop = level - map.elevationAt(cell.x, cell.y + 1);
 		const int rightDrop = level - map.elevationAt(cell.x + 1, cell.y);
 		if (leftDrop > 0 || rightDrop > 0)
@@ -288,9 +311,6 @@ namespace maptool
 			const auto size = cliffStrip_->getSize();
 			const auto panels = size.y ? size.x / size.y : 0;
 			if (!panels || size.x % size.y != 0) maptool::fail("cliff strip must contain square material samples");
-			const float zoom = view_.worldDrawScale();
-			const float halfW = metrics.tileWidth * 0.5f * zoom;
-			const float halfH = metrics.tileHeight * 0.5f * zoom;
 			const sf::Vector2f front{center.x, center.y + halfH};
 			const auto face = [&](sf::Vector2f a, sf::Vector2f b, int drop, int sample, sf::Color shade)
 			{
@@ -310,11 +330,8 @@ namespace maptool
 			face(front, {center.x + halfW, center.y}, rightDrop, map.height - cell.y, toSf(style.rightTint));
 		}
 		drawDiamondTile(out, maps_.tileAt(cell.x, cell.y), {std::round(center.x), std::round(center.y)});
-		if (map.maxElevation == 0) return;
+		if (map.maxElevation == 0) return center;
 
-		const float zoom = view_.worldDrawScale();
-		const float halfW = metrics.tileWidth * 0.5f * zoom;
-		const float halfH = metrics.tileHeight * 0.5f * zoom;
 		const sf::Vector2f back{center.x, center.y - halfH};
 		const sf::Vector2f left{center.x - halfW, center.y};
 		const sf::Vector2f right{center.x + halfW, center.y};
@@ -325,19 +342,12 @@ namespace maptool
 			out.draw(turf, 4, sf::PrimitiveType::TriangleStrip);
 		}
 
-		// A short contact shadow lies on the lower terrace along the foot of each visible bank.
-		const auto shadow = [&](sf::Vector2f end, int neighborHeight, float direction)
-		{
-			if (neighborHeight <= level) return;
-			const float width = 0.16f + 0.05f * std::min(3, neighborHeight - level);
-			const sf::Vector2f inset{direction * width * halfW, width * halfH};
-			const sf::Color dark{42, 51, 24, 78};
-			const sf::Color clear{42, 51, 24, 0};
-			const sf::Vertex band[] = {{back, dark}, {end, dark}, {back + inset, clear}, {end + inset, clear}};
+		const auto drawBand = [&](const auto& band) {
 			out.draw(band, 4, sf::PrimitiveType::TriangleStrip);
 		};
-		shadow(left, map.elevationAt(cell.x - 1, cell.y), 1.f);
-		shadow(right, map.elevationAt(cell.x, cell.y - 1), -1.f);
+		shadeBank(back, left, map.elevationAt(cell.x - 1, cell.y) - level, shadowSettings_, drawBand);
+		shadeBank(back, right, map.elevationAt(cell.x, cell.y - 1) - level, shadowSettings_, drawBand);
+		return center;
 	}
 
 	std::string FieldController::stairSound(Cell from, Cell to) const
@@ -525,10 +535,12 @@ namespace maptool
 		sprite.setOrigin(layout.origin(animation.anchorForFrame(frame, body.anchor)));
 		sprite.setScale(layout.scale(!disguise && facing.mirrored, zoom));
 		sprite.setPosition({ screenX, screenY });
+		float lift = 0.f;
 		if (action_ && action_->actor == actor.instance && action_->step.kind == StoryAction::Kind::Hop)
 		{
 			const float t = action_->elapsed / action_->step.seconds;
-			sprite.move({ 0.f, -std::round(4.f * t * (1.f - t) * action_->step.height * zoom) });
+			lift = 4.f * t * (1.f - t) * action_->step.height;
+			sprite.move({ 0.f, -std::round(lift * zoom) });
 		}
 		if (dialogueEffect_ == "pickup" && actor.instanceId == dialogueActor_)
 		{
@@ -542,6 +554,12 @@ namespace maptool
 			lifted.y -= 46.f * zoom * 4.f * t * (1.f - t);
 			sprite.setPosition({ std::round(lifted.x), std::round(lifted.y) });
 			sprite.setColor({ 255, 255, 255, static_cast<std::uint8_t>(255.f * std::min(1.f, 3.f * (1.f - t))) });
+		}
+		else if (shadowSettings_.blob && !disguise)
+		{
+			const float strength = std::clamp(1.f - lift / 100.f, .42f, 1.f);
+			const float radius = blobShadowRadius(body.collisionRadius);
+			drawBlobShadow(out, { screenX, screenY }, radius * zoom * std::sqrt(strength), strength);
 		}
 		out.draw(sprite);
 		// Draw open eyes between blinks too, since the body sheet can include baked-in blinks.
@@ -934,6 +952,31 @@ void main()
 		items.reserve(static_cast<std::size_t>(map.width * map.height) + actors.size());
 
 		const auto& mapObjects = objects_.objects(maps_.currentMapX(), maps_.currentMapY());
+		const auto* shadows = objectShadows();
+		const auto& metrics = view_.projection().metrics();
+		const auto halfTile = sf::Vector2f{ metrics.tileWidth, metrics.tileHeight } * (.5f * view_.worldDrawScale());
+		sf::VertexArray groundShadows(sf::PrimitiveType::Triangles);
+		const auto drawCell = [&](Cell cell, bool raisedEdge) {
+			const auto center = interior_ ? view_.designFromWorld(view_.projection().project(float(cell.x),
+				float(cell.y), float(map.elevationAt(cell.x, cell.y))), camera) : drawTerrainCell(out, cell, camera);
+			if (!shadows || center.x < -halfTile.x || center.x > design.x + halfTile.x
+				|| center.y < -halfTile.y || center.y > design.y + halfTile.y) return;
+			// Flat tiles overlap by a pixel to hide seams. Shade them together after that overlap.
+			sf::Vertex surface[4];
+			const float level = float(map.elevationAt(cell.x, cell.y));
+			if (raisedEdge)
+			{
+				// A depth-sorted edge must match its own snapped, slightly overlapping tile.
+				const auto half = sf::Vector2f{ metrics.tileWidth, metrics.tileHeight }.componentWiseMul(view_.tileDrawScale()) * .5f;
+				const auto& id = maps_.tileAt(cell.x, cell.y);
+				const float coverage = id.empty() ? 1.f : pictures_.get(maps_, id).coverage;
+				shadows->tile(surface, cell.x, cell.y, level, { std::round(center.x), std::round(center.y) }, half, coverage);
+				out.draw(surface, 4, sf::PrimitiveType::TriangleStrip, &shadows->texture());
+				return;
+			}
+			shadows->tile(surface, cell.x, cell.y, level, center, halfTile);
+			for (int i : { 0, 1, 2, 2, 1, 3 }) groundShadows.append(surface[i]);
+		};
 		// Draw at the selected layer's depth so a passing character can cover the outline.
 		const auto focusFor = [&](const ObjectInstance& instance, const ObjectRenderPart& part) -> const StoryEvent* {
 			if (!hover.outline || !hover.outline->focus) return nullptr;
@@ -950,6 +993,9 @@ void main()
 			const auto& room = mapObjects.at(interior_->backdropIndex);
 			const auto& part = objects_.object(room.objectId).renderParts.front();
 			drawObject(out, room, part.image, camera, 255, std::nullopt, focusFor(room, part));
+			if (shadows)
+				for (int y = 0; y < map.height; ++y)
+					for (int x = 0; x < map.width; ++x) drawCell({ x, y }, false);
 		}
 		// A cutaway replaces the visible ground but keeps the same tile grid and collision rules.
 		for (int mapY = 0; !interior_ && mapY < map.height; ++mapY)
@@ -972,9 +1018,10 @@ void main()
 					if (hover.tile == Cell{ mapX, mapY }) hoverOnFloor = false;
 					continue;
 				}
-				drawTerrainCell(out, {mapX, mapY}, camera);
+				drawCell({mapX, mapY}, false);
 			}
 		}
+		if (groundShadows.getVertexCount()) out.draw(groundShadows, &shadows->texture());
 
 		std::optional<IsoPoint> playerFoot;
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
@@ -1033,7 +1080,7 @@ void main()
 			if (item.kind == -1)
 			{
 				const Cell cell{item.mapX, item.mapY};
-				drawTerrainCell(out, cell, camera);
+				drawCell(cell, true);
 				if (hover.tile == cell) drawHoverTile(out, hover, style);
 				continue;
 			}

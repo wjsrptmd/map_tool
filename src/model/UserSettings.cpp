@@ -1,6 +1,7 @@
 #include "UserSettings.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <process.h>
@@ -21,6 +22,31 @@ UserSettings::UserSettings(const std::filesystem::path& resources)
 		if (data.contains("shade") && data.at("shade").is_string()) shade = data.at("shade");
 		if (data.contains("fullscreen") && data.at("fullscreen").is_boolean()) fullscreen = data.at("fullscreen");
 		if (data.contains("showFollowers") && data.at("showFollowers").is_boolean()) showFollowers = data.at("showFollowers");
+		const auto readToggle = [&](const char* key, bool& value) {
+			const auto it = data.find(key);
+			if (it != data.end() && it->is_boolean()) value = it->get<bool>();
+		};
+		readToggle("castShadows", shadows.cast);
+		readToggle("blobShadows", shadows.blob);
+		readToggle("contactShadows", shadows.contact);
+		readToggle("ambientOcclusion", shadows.ambient);
+		readToggle("musicEnabled", audio.musicEnabled);
+		readToggle("effectsEnabled", audio.effectsEnabled);
+		const auto readVolume = [&](const char* key, int& percent) {
+			const auto it = data.find(key);
+			if (it != data.end() && it->is_number())
+				percent = static_cast<int>(std::round(std::clamp(it->get<double>(), 0., 100.)));
+		};
+		readVolume("musicVolume", audio.musicVolume);
+		readVolume("effectsVolume", audio.effectsVolume);
+		// Older preferences used the effects controls for ambience as well.
+		if (!data.contains("ambienceEnabled") && !data.contains("ambienceVolume"))
+		{
+			audio.ambienceEnabled = audio.effectsEnabled;
+			audio.ambienceVolume = audio.effectsVolume;
+		}
+		readToggle("ambienceEnabled", audio.ambienceEnabled);
+		readVolume("ambienceVolume", audio.ambienceVolume);
 	}
 	catch (const std::exception& error)
 	{
@@ -56,7 +82,11 @@ bool writeConfig(const std::filesystem::path& file, const nlohmann::json& data)
 bool UserSettings::save() const
 {
 	nlohmann::json data{ { "version", 1 }, { "language", language }, { "fullscreen", fullscreen },
-		{ "showFollowers", showFollowers } };
+		{ "showFollowers", showFollowers }, { "castShadows", shadows.cast }, { "blobShadows", shadows.blob },
+		{ "contactShadows", shadows.contact }, { "ambientOcclusion", shadows.ambient },
+		{ "musicEnabled", audio.musicEnabled }, { "musicVolume", audio.musicVolume },
+		{ "effectsEnabled", audio.effectsEnabled }, { "effectsVolume", audio.effectsVolume },
+		{ "ambienceEnabled", audio.ambienceEnabled }, { "ambienceVolume", audio.ambienceVolume } };
 	if (!shade.empty()) data["shade"] = shade;
 	return writeConfig(file_, data);
 }

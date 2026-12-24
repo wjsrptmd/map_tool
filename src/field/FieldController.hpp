@@ -6,6 +6,7 @@
 #include "../manager/KeyManager.hpp"
 #include "../manager/MapManger.hpp"
 #include "../manager/ObjectManager.hpp"
+#include "../render/ObjectShadows.hpp"
 #include "../service/CharacterService.hpp"
 #include "../service/Story.hpp"
 #include <SFML/Graphics.hpp>
@@ -49,6 +50,9 @@ public:
 	float outdoorZoom() const noexcept { return interior_ ? interior_->outdoorZoom : cameraZoom(); }
 	void setShowFollowers(bool visible) noexcept { showFollowers_ = visible; }
 	bool showFollowers() const noexcept { return showFollowers_; }
+	ShadowSettings& shadowSettings() noexcept { return shadowSettings_; }
+	const ShadowSettings& shadowSettings() const noexcept { return shadowSettings_; }
+	const ObjectShadows* objectShadows();
 	void setOcclusionFade(std::uint8_t alpha, float fadeSpeed);
 	void setDebugTools(bool enabled);
 	float cameraZoom() const noexcept { return view_.cameraZoom(); }
@@ -111,17 +115,22 @@ private:
 	class TilePictures
 	{
 	public:
-		const sf::Texture* get(const MapManger& maps, const std::string& id) const;
+		struct Picture
+		{
+			sf::Texture texture;
+			float coverage = 1.f;
+		};
+		const Picture& get(const MapManger& maps, const std::string& id) const;
 
 	private:
-		mutable std::map<std::string, sf::Texture> loaded_;
+		mutable std::map<std::string, Picture> loaded_;
 	};
 
 	static sf::Color toSf(Color color);
 	static Cell directionStep(KeyAction action);
 	const sf::Texture& spriteTexture(const Animation& animation);
 	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
-	void drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera);
+	sf::Vector2f drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera);
 	void drawActor(sf::RenderTarget& out, const CharacterManager::Actor& actor, float tileX, float tileY,
 		const FieldCameraState& camera, bool focused);
 	const sf::Texture& objectTexture(const std::filesystem::path& image);
@@ -303,6 +312,8 @@ private:
 	float occlusionFadeSpeed_ = 8.f;
 	std::unordered_map<std::string, ObjectRenderState> objectRenderStates_;
 	bool showFollowers_ = true;
+	ShadowSettings shadowSettings_;
+	std::optional<ObjectShadows> shadows_;
 	bool debugTools_ = false;
 	bool objectDebug_ = false;
 	int fadeChapter_ = -1;

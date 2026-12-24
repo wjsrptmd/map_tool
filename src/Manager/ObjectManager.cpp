@@ -21,10 +21,17 @@ namespace
 {
 constexpr std::uint8_t coveringAlpha = 128;
 // Keep the same coverage grid as the original field, even for finer leaf and roof edges.
-constexpr unsigned coverCellSize = 2;
+constexpr unsigned coverCellSize = ObjectInfo::coverCellSize;
 constexpr unsigned maskExtent(unsigned pixels)
 {
     return (pixels + coverCellSize - 1) / coverCellSize;
+}
+
+bool needsCoverage(const ObjectInfo& info)
+{
+    // Solid props also need their bottom edge for contact shadows and ambient occlusion.
+    return info.isOcclusion || std::any_of(info.collision.begin(), info.collision.end(),
+        [](const auto& row) { return row.find('1') != std::string::npos; });
 }
 
 void markOpaquePixels(std::vector<std::uint8_t>& opaque, const sf::Image& image, bool needed, unsigned density)
@@ -322,6 +329,13 @@ std::filesystem::path imageInside(const std::filesystem::path& objectsRoot, cons
 }
 }
 
+void ObjectInfo::readCoverage(const sf::Image& pixels, unsigned density)
+{
+    imageWidth = pixels.getSize().x / density;
+    imageHeight = pixels.getSize().y / density;
+    markOpaquePixels(opaque, pixels, needsCoverage(*this), density);
+}
+
 ObjectManager::ObjectManager(const MapManger& maps)
 {
     if (!(maps.config().tileSize > 0.f)) maptool::failArgument("tile size must be positive");
@@ -363,10 +377,8 @@ void ObjectManager::loadDefinitions(unsigned scale)
                 maptool::fail(id + " image is empty: " + info.image.generic_string());
             if (imageSize.x % scale || imageSize.y % scale)
                 maptool::fail(id + " canvas size must be divisible by the field scale " + std::to_string(scale));
-            info.imageWidth = imageSize.x / scale;
-            info.imageHeight = imageSize.y / scale;
+            info.readCoverage(image, scale);
             requireAnchorPixels(id, info.visualAnchor.pixelX, info.visualAnchor.pixelY, info.imageWidth, info.imageHeight);
-            markOpaquePixels(info.opaque, image, info.isOcclusion, scale);
             if (!info.groundImage.empty())
             {
                 info.groundImage = imageInside(objectsDir_, entry.path(), info.groundImage.generic_string());
@@ -385,7 +397,7 @@ void ObjectManager::loadDefinitions(unsigned scale)
                     part.imageWidth = info.imageWidth;
                     part.imageHeight = info.imageHeight;
                     part.visualAnchor = info.visualAnchor;
-                    part.opaque = info.opaque;
+                    if (part.isOcclusion) part.opaque = info.opaque;
                     continue;
                 }
                 part.image = imageInside(objectsDir_, entry.path(), part.image.generic_string());
@@ -986,7 +998,8 @@ void ObjectManager::runFieldMovementTests(const MapManger& maps, const Character
         for (const auto& instance : objects(bounds.x, bounds.y))
         {
             const auto& info = object(instance.objectId);
-            if (info.isOcclusion != !info.opaque.empty() || info.renderParts.empty())
+            const auto coverageSize = needsCoverage(info) ? maskExtent(info.imageWidth) * maskExtent(info.imageHeight) : 0u;
+            if (info.opaque.size() != coverageSize || info.renderParts.empty())
                 maptool::fail(instance.objectId + " invalid coverage or render parts");
             for (const auto& part : info.renderParts)
             {

@@ -429,7 +429,7 @@ BattleMapPool::BattleMapPool()
 		// Traversal is still defined entirely by the map's blocked cells.
 		for (const auto& prop : item.value().value("props", nlohmann::json::array()))
 		{
-			requireObjectKeys(prop, { "image", "at", "anchor" }, mapWhere);
+			requireObjectKeys(prop, { "image", "at", "anchor", "castShadow" }, mapWhere);
 			const auto cell = readCell(prop.at("at"), mapWhere, definition.width, definition.height);
 			const auto image = fileInsideBattles(battlesRoot, prop.at("image").get<std::string>(), mapWhere);
 			const auto& anchor = prop.at("anchor");
@@ -437,7 +437,7 @@ BattleMapPool::BattleMapPool()
 			const float x = static_cast<float>(cell.x);
 			const float y = static_cast<float>(cell.y);
 			definition.props.push_back({ image, anchor.at(0).get<float>(), anchor.at(1).get<float>(),
-				x, y, static_cast<float>(definition.elevations[cell.y][cell.x]), x, y });
+				x, y, static_cast<float>(definition.elevations[cell.y][cell.x]), x, y, prop.value("castShadow", false) });
 		}
 		entry.definition = std::make_shared<const BattleMapDefinition>(std::move(definition));
 		maps_.emplace(id, std::move(entry));

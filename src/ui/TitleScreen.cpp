@@ -301,9 +301,53 @@ bool Game::showTitle(sf::RenderWindow& window, bool selfTest)
 		press(KeyAction::Interact);
 		menu_.applyDisplayRequest(window);
 		if (field_.showFollowers()) fail("title follower selection failed");
+		for (int i = 0; i < 4; ++i)
+		{
+			press(KeyAction::MoveDown);
+			press(KeyAction::MoveRight);
+			press(KeyAction::Interact);
+			menu_.applyDisplayRequest(window);
+		}
+		if (field_.shadowSettings() != ShadowSettings{ false, false, false, false }) fail("title shadow selection failed");
 		preview("title_settings_solo.png");
+		for (int i = 0; i < 4; ++i)
+		{
+			if (i) press(KeyAction::MoveUp);
+			press(KeyAction::MoveLeft);
+			press(KeyAction::Interact);
+			menu_.applyDisplayRequest(window);
+		}
+		if (field_.shadowSettings() != ShadowSettings{}) fail("title shadow restore failed");
 		field_.setCameraZoom(zoom);
 		field_.setShowFollowers(true);
+		const auto adjustVolume = [&](bool increase, int steps) {
+			press(KeyAction::MoveRight);
+			press(KeyAction::MoveRight);
+			if (increase) press(KeyAction::MoveRight);
+			for (int i = 0; i < steps; ++i) press(KeyAction::Interact);
+		};
+		for (int i = 0; i < 4; ++i) press(KeyAction::MoveDown);
+		adjustVolume(false, 7);
+		press(KeyAction::MoveDown);
+		adjustVolume(false, 12);
+		press(KeyAction::MoveLeft);
+		press(KeyAction::Interact);
+		press(KeyAction::MoveDown);
+		adjustVolume(false, 14);
+		menu_.applyDisplayRequest(window);
+		if (menu_.uiResources().audioSettings() != AudioSettings{ true, 65, false, 40, true, 30 })
+			fail("title sound settings failed");
+		preview("title_settings_audio.png");
+		press(KeyAction::MoveRight);
+		for (int i = 0; i < 14; ++i) press(KeyAction::Interact);
+		press(KeyAction::MoveUp);
+		press(KeyAction::MoveLeft);
+		press(KeyAction::Interact);
+		adjustVolume(true, 12);
+		press(KeyAction::MoveUp);
+		adjustVolume(true, 7);
+		menu_.applyDisplayRequest(window);
+		if (menu_.uiResources().audioSettings() != AudioSettings{}) fail("title sound restore failed");
 		press(KeyAction::Cancel);
 		if (menu_.isOpen()) fail("cannot return to the fullscreen title");
 		checkHits(window);

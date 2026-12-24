@@ -84,7 +84,7 @@ struct SaveRequest
 class FieldMenu
 {
 public:
-	explicit FieldMenu(FieldController& field) : field_(field) {}
+	explicit FieldMenu(FieldController& field) : field_(field) { stopRepeat(); }
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
 	void setStory(const StoryState& state, const std::string& journal);
@@ -170,11 +170,14 @@ private:
 		std::string title;
 		sf::Vector2f titlePosition;
 		std::vector<SettingsButton> buttons;
+		std::string sliderId;
+		sf::FloatRect track;
+		int volume = 0;
 	};
 	struct SettingsLayout
 	{
 		sf::FloatRect panel;
-		std::array<SettingsGroup, 5> groups;
+		std::array<SettingsGroup, 12> groups;
 		sf::Vector2f message;
 	};
 	struct KeySettingsLayout
@@ -185,6 +188,8 @@ private:
 		sf::FloatRect reset;
 	};
 	SettingsLayout settingsLayout() const;
+	void changeAudio(const std::string& id, int sliderValue = 0);
+	void dragVolume(sf::Vector2f point);
 	KeySettingsLayout keySettingsLayout() const;
 	void startKeyCapture(int row);
 	bool saveKeyBindings(KeyManager& keys, KeyManager updated);
@@ -256,7 +261,7 @@ private:
 	UiResources resources_;
 	MenuGeom menuGeom_;
 	// Seconds until the next repeat for each move action. Negative means the press was not seen while open.
-	std::array<float, 4> repeatWait_{ -1.f, -1.f, -1.f, -1.f };
+	std::array<float, static_cast<std::size_t>(KeyAction::Count)> repeatWait_;
 	UiScreen screen_ = UiScreen::Closed;
 	UiScreen returnTo_ = UiScreen::Closed;
 	float menuSlideProgress_ = 1.f;

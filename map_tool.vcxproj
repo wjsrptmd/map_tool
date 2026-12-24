@@ -162,6 +162,8 @@
     <ClInclude Include="src\Camera.hpp" />
     <ClCompile Include="src\render\IsometricProjection.cpp" />
     <ClInclude Include="src\render\IsometricProjection.hpp" />
+    <ClCompile Include="src\render\ObjectShadows.cpp" />
+    <ClInclude Include="src\render\ObjectShadows.hpp" />
     <ClInclude Include="src\render\FacingResolve.hpp" />
     <ClInclude Include="src\render\CharacterFrame.hpp" />
     <ClCompile Include="src\field\FieldView.cpp" />

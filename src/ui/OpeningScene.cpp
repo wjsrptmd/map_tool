@@ -86,13 +86,13 @@ OpeningScene::OpeningScene(const std::filesystem::path& file, const sf::Font& fo
 			warn("cannot run " + shader.generic_string() + ", using still image");
 		}
 	}
-	if (ui.audio && data.contains("soundtrack"))
+	if (ui.audio && (testing || ui.musicVolume() > 0.f) && data.contains("soundtrack"))
 	{
 		const auto track = path("soundtrack");
 		try
 		{
 			if (!track_.emplace().loadFromFile(track)) throw std::runtime_error("cannot decode audio");
-			voice_.emplace(*track_).setVolume(ui.volume);
+			voice_.emplace(*track_).setVolume(ui.musicVolume());
 		}
 		catch (const std::exception& error)
 		{

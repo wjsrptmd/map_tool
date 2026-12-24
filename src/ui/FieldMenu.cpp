@@ -10,6 +10,7 @@
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <utility>
 #include <fstream>
@@ -18,6 +19,34 @@ namespace maptool
 {
 namespace
 {
+struct ShadowOption
+{
+	const char* id;
+	const char* label;
+	const char* fallback;
+	bool ShadowSettings::*value;
+};
+constexpr ShadowOption shadowOptions[] = {
+	{ "shadows", "ui.settings.castShadows", "Object shadows", &ShadowSettings::cast },
+	{ "shadows:blob", "ui.settings.blobShadows", "Character blob shadows", &ShadowSettings::blob },
+	{ "shadows:contact", "ui.settings.contactShadows", "Contact shadows", &ShadowSettings::contact },
+	{ "shadows:ao", "ui.settings.ambientOcclusion", "Ambient occlusion (AO)", &ShadowSettings::ambient }
+};
+struct AudioOption
+{
+	const char* id;
+	const char* label;
+	const char* fallback;
+	bool AudioSettings::*enabled;
+	int AudioSettings::*volume;
+};
+constexpr AudioOption audioOptions[] = {
+	{ "audio:music", "ui.settings.music", "Background music", &AudioSettings::musicEnabled, &AudioSettings::musicVolume },
+	{ "audio:effects", "ui.settings.effects", "Sound effects", &AudioSettings::effectsEnabled, &AudioSettings::effectsVolume },
+	{ "audio:ambience", "ui.settings.ambience", "Ambience", &AudioSettings::ambienceEnabled, &AudioSettings::ambienceVolume }
+};
+constexpr int firstAudioGroup = 5 + std::size(shadowOptions);
+
 std::string screenPage(UiScreen screen)
 {
 	switch (screen)
@@ -279,7 +308,9 @@ void FieldMenu::initializeDisplay(sf::WindowBase& window, const std::filesystem:
 {
 	settingsRoot_ = resources;
 	const UserSettings settings(settingsRoot_);
+	resources_.setAudioSettings(settings.audio);
 	field_.setShowFollowers(settings.showFollowers);
+	field_.shadowSettings() = settings.shadows;
 	for (const auto& shade : resources_.shades)
 		if (shade.id == settings.shade) shadeId_ = shade.id;
 	if (available() && !display_.setFullscreen(window, settings.fullscreen))
@@ -288,6 +319,8 @@ void FieldMenu::initializeDisplay(sf::WindowBase& window, const std::filesystem:
 
 void FieldMenu::applyDisplayRequest(sf::WindowBase& window)
 {
+	// Preview a drag immediately, then persist and play the confirmation once on release.
+	if (armed_.ends_with(":slider")) return;
 	const auto request = std::exchange(fullscreenRequest_, std::nullopt);
 	const bool savePreferences = std::exchange(preferencesChanged_, false) || request.has_value();
 	const bool saveZoom = std::exchange(zoomChanged_, false);
@@ -311,6 +344,8 @@ void FieldMenu::applyDisplayRequest(sf::WindowBase& window)
 		settings.shade = shadeId_;
 		settings.fullscreen = display_.fullscreen();
 		settings.showFollowers = field_.showFollowers();
+		settings.shadows = field_.shadowSettings();
+		settings.audio = resources_.audioSettings();
 		if (!settings.save()) settingsError_ = "ui.settings.saveError";
 	}
 	resources_.play("confirm");
@@ -888,7 +923,7 @@ void FieldMenu::focusPointer(const std::string& id)
 		return;
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
-		|| id.starts_with("zoom:") || id.starts_with("followers:")
+		|| id.starts_with("zoom:") || id.starts_with("followers:") || id.starts_with("shadows:") || id.starts_with("audio:")
 		|| id.starts_with("language:") || id.starts_with("display:") || id.starts_with("key:") || id == "resetKeys"
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
 		|| id == "loadBackup" || id == "yes" || id == "no";
@@ -1299,6 +1334,23 @@ void FieldMenu::activate(const std::string& id)
 		preferencesChanged_ = true;
 		return;
 	}
+	if (id.starts_with("audio:"))
+	{
+		changeAudio(id);
+		return;
+	}
+	if (id.starts_with("shadows:"))
+	{
+		const auto key = id.substr(0, id.rfind(':'));
+		for (const auto& option : shadowOptions)
+			if (key == option.id && (id.ends_with(":on") || id.ends_with(":off")))
+			{
+				field_.shadowSettings().*option.value = id.ends_with(":on");
+				preferencesChanged_ = true;
+				break;
+			}
+		return;
+	}
 	if (id.starts_with("zoom:"))
 	{
 		for (const float zoom : resources_.cameraZoomPresets)
@@ -1514,7 +1566,8 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 	if (stepped(keys, KeyAction::MoveDown, seconds)) moveSelection(1);
 	if (stepped(keys, KeyAction::MoveLeft, seconds)) changeTab(-1);
 	if (stepped(keys, KeyAction::MoveRight, seconds)) changeTab(1);
-	if (keys.pressed(KeyAction::Interact)) confirmCurrent();
+	const bool volumeButton = screen_ == UiScreen::Settings && settingsGroup_ >= firstAudioGroup && settingsButton_ >= 2;
+	if (volumeButton ? stepped(keys, KeyAction::Interact, seconds) : keys.pressed(KeyAction::Interact)) confirmCurrent();
 }
 
 void FieldMenu::onFocusLost()
@@ -1526,9 +1579,46 @@ void FieldMenu::onFocusLost()
 	lastMoveId_.clear();
 }
 
+void FieldMenu::changeAudio(const std::string& id, int sliderValue)
+{
+	const auto key = id.substr(0, id.rfind(':'));
+	for (const auto& option : audioOptions)
+	{
+		if (key != option.id) continue;
+		auto audio = resources_.audioSettings();
+		int& volume = audio.*option.volume;
+		if (id.ends_with(":on") || id.ends_with(":off")) audio.*option.enabled = id.ends_with(":on");
+		else if (id.ends_with(":slider")) volume = sliderValue;
+		else if (id.ends_with(":down")) volume -= 5;
+		else if (id.ends_with(":up")) volume += 5;
+		volume = std::clamp(volume, 0, 100);
+		if (audio == resources_.audioSettings()) return;
+		resources_.setAudioSettings(audio);
+		preferencesChanged_ = true;
+		return;
+	}
+}
+
+void FieldMenu::dragVolume(sf::Vector2f point)
+{
+	const auto layout = settingsLayout();
+	for (int i = firstAudioGroup; i < static_cast<int>(layout.groups.size()); ++i)
+	{
+		const auto& group = layout.groups[i];
+		if (group.sliderId != armed_) continue;
+		const float fraction = (point.x - group.track.position.x) / group.track.size.x;
+		changeAudio(armed_, static_cast<int>(std::round(100.f * fraction)));
+		settingsGroup_ = i;
+		settingsButton_ = fraction >= 1.f ? 2 : 3;
+		settingsKeyboardFocus_ = false;
+		return;
+	}
+}
+
 FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 {
 	SettingsLayout layout;
+	static_assert(std::tuple_size_v<decltype(layout.groups)> == firstAudioGroup + std::size(audioOptions));
 	auto& shade = layout.groups[0];
 	shade.title = resources_.shadeLabel;
 	for (const auto& choice : resources_.shades)
@@ -1555,31 +1645,80 @@ FieldMenu::SettingsLayout FieldMenu::settingsLayout() const
 	followers.buttons.push_back({ "followers:on", localizedText("ui.settings.on"), field_.showFollowers(), {} });
 	followers.buttons.push_back({ "followers:off", localizedText("ui.settings.off"), !field_.showFollowers(), {} });
 
+	for (std::size_t i = 0; i < std::size(shadowOptions); ++i)
+	{
+		const auto& option = shadowOptions[i];
+		auto& group = layout.groups[5 + i];
+		const bool on = field_.shadowSettings().*option.value;
+		group.title = localizedText(option.label, option.fallback);
+		group.buttons.push_back({ std::string(option.id) + ":on", localizedText("ui.settings.on"), on, {} });
+		group.buttons.push_back({ std::string(option.id) + ":off", localizedText("ui.settings.off"), !on, {} });
+	}
+
+	const auto& audio = resources_.audioSettings();
+	for (std::size_t i = 0; i < std::size(audioOptions); ++i)
+	{
+		const auto& option = audioOptions[i];
+		auto& group = layout.groups[firstAudioGroup + i];
+		const std::string id = option.id;
+		const bool on = audio.*option.enabled;
+		group.title = localizedText(option.label, option.fallback);
+		group.buttons.push_back({ id + ":on", localizedText("ui.settings.on"), on, {} });
+		group.buttons.push_back({ id + ":off", localizedText("ui.settings.off"), !on, {} });
+		group.buttons.push_back({ id + ":down", "-", false, {} });
+		group.buttons.push_back({ id + ":up", "+", false, {} });
+		group.sliderId = id + ":slider";
+		group.volume = audio.*option.volume;
+	}
+
+	// One labeled row per preference. The controls share the same bounds for input and drawing.
 	auto size = resources_.settings.window;
-	const float width = std::max(1.f, size.x - 2.f * resources_.padding);
-	const float presetWidth = (width + resources_.buttonGap) / zoom.buttons.size() - resources_.buttonGap;
-	const float buttonWidth = std::min(width, std::clamp(presetWidth, 120.f, 180.f));
-	const float stride = buttonWidth + resources_.buttonGap;
-	const int columns = std::max(1, static_cast<int>((width + resources_.buttonGap) / stride));
-	const float rowStride = resources_.buttonHeight + resources_.buttonGap;
+	const float labelWidth = resources_.fontSmall * 15.f;
+	const float gap = resources_.buttonGap;
+	size.x = std::min(resources_.canvas.x - gap * 2.f,
+		std::max(size.x, 2.f * resources_.padding + labelWidth + 5.f * (120.f + gap) - gap));
+	const float width = size.x - 2.f * resources_.padding - labelWidth;
+	const float rowGap = std::min(gap, 8.f);
 	float y = resources_.padding + resources_.titleHeight + resources_.titleGap;
+	const float available = resources_.canvas.y - 2.f * resources_.padding - y
+		- resources_.fontHint - 2.f * resources_.sectionGap;
+	const float rowStride = std::min(resources_.buttonHeight + rowGap,
+		std::floor(available / layout.groups.size()));
+	const float height = rowStride - rowGap;
 	for (auto& group : layout.groups)
 	{
-		group.titlePosition = { resources_.padding, y };
-		y += static_cast<float>(resources_.fontSmall) + resources_.buttonGap;
+		if (&group == &layout.groups[5] || &group == &layout.groups[firstAudioGroup]) y += resources_.sectionGap;
+		group.titlePosition = { resources_.padding, y + (height - resources_.fontSmall) * .5f };
+		if (!group.sliderId.empty())
+		{
+			const float left = resources_.padding + labelWidth;
+			const float toggle = (width + gap) / 5.f;
+			const float end = left + width - height;
+			group.buttons[0].rect = { { left, y }, { toggle - gap, height } };
+			group.buttons[1].rect = { { left + toggle, y }, { toggle - gap, height } };
+			group.buttons[2].rect = { { left + toggle * 2.f, y }, { height, height } };
+			group.buttons[3].rect = { { end, y }, { height, height } };
+			const float start = left + toggle * 2.f + height + gap * 1.5f;
+			group.track = { { start, y }, { end - start - resources_.fontSmall * 4.f, height } };
+			y += rowStride;
+			continue;
+		}
 		const int count = static_cast<int>(group.buttons.size());
+		const int columns = std::clamp(count, 1, std::max(1, int((width + gap) / (100.f + gap))));
+		const float stride = (width + gap) / columns;
 		for (int i = 0; i < count; ++i)
-			group.buttons[i].rect = { { resources_.padding + (i % columns) * stride, y + (i / columns) * rowStride },
-				{ buttonWidth, resources_.buttonHeight } };
-		y += ((count + columns - 1) / columns) * rowStride + resources_.sectionGap - resources_.buttonGap;
+			group.buttons[i].rect = { { resources_.padding + labelWidth + (i % columns) * stride, y + (i / columns) * rowStride },
+				{ stride - gap, height } };
+		y += ((count + columns - 1) / columns) * rowStride;
 	}
-	layout.message = { resources_.padding, y - resources_.sectionGap + resources_.buttonGap };
+	layout.message = { resources_.padding, y };
 	size.y = std::max(size.y, layout.message.y + static_cast<float>(resources_.fontHint) + resources_.padding);
 	layout.panel = { (resources_.canvas - size) * 0.5f, size };
 	layout.message += layout.panel.position;
 	for (auto& group : layout.groups)
 	{
 		group.titlePosition += layout.panel.position;
+		if (!group.sliderId.empty()) group.track.position += layout.panel.position;
 		for (auto& button : group.buttons) button.rect.position += layout.panel.position;
 	}
 	return layout;
@@ -1752,6 +1891,13 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	}
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
+		if (screen_ == UiScreen::Settings && wheel->delta != 0.f)
+		{
+			const auto point = designPoint(wheel->position, window);
+			const auto id = point ? hitId(*point) : "";
+			if (id.starts_with("audio:"))
+				changeAudio(id.substr(0, id.rfind(':')) + (wheel->delta > 0.f ? ":up" : ":down"));
+		}
 		if (confirmation_ == Confirmation::None && (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment
 			|| screen_ == UiScreen::Journal || screen_ == UiScreen::Status || screen_ == UiScreen::SaveLoad))
 			moveSelection(wheel->delta > 0.f ? -1 : 1);
@@ -1767,12 +1913,19 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 		if (press->button != sf::Mouse::Button::Left) return true;
 		const auto point = designPoint(press->position, window);
 		armed_ = point ? hitId(*point) : "";
+		if (point && armed_.ends_with(":slider")) dragVolume(*point);
 		return true;
 	}
 	if (const auto* release = event.getIf<sf::Event::MouseButtonReleased>())
 	{
 		if (release->button != sf::Mouse::Button::Left) return true;
 		const auto point = designPoint(release->position, window);
+		if (armed_.ends_with(":slider"))
+		{
+			if (point) dragVolume(*point);
+			armed_.clear();
+			return true;
+		}
 		const auto id = point ? hitId(*point) : "";
 		if (!armed_.empty() && id == armed_)
 		{
@@ -1796,7 +1949,14 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 		return true;
 	}
 	if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
+	{
+		if (armed_.ends_with(":slider"))
+		{
+			if (const auto point = designPoint(moved->position, window)) dragVolume(*point);
+			return true;
+		}
 		trackPointer(moved->position, window);
+	}
 	return true;
 }
 
@@ -1912,7 +2072,11 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 	{
 		const auto layout = settingsLayout();
 		for (const auto& group : layout.groups)
+		{
 			for (const auto& button : group.buttons) add(button.id, button.rect);
+			if (!group.sliderId.empty())
+				add(group.sliderId, { group.track.position - sf::Vector2f{ 8.f, 0.f }, group.track.size + sf::Vector2f{ 16.f, 0.f } });
+		}
 	}
 	else if (screen_ == UiScreen::Status)
 	{
@@ -1950,12 +2114,25 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	const auto originalItem = selectedId_;
 	const auto originalZoom = field_.outdoorZoom();
 	const bool originalFollowers = field_.showFollowers();
+	const auto originalShadows = field_.shadowSettings();
+	const auto originalAudio = resources_.audioSettings();
 	std::filesystem::create_directories(resources / "config");
 	const auto config = resources / "config" / "game_config.json";
 	std::ofstream(config) << R"({"cameraZoom":1,"speed":3})";
-	std::ofstream(resources / "config" / "user_settings.json") << R"({"version":1,"fullscreen":false})";
+	const auto preferences = resources / "config" / "user_settings.json";
+	std::ofstream(preferences) << R"({"version":1,"castShadows":false})";
+	if (UserSettings(resources).shadows != ShadowSettings{ false, true, true, true })
+		fail("legacy object shadow preference changed other effects");
+	std::ofstream(preferences) << R"({"version":1,"effectsEnabled":false,"effectsVolume":35})";
+	if (UserSettings(resources).audio != AudioSettings{ true, 100, false, 35, false, 35 })
+		fail("legacy settings changed ambience level or mute state");
+	std::ofstream(preferences) << R"({"version":1,"musicVolume":-1,"effectsVolume":101,"effectsEnabled":"invalid","ambienceVolume":-2})";
+	if (UserSettings(resources).audio != AudioSettings{ true, 0, true, 100, true, 0 }) fail("invalid sound settings were not bounded");
+	std::ofstream(preferences) << R"({"version":1,"fullscreen":false})";
 	initializeDisplay(window, resources);
 	if (!field_.showFollowers()) fail("missing follower preference should default to visible");
+	if (field_.shadowSettings() != ShadowSettings{}) fail("missing shadow preferences should default to enabled");
+	if (resources_.audioSettings() != AudioSettings{}) fail("missing sound settings should preserve the original mix");
 	const auto click = [&](const std::string& id) {
 		sf::View view(resources_.canvas * .5f, resources_.canvas);
 		view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
@@ -1974,6 +2151,52 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	};
 	openMenu();
 	activate("item:settings");
+	const auto layout = settingsLayout();
+	if (layout.panel.position.y < 0 || layout.panel.position.y + layout.panel.size.y > resources_.canvas.y)
+		fail("settings panel extends outside the screen");
+	const auto checkAudio = [&](const AudioSettings& expected) {
+		const float base = resources_.audio ? resources_.volume : 0.f;
+		if (resources_.audioSettings() != expected || UserSettings(resources).audio != expected
+			|| std::abs(resources_.musicVolume() - (expected.musicEnabled ? base * expected.musicVolume / 100.f : 0.f)) > .001f
+			|| std::abs(resources_.effectsVolume() - (expected.effectsEnabled ? base * expected.effectsVolume / 100.f : 0.f)) > .001f
+			|| std::abs(resources_.ambienceVolume() - (expected.ambienceEnabled ? base * expected.ambienceVolume / 100.f : 0.f)) > .001f)
+			fail("sound controls did not apply or save independently");
+	};
+	click("audio:music:down");
+	click("audio:effects:off");
+	click("audio:effects:down");
+	checkAudio({ true, 95, false, 95 });
+	const auto& track = layout.groups[firstAudioGroup].track;
+	sf::View view(resources_.canvas * .5f, resources_.canvas);
+	view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
+	const auto mid = window.mapCoordsToPixel(track.getCenter(), view);
+	const auto left = window.mapCoordsToPixel({ track.position.x - 1.f, track.getCenter().y }, view);
+	handleMouse(sf::Event::MouseButtonPressed{ sf::Mouse::Button::Left, left }, window.getSize());
+	if (resources_.musicVolume() != 0.f) fail("music slider did not mute at zero");
+	handleMouse(sf::Event::MouseMoved{ mid }, window.getSize());
+	applyDisplayRequest(window);
+	if (resources_.audioSettings().musicVolume != 50 || UserSettings(resources).audio.musicVolume != 95)
+		fail("music slider did not preview before release");
+	handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, mid }, window.getSize());
+	applyDisplayRequest(window);
+	checkAudio({ true, 50, false, 95 });
+	handleMouse(sf::Event::MouseWheelScrolled{ sf::Mouse::Wheel::Vertical, -1.f, mid }, window.getSize());
+	applyDisplayRequest(window);
+	checkAudio({ true, 45, false, 95 });
+	const auto ambienceMid = window.mapCoordsToPixel(layout.groups.back().track.getCenter(), view);
+	handleMouse(sf::Event::MouseButtonPressed{ sf::Mouse::Button::Left, ambienceMid }, window.getSize());
+	handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, ambienceMid }, window.getSize());
+	applyDisplayRequest(window);
+	checkAudio({ true, 45, false, 95, true, 50 });
+	handleMouse(sf::Event::MouseWheelScrolled{ sf::Mouse::Wheel::Vertical, 1.f, ambienceMid }, window.getSize());
+	applyDisplayRequest(window);
+	checkAudio({ true, 45, false, 95, true, 55 });
+	click("audio:music:off");
+	click("audio:effects:on");
+	checkAudio({ false, 45, true, 95, true, 55 });
+	click("audio:ambience:off");
+	click("audio:ambience:down");
+	checkAudio({ false, 45, true, 95, false, 50 });
 	const auto shade = resources_.shades.empty() ? originalShade : resources_.shades.front().id;
 	if (!resources_.shades.empty()) click("shade:" + shade);
 	for (const float zoom : resources_.cameraZoomPresets)
@@ -1995,6 +2218,18 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	field_.setCameraZoom(originalZoom);
 	click("followers:off");
 	if (field_.showFollowers()) fail("followers remained visible after hiding them");
+	ShadowSettings expected;
+	const auto selectShadows = [&](bool enabled) {
+		for (const auto& option : shadowOptions)
+		{
+			const auto id = std::string(option.id) + (enabled ? ":on" : ":off");
+			click(id);
+			expected.*option.value = enabled;
+			if (field_.shadowSettings() != expected || UserSettings(resources).shadows != expected)
+				fail("shadow selection did not apply or save independently: " + id);
+		}
+	};
+	selectShadows(false);
 	click("display:fullscreen");
 	const UserSettings saved(resources);
 	if (!display_.fullscreen() || !saved.fullscreen || saved.showFollowers || saved.shade != shade || saved.language != activeLanguage().code)
@@ -2007,12 +2242,25 @@ void FieldMenu::runSettingsSelfTest(sf::RenderWindow& window, const std::filesys
 	if (!display_.setFullscreen(window, false)) fail("cannot reset test window");
 	shadeId_ = originalShade;
 	field_.setShowFollowers(true);
+	field_.shadowSettings() = {};
+	resources_.setAudioSettings({});
 	initializeDisplay(window, resources);
+	checkAudio({ false, 45, true, 95, false, 50 });
+	if (field_.shadowSettings() != expected) fail("saved shadow preferences were not restored");
 	if (!display_.fullscreen() || shadeId_ != shade || field_.showFollowers()) fail("saved display settings were not restored");
 	openMenu();
 	activate("item:settings");
 	click("followers:on");
 	if (!field_.showFollowers() || !UserSettings(resources).showFollowers) fail("could not show followers again");
+	selectShadows(true);
+	click("audio:music:on");
+	click("audio:effects:up");
+	click("audio:effects:up");
+	checkAudio({ true, 45, true, 100, false, 50 });
+	click("audio:ambience:on");
+	checkAudio({ true, 45, true, 100, true, 50 });
+	resources_.setAudioSettings(originalAudio);
+	field_.shadowSettings() = originalShadows;
 	field_.setShowFollowers(originalFollowers);
 	click("display:windowed");
 	if (display_.fullscreen() || UserSettings(resources).fullscreen

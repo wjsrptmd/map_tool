@@ -13,6 +13,8 @@ namespace maptool
 class BattleCharacterAssets;
 class MapManger;
 class BattleController;
+class ObjectShadows;
+struct ShadowSettings;
 struct BattleUnit;
 struct AttackPlayback;
 struct UiResources;
@@ -32,7 +34,8 @@ public:
 	BattleRenderer(BattleCharacterAssets& assets, const MapManger& maps);
 
 	void draw(sf::RenderTarget& out, const BattleController& battle,
-		const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui);
+		const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui,
+		const ObjectShadows* shadows, const ShadowSettings& settings);
 	void drawHud(sf::RenderTarget& out, const BattleController& battle, const UiResources& ui, const sf::Font& fallback,
 		const std::string& selectKey, const std::string& cancelKey, const std::string& commandKey, std::optional<sf::Vector2f> pointer);
 	std::optional<BattleHudHit> hudHit(const BattleController& battle, const UiResources& ui, sf::Vector2f point) const;

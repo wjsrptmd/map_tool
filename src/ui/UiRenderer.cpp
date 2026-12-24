@@ -865,6 +865,28 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 			{
 				const auto& group = layout.groups[g];
 				drawText(target, resources_.font(), group.title, size, group.titlePosition, muted);
+				if (!group.sliderId.empty())
+				{
+					const auto& track = group.track;
+					const auto tint = group.buttons.front().selected ? gold : muted;
+					const float y = track.getCenter().y;
+					const float fill = track.size.x * group.volume / 100.f;
+					const sf::Vector2f start{ track.position.x, y - 3.f };
+					auto background = muted;
+					background.a = 70;
+					drawGradient(target, { start, { track.size.x, 6.f } }, background, background);
+					if (fill > 0.f) drawGradient(target, { start, { fill, 6.f } }, tint, tint);
+					const bool active = armed_ == group.sliderId || hoverId_ == group.sliderId;
+					const float radius = active ? 10.f : 8.f;
+					sf::CircleShape handle(radius, 4);
+					handle.setPosition(snap({ start.x + fill - radius, y - radius }));
+					handle.setFillColor(active ? ink : tint);
+					target.draw(handle);
+					const float right = track.position.x + track.size.x;
+					const sf::FloatRect value{ { right + 4.f, track.position.y },
+						{ group.buttons.back().rect.position.x - right - 4.f, track.size.y } };
+					drawCenteredText(target, resources_.font(), std::to_string(group.volume) + "%", size, value, tint);
+				}
 				for (int i = 0; i < static_cast<int>(group.buttons.size()); ++i)
 				{
 					const auto& button = group.buttons[i];
