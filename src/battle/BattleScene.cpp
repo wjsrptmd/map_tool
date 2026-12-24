@@ -78,6 +78,7 @@ void BattleScene::clickCell(std::optional<Cell> cell, bool primary)
 
 void BattleScene::pressPrimary(sf::Vector2f design, std::optional<Cell> cell)
 {
+	if (controller_.entryRemaining() > 0.f) return;
 	pressing_ = true;
 	dragged_ = false;
 	pressDesign_ = design;
@@ -121,7 +122,7 @@ void BattleScene::cancelPrimary()
 
 bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow& window, const UiResources& ui)
 {
-	if (!controller_.active() || pressing_) return false;
+	if (!controller_.active() || controller_.entryRemaining() > 0.f || pressing_) return false;
 	const auto hitAt = [&](sf::Vector2i pixel) {
 		const auto view = hudView(window.getSize(), ui.canvas);
 		if (!window.getViewport(view).contains(pixel)) return std::optional<BattleHudHit>{};
@@ -244,6 +245,8 @@ void BattleScene::draw(sf::RenderTarget& target, sf::Vector2f origin, const Batt
 
 void BattleScene::drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys)
 {
+	// The HUD portrait uses battle_idle and could reveal equipment before it appears.
+	if (controller_.entryRemaining() > 0.f) return;
 	const auto previous = target.getView();
 	const auto view = hudView(target.getSize(), ui.canvas);
 	target.setView(view);

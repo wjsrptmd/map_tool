@@ -12,20 +12,31 @@
     {
       "file": "resources/sources/chapter1/title_actor.png",
       "transparent_background": true,
-      "prompt": "Extract the EXACT white fox girl sprite from this illustration onto a transparent canvas as an image edit for an animated game layer. Output a full 1672x941 wide 16:9 RGBA canvas with TRUE alpha transparency. This is a strict masking task. Keep the same scale, same frame and precise registration: empty left half, character on right. Do NOT center, recrop, zoom, move, extend, redesign or redraw her. Her ear tips are at y=13% and face center around x=74%, outstretched fingertips x=49.5%, y=37%. Keep every original interior pixel exactly, from her ear tips through her whisking navy hair ribbon, star clip, wind-blown hair, happy open blue eyes, smiling mouth and face, open hand, graceful fingers, sleeves and fluttering cape to her satchel, dress, leg, fluffy white tail. Preserve crop at right and bottom edges exactly as is. Preserve all crisp square steps and fine dark pixel outlines. ALL surrounding background including the sky through the gaps between locks, landscape, plants, glow, golden floating star AND its tiny sparks above the hand must be removed to transparent alpha. The little star hair clip must stay on her head. No detached objects, no white edge, no glow around silhouette, no ground, no border, no writing, no artificial checkerboard.",
-      "source": "resources/references/title_pixel_2/sources/title_source.png"
+      "prompt": "Edit image 1, the exact pixel-art character overlay on a 1672x941 WIDE 16:9 RGBA transparent canvas for a game title screen, using image 2 as the NEW approved character design and image 3 as her neutral expression. Make a precisely registered, restrained costume and hair update. Keep the original blocky 16-bit dark indigo stair-step outlines and gold starlight from upper left, dramatic bluish shadows, anatomy, proportions, pose, composition, bottom and right cutoffs exactly as image 1. Keep the entire left half and all space outside the girl fully transparent. Don't zoom, shift or center. Ear tips at 13% down. Her blue eyes stay centered near (1183,353) and (1274,356), gazing slightly up toward the invisible star over her extended upturned hand. Keep face and fingertips at exactly the same positions. Palm center (948,380). Preserve natural elegant fingers.\nImportant changes: ELIMINATE the headband, star in hair, bow and fluttering ribbon completely. Instead on the temple near the right edge of the picture put exactly TWO slender parallel short golden bar hairpins tilted /. Silver white hair with lavender shadows, neat blunt bangs, short rounded cheek locks AND a distinct long low unbraided wavy side ponytail tied at the nape falling over the shoulder on the viewer's LEFT of her face, curving down the front of her blue cloak as in image 2. She looks quietly intrigued but impassive, relaxed half-lidded blue eyes still gazing up-left, mouth a tiny CLOSED straight line. The flowing navy cape has simple pale sky-blue edge trim and two tiny gold plus symbols, gold diamond brooch with blue center, blue tunic, brown satchel, one fluffy white tail. Keep outfit and proportions consistent with illustration 1. No other objects, text, FX, star or staff, no other figure. Genuine transparency including between locks.",
+      "source": "resources/backup/chapter1-20261225-021935/sources/chapter1/title_actor.png",
+      "references": [
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/title_actor.png",
+        "resources/references/luna_hairpins/03_gold_pins.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/portraits/luna.png"
+      ]
     },
     {
       "file": "resources/sources/chapter1/title_blink_half.png",
-      "transparent_background": false,
-      "prompt": "Edit this exact 1672×941 16:9 horizontal pixel art illustration. Our game title animation needs one frame of a blink. Only modify the two eye interiors of the girl on the right. Do not resize, shift or repaint any other part, precisely register to the same face in this image. Same exact small smile and lifted chin, nose, bangs, eyebrows, tilt of face, outline of the face, hair, and entire scenery. Pixel-for-pixel registration is crucial. Keep existing crisp bold 16-bit block pixel art, stepped ink violet lines. No text or interface. In this single intermediate frame her upper lids have just DROPPED HALFWAY over her blue irises. Both eyes are HALF OPEN and the bottom edge of the eye does not move. Calm, warm, relaxed and content. The upper lash line on each eye drops to the center of the iris, a short elegant slightly curved dark pixel line, blue and cyan still visible through the gap. The farther eye is narrower. Preserve the width and position of both eyes. Maintain the same gaze up and left towards her star. Keep both eye lines strictly inside her face and off her hair.",
-      "source": "resources/references/title_pixel_2/sources/gaze.png"
+      "transparent_background": true,
+      "prompt": "Edit input 1, an EXACT timing cel in a pixel-art game facial animation. Absolute registration is essential. Preserve the original transparent 1672x941 WIDE RGBA canvas and every existing pixel everywhere except the interiors of the two eyes. Same scale, pose, character on right, left half entirely empty and clear, NO zooming, NO shifts, same location of every outline, eyelash width, face, eyebrows, bangs, nose, closed tiny straight mouth and hands. Delicate pixel art stepped dark outlines. Her face is quiet and deadpan. Change ONLY the blue eye interiors centered at (1182,356) and (1277,360) in this frame. No new objects, no labels, no cutaways. The character is in MID-BLINK with both eyes only a QUARTER OPEN, lids ALMOST SHUT. Lower the upper lash lines two thirds of the way down until only very thin SLITS OF BLUE remain along the original bottom of each eye. Show only a few blue pixels between lids. Skin color replaces the upper part of the eyes. Both eyes are almost completely closed but NOT quite.",
+      "source": "resources/sources/chapter1/title_actor.png",
+      "references": [
+        "resources/sources/chapter1/title_actor.png"
+      ]
     },
     {
       "file": "resources/sources/chapter1/title_blink_closed.png",
-      "transparent_background": false,
-      "prompt": "Edit this exact 1672×941 16:9 horizontal pixel art illustration. Our game title animation needs one frame of a blink. Only modify the two eye interiors of the girl on the right. Do not resize, shift or repaint any other part, precisely register to the same face in this image. Same exact small smile and lifted chin, nose, bangs, eyebrows, tilt of face, outline of the face, hair, and entire scenery. Pixel-for-pixel registration is crucial. Keep existing crisp bold 16-bit block pixel art, stepped ink violet lines. No text or interface. Draw BOTH eyes completely and peacefully CLOSED in one resting frame of a natural blink. Replace the former open eyes with TWO DELICATE dark indigo down-curved shallow U-shaped eyelid arcs, darkening toward the outer tips. Warm peach skin above and below. No whites, no visible irises or blue. Both short curves stay on her face in the original eye positions and do not extend onto her hair. The farther eye is slightly narrower. Her eyelids are gently at rest. Do not change her brows, chin, angle, head position or small open mouth.",
-      "source": "resources/references/title_pixel_2/sources/gaze.png"
+      "transparent_background": true,
+      "prompt": "Edit input 1, an EXACT timing cel in a pixel-art game facial animation. Absolute registration is essential. Preserve the original transparent 1672x941 WIDE RGBA canvas and every existing pixel everywhere except the interiors of the two eyes. Same scale, pose, character on right, left half entirely empty and clear, NO zooming, NO shifts, same location of every outline, eyelash width, face, eyebrows, bangs, nose, closed tiny straight mouth and hands. Delicate pixel art stepped dark outlines. Her face is quiet and deadpan. Change ONLY the blue eye interiors centered at (1182,356) and (1277,360) in this frame. No new objects, no labels, no cutaways. In this cel both eyes are COMPLETELY CLOSED. Paint smooth peach skin in place of all eye whites and all blue pixels from her eyes. Just TWO relaxed dark indigo tapered lash lines following a very shallow U arc near the base of each former iris. Lowered gently closed eyes. One stroke for each closed eye, the left one shorter, right one longer. No hint of iris, no smiling, no other change.",
+      "source": "resources/sources/chapter1/title_actor.png",
+      "references": [
+        "resources/sources/chapter1/title_actor.png"
+      ]
     }
   ],
   "texturePacking": {
@@ -34,7 +45,7 @@
       941
     ],
     "background": "Repeat the rightmost column of the 1671px landscape once to match the artwork.",
-    "actor": "Keep the original alpha and background and replace only the facial region described in title.imagegen.json. The game draws the moving star.",
-    "eyeCels": "Pack the blink cels in the original canvas at [1148,302,1328,394] (right and bottom exclusive). Use blink.eyes in title_scene.json for the rendered patches."
+    "actor": "Use the transparent title_actor.png directly. The game draws the moving star above her hand.",
+    "eyeCels": "Both 1671 x 941 blink cels share actor coordinates. The game reads only the two eye rectangles defined by blink.eyes in title_scene.json."
   }
 }

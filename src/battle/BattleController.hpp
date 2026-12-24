@@ -59,6 +59,7 @@ public:
 	void selectCommand(BattleMenuAction action);
 	void selectSkill(std::size_t index);
 	void moveSkillSelection(int delta);
+	float entryRemaining() const noexcept { return entryRemaining_; }
 	BattleInputState inputState() const noexcept { return inputState_; }
 	BattleSession& session() noexcept { return session_; }
 	const BattleSession& session() const noexcept { return session_; }
@@ -101,6 +102,7 @@ private:
 	void tickEnemy();
 	bool isPlayerTurn() const noexcept;
 	void beginSession(BattleSession session);
+	void updateEntry(float deltaSeconds);
 	std::uint64_t nextEncounterSeed();
 
 	BattleCharacterAssets& assets_;
@@ -126,6 +128,7 @@ private:
 	std::vector<Cell> movementPath_;
 	std::optional<BattleSession> pendingSession_;
 	std::optional<BattleUnitId> movingUnit_;
+	float entryRemaining_ = 0.f;
 	float animationElapsed_ = 0.f;
 	float animationDuration_ = 0.f;
 	MoveReach moveTiles_;

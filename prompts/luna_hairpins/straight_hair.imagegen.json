@@ -1,0 +1,45 @@
+{
+  "tool": "image_gen",
+  "transparent_background": true,
+  "previewOnly": true,
+  "referenced_image_paths": [
+    "resources/references/luna_bobs/source.png"
+  ],
+  "prompt": "Make a controlled hairstyle edit to this exact RPG sprite comparison sheet of our original white fox apprentice Luna. Reproduce the same six full-body idle sprites in exactly the same 3 columns by 2 rows on a clean transparent 3:2 landscape canvas, same positioning and scale. Change the hair ONLY. Every one of the six figures now has LONG STRAIGHT SILVER WHITE HAIR worn DOWN. Hair falls straight vertically, sleek and silky with broad clear lavender shadow ribbons, narrow defined strand separations, small sky-blue reflected accents along the tips. Delicate ivory highlights. Absolutely NO waves, curls, ponytails, tied hair, braids, bows or headbands. Exactly the same two slim parallel GOLD hair clips and unobstructed soft white fox ears. Maintain crisp block-pixel edges, gentle color contours, strong readable blue eyes, no blurring.\nExactly three DISTINCT long straight hair silhouettes, one in each column. Top row three-quarter front idle, bottom row matching three-quarter rear idle as in input. Do not leave any short bobs. \nLEFT COLUMN — classic long straight hair to mid-back, falling freely behind the shoulders in a softly tapered shallow U shape with neat fine ends, stopping just above the light blue hem of her short cape. Straight full fringe and two narrow long side locks softly framing the cheeks, hair falling vertically past her shoulders behind both arms. Elegant natural shape.\nMIDDLE COLUMN — striking long straight princess cut (hime cut). Clearly visible square-cut cheek panels to jaw level with a second much longer straight curtain behind them, falling vertically to the waist. Smooth, sleek hair. Perfectly straight blunt horizontal waist-length hem across the back. Neat geometric fringe. \nRIGHT COLUMN — very long, fine flowing pin-straight hair down to the hips, separated into long graceful pointed strands in a slender distinct V shape at the back reaching just above the skirt hem. In front view, longer face-framing strands are visible past the elbows, two loose panels fall over the sides of her cape. Keep straight, absolutely no wavy or flipped-up ends. Wispy long fringe. \nIn every view the new hair should be VERY clearly long, the silhouettes in the back row should differ in LENGTH and SHAPE. The backs of the cloaks will be partially hidden by the hair. Preserve the input's EXACT stoic sleepy blue-eyed face with tiny flat closed mouth, fox ears, two gold pins by temple (viewer right in front row, viewer left in rear), cute height and head-body ratio, short indigo cape trimmed in ice blue with gold crosses, little diamond clasp, blue tunic, warm brown satchel and boots, feet registered, bare hands hanging down. The idle pose and face should be the same across all columns. NO FOX TAIL on this body layer; we add the game tail separately. NO WEAPON. Strictly isolated complete sprites with clear gutters. Genuine transparent RGBA everywhere outside silhouettes including around ears, no halo, no lighting behind sprites, no shadow, no vignette, floor, gradients in background, text, letters, frames or grid.",
+  "file": "resources/references/luna_straight/source.png",
+  "comparison": "resources/references/luna_straight/compare.png",
+  "motion": "resources/references/luna_straight/tail.gif",
+  "columns": [
+    "D · 내추럴 생머리",
+    "E · 히메컷",
+    "F · V라인 생머리"
+  ],
+  "frameSize": [
+    128,
+    128
+  ],
+  "footAnchor": [
+    70,
+    124
+  ],
+  "height": 102,
+  "tail": "resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png",
+  "tailPreviewFrames": [
+    [
+      0,
+      0
+    ],
+    [
+      10,
+      49
+    ],
+    [
+      86,
+      92
+    ],
+    [
+      0,
+      0
+    ]
+  ]
+}

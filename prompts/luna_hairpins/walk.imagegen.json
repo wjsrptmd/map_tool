@@ -1,0 +1,95 @@
+{
+  "tool": "image_gen",
+  "design": "루나 A안 필드 걷기 · 나루와 팔 교차, 디딤발, 보폭 비교",
+  "source": "resources/characters/00000001/sources/gold_pins/luna_field_bob_128.png",
+  "previous": "resources/backup/chapter1-20261225-034701/characters/00000001/sources/gold_pins/luna_field_bob_128.png",
+  "pack": "resources/characters/00000001/sources/gold_pins/Pack.ps1",
+  "registration": {
+    "base": "resources/backup/chapter1-20261225-034701/characters/00000001/sources/gold_pins/luna_field_bob_128.png",
+    "description": "기존 머리와 대기 열을 유지한다. 좌표는 원화 왼쪽 위 기준 픽셀이다. 각 사각형에 원본과 같은 크기로 복사한다. 원본 y는 대상 y에 sourceDeltaY를 더한 값이다. 꼬리는 Pack.ps1에서 기존 레이어를 합성한다.",
+    "x": [
+      355,
+      710,
+      1065,
+      1420
+    ],
+    "width": 354,
+    "layers": [
+      {
+        "art": "WalkGait",
+        "front": {
+          "y": 221,
+          "height": 221,
+          "sourceDeltaY": [
+            -1,
+            -1,
+            1,
+            -1
+          ]
+        },
+        "back": {
+          "y": 656,
+          "height": 229,
+          "sourceDeltaY": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "art": "WalkCross",
+        "pose": 4,
+        "front": {
+          "y": 336,
+          "height": 106,
+          "sourceDeltaY": 4
+        },
+        "back": {
+          "y": 780,
+          "height": 105,
+          "sourceDeltaY": 1
+        }
+      }
+    ]
+  },
+  "assets": {
+    "WalkFix": {
+      "file": "resources/references/luna_hairpins/drafts/walk_a_01.png",
+      "transparent_background": true,
+      "references": [
+        "resources/backup/chapter1-20261225-034701/characters/00000001/sources/gold_pins/luna_field_bob_128.png",
+        "resources/characters/00000121/sources/naru_field.png"
+      ],
+      "prompt": "Use case: identity-preserve game asset correction. ONE precisely aligned wide 2:1 transparent PNG sprite sheet of Luna. This is a pose correction on an existing 5-column × 2-row walk cycle. Image 1 is the character and sprite sheet to edit. Image 2 (green girl with backpack) is a pose guide ONLY, match her subtle alternating arm swing and SHORTER strides. Use the original character and exact appearance, scale, head shape, outline colors, soft pixel art texture and placement from image 1. No text, labels, tile borders, ground or shadows.\nIMPORTANT: The old walking sheet in image 1 mistakenly repeats the same arm swing and kicks the same foot forward twice. Correct this using different poses, especially column FOUR. Draw a believable short relaxed alternating LEFT step, passing pose, RIGHT step, passing pose. Arms and legs counter-swing naturally. Her two travel directions stay fixed. Top row: five three-quarter FRONT views traveling toward lower left. Bottom row: their rear views, looking away toward upper left, matching the same animation order. All 10 figures centered at their same original positions in equal cells with boots at same baseline. Keep ears and boots whole.\nColumn 1: standing neutral unchanged.\nColumn 2: near boot on viewer's LEFT makes contact with the ground, far boot slightly behind on right. ARM on screen left swings forward and outward while hand at screen right trails near hip like reference 2. The legs should be moderately separated, boot-to-boot width SMALLER THAN HEAD WIDTH. Do not kick high or do the splits.\nColumn 3: feet passing, one boot tucked slightly back, other planted under body, arms passing near sides.\nColumn 4: THIS IS THE OPPOSITE STEP. The other leg has stepped toward the viewer and to screen left now. Its nearer trailing boot at right is up on toe and heel raised showing the sole. MOST IMPORTANT on the FRONT view, swing the arm on screen RIGHT forward bent across her chest so its HAND is clearly IN THE MIDDLE of her chest, touching the diagonal bag strap above the bag, and HIDE the other hand behind the body at LEFT. On the REAR view the hand on screen RIGHT swings out to the RIGHT, left hand almost entirely behind cape. Just as in fourth column of image 2. This pose MUST be very different from column 2, but retain head and body direction.\nColumn 5: Feet passing again with the other foot tucked back. Hands lower beside body.\nKeep only Luna in every pose with the same short creamy white bob curved inwards to her shoulders, white fox ears, straight bangs, TWO gold parallel bar hairpins, stoic half-lidded blue eyes, closed mouth, short navy cape with cyan trim, gold diamond-shaped brooch, blue tunic, brown crossbody SATCHEL at same side throughout, ivory sleeves and brown boots. No ponytail, staff, backpack, ribbons or green clothes. NO FOX TAIL on the body layer; tail is added separately in game. Completely clean transparent background and gutters."
+    },
+    "WalkFoot": {
+      "file": "resources/references/luna_hairpins/drafts/walk_a_02.png",
+      "transparent_background": true,
+      "references": [
+        "resources/references/luna_hairpins/drafts/walk_a_01.png",
+        "resources/characters/00000121/sources/naru_field.png"
+      ],
+      "prompt": "Precise-object-edit, professional JRPG walk cycle correction. Return one transparent 1774x887 2:1 RGBA image. Image 1 (Luna) is the source atlas to edit. Image 2 in green shows exactly the FOOTWORK to follow. The problem in image 1 is that the feet are flat-footed, small shuffling steps and do not alternate clearly. Change ONLY the boots and leg poses of the walking columns of image 1, matching the strides and knee bends of image 2. The moving feet must read as an ALTERNATING WALK on BOTH rows. Same leather and cuffs as image 1.\n- Keep ALL of image 1 above the hem pixel-consistent. Keep her exact arm swings in each pose especially the arm in front of her chest in column FOUR. Preserve identical heads, placement, ear heights, sizes, faces, front and back views, hairpins, brown bag and clothing from 1. NO FOX TAIL or staff.\n- Five columns in each of two rows, 10 full body sprites. First column unchanged standing. Everyone in top row walks towards lower left, everyone in bottom row is walking AWAY toward upper left. No turning around. Camera fixed.\n- Columns TWO and FOUR are full STRIDES like the reference. Widen stance just a little to match head width measured from toe to toe, i.e. roughly 200 px on a 1774x887 sheet. Front view col 2: far leg reaches forward to lower left, showing a little underside of far boot, near leg reaches back toward right, heel raised and toe almost touching ground. Col 4: the NEAR LEG now reaches forward and DOWN to LEFT, prominent boot heel near the ground; far leg extends to RIGHT and back, bent with toe behind slightly raised. Preserve clear space between boots in stride, thighs start together. Rear views follow the same animation beat walking up-left, with underside of trailing right-of-screen boot seen from behind. Do not repeat identical poses between these two steps!\n- Columns THREE and FIVE are passing positions: the supporting boot is vertical and planted under her weight. In col 3 show the OTHER, far bent leg tucked BACK and visible to the RIGHT of the supporting boot, heel about half a boot height higher, as in image 2. In col 5 flip the depth order, the NEAR bent knee passes IN FRONT of the supporting boot and her other foot lifts a little behind. Show TWO distinct boots in all views, no fused legs. Feet not crossed. Make the same motions at the bottom as viewed from the back.\nKeep the same precise grid and the same delicate game pixel-art rendering with gentle lilac lines. No new items or different characters. No green outfit. No text, no borders. Genuine fully transparent background, no detached specks between sprites, no shadow beneath."
+    },
+    "WalkCross": {
+      "file": "resources/references/luna_hairpins/drafts/walk_a_03.png",
+      "transparent_background": true,
+      "references": [
+        "resources/references/luna_hairpins/drafts/walk_a_02.png",
+        "resources/characters/00000121/sources/naru_field.png"
+      ],
+      "prompt": "Production edit of an existing transparent game sprite sheet (image 1). Single 1774x887 transparent PNG, no text or labels. Change only the BOOT and LEG POSES below the navy skirt of walking Luna. Reference 2 (green character) shows how the feet alternate, especially the crossed-over steps. Lock her entire upper body pixel-for-pixel in image 1, keeping her creamy silver C-bob hair, both gold clips, ears, eyes, necklace, blue cape, brown crossbody satchel, and essential opposite arm positions identical. Strict 5-column × 2-row sprite registration. Four walking frames after one stationary pose. Absolutely no tails. \nMake the correct foreshortening for alternating feet on a three-quarter view. Pair of legs now march too far apart with soles facing the camera. Need a softer normal walk, TWO VISIBLY DIFFERENT CONTACT PHASES. \nCOLUMN 1 leave identical neutral standing.\nCOLUMN 2 (first contact) have the leg attached to image LEFT hip reach forward only a SHORT distance, darker and slightly smaller near-flat boot, toe tilted slightly up, little or NO visible sole of this screen-left boot. The boot on image RIGHT visibly supports weight on its toe, behind. Stance between the two outer edges of the boots, just under the width of the head. Do not repeat column four.\nCOLUMN 3 (first passing position): Keep current bent far knee, heel curled behind the planted leg.\nCOLUMN 4 (opposite contact): We see the OPPOSITE LEG reaching forward this time. The leg attached to the viewer's RIGHT hip (on the same side as the gold hair clips in front view) has swung ACROSS HER BODY, diagonally over the other thigh, to the lower LEFT. This near boot is lighter and larger. Small rear foot lifted up behind her on the right side of picture. The nearer leg should clearly overlap the farther leg in a natural walk. One boot touches the ground at the lower baseline. \nCOLUMN 5 (opposite passing pose): the near boot lifts across the stationary leg. Keep a single boot touching ground. Show two legs and two complete boots per pose.\nBoth rows match this change. On bottom row she walks AWAY, toward upper left, so underside of trailing boot faces viewer, NEVER the sole of the forward boot. In both rows all legs aligned at same baseline. Keep original light and shading, same calf height, boots, no outlines added. Same hair, no backpack or new accessories, no weapons. Full transparency, no floor shadows, no artifacts between poses."
+    },
+    "WalkGait": {
+      "file": "resources/references/luna_hairpins/drafts/walk_a_04.png",
+      "transparent_background": true,
+      "references": [
+        "resources/characters/00000121/sources/naru_field.png",
+        "resources/references/luna_hairpins/drafts/walk_a_03.png"
+      ],
+      "prompt": "Precise-object-edit, 2:1 transparent game sprite atlas, exactly 2 rows of five full-body white fox girls, first row three-quarter front facing down-left, bottom row three-quarter rear facing up-left. Use IMAGE 1 as the underlying skeleton and EXACT leg poses to transfer, not its clothing. Replace every girl in image 1 with the blue mage from IMAGE 2. The walk must have identical gait to image 1: same foot spacing and arms, relaxed four-beat diagonal stroll. Output the body layer WITHOUT TAILS, head to toe. \nHighest priority: on columns 2 and 4, EXACTLY MATCH IMAGE 1's distance between the tips of her two boots relative to the size of her head, heel and toe angles, and front vs back legs. Step width roughly one head wide. One foot contacts the floor at the heel on screen left, the other is pushing off at screen right. In row two she is walking AWAY from us. We see the flat back of the HEEL of the supporting boot at screen left and the sole of the lifted boot to its right. Column 2: her hand on screen left extended out and forward at waist level, other one trailing. Column 4: the OPPOSITE hand swings forward across her chest, the left of screen hand hidden behind the bag just like image 2. In columns 3 and 5, legs passing and single support, first one foot then the other, like image 2. Neutral standing first column. No other directions.\nAPPEARANCE from IMAGE 2 ONLY. Copy Luna's silver white rounded C-bob with straight bangs, fox ears, two gold parallel bar hair clips on viewer right in front, viewer left from behind, deadpan blue eyes, small closed mouth, short dark blue cape with light cyan rim and small gold crosses plus diamond clasp, blue tunic, cream sleeves, brown satchel with crossbody strap, brown leggings and boots. Match the soft pixel art and delicate edges of image 2. Leave heads and torso from image 2 as intact as possible. Absolutely no long or tied hair, orange bow, backpack, green outfit, heavy brown outlines or staff. No tail in any cell of the entire sprite sheet. Keep all ten figures evenly spaced and separated by transparent air. No other assets or labels."
+    }
+  }
+}

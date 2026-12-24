@@ -34,9 +34,18 @@
       1342,
       483
     ],
-    "description": "Copy the facial region from the gaze correction into the base artwork and existing title actor at the same coordinates. Keep the original alpha and all pixels outside the region. Coordinates are left, top, right exclusive, bottom exclusive."
+    "description": "Earlier ribbon design only. Use finalDesign and animation.imagegen.json for the current title scene."
   },
   "illustration": "resources/sources/chapter1/title_source.png",
   "preview": "resources/references/title_pixel_2/preview-ko.png",
-  "animation": "animation.imagegen.json"
+  "animation": "animation.imagegen.json",
+  "finalDesign": {
+    "output": "resources/sources/chapter1/title_source.png",
+    "references": [
+      "resources/backup/chapter1-20261225-021935/sources/chapter1/title_source.png",
+      "resources/sources/chapter1/title_actor.png"
+    ],
+    "transparent_background": false,
+    "prompt": "PRECISION EDIT of our original title illustration, image 1. Replace ONLY the girl at right with the exact same-sized and identically positioned new transparent character in image 2. Reproduce the exact body and face of image 2, no open mouth or smile, relaxed half-lidded blue eyes gazing toward the golden star, silver blunt bangs, two plain GOLD BAR PINS, white unbraided low side ponytail on viewer's left, blue-trim cloak with gold plus signs, caramel satchel and one fluffy tail. Remove the old ribbon and star hair clip completely. Fill any gaps with original sky. Preserve the glowing floating star and small sparkles at exactly the same position above her open hand. The entire original background, untouched empty sky on left, landscape, distant village and atmospheric lighting remain identical. Sharp detailed chunky pixel art as in both references. Final original wide 16:9 landscape single opaque art plate with no logo, no text, no border, no UI, 1672x941."
+  }
 }

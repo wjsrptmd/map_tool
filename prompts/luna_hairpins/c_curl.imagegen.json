@@ -1,0 +1,214 @@
+{
+  "tool": "image_gen",
+  "design": "A · C컬 중단발과 03번 금색 실핀",
+  "selectedReference": "resources/references/luna_bobs/compare.png",
+  "sourceRecord": "prompts/luna_hairpins/untied_hair.imagegen.json",
+  "previousResources": "resources/backup/chapter1-20261225-032301",
+  "assets": {
+    "AT": {
+      "file": "resources/sources/chapter1/title_actor.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/title_actor.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. Game title screen RGBA transparent actor overlay at 1672 x 941. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories.  \nCritical change to the raised hand at left near x930 y360. Replace her whole palm-up gesture with ONE raised index finger pointing straight UP, viewed in profile in an elegant natural magic casting pose. Index finger alone is upright, fingertip clearly visible at about (930,285); ALL FOUR other digits naturally curled in together into a soft fist with thumb tucked across the curled fingers. No other extended or raised digit, thumb, or pinky. The top tip of the index is golden lit by a separate invisible light source. No star, sparkle, flame or object in image, the engine places a star on the index tip later.\nAbsolutely keep Luna's head position, canvas registration and scale, her eyes looking slightly up and left, expression quiet and impassive. Keep the position of all face features, ears, shoulders, cape, fluffy white fox tail, satchel, framing and leg cutoffs. Keep whole left half and all areas outside character truly transparent exactly as image 1, do not recenter. Preserve ear tips at 12% from top and both eyes at 38% down. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "AP": {
+      "file": "resources/sources/chapter1/portraits/luna.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/portraits/luna.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Precise-object-edit for a square transparent game dialogue portrait. Edit image 1 ONLY. Image 2 is the selected silhouette, A (first column of the top row) for her hair only. Erase the ENTIRE white ponytail over her shoulder on viewer's left below her jaw, including its blue hair tie; restore the matching dark blue capelet with a pale sky blue edge, one brown crossbody strap. Hair is now loose. Give her a gently rounded, creamy silver, shoulder-brushing bob with soft symmetric C curls turning inwards on each side to the neck just at shoulder level. No hair hangs down in front of the cape. Keep her blunt bangs and two short parallel gold pins. Preserve face pixels as precisely as possible, exact eye height and stance of original, original still, closed tiny straight mouth, half-lidded impassive blue eyes. Preserve both white fox ears, the original animation-game pixel art, navy/gold/blue costume, two tiny pluses at right only, golden diamond brooch, same proportions and centered framing; ears fully included. Transparent background everywhere outside portrait. No halo, backdrop, text or graphic design."
+    },
+    "AD": {
+      "file": "resources/sources/chapter1/dialogue/luna.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/dialogue/luna.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. Editing input 1, the dialogue expression sheet for an original JRPG. Input 2 is the same character with the APPROVED HAIRCUT and uniform, use it as the new outer silhouette on all 6 cells. Keep the EXACT registration, style, and 6 expressions from image 1, replace ONLY the hair and cape. Erase the ponytail and hair tie over her shoulder COMPLETELY in EVERY pose. Her hair is now a softly rounded shoulder-brushing symmetrical C-curl bob with curled in ends just like image 2. No locks below the neck. Still precisely two short golden bar pins on viewer's right, no headband or other accessory, white fox ears, pale white hair in lavender shadow, navy capelet with ice blue trim, two gold pluses and gold diamond with blue center, satchel strap. Do not alter any face or pose. Top row: deadpan half-lidded eyes with level small straight mouth; then eyes closed gentle smile; then slightly surprised with both eyes wide and a little round mouth. Bottom row: turned gaze to side, faint blushing, shy; then eyebrows turned up in center, sad small frown, downcast eyes; then focused furrowed determined brows and tight lips. Arrange exactly as first in a 3 wide x 2 high grid of equal-size bust portraits, all front facing, complete ear tips and full shoulders with level bottoms. Crisp detailed pixel art, same colors and outline weights, no labels. Preserve wide 1536x1024 canvas with transparent gutters between all portraits and fully transparent background (no shadow or halo)."
+    },
+    "AF": {
+      "file": "resources/characters/00000001/sources/gold_pins/luna_field_bob_128.png",
+      "references": [
+        "resources/characters/00000001/sources/gold_pins/luna_field_pony_128.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. This is a production RGBA GAME SPRITE ATLAS, strict pose-to-pose registration. Edit ONLY image 1. Image 2 is the selected HAIRSTYLE REFERENCE (top LEFT column A only, front and back). For EVERY character frame of image 1 remove the low side ponytail, its blue tie and all white hair falling onto her chest or down her back. Restore the continuous plain blue cape and clothing underneath. Her new hair is a symmetrical feminine shoulder-brushing round lob with soft INWARD C-curled ends on both sides of the cheeks. Rounded bob in back with a few defined inward curling tufts, ends just above the cape. Silver-white hair with pale lavender shadows and a touch of ice blue at the tips, bangs straight. Two gold parallel bar clips on viewer's RIGHT in front, LEFT in back. Preserve all eyes, expressions, floppy ears on damage poses, cloth, boots, hands, staff, tail presence or absence, color, light lavender edges, delicate pixel clusters at resolution of first art. No dark thick outlines, no bloom, no blur, no gradients. Exact spacing, sizing, orientation, frame count, footwear placement and padding from first image. No cropped figures or items. Fully transparent clean canvas with no scattered pixels between poses. No labels, no charts, no text, no panels, no shadows. Wide 2:1 landscape 5 columns x 2 rows exactly TEN standing and walking sprites. TOP row front, BOTTOM row back views, same as first image. Absolutely NO TAIL on this layer (game adds separately), no weapons, empty hands in EVERY frame. Especially no white protrusions of hair below the chin or back of the neck. Keep the same legs: standing both feet together, stride with one leg forward, passing step, opposite leg stride, opposite passing step. Preserve gold bag and location. Eyes open and half-lidded, blue and cool in all front poses."
+    },
+    "AB": {
+      "file": "resources/characters/00000001/sources/gold_pins/luna_battle_bob_128.png",
+      "references": [
+        "resources/characters/00000001/sources/gold_pins/luna_battle_soft_128.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. This is a production RGBA GAME SPRITE ATLAS, strict pose-to-pose registration. Edit ONLY image 1. Image 2 is the selected HAIRSTYLE REFERENCE (top LEFT column A only, front and back). For EVERY character frame of image 1 remove the low side ponytail, its blue tie and all white hair falling onto her chest or down her back. Restore the continuous plain blue cape and clothing underneath. Her new hair is a symmetrical feminine shoulder-brushing round lob with soft INWARD C-curled ends on both sides of the cheeks. Rounded bob in back with a few defined inward curling tufts, ends just above the cape. Silver-white hair with pale lavender shadows and a touch of ice blue at the tips, bangs straight. Two gold parallel bar clips on viewer's RIGHT in front, LEFT in back. Preserve all eyes, expressions, floppy ears on damage poses, cloth, boots, hands, staff, tail presence or absence, color, light lavender edges, delicate pixel clusters at resolution of first art. No dark thick outlines, no bloom, no blur, no gradients. Exact spacing, sizing, orientation, frame count, footwear placement and padding from first image. No cropped figures or items. Fully transparent clean canvas with no scattered pixels between poses. No labels, no charts, no text, no panels, no shadows. SQUARE four columns by FOUR rows, 16 complete isolated sprites. Preserve this 4x4 layout EXACTLY. First row are the front combat ready, aiming, ready, blinking poses; second row are their backs. Third is front damage reaction with drooping ears; fourth is back damage reaction, laid-back ears in middle two frames. One diagonal dark blue staff with light blue crystal tip in every pose, one fluffy curled white fox tail attached at the hip behind each character. Absolutely NO ponytail."
+    },
+    "AW": {
+      "file": "resources/characters/00000001/sources/gold_pins/luna_battle_walk_bob_128.png",
+      "references": [
+        "resources/characters/00000001/sources/gold_pins/luna_battle_walk_soft_128.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. This is a production RGBA GAME SPRITE ATLAS, strict pose-to-pose registration. Edit ONLY image 1. Image 2 is the selected HAIRSTYLE REFERENCE (top LEFT column A only, front and back). For EVERY character frame of image 1 remove the low side ponytail, its blue tie and all white hair falling onto her chest or down her back. Restore the continuous plain blue cape and clothing underneath. Her new hair is a symmetrical feminine shoulder-brushing round lob with soft INWARD C-curled ends on both sides of the cheeks. Rounded bob in back with a few defined inward curling tufts, ends just above the cape. Silver-white hair with pale lavender shadows and a touch of ice blue at the tips, bangs straight. Two gold parallel bar clips on viewer's RIGHT in front, LEFT in back. Preserve all eyes, expressions, floppy ears on damage poses, cloth, boots, hands, staff, tail presence or absence, color, light lavender edges, delicate pixel clusters at resolution of first art. No dark thick outlines, no bloom, no blur, no gradients. Exact spacing, sizing, orientation, frame count, footwear placement and padding from first image. No cropped figures or items. Fully transparent clean canvas with no scattered pixels between poses. No labels, no charts, no text, no panels, no shadows. 2:1 landscape FOUR columns x 2 rows exactly EIGHT registered walking poses. Top row front, bottom row back. Keep the walk phases as in input 1: left foot forward, passing step, right foot forward, passing step. All front faces have open calm blue eyes. Keep one fluffy white fox TAIL at waist height in each image behind her and her diagonal slim navy staff with small blue crystal at tip held in both hands in every pose."
+    },
+    "AE": {
+      "file": "resources/characters/00000001/sources/gold_pins/luna_battle_enter_bob_128.png",
+      "references": [
+        "resources/characters/00000001/sources/gold_pins/luna_battle_enter_soft_128.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. This is a production RGBA GAME SPRITE ATLAS, strict pose-to-pose registration. Edit ONLY image 1. Image 2 is the selected HAIRSTYLE REFERENCE (top LEFT column A only, front and back). For EVERY character frame of image 1 remove the low side ponytail, its blue tie and all white hair falling onto her chest or down her back. Restore the continuous plain blue cape and clothing underneath. Her new hair is a symmetrical feminine shoulder-brushing round lob with soft INWARD C-curled ends on both sides of the cheeks. Rounded bob in back with a few defined inward curling tufts, ends just above the cape. Silver-white hair with pale lavender shadows and a touch of ice blue at the tips, bangs straight. Two gold parallel bar clips on viewer's RIGHT in front, LEFT in back. Preserve all eyes, expressions, floppy ears on damage poses, cloth, boots, hands, staff, tail presence or absence, color, light lavender edges, delicate pixel clusters at resolution of first art. No dark thick outlines, no bloom, no blur, no gradients. Exact spacing, sizing, orientation, frame count, footwear placement and padding from first image. No cropped figures or items. Fully transparent clean canvas with no scattered pixels between poses. No labels, no charts, no text, no panels, no shadows. 2:1 landscape FOUR columns x 2 rows exactly EIGHT registered poses of summoning her staff. Top row front, bottom row back. Left to right both rows keep the sequence of hands empty, blue glint, luminous cyan staff fully formed in her hands, physical dark navy shaft with crystal tip. Do not drop the summoning sparkles or the magic. Keep eyes closed on first two front views and open on the last two. Keep one fluffy white fox TAIL at waist height behind her in every pose."
+    },
+    "A01": {
+      "file": "resources/sources/chapter1/illustrations/01.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/01.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories. \nCritical story change: ERASE THE ENTIRE WAND, staff, shaft, crystal and endcaps from the table, all the way to the left edge. She uses the tip of her bare right INDEX FINGER to light the kettle. Give Luna a natural blue-cuffed ivory sleeve on the arm extending from the left, forearm resting on the table, one anatomically clear hand in profile extending a single index finger horizontally to the right, with the three other fingers curled loosely and the thumb folded. A tiny bright golden-orange magical flame springs DIRECTLY FROM HER FINGERTIP into the space underneath the copper kettle on its iron stand. No gap between flame and fingertip. Keep her hand and the tiny flame against the stand clearly visible near center just above mid-height. Her other hand is out of sight. Preserve her cool, half-lidded expression watching the flame, both blue-rimmed teacups exactly TWO to the right, the empty chair, original background and sun stripes. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "A02": {
+      "file": "resources/sources/chapter1/illustrations/02.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/02.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories.  Change only Luna's hair at LEFT. Preserve the other girl Naru, orange bow and orange eyes, the map, ruler, brown line and both pointing hands exactly. Do not change anything outside the blue girl's hairstyle or where the ponytail was. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "A03": {
+      "file": "resources/sources/chapter1/illustrations/03.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/03.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories.  The edit is very small. Luna is the tiny distant figure on FAR RIGHT only. Remove the white ponytail dangling beside her brown hip bag on her LEFT side below her hand holding the line. Preserve the bushy white fox tail on her other side. Preserve the large Naru in foreground left completely untouched including hair bow and closed eye, thin red fishing line alignment, stumps, mountains, stance. Do not change anything outside the blue girl's hairstyle or where the ponytail was. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "A06": {
+      "file": "resources/sources/chapter1/illustrations/06.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/06.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories. \nCritical change for continuity. Completely REMOVE the long diagonal blue wand, crystal, cap and shaft, restoring her navy skirt, satchel and grass underneath. The left girl Luna still holds a teacup by the side with one hand. Her other hand in an ivory sleeve reaches across her lap, the INDEX finger extends slightly upwards to touch the underside of the cup to try to warm the tea. Tuck other digits loosely. The fingertip barely touches the base of the teacup. It fails. Absolutely NO flame, no light, no sparks, no steam. No stick or utensil. Keep the original subdued emotions. Preserve the right girl Naru with her orange ribbon, tousled short hair, arched protective fluffy white TAIL around the cold tea, mountains, windblown leaves and sitting poses unchanged. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "A07": {
+      "file": "resources/sources/chapter1/illustrations/07.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/07.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Precise object removal from 1672x941 wide 16:9 pixel art. Modify ONLY the far UPPER LEFT corner of this image. Remove the ENTIRE diagonal dark blue wand with its blue crystal and silver collar lying on the grass to the left of the white cup. Reconstruct continuous moss and green ground with small grass tufts and the existing tiny flowers where the wand lay, same lighting and original palette. Absolutely preserve the original hand-painted crisp pixel art, composition and scale; keep all original hands, teacup, reflections in the liquid including two straight gold hair pins, white flowers, clothes, light, rocks and everything else unchanged. No added objects, text, stick, shaft or jewelry. No shift, crop or zoom."
+    },
+    "A08": {
+      "file": "resources/sources/chapter1/illustrations/08.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/08.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories.  Luna is in front, lunging to right with her arm held out. Remove the trailing white ponytail going out to the left; her blue cloak still billows behind her. Retain the exact two gold hair pins, wolf silhouette, open casting hand, FIVE-POINTED golden star with trail, bolts, the girl with orange bow in the background and the dynamic pose. Do not change anything outside the blue girl's hairstyle or where the ponytail was. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "A10": {
+      "file": "resources/sources/chapter1/illustrations/10.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/10.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories.  Preserve both hands gently cupping the glass graduated lantern, the starry liquid level and the dark horizontal tick marks exactly; same library, books, quiet pose and gaze. Do not change anything outside the blue girl's hairstyle or where the ponytail was. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    },
+    "A11": {
+      "file": "resources/sources/chapter1/illustrations/11.png",
+      "references": [
+        "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/11.png",
+        "resources/references/luna_bobs/compare.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET. Image 2 is hairstyle reference ONLY, the top left character A in the LEFTMOST column. Keep image 1's style, scale, expression, staging, coloring exactly. Luna is the blue-cloaked white fox girl with two short parallel golden bar pins. Re-style ONLY her hair to the selected A silhouette. Completely remove her low side ponytail including its tie and the long wavy tress across her shoulder and chest, reveal uninterrupted matching navy cape with pale blue trim there. Her loose pearly white hair with lilac shadow is a full symmetrical rounded shoulder-skimming bob. Softly curled INWARD C-shaped ends at each side of her chin just brushing her shoulders, neat straight short bangs, same two gold bar clips. Nothing tied, no braids, no long locks, no new accessories.  Change only the hair of Luna on the left. Preserve Naru at right with her orange bow, both backpacks, all hands around the steaming teacup with blue rim, sunrise, river and village exactly. Do not change anything outside the blue girl's hairstyle or where the ponytail was. Strictly match input 1's full 16:9 wide canvas and composition. Preserve its chunky, hand-placed stair-stepped pixel art clusters, original palette, warm light and indigo outlines, no smoothing. No writing, no panels, no comparison chart, no lettering, no watermark. Return only the complete single edited image 1."
+    }
+  },
+  "packing": {
+    "idle": {
+      "source": "resources/references/luna_bobs/bodies_pixel.png",
+      "rect": [
+        0,
+        0,
+        128,
+        256
+      ],
+      "file": "resources/characters/00000001/sources/gold_pins/luna_idle_bob_128.png",
+      "scale": 1,
+      "anchor": [
+        70,
+        124
+      ],
+      "blink": [
+        54,
+        56,
+        28,
+        8
+      ],
+      "tail": "resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png",
+      "script": "resources/characters/00000001/sources/gold_pins/Pack.ps1"
+    },
+    "title": {
+      "config": "resources/sources/chapter1/title_scene.json",
+      "composite": "resources/sources/chapter1/title_source.png",
+      "offset": [
+        1,
+        0
+      ],
+      "canvas": [
+        1672,
+        941
+      ],
+      "blink": [
+        {
+          "eyesFrom": "resources/backup/chapter1-20261225-032301/sources/chapter1/title_blink_half.png",
+          "output": "resources/sources/chapter1/title_blink_half.png"
+        },
+        {
+          "eyesFrom": "resources/backup/chapter1-20261225-032301/sources/chapter1/title_blink_closed.png",
+          "output": "resources/sources/chapter1/title_blink_closed.png"
+        }
+      ],
+      "renderer": "TitleScene.draw, 0 s, without logo"
+    },
+    "tea": {
+      "source": "resources/sources/chapter1/illustrations/07.png",
+      "rippleWater": "resources/backup/chapter1-20261225-032301/sources/chapter1/illustrations/07_ripple.png",
+      "ellipse": [
+        674,
+        105,
+        305,
+        265
+      ],
+      "output": "resources/sources/chapter1/illustrations/07_ripple.png"
+    },
+    "dialogue": {
+      "rectanglesFrom": "resources/sources/chapter1/dialogue.json",
+      "columnOffset": [
+        0,
+        0,
+        7
+      ],
+      "rowOffset": [
+        -1,
+        -1
+      ]
+    }
+  }
+}

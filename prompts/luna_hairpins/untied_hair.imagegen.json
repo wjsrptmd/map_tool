@@ -1,0 +1,46 @@
+{
+  "tool": "image_gen",
+  "transparent_background": true,
+  "previewOnly": true,
+  "referenced_image_paths": [
+    "resources/characters/00000001/sources/gold_pins/luna_field_pony_128.png",
+    "resources/characters/00000001/sources/luna_field_128.png"
+  ],
+  "prompt": "Create ONE carefully registered HAIRSTYLE COMPARISON sprite atlas for Luna, my original white fox apprentice. Output is a transparent 3:2 landscape PNG with exactly THREE columns x TWO rows (SIX complete isolated full-body game sprites). This comparison sheet is ONLY STANDING IDLE poses. No walking poses. The only difference BETWEEN COLUMNS is the hair silhouette. Each sprite inside its own square with comfortable clear transparent space and identical size, foot baselines and head placement.\n\nIMAGE 1 is the current character edit target. Use the FIRST COLUMN ONLY for the identical front and back standing postures, cute 2-head-tall proportions, straight white bangs, peach-white fox ears, two small parallel gold bar pins near the temple, quiet deadpan half-lidded vivid blue eyes (slim sharp dark upper lashes, little cyan highlights), tiny straight closed mouth. Preserve the short dusty navy cape with pale cyan piping, gold diamond clasp, little gold crosses, blue tunic with ivory trim, caramel crossbody satchel, brown tights and chestnut cuff boots. Both empty hands lowered at sides, two feet planted next to each other. No items added. NO FOX TAIL on this layer — the game's original tail will be layered separately. No staff.\nIMAGE 2 is the PIXEL ART TECHNIQUE reference only. Match its crisp, clean grid-aligned little blocks of color, moderate contrast, cel-shaded pixel highlights, warm ivory/silver white hair with well defined lavender shadows and touches of icy sky blue reflected at tips. Make edges readable. NO airbrushing or fuzzy gradient. Use colored edges, NO thick black outline. Absolutely don't copy its head ornaments.\n \nRemove the side ponytail and its tie COMPLETELY. No tied hair, no braids, no ribbons, no headband, no flowers, NO star hairpin. Exactly two parallel gold bar clips on the viewer's RIGHT in all front views, viewer's LEFT in all rear views.\nTOP ROW: three identical three-quarter front idle views facing slightly down-left like first pose image 1. BOTTOM ROW: matching three rear views looking away towards upper left as in first rear sprite of image 1. No face visible from back. \nLEFT COLUMN – signature feminine shoulder-skimming lob with a soft inward C-curl, full and graceful. Symmetrical, with longer, smoothly curved side sections hugging both cheeks, curling inward at the shoulders. The back has a broad gently scalloped bell silhouette with layered inward curved ends just resting on the cape. The gold clasp is visible. \nMIDDLE COLUMN – noticeably SHORTER and sleeker chin-length A-line bob with precise straight jaw-length sides, a clean graphic blunt cut edge and neatly tapered exposed nape. Compact smooth helmet shape. Neck and shoulders visible in back, no waves.\nRIGHT COLUMN – noticeably LONGER, loose romantic layered S waves to upper back. Distinctive cascading locks frame both shoulders and flip OUTWARDS on the sides in a feathery silhouette, reaching the elbows. Narrow icy blue tips. Soft windswept flow. Still see the bag and cape trim. \nIMPORTANT: all 3 haircuts should be immediately distinguishable even at 100 pixels high, both front and back. Keep the same introverted personality and straight eyebrows. Hold face, ears, pins, costume, body stance, scale and colors consistent. TRUE transparent alpha behind each sprite. No floor, drop shadows, text, dividers, grid lines, labels or decorative framing.",
+  "file": "resources/references/luna_bobs/source.png",
+  "comparison": "resources/references/luna_bobs/compare.png",
+  "motion": "resources/references/luna_bobs/tail.gif",
+  "columns": [
+    "A · C컬 중단발",
+    "B · 턱선 보브",
+    "C · 레이어드 웨이브"
+  ],
+  "frameSize": [
+    128,
+    128
+  ],
+  "footAnchor": [
+    70,
+    124
+  ],
+  "height": 102,
+  "tail": "resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png",
+  "tailPreviewFrames": [
+    [
+      0,
+      0
+    ],
+    [
+      10,
+      49
+    ],
+    [
+      86,
+      92
+    ],
+    [
+      0,
+      0
+    ]
+  ]
+}

@@ -46,6 +46,8 @@ public:
 
 	void begin(const BattleSession& session);
 	void update(float deltaSeconds, const BattleSession& session);
+	// Returns seconds remaining until every visible unit is ready.
+	float showEntry(const BattleSession& session, float elapsed);
 	void showMovement(const BattleSession& session, BattleUnitId unit, const std::vector<Cell>& path, float progress, float elapsed);
 	float prepareAction(const BattleSession& session, const CommandResult& action);
 	void showAction(float elapsed);

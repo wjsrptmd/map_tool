@@ -4,7 +4,7 @@
 
 게임 데이터 경로는 `resources/` 기준이다. **`resources/` 전체는 Git 추적 대상에서 제외된다.** 배포할 때 실행 파일과 함께 게임 데이터·번역·이미지·음원을 준비한다. 개인 저장 기록은 배포에서 제외한다.
 
-`prompts/`에는 문서와 프롬프트만 둔다. 대본과 생성 기록에서는 `resources/sources/chapter1/`에 있는 1장 제작 원본을 직접 참조한다. 참고용 이미지·영상·음원과 [화풍 비교 화면](../resources/references/scene_spark/pixels.html) 같은 미리보기는 `resources/references/`에 둔다.
+`prompts/`에는 [이미지 보관 대원칙](principles.md#이미지-보관-대원칙)에 따라 문서와 프롬프트만 둔다. 대본과 생성 기록에서는 `resources/sources/chapter1/`에 있는 1장 제작 원본을 직접 참조한다. 참고용 이미지·영상·음원과 [화풍 비교 화면](../resources/references/scene_spark/pixels.html) 같은 미리보기는 `resources/references/`에 둔다.
 
 ## 이미지 제작
 
@@ -280,7 +280,9 @@
 | `emphasis` · `accent` | 언어 코드별로 강조할 구절을 배열에 넣는다. 번역문에 일치하는 모든 곳에 적용한다. 색상은 빨강·초록·파랑 순으로 각각 0~255다. |
 | `voice` · `volume` · `interval` | 챕터 기준 상대 경로의 짧은 말하기 효과음, UI 전체 음량에 대한 비율 0~100, 최소 재생 간격 0.03~2초다. 기본 음량은 30, 간격은 0.105초다. `voice: null`로 해당 줄을 무음 처리한다. |
 
-1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. [표정 시트 제작 기록](dialogue_expressions.imagegen.json)
+1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. 루나의 [여섯 표정](../resources/sources/chapter1/dialogue/luna.png)은 가로 462px, 세로 456px로 표시한다. 좌상단 x는 41, 521, 1019이고 y는 2와 514다. [표정 시트 제작 기록](luna_hairpins/c_curl.imagegen.json)
+
+루나의 기본 표정은 반쯤 뜬 눈과 짧은 일자 입이다. 일상적인 질문과 농담에는 기본 표정을 유지한다. 기쁠 때는 눈을 감고 가볍게 웃고, 놀랄 때는 눈을 크게 뜨고 입을 살짝 벌린다. 쑥스러우면 옆을 보고 뺨을 옅게 붉힌다. 걱정할 때는 눈꼬리와 입꼬리가 처지고, 결의를 드러낼 때는 눈썹을 모으고 입을 꾹 다문다. 대사별 설정에서 표정을 생략하면 화자의 기본 표정을 쓴다. [게임 속 대화](../resources/references/luna_hairpins/chapter1.html)
 
 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하면 다음 설치에도 변경이 유지된다. 실행본만 직접 편집했다면 설치 전에 제작용 파일에도 같은 내용을 반영한다.
 
@@ -288,7 +290,9 @@
 
 장면 전체를 그릴 때는 `story.json`의 각 대사에 `"illustration": "illustrations/01.png"`처럼 해당 챕터 폴더 기준의 상대 경로를 넣는다. 절대 경로와 상위 폴더 참조는 허용하지 않는다. 일반 대사와 전투의 `opening.cast`, `opening.afterCast`, `victory`에서 같은 형식을 쓴다. 같은 그림이 이어지는 대사마다 경로를 넣고, 평소 화면으로 돌아갈 대사부터 생략한다. [표시와 누락 처리](code.md#필드-메뉴와-언어)
 
-1장에서는 [illustrations.json](../resources/sources/chapter1/illustrations.json)에서 그림과 표시 구간을 함께 정한다. [대본의 번호](../story/chapter1_story.md#일러스트-목록)에 맞춰 [원본 폴더](../resources/sources/chapter1/illustrations/)에 한·영 공용 PNG를 넣는다. 기존 그림은 1672×941이며 중요한 손동작과 소품을 화면 위쪽 3분의 2에 배치했다. [03~11 제작 기록](chapter1_illustrations.imagegen.json)
+1장에서는 [illustrations.json](../resources/sources/chapter1/illustrations.json)에서 그림과 표시 구간을 함께 정한다. [대본의 번호](../story/chapter1_story.md#일러스트-목록)에 맞춰 [원본 폴더](../resources/sources/chapter1/illustrations/)에 한·영 공용 PNG를 넣는다. 그림은 1672×941을 기준으로 하며 중요한 손동작과 소품을 화면 위쪽 3분의 2에 배치했다. [초기 제작 기록](chapter1_illustrations.imagegen.json) · [A안 중단발과 손끝 연출 제작 기록](luna_hairpins/c_curl.imagegen.json) · [이전 장면 제작 기록](luna_hairpins/chapter1.imagegen.json)
+
+[제1장 원화와 게임 화면](../resources/references/luna_hairpins/chapter1.html)에서 루나의 C컬 중단발과 금색 실핀, 망토의 하늘색 테두리를 확인한다. 01에서는 검지 끝에 작은 불꽃을 피워 주전자를 데운다. 06에서는 같은 손끝을 찻잔 밑에 대지만 불씨가 생기지 않는다. 07의 두 장은 찻물 안쪽만 다르다. 07의 물결이 잦아들면 찻잔에 실핀 두 개가 비친다. 나루가 지붕 위에 앉아 있는 00과 낯선 손이 보이는 09는 기존 그림을 유지한다.
 
 | 항목 | 적용 방법 |
 |---|---|
@@ -408,7 +412,7 @@
 대화 초상화는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
 
 - 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `resources/sources/chapter1/portraits/`에 둔다.
-- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나는 [타이틀 원화](../resources/sources/chapter1/title_source.png)를 기준으로 푸른 눈과 부드러운 턱선, 볼 쪽으로 말리는 은빛 단발을 살린다. 정면을 바라보며 살짝 미소 짓는 표정으로 말한다. 나루는 [루나의 대화 초상화](../resources/references/field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/field_ui/dialogue_luna.png) · [나루 대화 화면](../resources/references/field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
+- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나의 외형은 [A안 C컬 중단발](../resources/references/luna_bobs/compare.png)과 [기본 초상화](../resources/sources/chapter1/portraits/luna.png)를 기준으로 한다. 은백색 앞머리를 반듯하게 내리고, 양옆 머리끝을 어깨 높이에서 안으로 둥글게 감는다. 화면 오른쪽 관자놀이에 [03번 금색 실핀 두 개](../resources/references/luna_hairpins/compare.html)를 오른쪽 위로 살짝 기울여 나란히 꽂는다. 별핀, 머리띠, 리본은 생략한다. 기본 표정은 푸른 눈으로 정면을 바라보며 입을 가볍게 다문 차분하고 무뚝뚝한 인상이다. 나루는 [루나의 대화 초상화](../resources/references/field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/field_ui/dialogue_luna.png) · [나루 대화 화면](../resources/references/field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
@@ -427,8 +431,8 @@
 - `ui/title.png`와 필드 메뉴가 있으면 타이틀을 연다. 배경이 없으면 필드에서 시작하고 `title_scene.json`이 없으면 정지 배경을 쓴다. 정지 배경에도 메뉴 설정을 적용하려면 `title_scene.json`에서 `animated`를 `false`로 지정한다.
 - `title_scene.json`의 선택 항목 `style`은 1768×1000 좌표를 사용한다. `logoCenter`, `logoSize`, `buttonOrigin`, `buttonSize`는 두 숫자의 배열이며 순서대로 로고 중심·최대 크기·첫 버튼 좌상단·버튼 크기다. `buttonStep`은 버튼 사이의 세로 이동량이며 버튼 높이 이상이어야 한다. 네 버튼이 모두 화면에 들어와야 한다.
 - `style`의 `fontSize`, `showStars`, `selectedStar`, `shadow`, `logoText`, `logoOutline`은 버튼 글자 크기, 버튼 별 장식 표시, 선택 별 색, 그림자, 대체 로고 글자와 테두리 색이다. `normal`과 `selected`에서 `top/bottom/edge/inset/accent/text`로 위쪽·아래쪽·테두리·안쪽 선·장식·문자 색을 지정한다. 기본 배치는 1장과 같다.
-- 1장 타이틀은 [2번 굵은 도트](../resources/references/scene_spark/spark-pixel-2.png) 스타일을 쓴다. [타이틀 원화](../resources/sources/chapter1/title_source.png) 속 루나는 화면 오른쪽에서 손 위의 별을 올려다보며 살짝 미소 짓는다. 이 얼굴을 [대화 초상화](../resources/references/field_ui/dialogue_luna.png)의 기준으로 삼는다. [얼굴 수정 프롬프트](title_pixel_2/title.imagegen.json) · [게임 화면](../resources/references/title_pixel_2/in-game.png) · [8초 반복 영상](../resources/references/title_pixel_2/title-motion.mp4) · [레이어 생성 프롬프트](title_pixel_2/animation.imagegen.json)
-- 1장에서는 1672×941 크기의 배경 `title.png`, 투명 인물 `title_actor.png`, 반쯤 감은 눈 `title_blink_half.png`, 감은 눈 `title_blink_closed.png`를 같은 좌표에 맞춘다. 게임이 별과 반사광을 그리므로 배경과 인물에는 손 위의 별을 넣지 않는다.
+- 1장 타이틀은 [2번 굵은 도트](../resources/references/scene_spark/spark-pixel-2.png) 스타일을 쓴다. [타이틀 원화](../resources/sources/chapter1/title_source.png) 속 루나는 화면 오른쪽에서 검지만 펴고 그 끝에 닿은 별을 바라본다. 양쪽 머리끝과 망토가 바람에 흔들린다. 대화 초상화는 [금색 실핀을 착용한 모습](../resources/ui/portraits/luna.png)을 쓴다. [얼굴 수정 프롬프트](title_pixel_2/title.imagegen.json) · [게임 화면](../resources/references/title_pixel_2/in-game.png) · [이전 디자인의 8초 영상](../resources/references/title_pixel_2/title-motion.mp4) · [레이어 생성 프롬프트](title_pixel_2/animation.imagegen.json)
+- 1장에서는 1672×941 크기의 배경 `title.png`, 투명 인물 `title_actor.png`에 같은 크기의 반쯤 감은 눈 `title_blink_half.png`, 감은 눈 `title_blink_closed.png`를 같은 좌표에 맞춘다. 게임이 별과 반사광을 따로 그린다. 검지 끝에 별 아래쪽이 닿도록 중심을 `[910, 251]`, 반지름을 49, 반사광 위치를 `[911, 280]`으로 정한다. `bob`을 0으로 두어 별은 제자리에서 반짝인다.
 - `title_logo_{code}.png`는 투명 PNG다. 한국어는 ‘별의 마녀 / 루나’, 영어는 ‘Luna, / the Star Witch’ 두 줄로 이름을 크게 쓴다. 해당 언어 로고가 없으면 `ui.title.name`을 그린다.
 - `title_scene.json` 버전 1의 `periodSeconds`는 양수이며 기본 8초다. 1장은 한 주기에 별과 호흡이 두 번 반복된다. `star.enabled`를 끄거나 `star`를 빼면 별·입자·반사광이 함께 사라진다. 켤 때는 `center/reflection/radius/bob`을 둔다.
 - `wind`는 영역·고정점·끝점과 휘어짐을, `breathing`은 양 어깨·반경·상승량을 지정한다. `blink.eyes`에 눈 영역을 맞추고 `phases`(주기 비율)와 `starts`(초) 중 하나로 시점을 정한다. 1장은 20%·78.5% 지점에서 각각 0.19초간 깜빡인다.
@@ -441,18 +445,28 @@
 
 | 1장 인물 | 외형과 장비 | 시작 능력과 기술 |
 |---|---|---|
-| 루나 `00000001` | 은백색 단발, 푸른 눈, 별 핀이 달린 남색 리본, 푸른 망토, 닫힌 갈색 옆가방 | HP 40, MP 12, 민첩 14. 파이어볼에서 별똥별로 변경 |
+| 루나 `00000001` | [은백색 C컬 중단발과 금색 실핀 두 개](../resources/characters/00000001/previews/luna_128.png), 푸른 눈, 푸른 망토, 닫힌 갈색 옆가방 | HP 40, MP 12, 민첩 14. 파이어볼에서 별똥별로 변경 |
 | 나루 `00000121` | 바깥으로 뻗친 흰 단발, 호박색 눈, 붉은 리본, 청록 망토, 갈색 백팩 하나 | HP 42, MP 12, 민첩 10. 치유의 손길만 보유 |
 
-두 사람은 작은 흰여우 귀와 꼬리 하나를 유지하고 손은 비운다. 루나의 필드·전투 동작 원화는 `characters/00000001/sources/`의 `luna_field_128.png`와 `luna_battle_128.png`다. 필드 원화에는 꼬리를 따로 합성하고 전투 원화에는 꼬리가 포함된다. 나루와 다른 캐릭터·오브젝트·지면의 원화 및 생성 설정은 `sampleImages/world2x/`에 둔다. `danbi_*`는 이전 제작 자료다. 앞뒤 각 4개 동작에서 크기·색·발 위치와 반전 방향을 확인한다.
+두 사람은 작은 흰여우 귀와 꼬리 하나를 유지한다. 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/references/luna_hairpins/01_crystal_staff.png)다. 짙은 남색 자루에 별도 손잡이나 감은 천을 두지 않는다. 작은 하늘색 수정 아래와 자루 맨 아래만 은색으로 마감한다. [필드와 전투 동작](../resources/references/luna_hairpins/field_summon.gif)처럼 실내와 야외에서는 빈손으로 다닌다. 전투가 시작되면 손에 모인 푸른 빛이 지팡이로 변하고, 루나가 두 손으로 비스듬히 겨눈다. 망토의 별무늬와 금색 마름모 장식은 유지한다. 나루는 기본형에서 손을 비운다.
+
+[나루와 루나의 필드 모습](../resources/references/luna_hairpins/field.png)처럼 루나의 귀와 머리 가장자리에는 옅은 연보라색을 쓰고 망토는 차분한 남색으로 그린다. 검은 윤곽선은 생략한다. 머리끝과 흰 꼬리 사이에 남색 망토가 보이도록 한다. 두 사람의 필드 대기 키는 귀 끝부터 부츠 밑까지 각각 102픽셀이다.
+
+루나의 [게임용 원화](../resources/characters/00000001/sources/gold_pins)에서 필드 대기는 [A안](luna_hairpins/untied_hair.imagegen.json)의 첫 열을 옮긴 `luna_idle_bob_128.png`, 걷기는 `luna_field_bob_128.png`를 쓰고, 눈 깜빡임(`luna_blink_soft_128.png`)과 지팡이 도입 전의 꼬리 동작(`luna_tail_idle_128.png`)을 따로 합성한다. 걷는 동안 꼬리는 0번과 11번을 번갈아 쓴다. 전투 소환(`luna_battle_enter_bob_128.png`), 대기·피격(`luna_battle_bob_128.png`), 이동(`luna_battle_walk_bob_128.png`) 원화에는 꼬리가 포함된다. 나루와 다른 캐릭터·오브젝트·지면의 원화 및 생성 설정은 `sampleImages/world2x/`에 둔다. `danbi_*`는 이전 제작 자료다. 루나의 [동작 시트](../resources/characters/00000001/previews/luna_128.png)에서 여섯 동작의 앞뒤 크기·색·발 위치와 반전 방향을 확인한다.
+
+[루나 생성 기록](luna_hairpins/c_curl.imagegen.json), [걷기 보정 기록](luna_hairpins/walk.imagegen.json), [나루와의 걷기 비교](../resources/references/luna_hairpins/walk_luna_naru.gif), [동작 시트 생성 스크립트](../resources/characters/00000001/sources/gold_pins/Pack.ps1)를 함께 보관한다. Windows용 PowerShell 7.4 이상에서 스크립트의 `-OutputDirectory` 인수로 새 폴더를 지정하면 설치본을 덮어쓰지 않고 12장과 미리보기를 만든다.
 
 | 동작 | 프레임과 속도 | 발 앵커와 동작 기준 |
 |---|---|---|
 | 루나 `idle` | 113장, 14.4fps | (70, 124). 3초 대기 후 2회 왕복한다. 한 왕복은 2.5초다. |
 | 나루 `idle` | 113장, 35fps | (70, 124). 2초 대기 후 3회 왕복한다. 한 왕복은 약 1.03초다. |
 | `walk` | 4장, 8fps 반복 | (64, 120). 양발을 번갈아 내딛고 반대쪽 팔을 내민다. |
+| `battle_enter` (선택) | 루나 5장, 6fps 한 번 | (64, 120). 빈손 → 집중 → 불빛 → 지팡이 소환 → 두 손으로 잡기. |
+| `battle_walk` (선택) | 4장, 8fps 반복 | (64, 120). 루나가 지팡이를 두 손으로 잡고 걷는다. 방향별로 전용 동작이 없으면 일반 걷기를 쓴다. |
 | `battle_idle` | 4장, 4fps 반복 | (64, 120). 발을 고정하고 가볍게 호흡한다. |
 | `battle_hurt` | 4장, 10fps 한 번 | (64, 120). 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
+
+**전투 진입** — 캐릭터의 `character.json`에서 `animations.battle_enter`의 `front`와 `back`에 각 방향의 `image`, `frames`, `fps`, `loop: false`를 지정한다. 한 번 재생하는 시간은 기본 속도에서 `frames / fps`초다. 해당 방향의 동작을 생략하면 `battle_idle`로 시작한다. 루나의 첫 장은 필드 대기 자세의 발을 전투 기준점에 맞춘 것이다.
 
 **필드 대기 모션** — `character.json` 최상위의 선택 항목 `idlePlayback`은 모든 `idle` 방향에 적용한다. 각 방향은 `loop: true`와 양수 `fps`를 쓴다. `waitSeconds`는 대기 시간(초), `waitFrames`는 대기 중 한 번 재생할 구간, `motion`은 이어서 재생할 구간의 배열이다. 구간은 0부터 세어 양 끝을 포함한 `[첫 프레임, 마지막 프레임]`으로 적는다. 모든 구간은 시트 안에 있어야 하며 대기 시간은 `waitFrames`를 재생하기에 충분해야 한다.
 
@@ -464,7 +478,7 @@
 
 | 인물 | 눈 영역 | 9초 주기 내 시작 시각(`starts`) | 한 번의 길이(`duration`) |
 |---|---|---|---|
-| 루나 | `[49, 53, 36, 14]` | 1.6초, 4.8초, 7.6초 | 0.20초 |
+| 루나 | `[54, 56, 28, 8]` | 1.6초, 4.8초, 7.6초 | 0.20초 |
 | 나루 | `[50, 55, 32, 11]` | 0.8초, 2.8초, 5.8초, 8.4초 | 0.16초 |
 
 `periodSeconds`와 `duration`은 양수다. `starts`에는 한 주기 안에서 겹치지 않고 끝나는 시작 시각을 초 단위로 한 개 이상 오름차순으로 넣는다.

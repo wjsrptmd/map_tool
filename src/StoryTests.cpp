@@ -39,6 +39,14 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 {
 	auto& session = controller_.session();
 	KeyManager keys;
+	if (controller_.entryRemaining() > 0.f)
+	{
+		controller_.update(controller_.entryRemaining() * .65f, keys);
+		preview("battle_enter");
+		controller_.update(controller_.entryRemaining(), keys);
+		if (controller_.inputState() == BattleInputState::Animating) fail("battle entry did not finish");
+	}
+	preview("opening");
 	if (expectDefeat)
 		for (const auto& unit : session.units())
 			if (unit.team == Team::Player) session.unit(unit.id)->hp = 1;
@@ -1026,7 +1034,7 @@ void Game::testStory(sf::RenderWindow& window)
 						frame.update(window);
 						if (!frame.copyToImage().saveToFile(dir / (name + ".png"))) fail("battle preview failed");
 					};
-					snapshot(id + "_opening");
+					snapshot(id + "_battle_start");
 					window.display();
 					const auto preferred = step.value("preferSkill", "");
 					const auto stats = battle_.playTestEncounter(lose, preferred, [&](OpeningCue cue) {
@@ -1047,7 +1055,8 @@ void Game::testStory(sf::RenderWindow& window)
 							}
 						} while (field_.dialogueOpen());
 					}, [&](const std::string& name) {
-						if (lose || !step.value("preview", false)) return;
+						// Refresh sprite hit testing after entry even when captures are disabled.
+						if (name != "opening" && (lose || !step.value("preview", false))) return;
 						window.clear();
 						drawBattle(window);
 						battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);

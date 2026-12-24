@@ -110,5 +110,13 @@
       ],
       "prompt": "Paint ONE new original story illustration in our existing Starlight pixel-art JRPG series. Match the references closely: same chunky low resolution pixel clusters, hard stepped edges, dark navy outlines, jewel colors in small distinct ramps, crisp highlights, expressive cute character proportions. No vector lines or smooth airbrushing. Full-bleed WIDE landscape 16:9 aspect ratio like the reference, no borders, no captions, no text or UI. Compose all the storytelling including crucial hands and props in the upper TWO THIRDS: the bottom 30% must be natural continuous low-priority scenery, not a blank area, since the game overlays dialogue there later. Revise the foreground of the attached illustration. Keep the two friends, ears, eye contact and happy expressions, the hands offering the blue-rimmed cup with curling white steam, backpacks, distant river, blue-roof village and sunrise EXACTLY the same in the same position and scale. Fix the sense of scale and the ground: they are standing next to a river, so continue their bodies naturally all the way past the bottom edge of the image. The lower quarter of the frame must be the continuing violet and teal folds of their garments, straps and brown leather belts with little satchels, not grass on their stomachs. Remove the tiny fence and path in the foreground entirely, instead extend emerald blue river water flowing BEHIND them at right with warm flecks of golden sunshine, a few large daisies and grass on the near riverbank at far right only. Correct human proportions, a single perspective and scale. No extra people or objects. Keep the exact same pixel art style."
     }
-  ]
+  ],
+  "finalDesign": {
+    "record": "prompts/luna_hairpins/chapter1.imagegen.json",
+    "unchanged": [
+      "00.png",
+      "09.png"
+    ],
+    "note": "루나의 새 디자인에는 기록의 SS01부터 SS11까지 사용한다. 07의 최종 파일은 SS07pin과 SS07rip이다. 아래 steps는 초기 제작 과정이다."
+  }
 }

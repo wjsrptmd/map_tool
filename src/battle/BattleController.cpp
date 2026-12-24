@@ -34,16 +34,32 @@ void BattleController::beginSession(BattleSession session)
 	clearSelection();
 	pendingSession_.reset();
 	movingUnit_.reset();
-	enemyThinkTimer_ = 0.f;
-	if (session_.phase() == BattlePhase::EnemyPhase)
-	{
-		inputState_ = BattleInputState::EnemyThinking;
-		enemyThinkTimer_ = kEnemyThinkSeconds;
-	}
+	animationElapsed_ = 0.f;
+	showingDefend_ = false;
 	const auto* actor = session_.unit(session_.activeId());
 	cursor_ = actor ? actor->cell : Cell{};
 	focus_ = cursor_;
 	presentation_.begin(session_);
+	updateEntry(0.f);
+}
+
+void BattleController::updateEntry(float deltaSeconds)
+{
+	animationElapsed_ += deltaSeconds;
+	entryRemaining_ = presentation_.showEntry(session_, animationElapsed_);
+	if (entryRemaining_ > 0.f)
+	{
+		inputState_ = BattleInputState::Animating;
+		return;
+	}
+	if (session_.phase() == BattlePhase::EnemyPhase)
+	{
+		inputState_ = BattleInputState::EnemyThinking;
+		enemyThinkTimer_ = kEnemyThinkSeconds;
+		return;
+	}
+	inputState_ = BattleInputState::FreeCursor;
+	if (!opening_.skill.empty()) onInteract();
 }
 
 void BattleController::setOpening(const BattleOpening& opening)
@@ -72,8 +88,8 @@ void BattleController::setOpening(const BattleOpening& opening)
 		}
 		if (closest) session_.unit(unit.id)->direction = battleDirection(closest->cell - unit.cell);
 	}
-	presentation_.update(0.f, session_);
-	onInteract();
+	// A guided opening can change the initial facing and thus the entry clip.
+	updateEntry(0.f);
 }
 
 OpeningCue BattleController::takeOpeningCue() noexcept
@@ -184,6 +200,7 @@ const BattleMapDefinition& BattleController::mapDefinition() const
 void BattleController::leave()
 {
 	active_ = false;
+	entryRemaining_ = 0.f;
 	inputState_ = BattleInputState::BattleEnded;
 	pendingSession_.reset();
 	movingUnit_.reset();
@@ -744,6 +761,33 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 	map.elevations.assign(map.height, std::vector<int>(map.width, 0));
 	map.playerSpawns = { { 1, 0 } };
 	map.enemySpawns = { { 2, 0 } };
+	const auto checkEntry = [&] {
+		float duration = 0.f;
+		for (const auto& unit : probe.session_.units())
+		{
+			const auto* clip = assets_.findAnimation(unit.actorDefinitionId, "battle_enter", unit.direction);
+			const auto* visual = probe.presentation_.visual(unit.id);
+			const bool plays = clip && clip->fps > 0.f && clip->frames > 0;
+			expect(visual && visual->pose == (plays ? "battle_enter" : "battle_idle"), "initial pose by direction");
+			if (!plays) continue;
+			assets_.spriteSheet(*clip);
+			duration = std::max(duration, static_cast<float>(clip->frames) / clip->fps);
+		}
+		expect((probe.inputState_ == BattleInputState::Animating) == (duration > 0.f), "entry is optional");
+		if (duration == 0.f) return;
+		const auto active = probe.session_.activeId();
+		const auto cursor = probe.cursor_;
+		probe.clickCell(cursor, true);
+		probe.hoverCell(Cell{ 0, 0 });
+		probe.update(duration * .5f, keys);
+		expect(probe.cursor_ == cursor && !probe.selected_ && !probe.pendingSession_ &&
+			probe.inputState_ == BattleInputState::Animating, "no input or AI during entry");
+		probe.update(duration * .5f, keys);
+		expect(probe.session_.activeId() == active && probe.inputState_ != BattleInputState::Animating,
+			"entry does not consume a turn");
+		for (const auto& visual : probe.presentation_.visuals())
+			expect(visual.pose == "battle_idle", "entry returns to idle");
+	};
 	{
 		BattleCombatProfile leader;
 		leader.hp = leader.maxHp = 20;
@@ -752,6 +796,7 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		fieldMap.enemySpawns.push_back({ 1, 1 });
 		probe.startFieldEncounter({ { lead, {}, leader } },
 			{ { opponent, "field_actor" }, { opponent, {} } }, fieldMap, {}, { 1, 0 }, { 2, 0 });
+		checkEntry();
 		auto& battle = probe.session_;
 		for (const auto& unit : battle.units())
 			Log::info("battle self-test actor " + unit.actorDefinitionId + " basicAttack " + unit.base.basicAttack);
@@ -778,6 +823,7 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		mixed.unit(3)->attributes.agility = 9;
 		mixed.unit(3)->base.basicAttack = "test_bow";
 		probe.beginSession(std::move(mixed));
+		checkEntry();
 		auto& battle = probe.session_;
 		const auto playEnemy = [&](BattleUnitId id) {
 			expect(battle.activeId() == id && probe.inputState_ == BattleInputState::EnemyThinking, "AI follows agility");
@@ -794,11 +840,23 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		expect(battle.activeId() == 3 && battle.round() == 2, "fast archer acts again");
 		probe.leave();
 	}
+	const auto checkMovementPose = [&](BattleUnitId id) {
+		const auto& actor = assets_.character(probe.session_.unit(id)->actorDefinitionId);
+		const auto* visual = probe.presentation_.visual(id);
+		expect(visual != nullptr, "moving unit has a visual");
+		const auto& facing = visual->direction;
+		const char* expectedPose = actor.findAnimation("battle_walk", facing) ? "battle_walk"
+			: actor.findAnimation("walk", facing) ? "walk" : "battle_idle";
+		expect(visual->pose == expectedPose, "movement uses combat walk, field walk or idle in order");
+		assets_.spriteSheet(actor.animation(visual->pose, facing));
+	};
+
 	const auto begin = [&] {
 		auto session = BattleSession::makeEncounter({ BattleParticipant{ lead, {} } },
 			{ BattleParticipant{ opponent, {} } }, map, 1);
 		session.unit(1)->attributes.agility = 10;
 		probe.beginSession(std::move(session));
+		checkEntry();
 	};
 
 	begin();
@@ -811,6 +869,8 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		expect(probe.actionAvailable(BattleMenuAction::Attack) && probe.skillAvailable("test_spell"),
 			"stationary attack and spell enabled");
 		probe.moveTo({ 2, 1 });
+		probe.update(probe.animationDuration_ * .5f, keys);
+		checkMovementPose(1);
 		probe.update(probe.animationDuration_, keys);
 		expect(!probe.actionAvailable(BattleMenuAction::Attack) && !probe.skillAvailable("test_spell"),
 			"bow and stationary spell disabled in menu after movement");
@@ -870,6 +930,7 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 	const Cell enemyStart = probe.session_.unit(2)->cell;
 	expect(probe.movingUnit_ == 2, "enemy movement uses the shared animation path");
 	probe.update(probe.animationDuration_ * 0.5f, keys);
+	checkMovementPose(2);
 	expect(probe.session_.unit(2)->cell == enemyStart && probe.presentation_.visual(2)->visualX < enemyStart.x,
 		"enemy sprite walks before occupancy is committed");
 	probe.update(probe.animationDuration_, keys);
@@ -883,6 +944,11 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 {
 	if (!active_) return;
 
+	if (entryRemaining_ > 0.f)
+	{
+		updateEntry(deltaSeconds);
+		return;
+	}
 	if (inputState_ == BattleInputState::Animating)
 	{
 		animationElapsed_ += deltaSeconds;

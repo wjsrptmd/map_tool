@@ -112,6 +112,26 @@ void BattlePresentation::update(float deltaSeconds, const BattleSession& session
 	syncFromSession(session);
 }
 
+// Entry clips play concurrently. Units without a clip, or already finished, stand ready.
+float BattlePresentation::showEntry(const BattleSession& session, float elapsed)
+{
+	syncFromSession(session);
+	float remaining = 0.f;
+	for (auto& visual : visuals_)
+	{
+		if (!visual.visible) continue;
+		const auto& unit = *session.unit(visual.unitId);
+		const auto* clip = assets_.findAnimation(unit.actorDefinitionId, "battle_enter", visual.direction);
+		if (!clip || clip->fps <= 0.f) continue;
+		const float left = static_cast<float>(clip->frames) / clip->fps - elapsed;
+		if (left <= 0.f) continue;
+		visual.pose = "battle_enter";
+		visual.elapsed = elapsed;
+		remaining = std::max(remaining, left);
+	}
+	return remaining;
+}
+
 void BattlePresentation::showMovement(const BattleSession& session, BattleUnitId id, const std::vector<Cell>& path, float progress, float elapsed)
 {
 	auto* visual = mutableVisual(id);
@@ -128,10 +148,12 @@ void BattlePresentation::showMovement(const BattleSession& session, BattleUnitId
 		static_cast<float>(session.board().at(to).elevation), fraction);
 	visual->direction = battleDirection(to - from);
 	const auto facing = resolveLogicalFacing(visual->direction);
-	if (assets_.findAnimation(unit->actorDefinitionId, "walk", facing.key))
+	for (const char* pose : { "battle_walk", "walk" })
 	{
-		visual->pose = "walk";
+		if (!assets_.findAnimation(unit->actorDefinitionId, pose, facing.key)) continue;
+		visual->pose = pose;
 		visual->elapsed = elapsed;
+		break;
 	}
 }
 
