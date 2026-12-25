@@ -1,0 +1,36 @@
+{
+  "mode": "built-in image_gen",
+  "purpose": "루나의 집 계단 배치 비교용 시안. 게임 미적용.",
+  "preview": "resources/references/interior_stairs/studies/open/compare.png",
+  "designs": [
+    {
+      "id": "A-1",
+      "name": "오른쪽 계단",
+      "file": "resources/references/interior_stairs/studies/open/A-1.png",
+      "references": [
+        "resources/references/interior_stairs/studies/A.png"
+      ],
+      "prompt": "Make a precise localized edit to IMAGE 1 (the user's original isometric game room, design A), preserving its framing, room geometry and all objects. Output a single full-room preview in a landscape 5:4 frame on that same dark plum background. \nONLY edit the staircase at the extreme right. Keep it exactly in that corner on the right of the logs and fireplace, ascending toward the upper right, same angle and same starting tread at floor level. Strip away the plaster side walls and their vertical wooden posts on either side of this staircase. Remove the mounted handrail as well. Show ONLY the ascending flight itself: 10 to 11 clean, broad, uninterrupted, even golden maple wooden treads, warm reddish brown risers, a slim darker wooden stringer BELOW the stepped outer silhouette. The stair edges and exposed zigzag step ends are perfectly visible all the way up, with empty dark background beyond their outer contour on the right. There is nothing above the tread line on either side. NO cheek walls, no plaster triangle, no side partition, no railings, no fence, no end post or pillar, no enclosure, no door or doorway. Keep the room wall BEHIND the fireplace, ending cleanly by the logs. The topmost two steps continue UP THROUGH AND JUST BEYOND the gap at the height of the cutaway wall's crown, getting slightly dimmer towards an unseen floor above. Last step connects to the cutaway at the top, well above the mantel. Let the silhouette imply the next storey, do not put any vertical barrier at the top, no visible loft platform or attic. Keep a natural clear walkable approach to the bottom of the flight.\nMatch the original immaculate 2:1 isometric pixel art, exact pixel scale, light peach highlights, muted plum contact shadows and small crisp square clusters. Maintain the corner light, bed, shelves, framed painting, window with blue curtains, lit fireplace, golden-star blue rug and small two-step front entrance, in EXACTLY their original locations. Leave the rest of image 1 intact. Complete uncropped diamond floor. One image, no people, lettering, HUD, labels, or additional objects."
+    },
+    {
+      "id": "A-2",
+      "name": "왼쪽 모서리 계단",
+      "file": "resources/references/interior_stairs/studies/open/A-2.png",
+      "references": [
+        "resources/references/interior_stairs/studies/A.png",
+        "사용자가 첨부한 스타더스트 실내 장면의 계단 배치. codex-clipboard-a05d568c-d2db-4096-ab81-b1c3b30669f8.png"
+      ],
+      "prompt": "Use IMAGE 1 as the actual edit target. Make one alternative layout of that exact original blue star bedroom in its same warm, bright 2:1 isometric JRPG pixel art style. IMAGE 2 is a reference ONLY for the staircase placement and direction: the flight is in the upper LEFT part of the composition and the player would ascend from lower left to upper right along that left wall. Do not take other content from image 2. Output one full original cottage room, same landscape 5:4 view as image 1.\nIMPORTANT LAYOUT CHANGE: Completely remove the staircase on the right of image 1. Relocate the one staircase to the LEFT interior corner of the room along the left-hand back wall where the bed and window used to be. Its wide first step rests inside the room near the leftmost corner at about 18% from the left and 57% from the top, with a clear floor approach from the rug. A single straight run of 11-13 exposed golden wood steps climbs diagonally to screen UPPER RIGHT towards the high back corner, running parallel to the left wall just as in image 2. It reaches an open notch in the top beam on the left side at about x=38%, y=18%, to continue up to a higher unseen storey. It is easy to read at a glance and almost all the staircase is in the LEFT third of the frame. Graceful light maple nosings with warm chestnut risers, no railing or plaster sidewalls above the treads. Open descending sawtooth silhouette on the room-facing side. No door, no alcove, no dead end at the top. No red carpet. The only other step is the small two-step front threshold on the bottom-left outside edge, exactly as in image 1. \nRearrange just the furniture needed to make this work: move the blue bed with its star pillow to the now-free right side of the room, distinctly separate from the lit stone fireplace. Keep the fireplace on the right wall towards the rear corner. Compact the bookcase or place it under the stairs, and fit the blue curtains into the remaining space. Retain the glowing hanging lantern, star rug at center, wooden floor, foliage, blue banner, wood-trimmed plaster and calm warm palette. Keep a comfortable walkway, no collisions between stairs and furniture. Preserve image 1's clear full diamond outline, scale, camera angle, dark plum backdrop and crisp small pixel clusters. No cut-off corners. No additional floor, castle, desk, characters, text, overlays, logos, interface, collage or labels."
+    },
+    {
+      "id": "A-3",
+      "name": "왼쪽 계단과 넓은 진입 공간",
+      "file": "resources/references/interior_stairs/studies/open/A-3.png",
+      "references": [
+        "resources/references/interior_stairs/studies/open/A-2.png",
+        "사용자가 첨부한 스타더스트 실내 장면의 계단 배치. codex-clipboard-a05d568c-d2db-4096-ab81-b1c3b30669f8.png"
+      ],
+      "prompt": "Localized edit of Image 1 the user's cozy pixel art bedroom with the left staircase. Keep the exact same 5:4 full-room screenshot and furniture, particularly the bed on the right, wooden bookcase and blue curtains, isometric camera and original pixel art style. Change only the left staircase and its bottom approach. Image 2 is composition guidance ONLY about the generous unobstructed space before the first tread, ignore its characters, rails, colors, decorations and text. \nGive enough clear wood flooring AT THE FOOT of the indoor staircase so a player can approach the stairs from the front entrance and stand in front of the first step. Start the ascending run about a full tile farther BACK from that leftmost floor edge. Specifically REMOVE the lowest three risers nearest the leftmost corner and replace them with a flush flat plank landing at ground level, a clear square of walkable wood floor contiguous with the main floor, visibly extending in front of the lowest new step. Then adjust the remaining ten broad warm maple steps to start at floor level from this new position, climb diagonally upward to the right along the inside of the left wall, ending at the height of the cutaway, implying passage to a higher floor. Make the steps slightly wider from side to side. Fit a slightly smaller bookcase underneath if needed. Keep all the open wooden step edges visible. No carpet on stairs, no guard rail, no side walls. Keep the small two-step outside entrance intact in the bottom left of image 1. Preserve the complete, uncropped room on a dark plum background and the same chunky pixel details. No added people, writing, or UI."
+    }
+  ]
+}

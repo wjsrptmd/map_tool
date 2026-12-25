@@ -1,0 +1,44 @@
+{
+  "mode": "built-in image_gen",
+  "selected": "resources/references/interior_stairs/studies/A.png",
+  "preview": "resources/references/interior_stairs/applied_a/luna_stairs.png",
+  "backup": "resources/backup/chapter1-20261225-124232",
+  "stairs": {
+    "reference": "resources/references/interior_stairs/studies/A.png",
+    "source": "resources/sources/chapter1/interiors/stairs_up_a_source.png",
+    "sprite": "resources/sources/chapter1/objects/00000154/prop.png",
+    "transparent_background": true,
+    "sourceRect": [
+      94,
+      65,
+      914,
+      1304
+    ],
+    "size": [
+      194,
+      342
+    ],
+    "anchor": [
+      117,
+      254
+    ],
+    "prompt": "Precise transparent-background extraction edit of IMAGE 1: isolate the existing STAIRCASE on the far right, including its pale-peach plaster cheeks and short wall-mounted diagonal wooden handrail. Output a single enlarged full isolated cutout game sprite on true transparent RGBA, portrait format. This is an asset separation, absolutely preserve THIS design. Aim for the exact geometry as the area from x=995 to 1276 and y=320 to 740 of the 1402 x 1122 reference. All the rest is removed. Keep same 2:1 isometric game pixel-art camera as the original. \nIMPORTANT: exactly one flight of 9 smooth, evenly separated warm chestnut steps with light honey wooden tread tops ascending diagonally from lower LEFT to upper RIGHT just as in reference. Lowest three broad steps project in front of the narrow stairwell opening, visible endgrain. Keep the recessed straight staircase, two slender plaster side walls with cherry wood edging, visible slim vertical timber post on right end. Keep the simple straight dark brown cylindrical grab rail with two brass attachments on the flat inner LEFT wall. Each wall has a slender wooden crown beam on top, sloping gently down to the right parallel with the tread edges. The two beams are SEPARATE, with the high flight running BETWEEN them right up through the open notch in their tops. The highest visible golden step is level with the tops of these sides, so a person can continue walking out UP into open space. Absolutely NO cross beam connecting across the top, no ceiling, door, lintel, arch, railing, landing, balcony, or wall blocking the step at the top. No embellishment. Show full steps. \nKeep only the short wall section with handrail to the left of the steps, none of the room to its left. Right section slim, almost triangular under the raised stair treads. Transparent BEYOND the silhouette. No hearth, plant, firewood, no floor around steps, no platform or base, no drop shadow, no background, no furnishings, no characters. Preserve the reference's clean square pixel clusters, restrained warm glowing tread edge highlights, dark plum antialias-free pixel outlines, timber joinery and exact palette. Keep this a crisp original game sprite, no painting effects or smooth 3D."
+  },
+  "mapmaker": {
+    "reference": "resources/backup/chapter1-20261225-124232/objects/00000132/prop.png",
+    "source": "resources/sources/chapter1/interiors/mapmaker_stairs_a_source.png",
+    "sprite": "resources/sources/chapter1/objects/00000132/prop.png",
+    "transparent_background": true,
+    "sourceRect": [
+      -3,
+      0,
+      1406,
+      1108
+    ],
+    "size": [
+      1288,
+      1016
+    ],
+    "prompt": "Use case: extremely precise localized object repositioning. Image 1 is an existing transparent pixel art game sprite of the mapmaker's house. Edit this exact image. Change only the position of the chest of drawers with the little gold framed blue globe on the right.\nMOVE the entire chest of drawers together with the inkwell, feather pen, and brass globe on top ALONG the back wall 120 pixels toward the LEFT and 60 pixels UP at this image's 1288x1016 scale, toward the inner back corner. It should sit below the big wall map and round compass, the globe directly beneath the compass rather than the small map. Its left edge should be close to the corner with hanging lamp. Keep the globe fully visible. Leave a conspicuously EMPTY wide space of bare plank floor and cream plaster at the far right end of the room, the width of the blue and gold banner and the little map combined. No stairs, no new furniture or characters or lettering. Keep the counter proportions. Fill the vacated area only with the existing pink plaster, wainscot, wood floorboards. \nABSOLUTELY PRESERVE the walls, diamond boundaries, height, left window, books and potted plant, small two-step entrance, rug-free empty central floor, right-wall maps, golden compass and navy banner in their original positions. Keep the exact camera, 2:1 isometric projection, crisp colorful pixel clusters, palette and lighting. Show the entire original room on transparent RGBA, no cropping of corners, keep the same scale, margins and 5:4 composition. Single object shift edit, no restyling."
+  }
+}

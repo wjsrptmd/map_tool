@@ -118,6 +118,7 @@ struct StoryEvent
 		Cell base;
 		std::string stepSound;
 		Cell topOffset; // Sprite pixels from the elevated tile center to the landing.
+		Cell baseOffset{}; // From the floor tile center to the foot of the stairs.
 	};
 	std::optional<Stairs> stairs;
 	bool stepOn = false; // Floor exits accept arrival from any direction.

@@ -435,6 +435,16 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 {
 	if (event.stairs)
 	{
+		const auto& stairs = *event.stairs;
+		const auto checkEndpoint = [&](Cell tile, Cell offset) {
+			const auto center = view_.projection().project(float(tile.x), float(tile.y),
+				float(maps_.current().elevationAt(tile.x, tile.y)));
+			const auto actual = standingPoint(float(tile.x), float(tile.y));
+			if (actual.x != center.x + offset.x || actual.y != center.y + offset.y)
+				fail("misaligned stair endpoint " + event.id);
+		};
+		checkEndpoint(stairs.base, stairs.baseOffset);
+		checkEndpoint(event.point.tile, stairs.topOffset);
 		testClickFloor(event.point.tile);
 		return true;
 	}

@@ -395,21 +395,25 @@ namespace maptool
 		for (const auto* event : markers_)
 		{
 			const auto tile = event->point.tile;
-			if (event->thresholdOffset)
+			if (event->stairs)
 			{
-				// Interpolate the last step from any direction, leaving adjacent cells fixed.
-				const float weight = 1.f - std::abs(x - tile.x) - std::abs(y - tile.y);
-				if (weight <= 0.f) continue;
-				point.x += weight * event->thresholdOffset->x;
-				point.y += weight * event->thresholdOffset->y;
-				break;
+				const auto& stairs = *event->stairs;
+				if (x == tile.x && y >= tile.y && y <= stairs.base.y)
+				{
+					const float t = (stairs.base.y - y) / float(stairs.base.y - tile.y);
+					point.x += std::lerp(float(stairs.baseOffset.x), float(stairs.topOffset.x), t);
+					point.y += std::lerp(float(stairs.baseOffset.y), float(stairs.topOffset.y), t);
+					break;
+				}
 			}
-			if (!event->stairs || height <= 0.f) continue;
-			const auto& stairs = *event->stairs;
-			if (x != tile.x || y < tile.y || y > stairs.base.y) continue;
-			const float progress = (stairs.base.y - y) / float(stairs.base.y - tile.y);
-			point.x += progress * stairs.topOffset.x;
-			point.y += progress * stairs.topOffset.y;
+			// Approach the painted threshold or first tread from any adjacent floor cell.
+			if (!event->thresholdOffset && !event->stairs) continue;
+			const Cell anchor = event->stairs ? event->stairs->base : tile;
+			const Cell offset = event->stairs ? event->stairs->baseOffset : *event->thresholdOffset;
+			const float weight = 1.f - std::abs(x - anchor.x) - std::abs(y - anchor.y);
+			if (weight <= 0.f) continue;
+			point.x += weight * offset.x;
+			point.y += weight * offset.y;
 			break;
 		}
 		return point;

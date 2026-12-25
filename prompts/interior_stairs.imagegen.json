@@ -1,0 +1,65 @@
+{
+  "mode": "image_gen",
+  "method": "built-in",
+  "preview": "resources/references/interior_stairs/stairs.png",
+  "visual_references": [
+    {
+      "game": "파랜드 택틱스",
+      "detail": "목조 실내의 색감",
+      "url": "https://exlikeus.tistory.com/1195"
+    },
+    {
+      "game": "스타더스트: 별과 마녀",
+      "detail": "주변과 구별되는 계단 보행로",
+      "url": "https://www.invenglobal.com/articles/22509/stardust-star-and-witch-8-a-dynamic-srpg-as-fresh-as-youth"
+    }
+  ],
+  "up": {
+    "references": [
+      "resources/backup/chapter1-20261225-121533/objects/00000154/prop.png",
+      "resources/objects/00000133/prop.png"
+    ],
+    "source": "resources/sources/chapter1/interiors/stairs_up_source.png",
+    "sprite": "resources/sources/chapter1/objects/00000154/prop.png",
+    "transparent_background": true,
+    "sourceRect": [
+      34,
+      0,
+      1050,
+      1370
+    ],
+    "size": [
+      236,
+      296
+    ],
+    "anchor": [
+      164,
+      158
+    ],
+    "prompt": "Precise object edit for an original 2:1 isometric JRPG game. Edit IMAGE 1, the small existing wooden stairs, to solve the dead end at the top. IMAGE 2 is COLOR AND PIXEL STYLE reference only, not to be included in the sprite. Output just ONE complete freestanding staircase sprite WITH AN OPEN LOFT ENTRY built directly onto its top landing. True transparent RGBA outside the object. Portrait orientation, full isolated asset, no floor slab, no surrounding room or wall, no characters, no furniture, no lettering or UI. \nKeep the exact projected slope, step-count, proportions, orientation and footprint of IMAGE 1: bottom tread on LOWER LEFT, ascending diagonally to the UPPER RIGHT; left-hand railing behind the steps, right hand side facing us with visible solid timber paneled triangular support. Keep nine broad clear treads with leading edges sloping down right at 2:1. Deep reddish chestnut wooden risers, maple honey tread tops with thin pale gold nosings. ONE practical trim wood handrail on the far side, spaced balusters, small brass cap on a stout base post. Keep the near side open so a walking character is fully visible. Very restrained plum contact shadow tucked under the lower-left foot. No carpet.\nESSENTIAL NEW UPPER SECTION: a modest TALL OPEN TIMBER DOORFRAME set FLUSH on the back edge of the top landing, forming a walk-through passage into the loft. The frame sits in the plane of a right-hand wall, facing toward bottom left. Its lintel slopes down to the right parallel to the edges of the stair treads. The tall open doorway is a dark warm eggplant color INSIDE, with two or three dimly lit receding wooden steps just visible leading up INTO the opening. Deep convincing shadow under the lintel, layered wooden jambs, simple bracket corners and a single tiny carved gold four-point star set into the lintel. Nothing blocks the entrance. No actual door panel, no door knob, no rooftop, no ornamental arch or fantasy portal. The transparent sprite must preserve this dark interior. \nIn the bounding box the bottom tread center is at (16%,94%), the center of the flat landing at (78%,44%), the top of the door frame at the top edge of sprite. The doorway should span only the rightmost 37 percent of the image width and its height is 43 percent of total sprite height. Preserve the stairs' original width relative to the landing. Crisp, richly hand-placed square pixel clusters at low resolution as in a 1990s fantasy console RPG. Use the palette and highlight density of the fireplace and bed in IMAGE 2: plum shadow #4A2C41, warm midtone #CA856D, light peach edge #FDDEBC. Restrained woodgrain, minimal visual noise, no black outline, no smoothing, no fuzzy shading, no bloom."
+  },
+  "down": {
+    "references": [
+      "resources/backup/chapter1-20261225-121533/objects/00000159/prop.png",
+      "resources/sources/chapter1/interiors/stairs_up_source.png"
+    ],
+    "source": "resources/sources/chapter1/interiors/stairs_down_source.png",
+    "sprite": "resources/sources/chapter1/objects/00000159/prop.png",
+    "transparent_background": true,
+    "sourceRect": [
+      248,
+      0,
+      1276,
+      846
+    ],
+    "size": [
+      128,
+      84
+    ],
+    "anchor": [
+      64,
+      50
+    ],
+    "prompt": "Precise object edit for an original isometric pixel-art RPG. Edit ONLY the existing game sprite in IMAGE 1. It is the DOWNSTAIRS STAIRWELL CUTOUT in the second floor of a house. IMAGE 2 (the stairs downstairs) is ONLY a palette, wood material and post design reference. Keep the cutout's exact elongated horizontal 2:1 diamond-shaped footprint, viewed from above. It is a hole in the floor, NOT an entire staircase or platform above the floor. Create one complete, isolated floor opening with NO surrounding floor and entirely transparent outside its silhouette.\nThe opening has a slim, flush, dark walnut wooden diamond rim with a pale caramel inner bevel. The visible interior is deep shadowy aubergine and contains 4 clear wooden treads going DOWN INTO DARKNESS toward the lower left corner, starting flush at the upper-right edge. Treads run parallel to the upper-right edge, sloping down toward the right at ratio 2 across to 1 down. Sunlit honey wood along just the lip of each step; progressively darker as they descend to the left. Distinct dark plum inside wall. The interior of the pit is opaque. Do not add sparkles. \nAdd a single short safety handrail along ONLY the top-right edge of the diamond, connecting the FAR (top) and RIGHT corners with two square posts topped with small square brass caps, slim balusters, in the exact same style as Image 2. This very short section runs from top corner down towards right corner going away from the left corner. No other fences. The left half and bottom edges of the opening are COMPLETELY open and accessible. The footprint is still just one diamond, with a point at left and right. There is NO raised box below, no exposed outside vertical walls below the floor rim, no exterior stairs, NO DOORWAY, no extra floor tiles. Image 2 is a reference ONLY for the wood and the handrail, exclude its other elements.\nCrisp low-resolution square pixel clusters, consistent 2:1 isometric, polished warmly lit fantasy game art, legible even at 128px wide. Wood palette deep plum shadows #4A2C41 through chestnut midtones #CA856D and bright honey peach accent #FDDEBC. Dark colored outlines, warm highlights. No gradients, no bloom, no noise, no added text or UI, no extraneous objects or ground or backdrop. Landscape crop with small transparent padding around the complete sprite."
+  }
+}

@@ -398,6 +398,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					if (!maps.canStepOnMap(e.point.map.x, e.point.map.y, {base.x, y}, {base.x, y - 1}))
 						fail("blocked staircase");
 				e.stairs = StoryEvent::Stairs{base, stairs.value("stepSound", ""), cell(stairs.at("topOffset"))};
+				if (stairs.contains("baseOffset")) e.stairs->baseOffset = cell(stairs.at("baseOffset"));
 			}
 			if (row.contains("disguise"))
 			{
