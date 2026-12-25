@@ -1,0 +1,23 @@
+{
+  "mode": "built-in image_gen",
+  "purpose": "루나의 집 2층 입구 위 목재를 없앤 뒤 계단 아래를 비운 경우와 비교하는 시안. 게임 미적용.",
+  "transparent_background": false,
+  "variants": [
+    {
+      "id": "A",
+      "references": [
+        "resources/references/interior_stairs/studies/left_corner/luna_rear_open.png"
+      ],
+      "sample": "resources/references/interior_stairs/studies/left_corner/luna_rear_no_beam.png",
+      "prompt": "Exact local object removal in this existing pixel-art game screenshot. Erase ONLY the short unsupported orange wooden beam floating in midair over the top stair landing, protruding to the LEFT of the hanging lantern post, at the TOP CENTER of this picture. On this 1670 x 941 image, that single overhead timber runs diagonally from about (697,186) to (818,117). Remove the whole protrusion including its dark underside, shadow, gold rim and square cut end. Replace it with uninterrupted empty very dark plum near-black backdrop sampled from immediately above it, all the way to the left edge of the post where the hanging lantern attaches. The square cap on the lantern's post should now be the leftmost and highest tip of the RIGHT wall's top beam. Nothing at all should jut out to its left in the air. The void above the landing must be completely open to the background. No lintel or frame.\nKeep the square cap itself, vertical lantern post, hanging lantern, right wall top beam, left wall with its own long sloping wood trim ending before the stair landing, the flat top landing and the dim wooden FLOOR boards receding up-left into darkness completely intact. Preserve all other details including the wooden stairs, bookcase, plant, little glowing rock, fireplace, both characters, rug, tea table, bed, HUD Korean text, exact margins and scale. Same original frame, no change in lighting or framing, no new drawing anywhere else. Single entire 16:9 screenshot."
+    },
+    {
+      "id": "B",
+      "references": [
+        "resources/references/interior_stairs/studies/left_corner/luna_rear_no_beam.png"
+      ],
+      "sample": "resources/references/interior_stairs/studies/left_corner/luna_rear_no_beam_empty.png",
+      "prompt": "A precise local architectural edit to this original isometric pixel art screenshot. Empty the area directly UNDERNEATH the upper landing, immediately to the left of the stone fireplace, where the little bookcase now sits. Remove this entire bookcase with all its books, the small potted green plant and glowing egg on it, and the upright wooden paneling behind those objects under the high end of the stairs. Leave an empty, open, unfurnished recess, a dark triangular space in deep warm shadow UNDER the staircase. The visible edge follows the straight thin diagonal underside of the steps and the bottom edge of the landing, down to where the stair meets the floor. There should be a little ordinary bare wooden floor extending into the deep unlit alcove, naturally fading into the very dark plum shadow at the back. No replacement items, no visible boards on the back wall, no doors, no trim, no shelves, no new staircase. The empty shaded niche is the main change. The steps themselves and upper landing must be intact and visibly supported by the side wall and the existing post near the fireplace. \nKeep the entrance ABOVE the stair landing completely free of beams, unaltered. Do not change the left wall, tread positions, landing or the short receding path. Preserve hanging lantern and its post, the fireplace with its right-side plant, picture, logs, bed, tea table and carpet, both characters in their original positions, HUD text, light and camera framing exactly. Sharp pixels. Single complete 16:9 screenshot with the same dark margins."
+    }
+  ]
+}

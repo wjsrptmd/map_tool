@@ -98,8 +98,12 @@ void BattlePresentation::syncFromSession(const BattleSession& session)
 		visual.squash = 0.f;
 		visual.alpha = 255.f;
 		visual.hp = unit->hp;
+		visual.infiniteHp = unit->infiniteHp;
 		visual.dashing = false;
 		visual.popup = 0;
+		visual.hitLabel = HitLabel::None;
+		visual.statusTag.clear();
+		visual.statusResult = BattleEvent::StatusResult::None;
 		visual.popupRise = 0.f;
 		visual.visible = unit->turnState != UnitTurnState::Defeated;
 	}
@@ -165,11 +169,28 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 	{
 		const auto& event = action.events[i];
 		const bool healing = event.type == BattleEventType::Healed || event.type == BattleEventType::Applied;
-		if ((!healing && event.type != BattleEventType::Damaged) || !event.target) continue;
+		const bool miss = event.type == BattleEventType::Missed;
+		if ((!healing && !miss && event.type != BattleEventType::Damaged) || !event.target) continue;
+		using Outcome = BattleEvent::StatusResult;
+		auto label = miss ? (event.value ? HitLabel::Immune : HitLabel::Miss) :
+			event.survived ? HitLabel::Survived : event.critical ? HitLabel::Critical : HitLabel::None;
+		if (event.type == BattleEventType::Applied && event.statusResult != Outcome::None)
+			label = event.statusResult == Outcome::Blocked ? HitLabel::Immune :
+				event.statusResult == Outcome::Resisted ? HitLabel::Resisted : HitLabel::Status;
 		const auto* source = session.unit(event.source);
 		const auto* target = session.unit(*event.target);
 		if (!source || !target) continue;
 
+		const bool defeated = i + 1 < action.events.size() && action.events[i + 1].type == BattleEventType::Defeated
+			&& action.events[i + 1].target == event.target;
+		if (event.statusResult == Outcome::Tick)
+		{
+			// Turn damage follows the resolved action without an attack or a facing change.
+			hits_.push_back({source->id, target->id, event.value, {}, false, false, defeated,
+				duration, duration, duration, duration + .46f, {}, true, false, false, label, event.statusTag, event.statusResult});
+			duration += .46f + (defeated ? kDefeatFadeSeconds : 0.f);
+			continue;
+		}
 		const Cell direction = target->cell - source->cell;
 		const auto facing = resolveLogicalFacing(battleDirection(direction));
 		const auto reactionFacing = resolveLogicalFacing(battleDirection(source->cell - target->cell));
@@ -187,12 +208,11 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		const float attackEnd = start + std::max(attackSeconds, cast);
 		const float recovery = motion.visual ? motion.visual->duration : .38f;
 		const float hurtEnd = impact + std::max(recovery, clipSeconds(hurt, kFallbackHurtSeconds));
-		const bool defeated = i + 1 < action.events.size() && action.events[i + 1].type == BattleEventType::Defeated
-			&& action.events[i + 1].target == event.target;
 		const float end = std::max(attackEnd, hurtEnd + (defeated ? kDefeatFadeSeconds : 0.f));
 
 		hits_.push_back({ source->id, target->id, event.value, direction, attack != nullptr, hurt != nullptr,
-			defeated, start, impact, attackEnd, hurtEnd, motion, secondary, healing, i == 0 && action.dash });
+			defeated, start, impact, attackEnd, hurtEnd, motion, secondary, healing, i == 0 && action.dash, label,
+			event.statusTag, event.statusResult });
 		duration = std::max(duration, end);
 	}
 	return hits_.empty() ? kOtherActionSeconds : duration;
@@ -231,7 +251,7 @@ void BattlePresentation::showAction(float elapsed)
 			}
 			effect_ = AttackPlayback{ motion, hit.source, hit.target, phase, std::clamp(progress, 0.f, 1.f) };
 		}
-		if (!hit.secondary && elapsed < hit.attackEnd && !hit.healing)
+		if (!hit.secondary && elapsed < hit.attackEnd && (!hit.healing || hit.statusResult != BattleEvent::StatusResult::None))
 		{
 			source->dashing = hit.dash;
 			if (hit.attackSprite)
@@ -260,14 +280,19 @@ void BattlePresentation::showAction(float elapsed)
 		if (elapsed < hit.impact) continue;
 		const float hurtElapsed = elapsed - hit.impact;
 		const int change = hit.healing ? hit.damage : -hit.damage;
-		target->hp = std::max(0, target->hp + change);
+		const bool missed = hit.label == HitLabel::Miss || hit.label == HitLabel::Immune;
+		if (!missed && (hit.healing || !target->infiniteHp)) target->hp = std::max(0, target->hp + change);
 		if (elapsed < hit.hurtEnd)
 		{
-			target->popup = change;
+			target->hitLabel = hit.label;
+			target->statusTag = hit.statusTag;
+			target->statusResult = hit.statusResult;
+			target->popup = missed ? 0 : change;
 			target->popupRise = 32.f * hurtElapsed / (hit.hurtEnd - hit.impact);
 		}
-		if (hit.healing) continue;
-		target->direction = battleDirection({ -hit.direction.x, -hit.direction.y });
+		if (hit.healing || missed) continue;
+		if (hit.statusResult != BattleEvent::StatusResult::Tick)
+			target->direction = battleDirection({ -hit.direction.x, -hit.direction.y });
 		if (hit.hurtSprite && (elapsed < hit.hurtEnd || hit.defeated))
 		{
 			target->pose = "battle_hurt";

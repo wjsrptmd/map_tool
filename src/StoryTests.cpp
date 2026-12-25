@@ -19,12 +19,32 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 		{ "test_melee", PrimaryStat::None, 0, 1 },
 		{ "test_bow", PrimaryStat::None, 0, 3, SkillTarget::Enemy, SkillEffect::Strike, 0, false },
 		{ "test_strike", PrimaryStat::Strength, 4, 1 },
+		{ "test_extra", PrimaryStat::Strength, 2, 1 },
 		{ "test_cover", PrimaryStat::None, 3, 1, SkillTarget::Ally, SkillEffect::Cover },
 		{ "test_spell", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell, 3, false },
+		{ "test_status", PrimaryStat::None, 0, 2, SkillTarget::Enemy, SkillEffect::Status, 0, true,
+			{ AttackMode::Instant, 0.f }, false, 0, "fixture" },
 		{ "test_area", PrimaryStat::None, 3, 2, SkillTarget::Enemy, SkillEffect::Spell, 4, true,
 			{ AttackMode::Instant, 0.f }, false, 1 }
 	};
-	withTestCombat(allies, enemies, skills, [&] {
+	const auto levels = [](const nlohmann::json& level) {
+		return nlohmann::json{{"caster", {{"skillLevels", {{"test_spell", level}}}}}};
+	};
+	for (const auto& invalid : nlohmann::json::array({0, 6, 1.5, "5"}))
+	{
+		try { withTestCombat(allies, enemies, skills, levels(invalid), [] {}); }
+		catch (const std::runtime_error& e)
+		{
+			if (std::string_view(e.what()).find("characters.caster.skillLevels.test_spell") == std::string_view::npos) throw;
+			continue;
+		}
+		fail("invalid skill level accepted");
+	}
+	withTestCombat(allies, enemies, skills, levels(5), [&] {
+		const auto spell = skillLevelFor("caster", "test_spell");
+		if (spell.current != 5 || spell.maximum != 5 || skillLevelFor("caster", "test_area").current != 1
+			|| skillLevelFor("other", "test_spell").current != 1 || findSkillDefinition("test_spell")->power != 3)
+			fail("skill levels must be independent of other actors, other skills and power");
 		menu_.runStatusSelfTest();
 		BattleSession::runSelfTests();
 		Log::info("battle self-tests passed");
@@ -49,7 +69,8 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 	preview("opening");
 	if (expectDefeat)
 		for (const auto& unit : session.units())
-			if (unit.team == Team::Player) session.unit(unit.id)->hp = 1;
+			// This route tests defeat/retry. Keep the 1 HP fixture at 1 even after turn recovery.
+			if (unit.team == Team::Player) session.unit(unit.id)->hp = session.unit(unit.id)->base.maxHp = 1;
 	const auto opening = controller_.opening();
 	std::map<std::string, int> stats{ {"heals", 0}, {"preferredCasts", 0}, {"survivors", 0}, {"partyHp", 0} };
 	if (!opening.skill.empty())
@@ -64,6 +85,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		const auto slot = std::find(actor.skills.begin(), actor.skills.end(), opening.skill) - actor.skills.begin();
 		const auto choose = [&] {
 			controller_.selectCommand(BattleMenuAction::Skill);
+			preview("skills");
 			controller_.selectSkill(static_cast<std::size_t>(slot));
 			if (controller_.inputState() != BattleInputState::ChoosingTarget) fail("cannot select opening skill");
 		};
@@ -218,12 +240,13 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		{
 			const auto ally = *session.unit(session.skillTargets(id, *heal).front());
 			const auto& skill = *findSkillDefinition(*heal);
+			const int restored = BattleResolver::healing(session.tactics(), actor, ally, skill);
 			const auto previousMp = actor.mp;
 			controller_.selectCommand(BattleMenuAction::Skill);
 			controller_.selectSkill(static_cast<std::size_t>(heal - actor.skills.begin()));
 			clickCell(ally.cell, true);
 			controller_.update(10.f, keys);
-			if (session.unit(ally.id)->hp != std::min(ally.base.maxHp, ally.hp + skill.power) || session.unit(id)->mp != previousMp - skill.cost)
+			if (session.unit(ally.id)->hp != ally.hp + restored || session.unit(id)->mp != previousMp - skill.cost)
 				fail("healing skill did not restore HP");
 			healed = true;
 			++stats["heals"];
@@ -308,7 +331,8 @@ void FieldController::testInteriorView()
 			if (maps_.walkable(cell))
 			{
 				if (hover.tile != cell || hover.focus != HoverFocus::Walkable || hover.center != center)
-					fail("wrong room floor focus " + backdrop);
+					fail("wrong room floor focus " + backdrop + " at " + std::to_string(x) + "," + std::to_string(y)
+						+ (hover.tile ? " selected " + std::to_string(hover.tile->x) + "," + std::to_string(hover.tile->y) : " outside"));
 			}
 			else if (hover.tile || hover.outline || hover.actor)
 			{
@@ -701,7 +725,8 @@ void Game::testStory(sf::RenderWindow& window)
 			|| storyMap_ != previous.worldMap || service_.playerCell() != previous.tile
 			|| !std::equal(settings_.party.begin(), settings_.party.end(), previous.party.begin(), previous.party.end(),
 				[](const auto& actual, const auto& saved) {
-					return actual.id == saved.id && actual.hp == saved.hp && actual.mp == saved.mp;
+					return actual.id == saved.id && actual.hp == saved.hp && actual.mp == saved.mp
+						&& (!saved.equippedSkills || *saved.equippedSkills == actual.equippedSkills);
 				})) fail("story save did not round-trip");
 	};
 	const auto checkSpeaker = [&](const StoryEvent& e, const std::string& fixedFacing = {}) {
@@ -749,6 +774,7 @@ void Game::testStory(sf::RenderWindow& window)
 		check(&ShadowSettings::ambient, "_ao_only");
 		field_.shadowSettings() = original;
 	};
+	bool capturedStatus = false;
 	const auto spendPoint = [&](const std::string& recipient, const std::string& stat) {
 		const auto member = std::find_if(settings_.party.begin(), settings_.party.end(),
 			[&](const auto& entry) { return entry.id == recipient; });
@@ -766,6 +792,82 @@ void Game::testStory(sf::RenderWindow& window)
 		if (!menu_.onShortcut(keys_.binding(KeyAction::Status), keys_)) fail("status shortcut failed");
 		for (std::size_t i = 0; i < index; ++i) press(KeyAction::MoveDown);
 		press(KeyAction::Interact);
+		const auto captureStatus = [&](const std::string& name) {
+			window.clear();
+			field_.draw(window, menu_.uiResources().fieldStyle);
+			menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
+			fieldPreview(name);
+		};
+		if (!capturedStatus && settings_.party.size() == 2)
+		{
+			const auto& style = menu_.uiResources().status;
+			if (style.tabs.size() > 1 && style.tabs[0].id == "stats" && style.tabs[1].id == "skills")
+			{
+				press(KeyAction::MoveRight);
+				captureStatus("status_element");
+				if (before.equippedSkills.size() == 2)
+				{
+					press(KeyAction::BattleCommandNext);
+					applyPartyEdits();
+					auto reordered = before.equippedSkills;
+					std::swap(reordered[0],reordered[1]);
+					if (captureSave().party.at(index).equippedSkills != reordered) fail("status skill order not saved");
+					roundTrip();
+					if (settings_.party.at(index).equippedSkills != reordered) fail("skill order lost on restore");
+					press(KeyAction::Interact);
+					applyPartyEdits();
+					captureStatus("status_reserve");
+					if (settings_.party.at(index).equippedSkills.size() + 1 != before.equippedSkills.size())
+						fail("unequip not applied");
+					press(KeyAction::Interact);
+					applyPartyEdits();
+					press(KeyAction::BattleCommandNext);
+					applyPartyEdits();
+					if (settings_.party.at(index).equippedSkills != before.equippedSkills || state_.party.at(index).skills != before.skills)
+						fail("restoring equipped order changed learned skills");
+				}
+				if (script.contains("loadoutCheck"))
+				{
+					// Exercise a full list using a menu-only fixture. Never grant test skills to the party.
+					auto preview = settings_.party;
+					const auto fixture = readSkillLoadout({{"learnedSkills",script.at("loadoutCheck")}}, "loadoutCheck");
+					preview[index].skills = fixture.learned;
+					preview[index].equippedSkills = fixture.equipped;
+					menu_.setParty(preview);
+					for (std::size_t i = 0; i < fixture.learned.size(); ++i) press(KeyAction::MoveUp);
+					captureStatus("status_loadout");
+					for (std::size_t i = 0; i < fixture.equipped.size(); ++i) press(KeyAction::MoveDown);
+					press(KeyAction::Interact);
+					captureStatus("status_swap");
+					press(KeyAction::Cancel);
+					if (menu_.takeLoadout()) fail("preview committed an unconfirmed swap");
+					menu_.setParty(settings_.party);
+				}
+				press(KeyAction::MoveLeft);
+			}
+			const auto shortcut = KeyManager::keyFromName(style.switchKey);
+			if (!shortcut || !menu_.onShortcut(*shortcut, keys_)) fail("status member shortcut");
+			captureStatus("status_overview");
+			press(KeyAction::BattleCommandNext);
+			for (const auto& id : style.combatStats)
+			{
+				if (id == "attack" || id == "mpRegen") captureStatus("status_" + id);
+				press(KeyAction::MoveDown);
+			}
+			captureStatus("status_trait");
+			press(KeyAction::Cancel);
+			for (std::size_t i = 1; i < style.tabs.size(); ++i) press(KeyAction::MoveLeft);
+			for (std::size_t i = 0; i < style.tabs.size(); ++i)
+			{
+				if (i) press(KeyAction::MoveRight);
+				const auto& tab = style.tabs[i];
+				if (tab.id == "skills" || tab.id == "gear") captureStatus("status_" + tab.id);
+			}
+			for (std::size_t i = style.tabs.size(); i > 1 && style.tabs[i-1].id != "stats"; --i)
+				press(KeyAction::MoveLeft);
+			if (!menu_.onShortcut(*shortcut, keys_)) fail("return to growth recipient");
+			capturedStatus = true;
+		}
 		if (stat == "heart") press(KeyAction::MoveUp);
 		else
 		{
@@ -774,12 +876,9 @@ void Game::testStory(sf::RenderWindow& window)
 			if (row == stats.end()) fail("status tab missing " + stat);
 			for (auto i = stats.begin(); i != row; ++i) press(KeyAction::MoveDown);
 		}
-		window.clear();
-		field_.draw(window, menu_.uiResources().fieldStyle);
-		menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
-		fieldPreview("allocate_" + stat);
+		captureStatus("allocate_" + stat);
 		press(KeyAction::Interact);
-		applyAllocation();
+		applyPartyEdits();
 		press(KeyAction::Cancel);
 		press(KeyAction::Cancel);
 		if (menu_.isOpen() || state_.progress.allocations.empty()
@@ -946,21 +1045,27 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					if (!it->stairs || out != Cell{0, -1}) fail("missing climb " + id);
 					const Cell base = it->stairs->base;
+					const Cell top = it->point.tile;
 					const auto& sound = it->stairs->stepSound;
-					if (!sound.empty() && (field_.stairSound(base, inside) != sound
-						|| field_.stairSound(inside, base) != sound || !field_.stairSound(inside, it->point.tile).empty()
-						|| !field_.stairSound(inside, inside).empty() || !field_.stairSound(base - out, base).empty()))
-						fail("wrong stair footstep cue " + id);
 					const auto& map = maps_.current();
-					if (base + out != inside || map.elevationAt(base.x, base.y) != 0
-						|| map.elevationAt(inside.x, inside.y) != 1 || map.elevationAt(it->point.tile.x, it->point.tile.y) != 2)
-						fail("wrong stair heights " + id);
+					if (base.y <= inside.y || map.elevationAt(base.x, base.y) != 0)
+						fail("missing intermediate step " + id);
 					service_.relocate(service_.player(), base);
-					singleStep(out, inside);
+					for (Cell from = base; from != top; from = from + out)
+					{
+						const Cell to = from + out;
+						if (map.elevationAt(to.x, to.y) != base.y - to.y) fail("wrong stair heights " + id);
+						if (!sound.empty() && (field_.stairSound(from, to) != (to == top ? "" : sound)
+							|| field_.stairSound(to, from) != sound)) fail("wrong stair footstep cue " + id);
+						if (to != top) singleStep(out, to);
+					}
+					if (!field_.stairSound(inside, inside).empty() || !field_.stairSound(base - out, base).empty())
+						fail("unexpected stair footstep cue " + id);
 					window.clear();
 					field_.draw(window, menu_.uiResources().fieldStyle);
 					fieldPreview(step.at("captureClimb").get<std::string>());
-					singleStep({0, 1}, base);
+					for (Cell from = inside; from != base; from = from - out)
+						singleStep({0, 1}, from - out);
 				}
 				// A boundary can be approached sideways without leaving the map.
 				if (sideways) singleStep(approach, it->point.tile);
@@ -970,9 +1075,7 @@ void Game::testStory(sf::RenderWindow& window)
 			{
 				if (!it->stairs) fail("expected staircase " + id);
 				const auto base = it->stairs->base;
-				const auto middle = base + Cell{0, -1};
-				for (const Cell target : {base, middle, base, middle})
-				{
+				const auto clickStep = [&](Cell target) {
 					field_.testClickFloor(target);
 					keys_.reset();
 					for (int tick = 0; tick < 60; ++tick)
@@ -983,7 +1086,12 @@ void Game::testStory(sf::RenderWindow& window)
 						if (service_.playerCell() == target && !service_.playerGliding()) break;
 					}
 					if (service_.playerCell() != target || service_.playerGliding()) fail("missed clicked step " + id);
-				}
+				};
+				const int top = it->point.tile.y;
+				clickStep(base);
+				for (int y = base.y - 1; y > top; --y) clickStep({base.x, y});
+				for (int y = top + 2; y <= base.y; ++y) clickStep({base.x, y});
+				for (int y = base.y - 1; y > top; --y) clickStep({base.x, y});
 				Log::info("individual stair clicks passed " + id);
 			}
 			if (field_.testInteractionFocus(*it))

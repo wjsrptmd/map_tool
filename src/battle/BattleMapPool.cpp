@@ -348,10 +348,10 @@ void expect(bool ok, const char* message)
 }
 }
 
-BattleMapPool::BattleMapPool()
+BattleMapPool::BattleMapPool(const std::filesystem::path& index)
 {
 	const auto battlesRoot = projectDirectory() / "battles";
-	const auto poolFile = battlesRoot / "map_pool.json";
+	const auto poolFile = battlesRoot / index;
 	std::ifstream in(poolFile);
 	if (!in) maptool::fail("failed to open " + poolFile.generic_string());
 	nlohmann::json root;
@@ -422,14 +422,15 @@ BattleMapPool::BattleMapPool()
 		const auto mapPath = fileInsideBattles(battlesRoot, entry.path, mapWhere);
 		auto definition = loadMapFile(mapPath, id, fieldCatalog);
 		definition.terrainImages = terrainImages;
-		if (!item.value().value("fieldTiles", false))
+		definition.fieldTiles = item.value().value("fieldTiles", false);
+		if (!definition.fieldTiles)
 			for (auto& [tile, path] : definition.tileImages)
 				if (const auto image = tileImages.find(tile); image != tileImages.end()) path = image->second;
 		// Scenery uses the same render queue and foot coordinates as field encounters.
 		// Traversal is still defined entirely by the map's blocked cells.
 		for (const auto& prop : item.value().value("props", nlohmann::json::array()))
 		{
-			requireObjectKeys(prop, { "image", "at", "anchor", "castShadow" }, mapWhere);
+			requireObjectKeys(prop, { "image", "at", "anchor", "castShadow", "ground" }, mapWhere);
 			const auto cell = readCell(prop.at("at"), mapWhere, definition.width, definition.height);
 			const auto image = fileInsideBattles(battlesRoot, prop.at("image").get<std::string>(), mapWhere);
 			const auto& anchor = prop.at("anchor");
@@ -437,7 +438,7 @@ BattleMapPool::BattleMapPool()
 			const float x = static_cast<float>(cell.x);
 			const float y = static_cast<float>(cell.y);
 			definition.props.push_back({ image, anchor.at(0).get<float>(), anchor.at(1).get<float>(),
-				x, y, static_cast<float>(definition.elevations[cell.y][cell.x]), x, y, prop.value("castShadow", false) });
+				x, y, static_cast<float>(definition.elevations[cell.y][cell.x]), x, y, prop.value("castShadow", false), prop.value("ground", false) });
 		}
 		entry.definition = std::make_shared<const BattleMapDefinition>(std::move(definition));
 		maps_.emplace(id, std::move(entry));

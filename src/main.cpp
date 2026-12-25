@@ -138,8 +138,15 @@ int main(int argc, char* argv[])
 		const bool demoSelfTest = argc == 2 && std::string_view(argv[1]) == "--demo-self-test";
 		maptool::Log::open(startupLogDirectory());
 		maptool::loadLocalization(maptool::projectDirectory());
-		const auto settings = readSettings();
-		maptool::Log::setInfoEnabled(settings.debugMode || demoSelfTest);
+		auto settings = readSettings();
+		if (argc > 1 && (std::string_view(argv[1]) == "--battle-test" || std::string_view(argv[1]) == "--battle-test-check"))
+		{
+			settings.checkTraining = std::string_view(argv[1]) == "--battle-test-check";
+			if (argc > 3 || (settings.checkTraining && argc != 2))
+				maptool::fail("usage: --battle-test [preset] or --battle-test-check");
+			settings.trainingPreset = argc == 3 ? argv[2] : "";
+		}
+		maptool::Log::setInfoEnabled(settings.debugMode || demoSelfTest || settings.trainingPreset.has_value());
 		maptool::Log::info("---------- program start ----------");
 		maptool::Log::info("settings project " + settings.project
 			+ " chapter " + std::to_string(settings.chapter)

@@ -4,6 +4,7 @@
 #include "BattleTargeting.hpp"
 #include "BattleSkills.hpp"
 #include "../model/Character.hpp"
+#include "../model/Localization.hpp"
 #include "../render/CharacterFrame.hpp"
 #include "../render/IsometricProjection.hpp"
 #include "../render/ObjectShadows.hpp"
@@ -218,11 +219,12 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		maptool::fail("battle map tiles height mismatch");
 
 	const bool fieldMap = map.fieldMovement;
+	const auto& cliffStyle = fieldMap ? map.fieldCliff : maps_.config().cliff;
 	const sf::Texture* fieldCliff = nullptr;
 	int fieldCliffPanel = 0;
 	int fieldCliffPanels = 0;
-	const auto& leftTint = map.fieldCliff.leftTint;
-	const auto& rightTint = map.fieldCliff.rightTint;
+	const auto& leftTint = cliffStyle.leftTint;
+	const auto& rightTint = cliffStyle.rightTint;
 
 	std::vector<BattleDrawItem> items;
 	items.reserve(static_cast<std::size_t>(board.width() * board.height() * 4 + session.units().size() + 8));
@@ -302,14 +304,14 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const sf::Vector2f topCenter{ screenX, screenY };
 			const sf::Vector2f front{ topCenter.x, topCenter.y + halfH };
 
-			if (fieldMap)
+			if (fieldMap || map.fieldTiles)
 			{
 				const auto pushCliff = [&](sf::Vector2f a, sf::Vector2f b, int drop, int sample, sf::Color shade, int stableOffset)
 				{
 					if (drop <= 0) return;
 					if (!fieldCliff)
 					{
-						fieldCliff = &tileTexture(map.fieldCliff.image);
+						fieldCliff = &tileTexture(cliffStyle.image);
 						const auto strip = fieldCliff->getSize();
 						if (strip.y == 0 || strip.x == 0 || strip.x % strip.y != 0)
 							maptool::fail("cliff strip must contain square material samples");
@@ -362,7 +364,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const auto& tileId = map.tiles[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
 			const sf::Texture* top = nullptr;
 			bool mirrorSlope = false;
-			if (!fieldMap && !info.slopeDirection.empty())
+			if (!fieldMap && !map.fieldTiles && !info.slopeDirection.empty())
 			{
 				if (info.slopeDirection == "up" || info.slopeDirection == "left")
 					top = &tileTexture(map.terrainImages.slopeBack);
@@ -549,10 +551,11 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		sprite.y = origin.y + foot.y;
 		sprite.scaleX = propScale;
 		sprite.scaleY = propScale;
-		pushSprite(origin.y + sort.y, origin.x + sort.x, BattleDrawLayer::Object, stable++, sprite);
+		// A deck is part of the walking surface. Never paint it over a unit or a marker.
+		pushSprite(prop.ground ? -100000.f : origin.y + sort.y, origin.x + sort.x, BattleDrawLayer::Object, stable++, sprite);
 	}
 
-	struct Marker { const BattleUnit* unit; int hp; sf::Vector2f frameTop, head; };
+	struct Marker { const BattleUnit* unit; int hp; sf::Vector2f frameTop, head; bool showBar; };
 	std::vector<Marker> markers;
 	markers.reserve(session.units().size());
 	const auto& sheet = assets_.sheet();
@@ -611,11 +614,13 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 		if (settings.blob) sprite.blobRadius = blobShadowRadius(body.collisionRadius);
 		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, sprite);
-		if (visual.hp > 0 || visual.alpha == 255.f)
+		// A lethal hit can start a fade before its damage number has finished rising.
+		const bool showBar = visual.hp > 0 || visual.alpha == 255.f;
+		if (showBar || visual.popup || visual.hitLabel != HitLabel::None)
 		{
 			const sf::Vector2f frameTop{ screenX, screenY - anchor.y };
 			const sf::Vector2f head{ screenX, screenY - (anchor.y - sprites.topInsets.at(frame)) * heightScale };
-			markers.push_back({ &unit, visual.hp, frameTop, head });
+			markers.push_back({ &unit, visual.hp, frameTop, head, showBar });
 		}
 	};
 	for (const auto& unit : session.units())
@@ -699,13 +704,17 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	const auto& hp = style.unitHp;
 	const float barWidth = metrics.tileWidth * hp.widthRatio;
 	const float spacing = barWidth + 3.f * hp.border; // Two outlines and a border-sized gap.
+	auto numberedTargets = battle.elementTargets();
+	if (numberedTargets.empty()) numberedTargets = battle.statusTargets();
 	for (const auto& marker : markers)
 	{
+		if (!marker.showBar) continue;
 		const auto& unit = *marker.unit;
 		auto head = marker.head;
 		// Share a small edge overlap equally. Keep bars near their units as sprites cross.
 		for (const auto& other : markers)
 		{
+			if (!other.showBar) continue;
 			const auto delta = marker.head - other.head;
 			if (std::abs(delta.y) >= hp.height + 2.f * hp.border) continue;
 			const float dx = std::abs(delta.x);
@@ -714,20 +723,76 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 		if (marker.hp > 0 || !foreground || unit.id != shot->target)
 			drawUnitMarker(out, unit, marker.hp, head, barWidth, unit.id == session.activeId(), style);
+		if (ui.available() && numberedTargets.size() > 1)
+		{
+			const auto it = std::find(numberedTargets.begin(), numberedTargets.end(), unit.id);
+			if (it == numberedTargets.end()) continue;
+			const auto center = head + hp.offset - sf::Vector2f{barWidth * .5f + 10.f, hp.height * .5f};
+			sf::CircleShape badge(11.f);
+			badge.setOrigin({11.f,11.f});
+			badge.setPosition(center);
+			badge.setFillColor(hp.track);
+			badge.setOutlineThickness(1.5f);
+			badge.setOutlineColor(style.command.selected);
+			out.draw(badge);
+			sf::Text number(ui.font(), std::to_string(it - numberedTargets.begin() + 1), 17);
+			number.setOrigin(number.getLocalBounds().getCenter());
+			number.setPosition(center);
+			number.setFillColor(style.command.selected);
+			out.draw(number);
+		}
 	}
 	// Floating damage numbers always remain above the effect.
 	if (foreground) renderShot();
+	std::vector<sf::FloatRect> labels;
 	for (const auto& marker : markers)
 	{
 		const auto& visual = *battle.presentation().visual(marker.unit->id);
-		if (ui.available() && visual.popup != 0)
+		if (ui.available() && (visual.popup != 0 || visual.hitLabel != HitLabel::None))
 		{
-			sf::Text value(ui.font(), (visual.popup > 0 ? "+" : "") + std::to_string(visual.popup),
-				static_cast<unsigned>(ui.fontBody));
+			const bool critical = visual.hitLabel == HitLabel::Critical;
+			std::string text = (visual.popup > 0 ? "+" : "") + std::to_string(visual.popup);
+			if (critical) text = localizedText("battle.roll.critical") + " " + text;
+			if (visual.hitLabel == HitLabel::Survived)
+				text = localizedText("battle.trait.survived") + (visual.popup ? " " + text : "");
+			if (visual.hitLabel == HitLabel::Miss) text = localizedText("battle.roll.evade");
+			if (visual.hitLabel == HitLabel::Immune) text = localizedText("battle.roll.immune");
+			if (!visual.statusTag.empty())
+			{
+				using Outcome = BattleEvent::StatusResult;
+				const auto caption = visual.statusResult == Outcome::Blocked ? localizedText("battle.roll.immune") :
+					visual.statusResult == Outcome::Resisted ? localizedText("battle.status.resisted") :
+					localizedText("status." + visual.statusTag + ".name", visual.statusTag);
+				text = (visual.popup || visual.hitLabel == HitLabel::Survived) ? text + "  " + caption : caption;
+			}
+			sf::Text value(ui.font(), sf::String::fromUtf8(text.begin(), text.end()), static_cast<unsigned>(ui.fontBody));
 			const auto bounds = value.getLocalBounds();
 			value.setOrigin(bounds.position + bounds.size * .5f);
-			value.setPosition(marker.frameTop - sf::Vector2f{ 0.f, 24.f + visual.popupRise });
-			value.setFillColor(visual.popup > 0 ? style.unitHp.ally : sf::Color::White);
+			auto origin = marker.frameTop - sf::Vector2f{ 0.f, 24.f };
+			// Longer combat labels can span an adjacent unit's HP bar on a diagonal.
+			if (hp.visible && (visual.hitLabel != HitLabel::None || !visual.statusTag.empty()))
+			{
+				for (const auto& other : markers)
+				{
+					if (!other.showBar || other.hp <= 0) continue;
+					const auto bar = other.head + hp.offset;
+					if (std::abs(bar.x - origin.x) > (barWidth + bounds.size.x) * .5f + hp.border) continue;
+					const auto clearY = bar.y - hp.height - hp.border - bounds.size.y * .5f - 5.f;
+					if (bar.y >= origin.y - bounds.size.y) origin.y = std::min(origin.y, clearY);
+				}
+			}
+			origin.y -= visual.popupRise;
+			// Keep simultaneous area results readable even when two units share a screen column.
+			const sf::Vector2f padded = bounds.size + sf::Vector2f{10.f, 10.f};
+			sf::FloatRect area{origin - padded * .5f, padded};
+			for (const auto& prior : labels)
+				if (area.findIntersection(prior)) area.position.y = prior.position.y - area.size.y;
+			labels.insert(std::lower_bound(labels.begin(), labels.end(), area, [](const auto& a, const auto& b) {
+				return a.position.y > b.position.y;
+			}), area);
+			origin.y = area.getCenter().y;
+			value.setPosition(origin);
+			value.setFillColor(critical ? style.command.selected : visual.popup > 0 ? style.unitHp.ally : sf::Color::White);
 			value.setOutlineColor(style.unitHp.track);
 			value.setOutlineThickness(2.f);
 			out.draw(value);
@@ -809,6 +874,7 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 		const float room = canvas.x - margin - (layout.phase.position.x + layout.phase.size.x) - gap;
 		const sf::Vector2f hint{ std::min(hints.width, canvas.x - margin * 2.f), ui.fontHint + hints.heightPadding };
 		float top = room < hint.x ? layout.phase.position.y + layout.phase.size.y + gap : margin;
+		top = std::max(top, hintTop_);
 		const auto nextHint = [&]() {
 			sf::FloatRect rect{ { canvas.x - margin - hint.x, top }, hint };
 			offset(rect, hints.offset);

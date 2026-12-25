@@ -375,7 +375,7 @@ namespace maptool
 	std::string FieldController::stairSound(Cell from, Cell to) const
 	{
 		if (!interior_ || from.x != to.x || std::abs(from.y - to.y) != 1) return {};
-		for (const auto* event : markers_)
+		for (const auto* event : floorFeatures_)
 		{
 			if (!event->stairs) continue;
 			const auto top = event->point.tile;
@@ -392,7 +392,7 @@ namespace maptool
 		const float height = maps_.current().surfaceHeight(x, y);
 		auto point = view_.projection().project(x, y, height);
 		if (!interior_) return point;
-		for (const auto* event : markers_)
+		for (const auto* event : floorFeatures_)
 		{
 			const auto tile = event->point.tile;
 			if (event->stairs)
@@ -1324,6 +1324,21 @@ void main()
 		showDialogueLine();
 	}
 
+	bool FieldController::onStairs(const StoryEvent& event, IsoPoint world) const
+	{
+		if (!event.stairs) return false;
+		const Cell top = event.point.tile;
+		const auto landing = standingPoint(float(top.x), float(top.y));
+		return event.insideHitPolygon(world.x - landing.x, world.y - landing.y);
+	}
+
+	bool FieldController::insideRoom(IsoPoint world) const
+	{
+		// The top of an open flight can extend past the opaque backdrop.
+		return interior_->contains(world) || std::any_of(floorFeatures_.begin(), floorFeatures_.end(),
+			[&](const auto* event) { return onStairs(*event, world); });
+	}
+
 	std::optional<Cell> FieldController::designToCell(sf::Vector2f point, const FieldCameraState& camera) const
 	{
 		const IsoPoint world = view_.worldFromDesign(point, camera);
@@ -1336,7 +1351,7 @@ void main()
 		// Painted doorsteps and stair landings can extend beyond their grid cells.
 		if (interior_)
 		{
-			for (const auto* event : markers_)
+			for (const auto* event : floorFeatures_)
 			{
 				if (event->thresholdOffset)
 				{
@@ -1355,10 +1370,8 @@ void main()
 						return neighbor;
 					}
 				}
-				if (!event->stairs) continue;
+				if (!onStairs(*event, world)) continue;
 				const Cell top = event->point.tile;
-				const auto landing = standingPoint(float(top.x), float(top.y));
-				if (!event->insideHitPolygon(world.x - landing.x, world.y - landing.y)) continue;
 				float closest = std::numeric_limits<float>::infinity();
 				for (int y = top.y; y <= event->stairs->base.y; ++y)
 				{
@@ -1385,6 +1398,11 @@ void main()
 				const float level = std::clamp((depth - world.y) / projection.metrics().elevationStep,
 					0.f, float(map.elevationAt(x, y)));
 				if (!projection.containsDiamond(world.x, world.y, float(x), float(y), level)) continue;
+				// Outside the stair outline, its raised tiles must not steal clicks from the floor beside it.
+				if (interior_ && level > 0.f && std::any_of(floorFeatures_.begin(), floorFeatures_.end(),
+					[x, y](const auto* e) {
+						return e->stairs && x == e->point.tile.x && y >= e->point.tile.y && y < e->stairs->base.y;
+					})) continue;
 				if (!best || depth >= bestDepth)
 				{
 					best = cell;
@@ -1673,7 +1691,7 @@ void main()
 			return;
 		}
 		pointer_ = view_.windowToDesign(pixel, windowSize);
-		if (interior_ && pointer_ && !interior_->contains(view_.worldFromDesign(*pointer_, currentCamera()))) return;
+		if (interior_ && pointer_ && !insideRoom(view_.worldFromDesign(*pointer_, currentCamera()))) return;
 		const auto cell = pointer_ ? designToCell(*pointer_, currentCamera()) : std::nullopt;
 		if (const auto* event = pointer_ ? storyAt(*pointer_, cell) : nullptr)
 		{
@@ -1768,7 +1786,7 @@ void main()
 	{
 		if (!pointer_ || dialogueOpen_ || maps_.loading() || transitioning()) return {};
 		if (interior_ && (!view_.playArea().contains(*pointer_)
-			|| !interior_->contains(view_.worldFromDesign(*pointer_, camera)))) return {};
+			|| !insideRoom(view_.worldFromDesign(*pointer_, camera)))) return {};
 
 		const auto cell = designToCell(*pointer_, camera);
 		// Use the same target and priority as a click, including a moving speaker's visible position.
@@ -1821,9 +1839,10 @@ void main()
 		out.draw(focus);
 	}
 
-	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers)
+	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers, std::vector<const StoryEvent*> floorFeatures)
 	{
 		markers_ = std::move(markers);
+		floorFeatures_ = std::move(floorFeatures);
 		revealedActor_.clear();
 		clearHover();
 		approaching_ = nullptr;

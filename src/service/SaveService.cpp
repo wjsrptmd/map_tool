@@ -200,6 +200,7 @@ void SaveService::runSelfTests()
 		SaveService first(resources);
 		first.save(1, record, false);
 		record.party.front().hp = 7;
+		record.party.front().equippedSkills.emplace();
 		first.save(1, record, true);
 		const auto external = root / "saves" / "1";
 		const auto legacy = resources / "saves" / "1";
@@ -208,6 +209,9 @@ void SaveService::runSelfTests()
 		fs::rename(external, legacy);
 		fs::copy_file(legacy / "slot-01.json.bak", legacy / "slot-02.json.bak");
 		SaveService migrated(resources);
+		const auto emptySelection = migrated.load(1, false).party.front().equippedSkills;
+		expect(emptySelection && emptySelection->empty() && !migrated.load(1, true).party.front().equippedSkills,
+			"empty loadout stays distinct from an older save without loadout data");
 		expect(migrated.slots()[0].summary.value().mapName == "map.1.0_0", "old map name resolved by coordinates");
 		expect(migrated.load(1, false).party.front().hp == 7 && migrated.load(1, true).party.front().hp == 10,
 			"primary and backup migrate together");
@@ -279,7 +283,11 @@ SaveRecord SaveService::read(const fs::path& file) const
 	const auto& party = data.at("party");
 	if (!party.is_array() || party.empty()) throw std::runtime_error("invalid save party");
 	for (const auto& member : party)
+	{
 		record.party.push_back({ requiredText(member.at("id")), integer(member.at("hp")), integer(member.at("mp")) });
+		if (member.contains("equippedSkills"))
+			record.party.back().equippedSkills = member.at("equippedSkills").get<std::vector<std::string>>();
+	}
 	if (record.party.front().id != record.characterId) throw std::runtime_error("invalid save party leader");
 	const auto& enemies = data.at("defeatedEnemies");
 	record.defeated = ids(enemies.at("permanent"));
@@ -339,7 +347,10 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 	const auto timestamp = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
 	json party = json::array();
 	for (const auto& member : record.party)
+	{
 		party.push_back({ { "id", member.id }, { "hp", member.hp }, { "mp", member.mp } });
+		if (member.equippedSkills) party.back()["equippedSkills"] = *member.equippedSkills;
+	}
 	json data{
 		{ "version", record.story ? storySaveVersion : 1 }, { "gameId", gameId_ }, { "savedAt", timestamp },
 		{ "player", {

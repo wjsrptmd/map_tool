@@ -1,9 +1,12 @@
 #include "Game.hpp"
 #include "battle/BattleCharacterAssets.hpp"
 #include "battle/BattleMapPool.hpp"
+#include "battle/BattleTraining.hpp"
+#include "battle/BattleRules.hpp"
 #include "battle/FieldBattle.hpp"
 #include "battle/BattleProjection.hpp"
 #include "battle/BattleSession.hpp"
+#include "battle/BattleSkills.hpp"
 #include "field/FieldView.hpp"
 #include "render/IsometricProjection.hpp"
 #include "model/MapFile.hpp"
@@ -144,6 +147,7 @@ SaveRecord Game::captureSave() const
 	{
 		const auto base = battleStatsFor(Team::Player, member.id);
 		record.party.push_back({ member.id, member.profile ? member.hp : base.maxHp, member.profile ? member.mp : base.maxMp });
+		if (member.profile) record.party.back().equippedSkills = member.equippedSkills;
 	}
 	return record;
 }
@@ -174,10 +178,16 @@ void Game::restoreSave(const SaveRecord& record)
 			member.maxMp = base.maxMp;
 			member.profile = saved.hp != member.maxHp || saved.mp != member.maxMp;
 		}
+		// Story restoration has already applied stat allocations and recomputed the limits.
 		if (saved.hp > member.maxHp || saved.mp > member.maxMp || saved.hp < 0 || saved.mp < 0)
 			maptool::fail("invalid saved HP or MP for " + saved.id);
 		member.hp = saved.hp;
 		member.mp = saved.mp;
+		if (saved.equippedSkills)
+		{
+			validateEquippedSkills(member.skills, *saved.equippedSkills, "save " + saved.id);
+			member.equippedSkills = *saved.equippedSkills;
+		}
 		party.push_back(std::move(member));
 	}
 
@@ -223,8 +233,16 @@ void Game::restoreSave(const SaveRecord& record)
 	keys_.reset();
 }
 
-void Game::applyAllocation()
+void Game::applyPartyEdits()
 {
+	if (auto change = menu_.takeLoadout())
+	{
+		const auto index = change->first;
+		auto& member = state_.party.at(index);
+		validateEquippedSkills(member.skills, change->second, member.id);
+		member.equippedSkills = std::move(change->second);
+		settings_.party.at(index).equippedSkills = member.equippedSkills;
+	}
 	const auto request = menu_.takeAllocation();
 	if (!request || !state_.allocate(request->first, request->second)) return;
 	settings_.party = state_.party;
@@ -316,6 +334,7 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 	for (const auto& member : settings_.party)
 	{
 		BattleParticipant ally;
+		ally.traitFlags = state_.flags;
 		ally.actorDefinitionId = member.id;
 		if (member.id == settings_.characterId)
 			ally.instanceId = characters_.actor(service_.player()).instanceId;
@@ -345,6 +364,7 @@ void Game::refreshStory()
 	std::vector<BoundaryExit> exits;
 	storyMap_ = { maps_.currentMapX(), maps_.currentMapY() };
 	std::vector<const StoryEvent*> markers;
+	std::vector<const StoryEvent*> floorFeatures;
 	std::vector<std::string> followers;
 	if (story_.partyFollows)
 		for (const auto& member : state_.party)
@@ -383,6 +403,9 @@ void Game::refreshStory()
 			continue;
 		}
 		if (visible) markers.push_back(&event);
+		// A stairway is part of the room even before its floor transition is unlocked.
+		if ((event.stairs && event.point.map == storyMap_) || (visible && event.thresholdOffset))
+			floorFeatures.push_back(&event);
 		if (event.actor.empty()) continue;
 		// A visible story role takes the place of that party member on the field.
 		if (visible || (event.waitHere && state_.available(event))) std::erase(followers, event.actor);
@@ -395,7 +418,7 @@ void Game::refreshStory()
 	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
 	field_.setInterior(backdrop);
 	field_.setMapVisuals(atmosphere, story_.worldFallback);
-	field_.setStoryMarkers(std::move(markers));
+	field_.setStoryMarkers(std::move(markers), std::move(floorFeatures));
 	menu_.setStory(state_, journal);
 }
 
@@ -427,9 +450,38 @@ void Game::startStoryBattle()
 	std::vector<BattleParticipant> allies, enemies;
 	for (const auto& id : battle.allies)
 	{
-		const auto& member = running_->replay ? story_.profile(id) : settings_.party.at(allies.size());
+		auto member = running_->replay ? story_.profile(id) : settings_.party.at(allies.size());
 		if (member.id != id) fail("wrong party for " + running_->id);
+		const auto& opening = battle.opening;
+		auto& equipped = member.equippedSkills;
+		if (id == opening.actor && !opening.skill.empty()
+			&& std::find(equipped.begin(), equipped.end(), opening.skill) == equipped.end())
+		{
+			if (std::find(member.skills.begin(), member.skills.end(), opening.skill) == member.skills.end())
+				fail("unlearned opening skill " + opening.skill + " for " + id);
+			// A free slot is borrowed only for this battle. Never discard an equipped skill silently.
+			if (static_cast<int>(equipped.size()) < maxEquippedSkills()) equipped.push_back(opening.skill);
+			else
+			{
+				const auto slot = menu_.takeOpeningSlot();
+				if (!slot)
+				{
+					menu_.requestOpeningSlot(member, opening.skill);
+					keys_.reset();
+					mode_ = GameMode::Field;
+					return;
+				}
+				equipped.at(*slot) = opening.skill;
+				if (!running_->replay)
+				{
+					state_.party.at(allies.size()).equippedSkills = equipped;
+					settings_.party.at(allies.size()).equippedSkills = equipped;
+				}
+				menu_.setParty(settings_.party);
+			}
+		}
 		BattleParticipant ally{ id, {} };
+		if (!running_->replay) ally.traitFlags = state_.flags;
 		if (member.profile) ally.profile = BattleSession::profileFrom(member);
 		allies.push_back(std::move(ally));
 	}
@@ -600,21 +652,38 @@ void Game::returnFromBattle()
 int Game::play(const GameSettings& settings, bool demoSelfTest)
 {
 	settings_ = settings;
-	const auto resources = projectDirectory();
-	try
+	if (const auto rules = battleTactics().rules)
 	{
-		saves_.emplace(resources);
+		for (const auto& [id, slots] : rules->traits.characters)
+			if (!characters_.contains(id)) fail("traits.json unknown actor " + id);
+		for (const auto& [id, profile] : rules->characters)
+			if (!characters_.contains(id)) fail("battle_rules.json unknown actor " + id);
+		for (const auto& [id, element] : rules->elements.characters)
+			if (!characters_.contains(id)) fail("elements.json unknown actor " + id);
+		for (const auto& [id, modifiers] : rules->statusProfiles)
+			if (!characters_.contains(id)) fail("status_effects.json unknown actor " + id);
 	}
-	catch (const std::exception& error)
+	const auto resources = projectDirectory();
+	if (!settings.trainingPreset)
 	{
-		if (demoSelfTest) throw;
-		Log::error(std::string("saving and loading disabled: ") + error.what());
+		try
+		{
+			saves_.emplace(resources);
+		}
+		catch (const std::exception& error)
+		{
+			if (demoSelfTest) throw;
+			Log::error(std::string("saving and loading disabled: ") + error.what());
+		}
 	}
 	battle_.setSpeed(settings.speed);
 	field_.setOcclusionFade(settings.occlusionAlpha, settings.occlusionFadeSpeed);
-	openChapter(settings);
-	service_.setPlayerSpeed(settings.characterSpeed);
-	maps_.follow(camera_.focus(maps_, service_.playerCell()));
+	if (!settings.trainingPreset)
+	{
+		openChapter(settings);
+		service_.setPlayerSpeed(settings.characterSpeed);
+		maps_.follow(camera_.focus(maps_, service_.playerCell()));
+	}
 	const auto& config = maps_.config();
 	const FieldViewConfig fieldView{
 		maps_.viewColumns() * config.viewUnit() + config.margin.x * 2.f,
@@ -625,15 +694,19 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	};
 	const auto width = static_cast<unsigned>(fieldView.designWidth);
 	const auto height = static_cast<unsigned>(fieldView.designHeight);
-	const std::string title = windowTitle();
+	const std::string title = settings.trainingPreset ? localizedText("battle.training.title") + " - " + windowTitle() : windowTitle();
 	Log::info("window " + std::to_string(width) + "x" + std::to_string(height) + " " + title);
 	sf::RenderWindow window(sf::VideoMode({ width, height }), sf::String::fromUtf8(title.begin(), title.end()));
-	if (demoSelfTest) window.setVisible(false);
-	placeStartupWindow(window, { width, height }, demoSelfTest);
+	const bool hidden = demoSelfTest || settings.checkTraining;
+	if (hidden) window.setVisible(false);
+	placeStartupWindow(window, { width, height }, hidden);
+	if (settings.trainingPreset) window.setKeyRepeatEnabled(false);
 	window.setFramerateLimit(static_cast<unsigned>(config.framerate));
 	if (!loadDialogueFont()) maptool::fail("no dialogue font found in resources/fonts or the Windows font folder");
 	menu_.load(dialogueFont_, !localizedFont().empty() && dialogueFontPath_ == localizedFont());
-	if (demoSelfTest)
+	std::optional<BattleTraining> training;
+	if (settings.trainingPreset) training.emplace(characters_, menu_.uiResources(), *settings.trainingPreset);
+	if (demoSelfTest || training)
 	{
 		// Attenuate the final mix even when the menu tests turn every channel up.
 		sf::Listener::setGlobalVolume(menu_.uiResources().selfTestVolume);
@@ -642,19 +715,45 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 	field_.configureCameraZoom(menu_.uiResources().cameraZoomPresets, settings.cameraZoom);
 	settings_.cameraZoom = field_.cameraZoom();
 	Log::info("field cameraZoom " + std::to_string(settings_.cameraZoom));
-	if (!demoSelfTest)
+	if (!demoSelfTest && !training)
 	{
 		if (settings_.cameraZoom != settings.cameraZoom) UserSettings::saveCameraZoom(resources, settings_.cameraZoom);
 		menu_.initializeDisplay(window, resources);
 	}
 	keys_ = menu_.configureKeyDefaults();
-	keys_.load(KeyManager::defaultFile());
+	keys_.load(KeyManager::defaultFile(), !training);
 	keys_.reset();
 	menu_.setParty(settings_.party);
 	field_.closeDialogue();
 	field_.setDebugTools(settings.debugMode);
-	mode_ = GameMode::Field;
-	if (!showTitle(window, demoSelfTest)) return 0;
+	if (training)
+	{
+		mode_ = GameMode::Battle;
+		training->start(battle_);
+		if (settings.checkTraining)
+		{
+			const auto output = std::filesystem::path("tmp") / "battle-training";
+			std::filesystem::create_directories(output);
+			training->check(battle_, window, [&](const std::string& name) {
+				arenaShadows_.reset();
+				window.clear(toSf(config.background));
+				window.setView(battleZoomView(window.getSize(), fieldView, battleZoom()));
+				drawBattle(window);
+				battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
+				training->draw(window, dialogueFont_, battle_);
+				sf::Texture image(window.getSize());
+				image.update(window);
+				if (!image.copyToImage().saveToFile(output / (name + ".png"))) fail("cannot save training preview");
+				window.display();
+			});
+			return 0;
+		}
+	}
+	else
+	{
+		mode_ = GameMode::Field;
+		if (!showTitle(window, demoSelfTest)) return 0;
+	}
 	if (demoSelfTest)
 	{
 		SaveService::runSelfTests();
@@ -684,7 +783,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		if (story_.enabled()) testStory(window);
 		return 0;
 	}
-	updateStory();
+	if (!training) updateStory();
 	sf::Clock animation;
 	bool ignoreLoadingInput = false;
 	while (window.isOpen())
@@ -694,7 +793,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		while (const auto event = window.pollEvent())
 		{
 			// Releasing a different key must not let a held confirm advance the first line.
-			if (event->is<sf::Event::KeyReleased>() && !sf::Keyboard::isKeyPressed(keys_.binding(KeyAction::Interact)))
+			if (!training && event->is<sf::Event::KeyReleased>() && !sf::Keyboard::isKeyPressed(keys_.binding(KeyAction::Interact)))
 				window.setKeyRepeatEnabled(true);
 			if (event->is<sf::Event::Closed>())
 			{
@@ -705,6 +804,16 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			{
 				if (resized->size.x == 0 || resized->size.y == 0) continue;
 				Log::info("window resized " + std::to_string(resized->size.x) + "x" + std::to_string(resized->size.y));
+			}
+			else if (training && training->handleEvent(*event, window, battle_))
+			{
+				if (!event->is<sf::Event::MouseMoved>())
+				{
+					arenaShadows_.reset();
+					keys_.reset();
+					battle_.cancelPrimary();
+				}
+				continue;
 			}
 			else if (event->is<sf::Event::FocusLost>())
 			{
@@ -813,7 +922,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				const bool fieldIdle = mode_ != GameMode::Battle && !field_.dialogueOpen() && !maps_.loading();
 				if (fieldIdle && menu_.isOpen())
 					menu_.handleMouse(*event, window.getSize());
-				else if (wheel->wheel == sf::Mouse::Wheel::Vertical && field_.onMouseWheel(wheel->delta))
+				else if (!training && wheel->wheel == sf::Mouse::Wheel::Vertical && field_.onMouseWheel(wheel->delta))
 					UserSettings::saveCameraZoom(resources, field_.cameraZoom());
 			}
 			else
@@ -839,8 +948,17 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			else
 			{
 				battle_.update(deltaSeconds, keys_);
-				showBattleCue(battle_.takeOpeningCue());
-				if (!battle_.active()) returnFromBattle();
+				if (!training) showBattleCue(battle_.takeOpeningCue());
+				if (!battle_.active())
+				{
+					if (training)
+					{
+						arenaShadows_.reset();
+						training->start(battle_);
+						keys_.reset();
+					}
+					else returnFromBattle();
+				}
 			}
 		}
 
@@ -851,6 +969,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 			drawBattle(window);
 			if (field_.dialogueOpen()) field_.drawDialogue(window, menu_.uiResources().fieldStyle);
 			else battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
+			if (training) training->draw(window, dialogueFont_, battle_);
 			window.setView(previousView);
 		}
 		else
@@ -865,7 +984,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				field_.clearPlayerInput();
 				field_.clearHover();
 			}
-			applyAllocation();
+			applyPartyEdits();
 			bool restored = false;
 			if (const auto request = menu_.takeSaveRequest())
 				restored = handleSaveRequest(*request);
@@ -919,7 +1038,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		if (window.isOpen())
 		{
 			const auto& ui = menu_.uiResources();
-			if (ui.audio) updateAudio(deltaSeconds, 1.f, window.hasFocus());
+			if (!training && ui.audio) updateAudio(deltaSeconds, 1.f, window.hasFocus());
 			else audio_.stop();
 		}
 		const auto* language = menu_.takeLanguageRequest();

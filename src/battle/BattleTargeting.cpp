@@ -12,7 +12,7 @@ bool BattleTargeting::inAttackRange(Cell origin, Cell target, int range) noexcep
 
 bool BattleTargeting::canCounter(Cell origin, const BattleUnit& recipient, int remainingHp) noexcept
 {
-	return remainingHp > 0 && manhattan(origin, recipient.cell) == 1;
+	return remainingHp > 0 && !recipient.skipsTurn() && manhattan(origin, recipient.cell) == 1;
 }
 
 std::vector<BattleUnitId> BattleTargeting::targetsInRange(const BattleBoard& board,

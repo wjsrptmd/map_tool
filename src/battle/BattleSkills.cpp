@@ -1,4 +1,5 @@
 #include "BattleSkills.hpp"
+#include "BattleRules.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -19,6 +20,7 @@ struct StatOverrides
 	std::vector<std::pair<Stat, int>> values;
 	std::optional<std::string> basicAttack;
 	std::vector<std::string> skills;
+	std::unordered_map<std::string, int> skillLevels;
 };
 
 const std::unordered_map<std::string, Stat> combatStats{
@@ -34,12 +36,15 @@ const std::unordered_map<std::string, PrimaryStat> primaryStats{
 const std::unordered_map<std::string, SkillEffect> skillEffects{
 	{ "strike", SkillEffect::Strike }, { "spell", SkillEffect::Spell }, { "cover", SkillEffect::Cover },
 	{ "heal", SkillEffect::Heal }, { "empower", SkillEffect::Empower }, { "expose", SkillEffect::Expose },
-	{ "slow", SkillEffect::Slow }, { "haste", SkillEffect::Haste }
+	{ "skip", SkillEffect::Skip }, { "slow", SkillEffect::Slow }, { "haste", SkillEffect::Haste },
+	{ "status", SkillEffect::Status }
 };
 
 struct CombatConfig
 {
 	BattleTactics tactics;
+	SkillLevel defaultSkillLevel;
+	int maxEquipped = 5;
 	BattleStats ally;
 	BattleStats enemy;
 	std::unordered_map<std::string, StatOverrides> characters;
@@ -65,6 +70,22 @@ void requireKeys(const json& object, std::initializer_list<std::string_view> key
 	for (const auto& entry : object.items())
 		if (std::find(keys.begin(), keys.end(), entry.key()) == keys.end())
 			throw std::runtime_error(field + "." + entry.key() + " is unknown");
+}
+
+int readLevel(const json& value, int maximum, const std::string& field)
+{
+	const auto level = integer(value, 1, field);
+	if (level > maximum) throw std::runtime_error(field + " exceeds skillLevels.max " + std::to_string(maximum));
+	return level;
+}
+
+SkillLevel readSkillLevels(const json& row)
+{
+	requireKeys(row, { "initial", "max" }, "skillLevels");
+	SkillLevel result;
+	if (row.contains("max")) result.maximum = integer(row.at("max"), 1, "skillLevels.max");
+	if (row.contains("initial")) result.current = readLevel(row.at("initial"), result.maximum, "skillLevels.initial");
+	return result;
 }
 
 BattleTactics readTactics(const json& row)
@@ -93,29 +114,71 @@ BattleTactics readTactics(const json& row)
 	return rules;
 }
 
+void validateSlots(const std::vector<std::string>& learned, const std::vector<std::string>& equipped,
+	const std::string& field, int limit)
+{
+	for (std::size_t i = 0; i < equipped.size(); ++i)
+	{
+		const auto path = field + ".equippedSkills[" + std::to_string(i) + "]";
+		if (i >= static_cast<std::size_t>(limit)) throw std::runtime_error(path + " exceeds maxEquippedSkills");
+		if (std::find(learned.begin(), learned.end(), equipped[i]) == learned.end())
+			throw std::runtime_error(path + " not learned: " + equipped[i]);
+		if (std::find(equipped.begin(), equipped.begin() + i, equipped[i]) != equipped.begin() + i)
+			throw std::runtime_error(path + " duplicates " + equipped[i]);
+	}
+}
+
+SkillLoadout parseLoadout(const json& row, const std::string& field, const CombatConfig& definitions)
+{
+	if (row.contains("learnedSkills") && row.contains("skills"))
+		throw std::runtime_error(field + " cannot mix learnedSkills and legacy skills");
+	const std::string key = row.contains("learnedSkills") ? "learnedSkills" : "skills";
+	const auto ids = [&](const std::string& name) {
+		if (!row.contains(name) || !row.at(name).is_array()) throw std::runtime_error(field + "." + name + " must be an array");
+		std::vector<std::string> result;
+		for (const auto& value : row.at(name))
+		{
+			const auto path = field + "." + name + "[" + std::to_string(result.size()) + "]";
+			if (!value.is_string()) throw std::runtime_error(path + " must be a skill ID");
+			const auto id = value.get<std::string>();
+			if (!definitions.skills.contains(id)) throw std::runtime_error(path + " unknown skill " + id);
+			if (std::find(result.begin(), result.end(), id) != result.end()) throw std::runtime_error(path + " duplicates " + id);
+			result.push_back(id);
+		}
+		return result;
+	};
+	SkillLoadout result;
+	result.learned = ids(key);
+	if (row.contains("equippedSkills")) result.equipped = ids("equippedSkills");
+	else result.equipped.assign(result.learned.begin(), result.learned.begin()
+		+ std::min(result.learned.size(), static_cast<std::size_t>(definitions.maxEquipped)));
+	validateSlots(result.learned, result.equipped, field, definitions.maxEquipped);
+	return result;
+}
+
 StatOverrides readStats(const json& object, const std::string& field, const CombatConfig& config)
 {
 	if (!object.is_object()) throw std::runtime_error(field + " must be an object");
 	StatOverrides result;
+	const bool character = field.starts_with("characters.");
+	if (character && (object.contains("skills") || object.contains("learnedSkills") || object.contains("equippedSkills")))
+		result.skills = parseLoadout(object, field, config).equipped;
 	for (const auto& entry : object.items())
 	{
 		const auto stat = combatStats.find(entry.key());
 		const auto name = field + "." + entry.key();
-		if (entry.key() == "skills" && field.starts_with("characters."))
+		if (entry.key() == "skillLevels" && field.starts_with("characters."))
 		{
-			if (!entry.value().is_array()) throw std::runtime_error(name + " must be an array");
-			for (const auto& value : entry.value())
+			if (!entry.value().is_object()) throw std::runtime_error(name + " must be an object");
+			for (const auto& [id, value] : entry.value().items())
 			{
-				const auto path = name + "[" + std::to_string(result.skills.size()) + "]";
-				if (!value.is_string()) throw std::runtime_error(path + " must be a skill ID");
-				const auto id = value.get<std::string>();
-				if (!config.skills.contains(id)) throw std::runtime_error(path + " unknown skill " + id);
-				if (std::find(result.skills.begin(), result.skills.end(), id) != result.skills.end())
-					throw std::runtime_error(path + " duplicates " + id);
-				result.skills.push_back(id);
+				if (!config.skills.contains(id)) throw std::runtime_error(name + " unknown skill " + id);
+				result.skillLevels.emplace(id, readLevel(value, config.defaultSkillLevel.maximum, name + "." + id));
 			}
 			continue;
 		}
+		if (character && (entry.key() == "skills" || entry.key() == "learnedSkills" || entry.key() == "equippedSkills"))
+			continue;
 		if (entry.key() == "basicAttack")
 		{
 			if (!entry.value().is_string()) throw std::runtime_error(name + " must be a skill ID");
@@ -130,6 +193,16 @@ StatOverrides readStats(const json& object, const std::string& field, const Comb
 		result.values.emplace_back(stat->second, integer(entry.value(), entry.key() == "maxHp" ? 1 : 0, name));
 	}
 	return result;
+}
+
+void readCharacters(const json& characters, CombatConfig& target)
+{
+	if (!characters.is_object()) throw std::runtime_error("characters must be an object");
+	for (const auto& [id, row] : characters.items())
+	{
+		if (id.empty()) throw std::runtime_error("character ID must be non-empty");
+		target.characters.emplace(id, readStats(row, "characters." + id, target));
+	}
 }
 
 void applyStats(BattleStats& stats, const StatOverrides& overrides)
@@ -242,7 +315,7 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
 	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "usesHeart",
-		"mode", "radius", "cast", "travel", "arcHeight", "acceleration", "visual" }, field);
+		"mode", "radius", "cast", "travel", "arcHeight", "acceleration", "visual", "statusTag" }, field);
 	for (const auto* required : { "effect", "cost", "range", "mode" })
 		if (!value.contains(required)) throw std::runtime_error(field + "." + required + " is required");
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
@@ -252,6 +325,14 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	const int cost = integer(value.at("cost"), 0, field + ".cost");
 	const int range = integer(value.at("range"), 1, field + ".range");
 	const int power = value.contains("power") ? integer(value.at("power"), 0, field + ".power") : 0;
+	const auto tag = value.value("statusTag", "");
+	if ((effect->second == SkillEffect::Skip || effect->second == SkillEffect::Status)
+		&& (tag.empty() || power || primary->second != PrimaryStat::None))
+		throw std::runtime_error(field + " requires a statusTag and no power or primary");
+	if (!tag.empty() && effect->second != SkillEffect::Skip && effect->second != SkillEffect::Status
+		&& effect->second != SkillEffect::Strike && effect->second != SkillEffect::Spell
+		&& effect->second != SkillEffect::Slow && effect->second != SkillEffect::Expose)
+		throw std::runtime_error(field + ".statusTag needs a hostile status effect");
 	const bool cover = effect->second == SkillEffect::Cover;
 	if (cover && (primary->second != PrimaryStat::None || power != 0))
 		throw std::runtime_error(field + " cover cannot use a damage stat or power");
@@ -265,7 +346,7 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 		throw std::runtime_error(field + ".usesHeart must be a boolean");
 	return { id, primary->second, cost, range, ally ? SkillTarget::Ally : SkillTarget::Enemy,
 		effect->second, power, value.value("canAttackAfterMove", true), readMotion(value, field, dir, cache),
-		value.value("usesHeart", false), radius };
+		value.value("usesHeart", false), radius, tag };
 }
 }
 
@@ -276,9 +357,15 @@ void loadCombatConfig(const std::filesystem::path& file)
 		std::ifstream input(file);
 		if (!input) throw std::runtime_error("cannot open file");
 		const auto root = json::parse(input);
-		requireKeys(root, { "version", "defaults", "characters", "skills", "tactics" }, "combat");
+		requireKeys(root, { "version", "defaults", "characters", "skills", "skillLevels", "maxEquippedSkills", "tactics" }, "combat");
 		if (integer(root.at("version"), 1, "version") != 1) throw std::runtime_error("unsupported version");
 		CombatConfig next;
+		if (root.contains("maxEquippedSkills"))
+		{
+			next.maxEquipped = integer(root.at("maxEquippedSkills"), 1, "maxEquippedSkills");
+			if (next.maxEquipped > 5) throw std::runtime_error("maxEquippedSkills must be 1..5");
+		}
+		if (root.contains("skillLevels")) next.defaultSkillLevel = readSkillLevels(root.at("skillLevels"));
 		if (root.contains("tactics")) next.tactics = readTactics(root.at("tactics"));
 		const auto& definitions = root.at("skills");
 		if (!definitions.is_object()) throw std::runtime_error("skills must be an object");
@@ -300,16 +387,9 @@ void loadCombatConfig(const std::filesystem::path& file)
 		};
 		readDefaults("ally", next.ally);
 		readDefaults("enemy", next.enemy);
-		if (const auto characters = root.find("characters"); characters != root.end())
-		{
-			if (!characters->is_object()) throw std::runtime_error("characters must be an object");
-			for (const auto& entry : characters->items())
-			{
-				if (entry.key().empty()) throw std::runtime_error("character ID must be non-empty");
-				next.characters.emplace(entry.key(), readStats(entry.value(), "characters." + entry.key(), next));
-			}
-		}
+		if (root.contains("characters")) readCharacters(root.at("characters"), next);
 		config = std::move(next);
+		config.tactics.rules = loadBattleRules(file.parent_path(), false);
 	}
 	catch (const std::exception& error)
 	{
@@ -319,21 +399,40 @@ void loadCombatConfig(const std::filesystem::path& file)
 
 // Restore the installed definitions even when a rule test throws.
 void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<SkillDefinition>& skills,
-	const std::function<void()>& tests)
+	const nlohmann::json& characters, const std::function<void()>& tests)
 {
 	CombatConfig fixture;
 	fixture.ally = std::move(allies);
 	fixture.enemy = std::move(enemies);
 	for (const auto& skill : skills) fixture.skills.emplace(skill.id, skill);
+	readCharacters(characters, fixture);
 	std::swap(config, fixture);
 	try { tests(); }
 	catch (...) { std::swap(config, fixture); throw; }
 	std::swap(config, fixture);
 }
 
+int maxEquippedSkills() { return config.maxEquipped; }
+
+SkillLoadout readSkillLoadout(const json& row, const std::string& field)
+{
+	return parseLoadout(row, field, config);
+}
+
+void validateEquippedSkills(const std::vector<std::string>& learned, const std::vector<std::string>& equipped,
+	const std::string& field)
+{
+	validateSlots(learned, equipped, field, maxEquippedSkills());
+}
+
 BattleTactics battleTactics()
 {
 	return config.tactics;
+}
+
+void overrideBattleStats(BattleStats& stats, const nlohmann::json& overrides, const std::string& field)
+{
+	applyStats(stats, readStats(overrides, field, config));
 }
 
 BattleStats battleStatsFor(Team team, const std::string& actorId)
@@ -351,11 +450,35 @@ std::vector<std::string> combatSkillsFor(const std::string& actorId)
 	return it->second.skills;
 }
 
+SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId)
+{
+	auto level = config.defaultSkillLevel;
+	if (const auto actor = config.characters.find(actorId); actor != config.characters.end())
+	{
+		const auto& levels = actor->second.skillLevels;
+		if (const auto it = levels.find(skillId); it != levels.end()) level.current = it->second;
+	}
+	return level;
+}
+
 std::string skillEffectKey(SkillEffect effect)
 {
 	for (const auto& [name, value] : skillEffects)
 		if (value == effect) return name;
 	throw std::logic_error("unknown skill effect");
+}
+
+void validateStatusSkills(const BattleRules& rules)
+{
+	for (const auto& [id, skill] : config.skills)
+	{
+		if (skill.statusTag.empty()) continue;
+		const auto it = rules.statuses.find(skill.statusTag);
+		if (it == rules.statuses.end())
+			fail("skills." + id + " unknown statusTag " + skill.statusTag);
+		if (skill.effect == SkillEffect::Skip && !it->second.effect.skip)
+			fail("skills." + id + " requires a skipping status");
+	}
 }
 
 const SkillDefinition* findSkillDefinition(const std::string& id)

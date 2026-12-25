@@ -1,0 +1,55 @@
+{
+  "mode": "built-in image_gen",
+  "purpose": "오른쪽 시안의 난간 없는 개방형 계단을 3칸으로 늘려 1층 세 곳에 적용",
+  "references": [
+    "resources/references/interior_stairs/field_slope/open_end/luna.png",
+    "resources/backup/chapter1-20261225-205549/objects/00000154/prop.png"
+  ],
+  "transparent_background": true,
+  "prompt": "Create ONE isolated game object with genuine transparent background. Reference 1 is the APPROVED look for the stair, at far right of this original cozy JRPG room. Reference 2 is the old stair object for pixel scale, colours and projection only. Redraw the stair as it appears in reference 1 with MORE STEPS, completely without a railing or wall. The ONLY visible subject must be a single longer run of 12 exposed warm honey-oak wooden steps rising from LOWER LEFT to UPPER RIGHT. Each step has a golden light top, fine sunlit gold strip at the front edge and a warm russet riser. Dark aubergine thin pixel outlines. Simple small JRPG isometric pixel sprite, deliberately crisp edges, clean pixel clusters, single direction, flat colours with very subtle shading, same material as the sample, polished and legible at 270x240. No ornate details.\nGeometry is crucial. Moderate 45 degree uphill run. About 12 regular steps, all the same width, right side visible. The front lip of EACH step slopes DOWN to the right at 2 across to 1 down, like the floor axes. The right side underneath the steps is one CLOSED triangular wooden stringer clad in warm reddish chestnut VERTICAL boards with a slim wooden diagonal trim like in the reference. Its long straight BOTTOM edge follows the isometric floor, rising ONE pixel for every TWO pixels to the right. The stair climbs twice as steeply as that bottom edge. Imagine a 270 x 240 bounding box: left rear edge of first step at (1,196); first tread front right at (65,230); straight base line extends from (65,239) to (269,137). Vertical back edge at far right extends up to (269,32). Topmost step flat, from (205,0) to (269,32). \nAbsolutely nothing above the last stair, no posts, no wall, no black shape, no landing beyond the top tread, no rails or handrails on either side, no ball ornaments, no banister, no vertical sticks, no border around the flight, no shadow outside silhouette, no floor, characters, text, room or background. Only the wooden treads and the solid wood triangular support below. Fit full flight within canvas with a little transparent breathing room all around. Output transparent PNG.",
+  "source": "resources/sources/chapter1/interiors/stairs_long_source.png",
+  "sprite": "resources/objects/00000154/prop.png",
+  "layout": {
+    "sourceRect": [
+      96,
+      78,
+      1164,
+      1056
+    ],
+    "size": [
+      264,
+      234
+    ],
+    "anchor": [
+      244,
+      35
+    ],
+    "topFoot": [
+      229,
+      15
+    ],
+    "travelPerTile": [
+      64,
+      -64
+    ],
+    "tiles": 3,
+    "notes": "디딤판과 옆판을 따로 투영해 옆판 밑변을 마루에 맞췄다. 배경은 원래 크기와 위치를 유지하고 위쪽 벽을 잘라 각 집의 들보와 마루 끝을 맞물리게 배치했다. 계단은 별도 오브젝트로 그린다.",
+    "backdropSources": [
+      "resources/backup/chapter1-20261225-205549/objects/00000133/prop.png",
+      "resources/backup/chapter1-20261225-205549/objects/00000132/prop.png",
+      "resources/backup/chapter1-20261225-205549/objects/00000141/prop.png"
+    ],
+    "backdrops": [
+      "resources/objects/00000133/prop.png",
+      "resources/objects/00000132/prop.png",
+      "resources/objects/00000141/prop.png"
+    ]
+  },
+  "preview": "resources/references/interior_stairs/open_landing/houses.png",
+  "movement": "resources/references/interior_stairs/open_landing/luna_stairs.png",
+  "rooms": [
+    "resources/references/interior_stairs/open_landing/luna_landing.png",
+    "resources/references/interior_stairs/open_landing/map_landing.png",
+    "resources/references/interior_stairs/open_landing/fisher_landing.png"
+  ]
+}

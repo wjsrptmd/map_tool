@@ -30,6 +30,8 @@ struct GameSettings
 {
 	std::string project;
 	bool debugMode = false;
+	std::optional<std::string> trainingPreset;
+	bool checkTraining = false;
 	Cell viewShift;
 	int chapter = 1;
 	Cell startMap;
@@ -58,7 +60,7 @@ private:
 	void openChapter(const GameSettings& settings);
 	SaveRecord captureSave() const;
 	void restoreSave(const SaveRecord& record);
-	void applyAllocation();
+	void applyPartyEdits();
 	bool handleSaveRequest(const SaveRequest& request);
 	void startContactBattle(const CharacterService::FieldBattleContact& contact);
 	void applyFieldBattlePositions();

@@ -90,6 +90,10 @@ public:
 	void setStory(const StoryState& state, const std::string& journal);
 	using Allocation = std::pair<std::string, std::string>;
 	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
+	using LoadoutChange = std::pair<std::size_t, std::vector<std::string>>;
+	std::optional<LoadoutChange> takeLoadout() { return std::exchange(loadoutChange_, std::nullopt); }
+	void requestOpeningSlot(const PartyMember& member, const std::string& skill);
+	std::optional<int> takeOpeningSlot() { return std::exchange(openingSlot_, std::nullopt); }
 	std::optional<SaveRequest> takeSaveRequest();
 	void openLoadOnly();
 	void openSettings() { openPage("settings", true); }
@@ -154,7 +158,15 @@ private:
 		sf::FloatRect skills;
 		sf::FloatRect info;
 		std::vector<sf::FloatRect> skillRows;
+		sf::FloatRect equip, earlier, later, skillHeader;
 		std::vector<sf::FloatRect> statButtons;
+		std::vector<sf::FloatRect> basic, combat, cards;
+		std::vector<EquippedTrait> traits;
+		sf::FloatRect switchMember, traitNext, traitHeading;
+		sf::FloatRect tip;
+		std::string help;
+		int firstTrait = 0;
+		int traitColumns = 1;
 		sf::FloatRect footer;
 		float contentTop = 0.f;
 	};
@@ -203,6 +215,15 @@ private:
 	std::string loadAction() const;
 	StatusListLayout statusListLayout(sf::FloatRect panel) const;
 	StatusDetailLayout statusDetailLayout(sf::FloatRect panel) const;
+	BattleUnit statusUnit(const PartyMember& member) const;
+	bool statusTabIs(std::string_view id) const;
+	std::vector<std::string> statusEntries() const;
+	void editSkills(int shift = 0);
+	void focusSkill(int index);
+	int skillPageSize() const;
+	void resetStatusHelp();
+	void cycleMember();
+	void drawOverview(sf::RenderTarget& target, const PartyMember& member, const StatusDetailLayout& layout) const;
 	const PartyMember* statusMember() const;
 	bool statusSkillsTab() const;
 	int statCount() const;
@@ -215,7 +236,7 @@ private:
 	std::string skillCostText(const SkillDefinition& skill) const;
 	std::string skillEffectText(const SkillDefinition& skill) const;
 	std::string primaryLabel(PrimaryStat stat) const;
-	void drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel) const;
+	void drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel, const KeyManager& keys) const;
 	void drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const std::string& title, bool preview = false) const;
 	std::string headingBackLabel() const;
 	sf::FloatRect headingBackRect(sf::FloatRect panel, const std::string& label) const;
@@ -307,10 +328,18 @@ private:
 	const Live& menuData() const { return previewLoaded_ ? preview_ : story_; }
 	bool previewLoaded_ = false;
 	std::vector<PartyMember> party_;
+	std::set<std::string> statusFlags_;
+	std::string pinnedHelp_, dismissedHelp_, keyHelp_;
+	float helpTime_ = 0.f;
+	int traitPage_ = 0;
 	bool statusDetail_ = false;
 	int statusTab_ = 0;
 	int statIndex_ = 0;
 	std::optional<Allocation> allocation_;
+	std::optional<LoadoutChange> loadoutChange_;
+	std::string replacingWith_;
+	bool openingRequired_ = false;
+	std::optional<int> openingSlot_;
 	int skillIndex_ = 0;
 	int skillScroll_ = 0;
 	mutable std::unordered_map<std::string, sf::Texture> portraits_;

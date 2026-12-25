@@ -27,6 +27,9 @@ public:
 	OpeningCue takeOpeningCue() noexcept { return controller_.takeOpeningCue(); }
 	float speed() const noexcept { return speed_; }
 
+	void startTraining(std::shared_ptr<const BattleMapDefinition> map, BattleSession session);
+	void setTrainingRoll(TrainingRoll roll) { controller_.setTrainingRoll(roll); }
+	bool replayTrainingAction() { cancelPrimary(); return controller_.replayTrainingAction(); }
 	void startEncounter(
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies);
@@ -71,6 +74,7 @@ public:
 	BattleViewRect viewBounds(const BattleViewMetrics& metrics = {}) const;
 
 private:
+	friend class BattleTraining;
 	BattleCharacterAssets assets_;
 	BattleController controller_;
 	BattleRenderer renderer_;

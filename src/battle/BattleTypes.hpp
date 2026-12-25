@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -43,6 +45,9 @@ enum class Team
 	Enemy
 };
 
+struct BattleRules;
+enum class TrainingRoll { Natural, Hit, Miss, Critical };
+
 struct BattleTactics
 {
 	bool teamTurns = false;
@@ -52,6 +57,10 @@ struct BattleTactics
 	int dashSteps = 0;
 	int dashBonus = 0;
 	bool counterFromRear = true;
+	std::shared_ptr<const BattleRules> rules;
+	std::optional<TrainingRoll> training;
+	int trainingCriticalPercent = 150;
+	bool useElements = false;
 };
 
 enum class UnitTurnState
@@ -96,6 +105,7 @@ enum class BattleEventType
 {
 	Moved,
 	Damaged,
+	Missed,
 	Healed,
 	Applied,
 	Defeated,
@@ -120,7 +130,7 @@ struct BattleStats
 	std::string basicAttack;
 };
 
-// Kept on the unit for later growth. Resource maxima come from the party profile.
+// Legacy skills use a primary stat. Derived combat stats already include it.
 enum class PrimaryStat
 {
 	None,
@@ -162,6 +172,29 @@ struct BattleParticipant
 	std::string actorDefinitionId;
 	std::string instanceId;
 	std::optional<BattleCombatProfile> profile;
+	std::set<std::string> traitFlags;
+};
+
+struct EquippedTrait
+{
+	std::string id;
+	std::string source;
+	int used = 0;
+	std::string origin;
+};
+
+struct StatusEffect
+{
+	int turns = 1;
+	int damagePerTurn = 0;
+	int movePenalty = 0;
+	bool skip = false;
+	bool silence = false;
+};
+
+struct StatusModifiers
+{
+	std::map<std::string, int> accuracy, resistance;
 };
 
 struct BattleUnit
@@ -171,6 +204,7 @@ struct BattleUnit
 	std::string instanceId;
 	std::string actorDefinitionId;
 	std::string combatDefinitionId;
+	std::string element;
 	std::string classId;
 	Team team = Team::Player;
 	Cell cell;
@@ -181,15 +215,31 @@ struct BattleUnit
 	int mp = 0;
 	int mpRegen = 0;
 	std::vector<std::string> skills;
+	std::vector<EquippedTrait> traits;
 	// Ally protected until this unit's next phase. One incoming attack, no extra MP.
 	std::optional<BattleUnitId> coverAlly;
 	bool defending = false;
+	StatusModifiers statusModifiers;
+	std::map<std::string, StatusEffect> statuses;
+	bool skipsTurn() const noexcept
+	{
+		for (const auto& [id, effect] : statuses) if (effect.skip) return true;
+		return false;
+	}
+	bool silenced() const noexcept
+	{
+		for (const auto& [id, effect] : statuses) if (effect.silence) return true;
+		return false;
+	}
+	bool passive = false;
+	bool infiniteHp = false;
 	int attackBonus = 0; // Next offensive action.
 	int exposed = 0;     // Next incoming hit.
 	int moveBonus = 0;   // Until the unit finishes its next action.
 	int movement() const noexcept
 	{
-		const std::int64_t value = static_cast<std::int64_t>(base.move) + moveBonus;
+		std::int64_t value = static_cast<std::int64_t>(base.move) + moveBonus;
+		for (const auto& [id, effect] : statuses) value -= effect.movePenalty;
 		return value < 0 ? 0 : value > INT32_MAX ? INT32_MAX : static_cast<int>(value);
 	}
 	// Straight displacement of the completed move, zero for a bent path.
@@ -216,6 +266,10 @@ struct BattleEvent
 	std::optional<BattleUnitId> target;
 	int value = 0;
 	Cell cell;
+	bool critical = false;
+	bool survived = false;
+	enum class StatusResult { None, Applied, Resisted, Blocked, Tick } statusResult = StatusResult::None;
+	std::string statusTag;
 };
 
 struct MoveCommand

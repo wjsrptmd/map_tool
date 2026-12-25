@@ -60,7 +60,7 @@ public:
 	void clearPlayerInput();
 	void closeDialogue();
 	void drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style);
-	void setStoryMarkers(std::vector<const StoryEvent*> markers);
+	void setStoryMarkers(std::vector<const StoryEvent*> markers, std::vector<const StoryEvent*> floorFeatures);
 	void setInterior(const std::string& backdrop);
 	void beginDoorFade();
 	bool transitioning() const { return doorFadeOut_ || doorOpacity_ > 0.f; }
@@ -208,6 +208,8 @@ private:
 	void clearClickPath();
 	void clearClickFollow();
 	void clearClickMove();
+	bool onStairs(const StoryEvent& event, IsoPoint world) const;
+	bool insideRoom(IsoPoint world) const;
 	std::optional<Cell> designToCell(sf::Vector2f point, const FieldCameraState& camera) const;
 	std::deque<Cell> findClickPath(Cell from, Cell to) const;
 	Cell clickPathStep() const;
@@ -268,6 +270,7 @@ private:
 	bool dialogueLastLine_ = false;
 	int dialogueSpeaker_ = -1;
 	std::vector<const StoryEvent*> markers_;
+	std::vector<const StoryEvent*> floorFeatures_;
 	sf::Color sceneTint_ = sf::Color::Transparent;
 	Atmosphere mapAtmosphere_;
 	std::optional<Atmosphere> eventAtmosphere_;

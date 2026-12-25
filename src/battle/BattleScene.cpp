@@ -31,6 +31,12 @@ void BattleScene::setSpeed(float speed)
 	speed_ = speed;
 }
 
+void BattleScene::startTraining(std::shared_ptr<const BattleMapDefinition> map, BattleSession session)
+{
+	leave();
+	controller_.startTraining(std::move(map), std::move(session));
+}
+
 void BattleScene::startEncounter(
 	const std::vector<BattleParticipant>& allies,
 	const std::vector<BattleParticipant>& enemies)
@@ -272,6 +278,7 @@ void BattleScene::leave()
 {
 	cancelPrimary();
 	cameraPan_ = {};
+	renderer_.setHintTop(0.f);
 	controller_.leave();
 }
 

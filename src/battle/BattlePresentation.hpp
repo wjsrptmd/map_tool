@@ -18,6 +18,8 @@ struct AttackPlayback
 	float progress; // 0..1 within this phase.
 };
 
+enum class HitLabel { None, Critical, Miss, Immune, Survived, Status, Resisted };
+
 struct BattleUnitVisualState
 {
 	BattleUnitId unitId = 0;
@@ -32,9 +34,13 @@ struct BattleUnitVisualState
 	float squash = 0.f;
 	float alpha = 255.f;
 	int hp = 0;
+	bool infiniteHp = false;
 	bool visible = true;
 	bool dashing = false;
 	int popup = 0;
+	HitLabel hitLabel = HitLabel::None;
+	std::string statusTag;
+	BattleEvent::StatusResult statusResult = BattleEvent::StatusResult::None;
 	float popupRise = 0.f;
 };
 
@@ -75,6 +81,9 @@ private:
 		bool secondary;
 		bool healing;
 		bool dash;
+		HitLabel label;
+		std::string statusTag;
+		BattleEvent::StatusResult statusResult;
 	};
 
 	void syncFromSession(const BattleSession& session);

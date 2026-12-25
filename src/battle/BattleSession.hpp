@@ -5,6 +5,7 @@
 #include "BattleTypes.hpp"
 #include <cstdint>
 #include <functional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,7 @@ public:
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies,
 		const BattleMapDefinition& map,
-		std::uint64_t battleRandomSeed);
+		std::uint64_t battleRandomSeed, bool training = false);
 
 	BattlePhase phase() const noexcept { return phase_; }
 	int round() const noexcept { return round_; }
@@ -37,6 +38,8 @@ public:
 
 	void beginBattle();
 	const BattleTactics& tactics() const noexcept { return tactics_; }
+	void setTrainingRules(std::shared_ptr<const BattleRules> rules, int criticalPercent, bool useElements);
+	void setTrainingRoll(TrainingRoll roll) { tactics_.training = roll; }
 	bool selectAlly(BattleUnitId id);
 	bool undoMove();
 	BattleUnitId activeId() const noexcept { return activeId_; }
@@ -82,5 +85,7 @@ private:
 	BattleUnitId nextId_ = 1;
 	std::string mapId_;
 	std::uint64_t battleRandomSeed_ = 0;
+	std::mt19937_64 random_;
+	bool roll(int percent);
 };
 }

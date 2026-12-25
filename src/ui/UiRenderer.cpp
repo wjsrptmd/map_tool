@@ -1,8 +1,11 @@
 #include "FieldMenu.hpp"
 #include "../model/Localization.hpp"
 #include "../battle/SkillNames.hpp"
+#include "../battle/BattleSkills.hpp"
 #include "../battle/BattleCharacterAssets.hpp"
 #include "../battle/BattleController.hpp"
+#include "../battle/BattleRules.hpp"
+#include "../battle/BattleResolver.hpp"
 #include "../battle/BattleRenderer.hpp"
 #include "../field/FieldView.hpp"
 #include "../manager/CharacterManager.hpp"
@@ -18,6 +21,39 @@ namespace maptool
 {
 namespace
 {
+std::string statPreview(const PartyMember& member, const std::string& key)
+{
+	const auto rules = battleTactics().rules;
+	if (!rules || !member.profile) return {};
+	const auto& base = rules->profile(member.id).base;
+	if (!base) return {};
+	auto attrs = BattleSession::profileFrom(member).attributes;
+	const auto now = rules->derive(*base, attrs);
+	const auto label = [](const std::string& name) { return localizedText("battle.roll." + name); };
+	const auto line = [&](const std::string& title, int value, int next) {
+		return title + " " + std::to_string(value)
+			+ (member.points && value != next ? " → " + std::to_string(next) : "");
+	};
+	const auto threshold = [&](int value, int divisor) {
+		return member.points && (value % divisor + 1 < divisor) ?
+			" · " + label("next") + " " + std::to_string(divisor - value % divisor) : "";
+	};
+	int* stat = key == "str" ? &attrs.strength : key == "vit" ? &attrs.vitality :
+		key == "end" ? &attrs.endurance : key == "wil" ? &attrs.willpower : key == "int" ? &attrs.intelligence : nullptr;
+	if (!stat)
+		return key == "agi" && member.points && rules->rolls ? label("statAgility") + " +" + std::to_string(rules->agility)
+			+ label("statAgiUnit") : "";
+	if (*stat < INT32_MAX) ++*stat;
+	const auto next = rules->derive(*base, attrs);
+	if (key == "str") return line(label("attack"), now.attack, next.attack);
+	if (key == "vit") return line(localizedText("ui.status.gauges.hp"), now.maxHp, next.maxHp);
+	if (key == "int") return line(label("magic"), now.magic, next.magic);
+	if (key == "end") return line(label("defense"), now.defense, next.defense)
+		+ threshold(member.endurance, rules->endPerDefense);
+	return line(localizedText("ui.status.gauges.mp"), now.maxMp, next.maxMp) + " · "
+		+ line(label("resistance"), now.resistance, next.resistance) + threshold(member.willpower, rules->wilPerResistance);
+}
+
 float snap(float value) { return std::round(value); }
 
 sf::Vector2f snap(sf::Vector2f value) { return { snap(value.x), snap(value.y) }; }
@@ -312,6 +348,64 @@ std::string tokenFill(std::string text, const std::unordered_map<std::string, st
 	return text;
 }
 
+std::string skillLevelText(const std::string& actorId, const std::string& skillId)
+{
+	const auto level = skillLevelFor(actorId, skillId);
+	return tokenFill(localizedText("ui.status.skillLevel", "Lv.{level}/{max}"),
+		{{"level", std::to_string(level.current)}, {"max", std::to_string(level.maximum)}});
+}
+
+void statusSymbol(sf::RenderTarget& out, const UiResources& ui, const std::string& key, sf::Vector2f center, float size);
+
+std::string elementName(const std::string& id)
+{
+	return id.empty() ? localizedText("battle.element.none") : localizedText("element." + id + ".name", id);
+}
+
+std::string multiplier(int percent)
+{
+	auto text = "×" + std::to_string(percent / 100);
+	if (percent % 100) text += "." + std::to_string(percent / 10 % 10);
+	if (percent % 10) text += std::to_string(percent % 10);
+	return text;
+}
+
+std::string matchupText(const AttackForecast& hit, const BattleUnit& target)
+{
+	if (hit.immune) return elementName(target.element) + "   " + localizedText("battle.roll.immune");
+	const auto label = hit.typePercent > 100 ? "weak" : hit.typePercent < 100 ? "resist" : "neutral";
+	auto text = elementName(hit.attackElement) + " → " + elementName(target.element) + "    "
+		+ localizedText(std::string("battle.element.") + label) + " " + multiplier(hit.typePercent);
+	if (hit.matchPercent != 100) text += "    " + localizedText("battle.element.match") + " " + multiplier(hit.matchPercent);
+	if (hit.dealtPercent != 100) text += "    " + localizedText("battle.element.dealt") + " " + multiplier(hit.dealtPercent);
+	if (hit.receivedPercent != 100) text += "    " + localizedText("battle.element.received") + " " + multiplier(hit.receivedPercent);
+	return text;
+}
+
+std::string statusSummary(const std::string& tag, const StatusEffect& effect)
+{
+	return localizedText("status." + tag + ".name", tag) + "  ·  " +
+		tokenFill(localizedText("battle.status.turns"), {{"turns",std::to_string(effect.turns)}});
+}
+
+std::string statusDetail(const std::string& tag, const StatusEffect& effect)
+{
+	return tokenFill(localizedText("status." + tag + ".description", tag), {
+		{"damage",std::to_string(effect.damagePerTurn)}, {"penalty",std::to_string(effect.movePenalty)}});
+}
+
+std::string traitText(const std::string& id, const TraitDefinition& d)
+{
+	return tokenFill(localizedText("trait."+id+".description"),{
+		{"dealtPercent",std::to_string(d.dealtPercent)}, {"receivedPercent",std::to_string(d.receivedPercent)},
+		{"hpPercent",std::to_string(d.hpPercent)}, {"mpPercent",std::to_string(d.mpPercent)},
+		{"mpBoost",std::to_string(d.mpBoost)}, {"terrainDiscount",std::to_string(d.terrainDiscount)},
+		{"power",std::to_string(d.power)}, {"healing",std::to_string(d.healing)},
+		{"statusAccuracy",std::to_string(d.statusAccuracy)}, {"statusResistance",std::to_string(d.statusResistance)},
+		{"uses",std::to_string(d.uses)}, {"targetHpMax",std::to_string(d.targetHpMax)},
+		{"critical",std::to_string(d.critical)}, {"accuracy",std::to_string(d.accuracy)}});
+}
+
 UiScreen pageOf(const std::string& id)
 {
 	if (id == "inventory") return UiScreen::Inventory;
@@ -602,7 +696,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		drawPanel(target, resources_, "window", panel);
 		if (screen_ == UiScreen::Status)
 		{
-			drawStatus(target, characters, panel);
+			drawStatus(target, characters, panel, keys);
 		}
 		else
 		{
@@ -1198,8 +1292,50 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		sf::Color tint;
 	};
 	std::optional<StatusTooltip> statusTooltip;
+	const auto activeTraits = battle.previewTraits();
+	struct TraitTooltip { sf::FloatRect row; std::string description; };
+	std::optional<TraitTooltip> traitTip;
 	const auto unitCard = [&](const BattleUnit& unit, const sf::FloatRect& rect, bool rightSide) {
 		const auto& portrait = theme.actor;
+		if (battle.session().tactics().rules && state != BattleInputState::ChoosingSkill)
+		{
+			const auto stat = [](const char* key, int amount) {
+				return localizedText(std::string("battle.roll.") + key) + " " + std::to_string(amount);
+			};
+			const auto line = stat("attack", unit.base.attack) + "   " + stat("defense", unit.base.defense)
+				+ "   " + stat("magic", unit.base.magic) + "   " + stat("resistance", unit.base.resistance)
+				+ "   " + stat("agi", unit.attributes.agility);
+			const float h = hintSize + 16.f;
+			const sf::FloatRect row{rect.position - sf::Vector2f{0, h + 5.f}, {rect.size.x, h}};
+			drawUiFrame(out, frameStyle, row, command.cut, command.edge, command.stroke);
+			drawCenteredText(out, font, line, fitSize(line, hintSize, row.size.x - 20.f), row, ink);
+			auto badge = row;
+			const auto show = [&](const std::string& text, bool active, bool spent) {
+				badge.position.y -= h + 4.f;
+				const bool over = pointer && badge.contains(*pointer);
+				const auto edge = active || over ? command.selected : command.edge;
+				drawUiFrame(out, frameStyle, badge, command.cut, edge, active ? command.selectedStroke : command.stroke);
+				drawCenteredText(out, font, text, fitSize(text, hintSize, badge.size.x - 24.f), badge,
+					spent ? muted : active || over ? gold : ink);
+				return over;
+			};
+			for (const auto& [tag, effect] : unit.statuses)
+				if (show(statusSummary(tag,effect), true, false))
+					traitTip = TraitTooltip{badge, statusDetail(tag,effect)};
+			for (const auto& slot : unit.traits)
+			{
+				const auto& def = battle.session().tactics().rules->traits.definitions.at(slot.id);
+				if (def.hidden) continue;
+				const bool active = activeTraits.contains({unit.id,slot.id});
+				const auto key = "trait." + slot.id;
+				const bool spent = def.uses && slot.used >= def.uses;
+				std::string title = localizedText("battle.trait." + slot.source) + "  ·  " + localizedText(key + ".name",slot.id);
+				if (def.uses) title += "   " + std::to_string(def.uses - slot.used) + "/" + std::to_string(def.uses);
+				if (active) title += "   " + localizedText("battle.trait.active");
+				if (show(title, active, spent))
+					traitTip = TraitTooltip{badge, traitText(slot.id,def)};
+			}
+		}
 		drawUiFrame(out, frameStyle, rect, frameStyle.cardCut, trim, frameStyle.stroke);
 		const float inset = std::min(card.padding, rect.size.x * card.maxPaddingRatio);
 		const float portraitWidth = std::min(rect.size.x * portrait.widthRatio, rect.size.y);
@@ -1259,8 +1395,18 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 		const float statusWidth = statusCount * (statusSize + statusGap);
 		const float nameLeft = titleLeft + card.nameInset;
 		const unsigned nameSize = static_cast<unsigned>(card.nameFontSize);
+		float elementWidth = 0.f;
+		if (!unit.element.empty())
+		{
+			const auto text = elementName(unit.element);
+			const auto symbol = ui.status.symbols.find(unit.element);
+			const auto tint = symbol == ui.status.symbols.end() ? gold : symbol->second.tint;
+			elementWidth = std::min((right-nameLeft)*.48f, textWidth(font,text,hintSize) + 44.f);
+			statusSymbol(out, ui, unit.element, {right-elementWidth+18.f, titleY}, 26.f);
+			alignedText({{right-elementWidth+36.f,titleY-headerHeight*.5f},{elementWidth-36.f, headerHeight}},text,hintSize,tint,true);
+		}
 		const auto name = ellipsis(font, localizedText("character." + unit.actorDefinitionId + ".name"),
-			nameSize, right - nameLeft - statusWidth);
+			nameSize, right - nameLeft - statusWidth - elementWidth);
 		const float nameWidth = textWidth(font, name, nameSize);
 		drawCenteredText(out, font, name, nameSize, { { nameLeft, titleY - headerHeight * 0.5f }, { nameWidth, headerHeight } }, ink);
 		float statusX = nameLeft + nameWidth + statusGap;
@@ -1331,6 +1477,71 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	else
 	{
 		const auto& rect = layout.context;
+		const auto odds = battle.oddsText();
+		const auto statuses = battle.statusTargets();
+		const auto elements = battle.elementTargets();
+		const float height = hintSize + 16.f;
+		const float available = std::max(1.f, layout.target.position.x - layout.actor.position.x - layout.actor.size.x - 32.f);
+		const float bottom = rect.position.y - 4.f - (odds.empty() ? 0.f : height + 3.f);
+		const float lineHeight = std::min(height, (bottom-152.f) / std::max<std::size_t>(1,elements.size()+statuses.size())-3.f);
+		if (!odds.empty())
+		{
+			const float width = std::min(available, std::max(rect.size.x, textWidth(font, odds, hintSize) + 42.f));
+			const sf::FloatRect row{{rect.getCenter().x - width * .5f, rect.position.y - height - 4.f}, {width, height}};
+			drawUiFrame(out, frameStyle, row, command.cut, trim, command.stroke);
+			drawCenteredText(out, font, odds, fitSize(odds, hintSize, width - 22.f), row, gold);
+			const auto& ids = elements;
+			const auto& session = battle.session();
+			for (std::size_t i=0; i<ids.size(); ++i)
+			{
+				const auto& target = *session.unit(ids[i]);
+				const auto hit = BattleResolver::forecast(session.board(), session.tactics(), *battle.selectedUnit(), target, *battle.targetingSkill());
+				const auto prefix = ids.size()>1 ? std::to_string(i+1) + "    " : std::string{};
+				const auto line = prefix + matchupText(hit, target);
+				const auto amount = localizedText("battle.hud.damage") + " " + std::to_string(hit.shownDamage());
+				const auto tint = hit.immune ? muted : hit.typePercent > 100 ? gaugeStyle.enemyHp
+					: hit.typePercent < 100 ? gaugeStyle.mp : ink;
+				const sf::FloatRect box{{row.position.x, row.position.y-(ids.size()-i)*(lineHeight+3.f)},{width,lineHeight}};
+				drawUiFrame(out,frameStyle,box,command.cut,trim,command.stroke);
+				const float valueWidth = std::min(width*.28f, textWidth(font,amount,hintSize)+6.f);
+				alignedText({box.position+sf::Vector2f{16.f,0.f},{width-valueWidth-48.f,lineHeight}},line,hintSize,ink);
+				alignedText({{box.position.x+width-valueWidth-16.f,box.position.y},{valueWidth,lineHeight}},amount,hintSize,tint,true);
+			}
+		}
+		for (std::size_t i = 0; i < statuses.size(); ++i)
+		{
+			const auto& session = battle.session();
+			const auto& target = *session.unit(statuses[i]);
+			const auto& actor = *battle.selectedUnit();
+			const auto& skill = *battle.targetingSkill();
+			const auto status = BattleResolver::status(session.tactics(), actor, target, skill);
+			std::string line = statuses.size() > 1 ? std::to_string(i+1) + "    " : "";
+			line += statusSummary(skill.statusTag,status.effect) + "     ";
+			bool possible = true;
+			if (skill.effect == SkillEffect::Strike || skill.effect == SkillEffect::Spell)
+			{
+				const auto hit = BattleResolver::forecast(session.board(), session.tactics(), actor, target, skill);
+				possible = hit.killBp < hit.hitPercent * 100;
+				if (possible) line += localizedText("battle.status.onHit") + "   ";
+			}
+			if (!possible) line += localizedText("battle.status.unavailable");
+			else if (!status.block.empty()) line += localizedText("battle.roll.immune");
+			else if (session.tactics().training && *session.tactics().training != TrainingRoll::Natural)
+				line += tokenFill(localizedText("battle.status.forced"), {{"percent",std::to_string(status.percent)}});
+			else
+			{
+				const auto signedValue = [](int n) { return (n > 0 ? "+" : "") + std::to_string(n); };
+				line += tokenFill(localizedText("battle.status.odds"), {
+					{"base",std::to_string(status.base)}, {"accuracy",signedValue(status.accuracy)},
+					{"resistance",signedValue(status.resistance)}, {"percent",std::to_string(status.percent)}});
+			}
+			const float width = statuses.size() > 1 ? available :
+				std::min(available, std::max(rect.size.x, textWidth(font,line,hintSize)+42.f));
+			const sf::FloatRect box{{rect.getCenter().x-width*.5f,bottom-(elements.size()+statuses.size()-i)*(lineHeight+3.f)+3.f},
+				{width,lineHeight}};
+			drawUiFrame(out,frameStyle,box,command.cut,trim,command.stroke);
+			drawCenteredText(out,font,line,fitSize(line,hintSize,width-22.f),box,possible && status.percent ? gold : muted);
+		}
 		const auto text = battle.contextText();
 		const auto size = fitSize(text, smallSize, rect.size.x - 2.f * theme.context.textPadding);
 		const auto center = rect.position + rect.size * 0.5f;
@@ -1376,7 +1587,8 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	if (!layout.skillRows.empty())
 	{
 		panel(layout.skills, "window");
-		const auto& skills = battle.selectedUnit()->skills;
+		const auto& actor = *battle.selectedUnit();
+		const auto& skills = actor.skills;
 		for (std::size_t i = 0; i < layout.skillRows.size(); ++i)
 		{
 			const auto index = layout.firstSkill + i;
@@ -1384,7 +1596,10 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			const auto* skill = findSkillDefinition(id);
 			const auto cost = skill ? tokenFill(localizedText("ui.status.labels.skillCost"),
 				{ { "resource", localizedText("ui.status.gauges.mp") }, { "cost", std::to_string(skill->cost) } }) : std::string{};
-			button(layout.skillRows[i], skillDisplayName(id) + "   " + cost, { BattleHudControl::Skill, index },
+			const auto& rules = battle.session().tactics().rules;
+			const auto element = rules ? rules->elements.skillElement(id) : "";
+			const auto name = (element.empty() ? "" : elementName(element) + "  ·  ") + skillDisplayName(id);
+			button(layout.skillRows[i], name + "   " + skillLevelText(actor.actorDefinitionId, id) + "   " + cost, { BattleHudControl::Skill, index },
 				index == battle.skillIndex(), battle.skillAvailable(id));
 		}
 	}
@@ -1406,6 +1621,24 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	const bool undo = state == BattleInputState::UnitCommand && battle.selectedUnit()
 		&& battle.selectedUnit()->turnState == UnitTurnState::Moved;
 	shortcut(layout.cancelHint, cancelKey, localizedText(undo ? "battle.hud.undoMove" : "battle.hud.cancel"));
+	if (traitTip)
+	{
+		const auto& style = theme.tooltip;
+		const auto& row = traitTip->row;
+		const float width = row.size.x;
+		const float body = width - 2.f * style.padding;
+		const auto lines = wrapText(font, traitTip->description, hintSize, body);
+		const float step = hintSize + style.detailSpacing;
+		const float height = step * static_cast<float>(lines.size()) + 2.f * style.padding;
+		const sf::FloatRect tip{{row.position.x, row.position.y - height - style.gap}, {width, height}};
+		drawUiFrame(out, frameStyle, tip, command.cut, trim, command.stroke);
+		float y = tip.position.y + style.padding;
+		for (const auto& line : lines)
+		{
+			alignedText({{tip.position.x + style.padding,y},{body,step}}, line, hintSize, ink);
+			y += step;
+		}
+	}
 	if (statusTooltip)
 	{
 		const auto& status = *statusTooltip;
@@ -1539,7 +1772,292 @@ void FieldMenu::drawMenuFocus(sf::RenderTarget& target, const KeyManager& keys) 
 	target.setView(previous);
 }
 
-void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel) const
+namespace
+{
+std::string statusText(const std::string& id)
+{
+	return localizedText("ui.status."+id);
+}
+
+void statusSymbol(sf::RenderTarget& out, const UiResources& ui, const std::string& key, sf::Vector2f center, float size)
+{
+	const auto it = ui.status.symbols.find(key);
+	if (it == ui.status.symbols.end() || it->second.icon.empty())
+		drawUiStar(out,center,size*.36f,ui.color("gold").sf());
+	else
+		drawStyledIcon(out,ui,it->second.icon,center-sf::Vector2f{size,size}*.5f,size,it->second.tint);
+}
+
+std::string traitOrigin(const EquippedTrait& slot)
+{
+	if (!slot.origin.empty()) return localizedText(slot.source+"."+slot.origin+".name",slot.origin);
+	return localizedText("battle.trait."+slot.source);
+}
+
+// Recovery is represented in hundredths before amplification and ten-thousandths after it.
+std::string fraction(std::int64_t value, int denominator)
+{
+	std::string text = std::to_string(value/denominator);
+	if (value%denominator)
+	{
+		text += "." + std::to_string(denominator+value%denominator).substr(1);
+		while (text.back() == '0') text.pop_back();
+	}
+	return text;
+}
+
+struct StatBreakdown
+{
+	std::string title, value, totalLabel, sum, note;
+	std::vector<std::pair<std::string,std::string>> rows;
+};
+
+StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const BattleRules* rules, bool known)
+{
+	StatBreakdown result;
+	result.title = statusText("combat."+id);
+	result.totalLabel = tokenFill(statusText("final"),{{"name",result.title}});
+	if (!known) { result.value = "?"; return result; }
+	if (id == "hpRegen" || id == "mpRegen")
+	{
+		const bool mp = id == "mpRegen";
+		const auto pool = statusText(mp ? "gauges.mp" : "gauges.hp");
+		const auto r = rules ? rules->traits.recovery(unit,mp)
+			: TurnRecovery{mp ? unit.mpRegen : 0,mp ? unit.base.maxMp : unit.base.maxHp};
+		result.totalLabel = statusText("recovered");
+		result.rows.emplace_back(tokenFill(statusText("maximum"),{{"pool",pool}}),std::to_string(r.maximum));
+		if (r.fixed) result.rows.emplace_back(statusText("fixed"),std::to_string(r.fixed));
+		for (const auto& slot : unit.traits)
+		{
+			const auto& d = rules->traits.definitions.at(slot.id);
+			const int percent = mp ? d.mpPercent : d.hpPercent;
+			if (!percent) continue;
+			const auto label = localizedText("trait."+slot.id+".name");
+			const auto formula = std::to_string(r.maximum)+" × "+std::to_string(percent)+"% = "
+				+ fraction(std::int64_t(r.maximum)*percent,100);
+			result.rows.emplace_back(label,formula);
+		}
+		if (r.boost && r.hundredths())
+		{
+			std::string source;
+			for (const auto& slot : unit.traits)
+				if (rules->traits.definitions.at(slot.id).mpBoost)
+					source += (source.empty() ? "" : " + ") + localizedText("trait."+slot.id+".name");
+			result.rows.emplace_back(source+" +"+std::to_string(r.boost)+"%",fraction(r.hundredths(),100)
+				+" × "+fraction(100+r.boost,100)+" = "+fraction(r.scaled(),10000));
+		}
+		result.value = (r.amount() ? "+" : "") + std::to_string(r.amount());
+		result.sum = (r.scaled()%10000 ? fraction(r.scaled(),10000)+" → " : "") + std::to_string(r.amount());
+		result.note = tokenFill(statusText(r.amount() ? "roundUp" : "none"),{{"pool",pool}});
+		return result;
+	}
+	const auto baseLabel = tokenFill(statusText("base"),{{"name",result.title}});
+	if (rules && rules->profile(unit.actorDefinitionId).base)
+		for (const auto& c : rules->components(*rules->profile(unit.actorDefinitionId).base,unit.attributes))
+		{
+			if (id != c.id) continue;
+			const std::string attribute = localizedText(std::string("stat.")+c.attribute+".name");
+			const auto extra = std::to_string(c.total()-c.base);
+			result.value = std::to_string(c.total());
+			result.rows.emplace_back(baseLabel,std::to_string(c.base));
+			auto source = attribute+" "+std::to_string(c.input);
+			if (c.divisor>1) source += " ÷ "+std::to_string(c.divisor)+" ("+statusText("floor")+")";
+			else if (c.scale!=1) source += " × "+std::to_string(c.scale);
+			result.rows.emplace_back(source,"+"+extra);
+			result.sum = std::to_string(c.base)+" + "+extra+" = "+result.value;
+			result.note = tokenFill(statusText(c.divisor>1 ? "divide" : "scale"),{
+				{"stat",attribute},{"name",result.title},{"amount",std::to_string(c.scale)},
+				{"step",std::to_string(c.divisor)},{"next",std::to_string((std::int64_t(c.input)/c.divisor+1)*c.divisor)}});
+			return result;
+		}
+	const auto& b = unit.base;
+	result.value = result.sum = std::to_string(id=="attack" ? b.attack : id=="defense" ? b.defense : id=="magic" ? b.magic : b.resistance);
+	result.rows.emplace_back(baseLabel,result.value);
+	return result;
+}
+}
+
+void FieldMenu::drawOverview(sf::RenderTarget& target, const PartyMember& member, const StatusDetailLayout& layout) const
+{
+	const auto& ui = resources_;
+	const auto& cfg = ui.status;
+	const auto& font = ui.font();
+	const auto ink = ui.color("ink").sf(), muted = ui.color("muted").sf(), gold = ui.color("gold").sf();
+	const auto unit = statusUnit(member);
+	const auto rules = battleTactics().rules;
+	const auto rightText = [&](sf::FloatRect rect, const std::string& value, unsigned size, sf::Color color) {
+		const float w = std::min(rect.size.x,textWidth(font,value,size)+2.f);
+		drawLeftText(target,font,value,size,{{rect.position.x+rect.size.x-w,rect.position.y},{w,rect.size.y}},color);
+	};
+	const auto title = [&](sf::FloatRect rect, const std::string& label, const std::string& right = "") {
+		const auto size = static_cast<unsigned>(ui.fontSmall);
+		drawLeftText(target,font,label,size,rect,gold);
+		const float end = rect.position.x+rect.size.x;
+		const float start = rect.position.x+textWidth(font,label,size)+16.f;
+		drawRule(target,ui,start,end-textWidth(font,right,ui.fontHint)-12.f,rect.position.y+rect.size.y*.5f);
+		if (!right.empty()) rightText(rect,right,ui.fontHint,muted);
+	};
+	const auto heading = [&](const sf::FloatRect& row) {
+		return sf::FloatRect{{row.position.x,layout.contentTop},{row.size.x,34.f}};
+	};
+	title(heading(layout.basic.front()),statusText("basic"),
+		member.points>0 ? statusText("points")+" "+std::to_string(member.points) : "");
+	title(heading(layout.combat.front()),statusText("combat"));
+	for (std::size_t i=0;i<layout.basic.size();++i)
+	{
+		auto rect = layout.basic[i];
+		const float x = rect.position.x, y = rect.position.y;
+		const bool heart = i==cfg.stats.size();
+		const auto key = heart ? std::string("heart") : cfg.stats[i].id;
+		const auto name = heart ? localizedText("stat.heart.name") : cfg.stats[i].label;
+		int value = 0;
+		const bool known = !heart && memberAttribute(member,key,value);
+		const bool spend = !layout.statButtons.empty(), selected = spend && statIndex_==static_cast<int>(i);
+		drawRule(target,ui,x,x+rect.size.x,y+rect.size.y);
+		rect.position.x += 12.f;
+		rect.size.x -= 24.f;
+		if (spend)
+		{
+			const auto button = layout.statButtons[i];
+			drawPanel(target,ui,selected?"selected":"button",button);
+			if (hoverId_=="spend:"+std::to_string(i)) drawButtonHover(target,ui,button);
+			drawCenteredText(target,font,"+",ui.fontSmall,button,selected?selectedText(ui):ink);
+			if (!heart)
+			{
+				const auto preview = statPreview(member,key);
+				auto size = static_cast<unsigned>(ui.fontHint);
+				const float width = rect.size.x-260.f;
+				while (size>15 && textWidth(font,preview,size)>width) --size;
+				drawLeftText(target,font,preview,size,{{x+201.f,y},{width,rect.size.y}},selected?gold:muted);
+			}
+			rect.size.x=172.f;
+		}
+		drawLeftText(target,font,name,ui.fontSmall,rect,selected||heart?gold:muted);
+		rightText(rect,known?std::to_string(value):heart?"???":labelOf(ui.labels,"unknown"),ui.fontSmall,known?ink:muted);
+	}
+	std::optional<StatBreakdown> calculation;
+	sf::Color accent = gold;
+	sf::Vector2f anchor;
+	for (std::size_t i=0;i<layout.combat.size();++i)
+	{
+		auto row = layout.combat[i];
+		const auto& id = cfg.combatStats[i];
+		const auto help = "combat:"+id;
+		const bool selected = layout.help==help;
+		if (selected) drawPanel(target,ui,"selected",row);
+		else
+		{
+			drawRule(target,ui,row.position.x,row.position.x+row.size.x,row.position.y+row.size.y);
+			if (hoverId_==help) drawButtonHover(target,ui,row);
+		}
+		const auto color = id=="hpRegen" ? ui.color("hp").sf() : id=="mpRegen" ? ui.color("mp").sf() : ink;
+		auto info = describeStat(id,unit,rules.get(),member.profile);
+		row.position.x += 14.f;
+		row.size.x -= 28.f;
+		drawLeftText(target,font,info.title,ui.fontSmall,row,selected?gold:ink);
+		const float center = row.position.y+row.size.y*.5f;
+		const float marker = row.position.x+textWidth(font,info.title,ui.fontSmall)+22.f;
+		sf::CircleShape circle(10.f);
+		circle.setPosition({marker-10.f,center-10.f});
+		circle.setFillColor(sf::Color::Transparent);
+		circle.setOutlineThickness(-1.4f);
+		circle.setOutlineColor(gold);
+		target.draw(circle);
+		drawCenteredText(target,font,"i",16,{{marker-10.f,center-10.f},{20.f,20.f}},gold);
+		rightText(row,info.value,ui.fontSmall,color);
+		if (selected)
+		{
+			calculation = std::move(info);
+			accent = color==ink ? gold : color;
+			anchor = {layout.combat[i].position.x,center};
+		}
+	}
+	const auto count = static_cast<int>(layout.traits.size());
+	title(layout.traitHeading,statusText("traits"),fill(statusText("count"),{{"count",std::to_string(count)}}));
+	if (!count) drawLeftText(target,font,statusText("noTraits"),ui.fontSmall,
+		{layout.traitHeading.position+sf::Vector2f{0,45.f},layout.traitHeading.size},muted);
+	const EquippedTrait* focused = nullptr;
+	for (std::size_t i=0;i<layout.cards.size();++i)
+	{
+		const auto& slot = layout.traits[layout.firstTrait+i];
+		const auto& card = layout.cards[i];
+		const auto id = "trait:"+slot.id;
+		const bool active = id==layout.help;
+		drawPanel(target,ui,active?"selected":"button",card);
+		if (!active && hoverId_==id) drawButtonHover(target,ui,card);
+		const float x = card.position.x, y = card.position.y+card.size.y*.5f;
+		statusSymbol(target,ui,slot.id,{x+42.f,y},50.f);
+		drawLeftText(target,font,localizedText("trait."+slot.id+".name",slot.id),ui.fontSmall,
+			{{x+82.f,y-32.f},{card.size.x-92.f,32.f}},active?gold:ink);
+		drawLeftText(target,font,traitOrigin(slot),ui.fontHint,{{x+82.f,y+1.f},{card.size.x-92.f,30.f}},muted);
+		if (active)
+		{
+			focused = &slot;
+			anchor = {x+card.size.x*.5f,card.position.y};
+		}
+	}
+	if (layout.traitNext.size.x>0)
+	{
+		drawPanel(target,ui,"button",layout.traitNext);
+		drawCenteredText(target,font,">",ui.fontBody,layout.traitNext,gold);
+	}
+	if (!focused && !calculation) return;
+	const auto box=layout.tip;
+	const auto& frame = ui.fieldStyle.window;
+	sf::RectangleShape shadow(box.size);
+	shadow.setPosition(box.position+ui.shadowOffset);
+	shadow.setFillColor(ui.color("shadow").sf());
+	target.draw(shadow);
+	drawUiFrame(target,frame,box,12.f,gold,2.f);
+	const float pad = cfg.tooltipPadding, left = box.position.x+pad, width = box.size.x-2*pad;
+	const float top = box.position.y+pad;
+	if (!pinnedHelp_.empty())
+		drawCenteredText(target,font,"×",ui.fontBody,{{box.position.x+box.size.x-52.f,box.position.y+6.f},{44.f,44.f}},gold);
+	const auto paragraph = [&](const std::string& text, float y, sf::Color color) {
+		const float available = box.position.y+box.size.y-y-10.f;
+		int size = ui.fontSmall;
+		auto lines = wrapText(font,text,size,width,true);
+		while (size>16 && lines.size()*(size+6.f)>available) lines = wrapText(font,text,--size,width,true);
+		for (const auto& line : lines)
+		{
+			if (y+size>box.position.y+box.size.y) break;
+			drawLeftText(target,font,line,size,{{left,y},{width,size+6.f}},color);
+			y += size+6.f;
+		}
+	};
+	if (focused)
+	{
+		drawUiStar(target,{anchor.x,box.position.y+box.size.y},9.f,gold);
+		statusSymbol(target,ui,focused->id,{left+29.f,top+30.f},56.f);
+		drawLeftText(target,font,localizedText("trait."+focused->id+".name"),ui.fontBody,{{left+76.f,top},{width-110.f,36.f}},ink);
+		drawLeftText(target,font,traitOrigin(*focused),ui.fontHint,{{left+76.f,top+36.f},{width-80.f,30.f}},gold);
+		drawRule(target,ui,left,left+width,top+77.f);
+		paragraph(traitText(focused->id,rules->traits.definitions.at(focused->id)),top+88.f,ink);
+		return;
+	}
+	const auto& info = *calculation;
+	drawUiStar(target,{box.position.x+box.size.x,anchor.y},9.f,gold);
+	drawUiStar(target,{left+12.f,top+18.f},12.f,accent);
+	drawLeftText(target,font,info.title,ui.fontBody,{{left+40.f,top},{width-90.f,36.f}},accent);
+	const float step = std::min(46.f,(box.size.y-pad*2-120.f)/std::max<std::size_t>(1,info.rows.size()+1));
+	float y = top+48.f;
+	const auto line = [&](const std::string& label, const std::string& value, bool final) {
+		sf::FloatRect row{{left,y},{width,step}};
+		unsigned size = ui.fontSmall;
+		while (size>14 && textWidth(font,label,size)+textWidth(font,value,size)+18.f>width) --size;
+		rightText(row,value,size,final?accent:ink);
+		row.size.x -= textWidth(font,value,size)+12.f;
+		drawLeftText(target,font,label,size,row,final?ink:muted);
+		y += step;
+	};
+	for (const auto& entry : info.rows) line(entry.first,entry.second,false);
+	drawRule(target,ui,left,left+width,y+3.f);
+	y+=6.f;
+	line(info.totalLabel,info.sum,true);
+	if (!info.note.empty()) paragraph(info.note,y+8.f,muted);
+}
+
+void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel, const KeyManager& keys) const
 {
 	const auto ink = resources_.color("ink").sf();
 	const auto gold = resources_.color("gold").sf();
@@ -1661,11 +2179,8 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	}
 
 	const auto* member = statusMember();
-	std::string tabLabel;
-	if (statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size()))
-		tabLabel = resources_.status.tabs[static_cast<std::size_t>(statusTab_)].label;
 	const auto name = member ? memberName(member->id) : unknown;
-	drawHeading(target, panel, fill(labelOf(resources_.status.labels, "memberTitle"), { { "name", name }, { "tab", tabLabel } }));
+	drawHeading(target,panel,statusText("overview"));
 	const auto layout = statusDetailLayout(panel);
 	const float headerY = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 	const float portrait = resources_.status.detailPortrait;
@@ -1674,11 +2189,63 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontSmall), face.position, muted);
 	if (member)
 	{
-		const auto klass = classLabel(*member);
-		const float chipW = textWidth(resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall)) + 36.f;
-		const sf::FloatRect chip{ { face.position.x + portrait + resources_.sectionGap, headerY + 52.f }, { chipW, 42.f } };
-		drawPanel(target, resources_, "key", chip);
-		drawCenteredText(target, resources_.font(), klass, static_cast<unsigned>(resources_.fontSmall), chip, muted);
+		const auto& ui=resources_;
+		const auto& font=ui.font();
+		const auto rules=battleTactics().rules;
+		const TraitSlots fallback;
+		const auto& profile=rules ? rules->traits.slots(member->id) : fallback;
+		const float left=face.position.x+portrait+ui.sectionGap;
+		const float right=party_.size()>1 ? layout.switchMember.position.x-ui.sectionGap : panel.position.x+panel.size.x-ui.padding;
+		const float nameWidth = (right-left)*.46f;
+		const float gaugeX=left+nameWidth+ui.sectionGap;
+		const float width=right-gaugeX;
+		const auto element = rules ? rules->elements.actorElement(member->id) : "";
+		const float titleWidth=element.empty() ? nameWidth : nameWidth-162.f;
+		drawLeftText(target,font,name,ui.fontHeading,{{left,headerY},{titleWidth,42.f}},ink);
+		if (!element.empty())
+		{
+			const float mark=left+std::min(titleWidth,textWidth(font,name,ui.fontHeading))+38.f;
+			statusSymbol(target,ui,element,{mark,headerY+22.f},34.f);
+			const auto sym=ui.status.symbols.find(element);
+			drawLeftText(target,font,elementName(element),ui.fontSmall,
+				{{mark+24.f,headerY},{nameWidth+left-mark-24.f,42.f}},sym==ui.status.symbols.end()?gold:sym->second.tint);
+		}
+		if (!profile.race.empty())
+			drawLeftText(target,font,localizedText("race."+profile.race+".name",profile.race),ui.fontHint,
+				{{left,headerY+43.f},{nameWidth,31.f}},muted);
+		auto classes=classLabel(*member);
+		for (const auto& job : profile.additionalClasses)
+			if (job!=member->classId) classes+=" · "+localizedText("class."+job+".name",job);
+		drawLeftText(target,font,classes,ui.fontSmall,{{left,headerY+75.f},{nameWidth,38.f}},gold);
+		const float step=portrait/static_cast<float>(ui.status.gauges.size());
+		float y=headerY;
+		for (const auto& gauge : ui.status.gauges)
+		{
+			int current=0,maximum=0;
+			const bool known=memberPool(*member,gauge.id,current,maximum);
+			const auto value=poolText(known,current,maximum);
+			const auto color=ui.color(gauge.color).sf();
+			const float w=textWidth(font,value,ui.fontSmall)+4.f;
+			drawLeftText(target,font,gauge.label,ui.fontSmall,{{gaugeX,y},{width-w,32.f}},color);
+			drawLeftText(target,font,value,ui.fontSmall,{{right-w,y},{w,32.f}},ink);
+			sf::FloatRect bar{{gaugeX,y+step-ui.status.gaugeHeight-6.f},{width,ui.status.gaugeHeight}};
+			const auto bg=ui.color("gaugeBack").sf();
+			drawGradient(target,bar,bg,bg);
+			bar.size.x*=gaugeRatio(known,current,maximum);
+			if (bar.size.x>0) drawGradient(target,bar,color,color*ui.fieldStyle.gaugeBottom);
+			y+=step;
+		}
+		if (party_.size()>1)
+		{
+			const auto& next=party_[(listIndex_+1)%party_.size()];
+			const auto box=layout.switchMember;
+			drawPanel(target,ui,"button",box);
+			wash("switchMember",box);
+			const float size=std::min(58.f,box.size.y-48.f);
+			paintPortrait(next.id,{{box.position.x+(box.size.x-size)*.5f,headerY+12.f},{size,size}});
+			drawCenteredText(target,font,ellipsis(font,memberName(next.id)+" →",ui.fontHint,box.size.x-12.f),ui.fontHint,
+				{{box.position.x,headerY+box.size.y-36.f},{box.size.x,30.f}},gold);
+		}
 	}
 	for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
 	{
@@ -1687,40 +2254,72 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		drawPanel(target, resources_, selected ? "selected" : "button", layout.tabs[static_cast<std::size_t>(i)]);
 		if (!selected) wash("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
 		const auto& rect = layout.tabs[static_cast<std::size_t>(i)];
-		drawCenteredText(target, resources_.font(), tab.label, static_cast<unsigned>(resources_.fontSmall), rect, selected ? onSelect : ink);
+		const auto color=selected ? onSelect : ink;
+		const auto mark=rect.position+rect.size*.5f-sf::Vector2f{textWidth(resources_.font(),tab.label,resources_.fontSmall)*.5f+12.f,0.f};
+		statusSymbol(target,resources_,tab.id,mark,28.f);
+		drawCenteredText(target,resources_.font(),tab.label,resources_.fontSmall,
+			{rect.position+sf::Vector2f{20.f,0.f},rect.size},color);
 	}
 
 	const std::string tabId = statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size())
 		? resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id : std::string{};
 	const float contentX = panel.position.x + resources_.padding;
-	const float contentW = panel.size.x - resources_.padding * 2.f;
 	if (!member)
 		drawText(target, resources_.font(), labelOf(resources_.status.labels, "empty"), static_cast<unsigned>(resources_.fontBody), { contentX, layout.contentTop }, muted);
 	else if (tabId == "skills")
 	{
 		drawPanel(target, resources_, "inset", layout.skills);
 		drawPanel(target, resources_, "inset", layout.info);
-		if (member->skills.empty())
-			drawText(target, resources_.font(), labelOf(resources_.status.labels, "emptySkills"), static_cast<unsigned>(resources_.fontBody),
-				{ layout.skills.position.x + 24.f, layout.skills.position.y + 24.f }, muted);
+		const auto entries = statusEntries();
+		const int equipped = static_cast<int>(member->equippedSkills.size());
+		const bool swapping = !replacingWith_.empty();
+		const auto header = swapping ? statusText(openingRequired_ ? "requiredSkill" : "replaceWith")
+			: tokenFill(statusText("loadout"), {{"count", std::to_string(equipped)}, {"max", std::to_string(maxEquippedSkills())}});
+		const auto total = swapping ? skillDisplayName(replacingWith_)
+			: tokenFill(statusText("learned"), {{"count",std::to_string(entries.size())}});
+		drawListLabel(target,resources_,layout.skillHeader,header,gold,total,swapping ? gold : muted);
+		drawRule(target,resources_,layout.skillHeader.position.x,layout.skillHeader.position.x+layout.skillHeader.size.x,layout.skillHeader.position.y+50.f);
+		if (entries.empty())
+			drawText(target,resources_.font(),labelOf(resources_.status.labels,"emptySkills"),resources_.fontSmall,
+				layout.info.position+sf::Vector2f{24.f,24.f},muted);
 		for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 		{
 			const int index = skillScroll_ + i;
-			if (index < 0 || index >= static_cast<int>(member->skills.size())) break;
 			const auto& rect = layout.skillRows[static_cast<std::size_t>(i)];
+			const auto prefix = index < equipped ? std::to_string(index+1) + "   " : "–   ";
 			const bool selected = index == skillIndex_;
 			if (selected) drawPanel(target, resources_, "selected", rect);
 			else wash("skill:" + std::to_string(index), rect);
-			const auto& skillId = member->skills[static_cast<std::size_t>(index)];
+			const auto& skillId = entries[static_cast<std::size_t>(index)];
 			const auto* skill = findSkillDefinition(skillId);
 			const auto skillName = skillDisplayName(skillId);
 			const auto cost = skill ? skillCostText(*skill) : unknown;
-			drawListLabel(target, resources_, rect, skillName, selected ? onSelect : ink, cost, selected ? onSelect : muted);
+			const auto details = skillLevelText(member->id, skillId) + "    " + cost;
+			drawListLabel(target, resources_, rect, prefix+skillName, selected ? onSelect : index < equipped ? ink : muted,
+				details, resources_.color("mp").sf());
 		}
-		if (!member->skills.empty())
+		if (entries.size() > layout.skillRows.size() && !layout.skillRows.empty())
 		{
-			const int index = std::clamp(skillIndex_, 0, static_cast<int>(member->skills.size()) - 1);
-			const auto& skillId = member->skills[static_cast<std::size_t>(index)];
+			const auto top = layout.skillRows.front().position.y;
+			const auto height = layout.skillRows.back().position.y + layout.skillRows.back().size.y - top;
+			const float step = height / static_cast<float>(entries.size());
+			sf::RectangleShape thumb({4.f,step * layout.skillRows.size()});
+			thumb.setFillColor(gold);
+			thumb.setPosition({layout.skills.position.x+layout.skills.size.x-9.f,top+step*skillScroll_});
+			target.draw(thumb);
+		}
+		if (!entries.empty())
+		{
+			const int index = std::clamp(skillIndex_, 0, static_cast<int>(entries.size()) - 1);
+			const auto& skillId = entries[static_cast<std::size_t>(index)];
+			const auto command = swapping ? "confirmSwap" : index < equipped ? "unequip" :
+				equipped == maxEquippedSkills() ? "swap" : "equip";
+			if (layout.earlier.size.x > 0)
+			{
+				drawFooter(layout.earlier,statusText("earlier"),"earlier");
+				drawFooter(layout.later,statusText("later"),"later");
+			}
+			drawFooter(layout.equip,statusText(command),"equip",true);
 			const auto* skill = findSkillDefinition(skillId);
 			float lineY = layout.info.position.y + 20.f;
 			const float textX = layout.info.position.x + 24.f;
@@ -1729,12 +2328,33 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontBody), { textX, lineY }, muted);
 			else
 			{
-				drawText(target, resources_.font(), skillDisplayName(skillId), static_cast<unsigned>(resources_.fontHeading), { textX, lineY }, ink);
+				const auto slot = index < equipped ? tokenFill(statusText("slot"),{{"slot",std::to_string(index+1)}}) : statusText("reserve");
+				const auto slotWidth = textWidth(resources_.font(),slot,resources_.fontSmall) + 4.f;
+				drawLeftText(target,resources_.font(),slot,resources_.fontSmall,{{textX+textW-slotWidth,lineY},{slotWidth,42.f}},index < equipped ? gold : muted);
+				drawLeftText(target,resources_.font(),skillDisplayName(skillId),resources_.fontHeading,{{textX,lineY},{textW-slotWidth-10.f,42.f}},ink);
 				lineY += 52.f;
+				auto primary = skill->primary;
+				const auto rules = battleTactics().rules;
+				if (rules && skill->effect == SkillEffect::Heal)
+					primary = rules->skill(*skill).healPerWil ? PrimaryStat::Willpower : PrimaryStat::None;
+				const auto element = rules ? rules->elements.skillElement(skillId) : "";
+				if (rules && rules->elements.enabled)
+				{
+					const auto& table = rules->elements;
+					auto label = elementName(element);
+					if (!element.empty())
+					{
+						statusSymbol(target,resources_,element,{textX+14.f,lineY+16.f},28.f);
+						if (element == table.actorElement(member->id) && table.sameElement != 100)
+							label += "   ·   " + localizedText("battle.element.match") + " " + multiplier(table.sameElement);
+					}
+					drawText(target,resources_.font(),label,resources_.fontSmall,{textX+(element.empty()?0.f:38.f),lineY},gold);
+					lineY += resources_.fontSmall * resources_.lineHeight;
+				}
 				const std::string lines[] = {
 					fill(labelOf(resources_.status.labels, "costLine"), { { "resource", gaugeLabel("mp") }, { "cost", std::to_string(skill->cost) } }),
 					fill(labelOf(resources_.status.labels, "rangeLine"), { { "range", std::to_string(skill->range) } }),
-					fill(labelOf(resources_.status.labels, "primaryLine"), { { "stat", primaryLabel(skill->primary) } })
+					fill(labelOf(resources_.status.labels, "primaryLine"), { { "stat", primaryLabel(primary) } })
 				};
 				for (const auto& line : lines)
 				{
@@ -1742,61 +2362,80 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 					lineY += resources_.fontSmall * resources_.lineHeight;
 				}
 				lineY += 12.f;
+				const float bottom = layout.equip.position.y - 8.f;
 				for (const auto& line : wrapText(resources_.font(), skillEffectText(*skill), static_cast<unsigned>(resources_.fontSmall), textW))
 				{
+					if (lineY + resources_.fontSmall > bottom) break;
 					drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { textX, lineY }, ink);
 					lineY += resources_.fontSmall * resources_.lineHeight;
+				}
+				if (rules && rules->elements.enabled && !element.empty())
+				{
+					lineY += 12.f;
+					for (const bool weakness : {true,false})
+					{
+						std::string names;
+						for (const auto& [id, percent] : rules->elements.chart.at(element))
+							if (weakness ? percent > 100 : percent < 100)
+								names += (names.empty() ? "" : " · ") + elementName(id) + " " + multiplier(percent);
+						if (names.empty() || lineY+32.f > bottom) continue;
+						const auto row = localizedText(weakness ? "battle.element.weak" : "battle.element.resist") + "    " + names;
+						unsigned size = resources_.fontHint;
+						while (size>14 && textWidth(resources_.font(),row,size)>textW) --size;
+						drawLeftText(target,resources_.font(), row,size, {{textX,lineY},{textW,32.f}}, weakness?gold:muted);
+						lineY += 34.f;
+					}
 				}
 			}
 		}
 	}
 	else if (tabId == "gear")
-		drawText(target, resources_.font(), labelOf(resources_.status.labels, "emptyGear"), static_cast<unsigned>(resources_.fontBody), { contentX, layout.contentTop }, muted);
-	else
 	{
-		const int columns = std::max(1, resources_.status.columns);
-		const float columnW = contentW / static_cast<float>(columns);
-		if (member->points > 0)
-			drawText(target, resources_.font(), localizedText("ui.status.points") + " " + std::to_string(member->points),
-				static_cast<unsigned>(resources_.fontBody), { face.position.x + portrait + resources_.sectionGap, headerY }, gold);
-		for (int i = 0; i < statCount(); ++i)
+		const auto& gear=statusEntries();
+		drawPanel(target,resources_,"inset",layout.skills);
+		drawPanel(target,resources_,"inset",layout.info);
+		if (gear.empty()) drawText(target,resources_.font(),labelOf(resources_.status.labels,"emptyGear"),
+			resources_.fontSmall,layout.skills.position+sf::Vector2f{24.f,24.f},muted);
+		for (std::size_t i=0;i<layout.skillRows.size();++i)
 		{
-			const float x = contentX + static_cast<float>(i % columns) * columnW;
-			const float y = layout.contentTop + static_cast<float>(i / columns) * 52.f;
-			if (i == static_cast<int>(resources_.status.stats.size()))
-				drawText(target, resources_.font(), localizedText("stat.heart.name") + ": ???",
-					static_cast<unsigned>(resources_.fontSmall), { x, y }, gold);
-			else
+			const int index=skillScroll_+static_cast<int>(i);
+			const auto prefix="gear."+gear[index]+".";
+			const auto rect=layout.skillRows[i];
+			const bool active=index==skillIndex_;
+			if (active) drawPanel(target,resources_,"selected",rect);
+			else wash("skill:"+std::to_string(index),rect);
+			drawListLabel(target,resources_,rect,statusText(prefix+"name"),active?gold:ink,statusText(prefix+"slot"),muted);
+			if (!active) continue;
+			auto pos=layout.info.position+sf::Vector2f{24.f,24.f};
+			drawText(target,resources_.font(),statusText(prefix+"name"),resources_.fontHeading,pos,gold);
+			pos.y+=62.f;
+			for (const auto& line : wrapText(resources_.font(),statusText(prefix+"description"),resources_.fontSmall,layout.info.size.x-48.f,true))
 			{
-				const auto& stat = resources_.status.stats[i];
-				int value = 0;
-				const bool known = memberAttribute(*member, stat.id, value);
-				drawText(target, resources_.font(), stat.label, static_cast<unsigned>(resources_.fontSmall), { x, y }, muted);
-				drawText(target, resources_.font(), known ? std::to_string(value) : unknown, static_cast<unsigned>(resources_.fontBody), { x + 150.f, y }, known ? ink : muted);
+				drawText(target,resources_.font(),line,resources_.fontSmall,pos,ink);
+				pos.y+=resources_.fontSmall*resources_.lineHeight;
 			}
-			if (!layout.statButtons.empty())
-				drawFooter(layout.statButtons[i], "+", "spend:" + std::to_string(i), statIndex_ == i);
 		}
-		const int rows = (statCount() + columns - 1) / columns;
-		float y = layout.contentTop + static_cast<float>(rows) * 52.f + 8.f;
-		for (const auto& gauge : resources_.status.gauges)
-		{
-			int current = 0;
-			int maximum = 0;
-			const bool known = memberPool(*member, gauge.id, current, maximum);
-			const auto line = fill(labelOf(resources_.status.labels, "resourceLine"), {
-				{ "label", gauge.label },
-				{ "current", known ? std::to_string(current) : unknown },
-				{ "max", known ? std::to_string(maximum) : unknown }
-			});
-			drawText(target, resources_.font(), line, static_cast<unsigned>(resources_.fontSmall), { contentX, y }, ink);
-			y += 40.f;
-		}
-		const auto regen = fill(labelOf(resources_.status.labels, "regenLine"), {
-			{ "value", member->profile ? std::to_string(member->mpRegen) : unknown }
-		});
-		drawText(target, resources_.font(), regen, static_cast<unsigned>(resources_.fontSmall), { contentX, y }, ink);
 	}
-	drawFooter(layout.footer, labelOf(resources_.status.labels, "toList"), "toList");
+	else drawOverview(target,*member,layout);
+	const auto footer=layout.footer;
+	drawRule(target,resources_,contentX,footer.position.x+footer.size.x,footer.position.y-12.f);
+	std::string hint;
+	if (party_.size()>1)
+		hint=fill(statusText("nextMember"),{{"key",resources_.status.switchKey}})+"        ";
+	if (statusTabIs("stats"))
+		hint+=statusText("pin")+"        "+fill(statusText("unpin"),{{"key",keys.binding(KeyAction::Cancel)==sf::Keyboard::Key::Escape ? "Esc" : KeyManager::keyName(keys.binding(KeyAction::Cancel))}});
+	if (statusSkillsTab() && layout.equip.size.x > 0)
+	{
+		if (!replacingWith_.empty()) hint = statusText("chooseSwap");
+		else
+		{
+			hint += fill(statusText("equipHint"),{{"key",KeyManager::keyName(keys.binding(KeyAction::Interact))}});
+			if (layout.earlier.size.x > 0)
+				hint += "        " + fill(statusText("orderHint"),{{"key",KeyManager::keyName(keys.binding(KeyAction::BattleCommandNext))}});
+		}
+	}
+	drawLeftText(target,resources_.font(),hint,resources_.fontHint,{{contentX,footer.position.y},
+		{footer.position.x-contentX-15.f,footer.size.y}},muted);
+	if (!openingRequired_) drawFooter(footer,replacingWith_.empty() ? labelOf(resources_.status.labels,"toList") : statusText("cancelSwap"),"toList");
 }
 }

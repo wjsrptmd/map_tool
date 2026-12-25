@@ -469,6 +469,35 @@ bool UiResources::load(const sf::Font& fallback)
 		status.skillRowHeight = statusJson.at("skillRowHeight").get<float>();
 		status.skillsPerPage = statusJson.at("skillsPerPage").get<int>();
 		status.columns = statusJson.at("columns").get<int>();
+		const uiStyle::Section style{statusJson, *this, "status"};
+		style.read("hoverDelay", status.hoverDelay, 0.f, 2.f);
+		style.read("traitHeight", status.traitHeight, 56.f, 120.f);
+		style.read("tooltipPadding", status.tooltipPadding, 8.f, 36.f);
+		style.read("switchKey", status.switchKey);
+		if (!KeyManager::keyFromName(status.switchKey)) throw std::runtime_error("status.switchKey");
+		if (statusJson.contains("combatStats"))
+		{
+			const auto allowed = status.combatStats;
+			status.combatStats.clear();
+			for (const auto& entry : statusJson.at("combatStats"))
+			{
+				const auto id = entry.get<std::string>();
+				if (std::find(allowed.begin(),allowed.end(),id) == allowed.end()
+					|| std::find(status.combatStats.begin(),status.combatStats.end(),id) != status.combatStats.end())
+					throw std::runtime_error("invalid status.combatStats entry " + id);
+				status.combatStats.push_back(id);
+			}
+			if (status.combatStats.empty()) throw std::runtime_error("empty status.combatStats");
+		}
+		if (statusJson.contains("equipment"))
+			status.equipment = statusJson.at("equipment").get<decltype(status.equipment)>();
+		if (statusJson.contains("symbols"))
+			for (const auto& [id, row] : statusJson.at("symbols").items())
+			{
+				auto& symbol = status.symbols[id];
+				symbol.tint = style.color(row.at("color"));
+				uiStyle::loadIcon({row,*this,"status.symbols." + id},symbol.icon);
+			}
 		if (!(status.window.x > 0.f) || !(status.window.y > 0.f) || status.portraitSize <= 0.f || status.detailPortrait <= 0.f
 			|| status.rowHeight <= 0.f || status.rowsPerPage <= 0 || status.nameWidth <= 0.f || status.gaugeHeight <= 0.f
 			|| status.detailButton.x <= 0.f || status.detailButton.y <= 0.f || status.footerButton.x <= 0.f || status.footerButton.y <= 0.f

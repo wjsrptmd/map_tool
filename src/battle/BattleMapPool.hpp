@@ -10,7 +10,7 @@ namespace maptool
 class BattleMapPool
 {
 public:
-	BattleMapPool();
+	explicit BattleMapPool(const std::filesystem::path& index = "map_pool.json");
 
 	BattleMapSelection pick(
 		const std::string& poolId,

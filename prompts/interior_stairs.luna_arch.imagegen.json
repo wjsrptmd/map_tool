@@ -1,0 +1,88 @@
+{
+  "mode": "built-in image_gen",
+  "transparent_background": true,
+  "purpose": "루나의 집 2층 출입구를 침대 오른쪽 벽에 낸 아치형 통로로 변경. 1층 연결 마루 유지.",
+  "reference": "resources/backup/chapter1-20261225-214545/resources/sources/chapter1/objects/00000155/prop.png",
+  "prompt": "Surgical edit of this finished 2D isometric JRPG pixel-art room background PNG for a game. Change only the little plain peach plaster wall panel immediately to the RIGHT OF THE BED, under the right-hand end of the star garland, next to the far right timber post. Create ONE beautiful, very clearly OPEN, ROUND-ARCHED WALK-THROUGH DOORWAY in that panel. The arch is a simple cozy timber arch of warm chestnut wood with a slim amber edge highlight and a deep aubergine inner bevel, harmonious with the existing attic beams. It must be a rounded arch with vertical jambs going all the way down to the floor, not a window or a closed door. Inside is a dark, deep, empty plum-black passage with just a subtle few pixels of wood flooring visible at its foot, fading almost immediately into shadow. No visible staircase, no steps, no railing, no door slab, no doorknob, no curtains, no decorative objects or effects. The flat threshold is FLUSH WITH THE EXISTING FLOOR. The floor ends at its original diamond edges. No wooden walkway extending over the outside of the room.\nExact positioning in the 1288 x 1016 reference: use the blank wall segment between the rightmost bedpost and the final thick corner post, roughly x=980 to 1094. Wall faces the viewer and left. Match its isometric perspective with a sill line sloping DOWN to the right by one pixel per two pixels, approximately from (979,567) to (1094,625). The arched crown reaches just below the star garland, around (1032,429). Keep the entire opening clearly visible beside the bed, with enough width and height for a character to walk through. Preserve the right structural post, bed and star garland. \nDo not change any other part of the sprite. Preserve exact composition, scale, proportions, outline, margins, left window and telescope, moon rug, blue bed with gold star pillow under the string of stars, bookcase, orrery, plant, light, original colors, floor and structure. Crisp high quality pixel-art sprite, no blur. Same canvas aspect ratio as reference, entire room uncropped with transparent margins on all sides. True transparent PNG outside house only, opaque dark interior in arch. No text, no characters, no UI, no shadow outside room.",
+  "source": "resources/sources/chapter1/interiors/luna_bedroom_arch_source.png",
+  "sprite": "resources/sources/chapter1/objects/00000155/prop.png",
+  "canvas": [
+    1288,
+    1016
+  ],
+  "destinationRect": [
+    0,
+    0,
+    1298,
+    1024
+  ],
+  "interpolation": "HighQualityBicubic / Half",
+  "event": "luna_down",
+  "tile": [
+    7,
+    0
+  ],
+  "tileCenter": [
+    1064,
+    641
+  ],
+  "hitOutline": [
+    [
+      969,
+      559
+    ],
+    [
+      969,
+      472
+    ],
+    [
+      973,
+      456
+    ],
+    [
+      981,
+      443
+    ],
+    [
+      993,
+      433
+    ],
+    [
+      1007,
+      427
+    ],
+    [
+      1022,
+      425
+    ],
+    [
+      1040,
+      428
+    ],
+    [
+      1056,
+      435
+    ],
+    [
+      1071,
+      448
+    ],
+    [
+      1080,
+      465
+    ],
+    [
+      1085,
+      486
+    ],
+    [
+      1085,
+      615
+    ],
+    [
+      1079,
+      616
+    ]
+  ],
+  "preview": "resources/references/interior_stairs/luna_arch/luna_upstairs.png"
+}

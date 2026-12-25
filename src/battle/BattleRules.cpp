@@ -1,0 +1,284 @@
+#include "BattleRules.hpp"
+#include "BattleSkills.hpp"
+#include "BattleSession.hpp"
+#include "../model/PartyMember.hpp"
+#include "../util/Log.hpp"
+#include <algorithm>
+#include <fstream>
+
+namespace maptool
+{
+namespace
+{
+using Json = nlohmann::json;
+void fields(const Json& row, std::initializer_list<std::string_view> allowed, const std::string& at)
+{
+	if (!row.is_object()) fail(at + " must be an object");
+	for (const auto& item : row.items())
+		if (std::find(allowed.begin(), allowed.end(), item.key()) == allowed.end())
+			fail(at + "." + item.key() + " is unknown");
+}
+
+int read(const Json& row, const char* name, int low, int high, int fallback = 0)
+{
+	if (!row.contains(name)) return fallback;
+	const auto& value = row.at(name);
+	if (!value.is_number_integer() || (value.is_number_unsigned() && value.get<std::uint64_t>() > INT32_MAX)
+		|| value.get<std::int64_t>() < low || value.get<std::int64_t>() > high)
+		fail(std::string(name) + " must be an integer in " + std::to_string(low) + ".." + std::to_string(high));
+	return value.get<int>();
+}
+
+void chance(const Json& row, BattleRules::Chance& c, const std::string& path)
+{
+	c.base = read(row, "base", 0, 100, c.base);
+	c.side = read(row, "side", -100, 100, c.side);
+	c.rear = read(row, "rear", -100, 100, c.rear);
+	c.minimum = read(row, "min", 0, 100, c.minimum);
+	c.maximum = read(row, "max", 0, 100, c.maximum);
+	if (c.minimum > c.maximum) fail(path + ".min exceeds max");
+}
+
+BattleRules::Profile parseProfile(const Json& row, const std::string& path)
+{
+	fields(row, {"base", "attributes", "accuracy", "evasion", "critical", "criticalResistance",
+		"physicalImmune", "magicImmune"}, path);
+	BattleRules::Profile p;
+	p.accuracy = read(row, "accuracy", -100, 100);
+	p.evasion = read(row, "evasion", -100, 100);
+	p.critical = read(row, "critical", -100, 100);
+	p.criticalResistance = read(row, "criticalResistance", -100, 100);
+	p.physicalImmune = row.value("physicalImmune", false);
+	p.magicImmune = row.value("magicImmune", false);
+	if (row.contains("base"))
+	{
+		const auto& base = row.at("base");
+		fields(base, {"maxHp", "maxMp", "attack", "defense", "magic", "resistance"}, path + ".base");
+		if (base.size() != 6) fail(path + ".base needs all six stats");
+		auto& b = p.base.emplace();
+		b.maxHp = read(base, "maxHp", 1, INT32_MAX);
+		b.maxMp = read(base, "maxMp", 0, INT32_MAX);
+		b.attack = read(base, "attack", 0, INT32_MAX);
+		b.defense = read(base, "defense", 0, INT32_MAX);
+		b.magic = read(base, "magic", 0, INT32_MAX);
+		b.resistance = read(base, "resistance", 0, INT32_MAX);
+	}
+	if (row.contains("attributes"))
+	{
+		if (!p.base) fail(path + ".attributes requires base");
+		const auto& a = row.at("attributes");
+		fields(a, {"str", "agi", "vit", "end", "int", "wil", "heart"}, path + ".attributes");
+		p.attributes = CombatAttributes{ read(a, "str", 0, INT32_MAX), read(a, "agi", 0, INT32_MAX),
+			read(a, "vit", 0, INT32_MAX), read(a, "end", 0, INT32_MAX), read(a, "int", 0, INT32_MAX),
+			read(a, "wil", 0, INT32_MAX), read(a, "heart", 0, INT32_MAX) };
+	}
+	return p;
+}
+}
+
+void BattleRules::readStatusModifiers(StatusModifiers& out, const Json& row, const std::string& path) const
+{
+	fields(row, {"accuracy","resistance"}, path);
+	for (const auto& [kind, values] : row.items())
+	{
+		if (!values.is_object()) fail(path + "." + kind + " must be an object");
+		auto& map = kind == "accuracy" ? out.accuracy : out.resistance;
+		for (const auto& [tag, value] : values.items())
+		{
+			if (tag != "*" && !statuses.contains(tag)) fail(path + "." + kind + " unknown status " + tag);
+			map[tag] = read(values, tag.c_str(), -100, 100);
+		}
+	}
+}
+
+void BattleRules::loadStatuses(const std::filesystem::path& file, bool training)
+{
+	if (!std::filesystem::exists(file)) return;
+	try
+	{
+		std::ifstream input(file);
+		if (!input) fail("cannot open file");
+		const auto root = Json::parse(input);
+		fields(root, {"version","campaign","training","definitions","characters"}, "statuses");
+		if (read(root,"version",1,1) != 1) fail("unsupported version");
+		if (!root.value(training ? "training" : "campaign",false)) return;
+		const auto& definitions = root.at("definitions");
+		if (!definitions.is_object() || definitions.empty()) fail("expected status definitions");
+		for (const auto& [id, row] : definitions.items())
+		{
+			if (id.empty() || id == "*") fail("invalid status ID");
+			fields(row, {"chance","turns","skip","silence","damagePerTurn","movePenalty"}, id);
+			auto& status = statuses[id];
+			status.chance = read(row,"chance",0,100,100);
+			auto& effect = status.effect;
+			effect.turns = read(row,"turns",1,99,1);
+			effect.damagePerTurn = read(row,"damagePerTurn",0,10000);
+			effect.movePenalty = read(row,"movePenalty",0,100);
+			effect.skip = row.value("skip",false);
+			effect.silence = row.value("silence",false);
+			if (!effect.damagePerTurn && !effect.movePenalty && !effect.skip && !effect.silence)
+				fail("empty status " + id);
+		}
+		if (root.contains("characters"))
+		{
+			if (!root.at("characters").is_object()) fail("characters must be an object");
+			for (const auto& [actor, row] : root.at("characters").items())
+				readStatusModifiers(statusProfiles[actor],row,"characters." + actor);
+		}
+		for (const auto& [id, trait] : traits.definitions)
+			if (!trait.status.empty() && !statuses.contains(trait.status)) fail("unknown status for trait " + id);
+		validateStatusSkills(*this);
+	}
+	catch (const std::exception& e) { fail(file.generic_string() + ": " + e.what()); }
+}
+
+std::shared_ptr<const BattleRules> loadBattleRules(const std::filesystem::path& directory, bool training)
+{
+	const auto file = directory / "battle_rules.json";
+	if (!std::filesystem::exists(file)) return {};
+	try
+	{
+		std::ifstream input(file);
+		if (!input) fail("cannot open file");
+		const auto root = Json::parse(input);
+		if (!root.is_object() || read(root, "version", 1, 1) != 1) fail("unsupported version");
+		if (!root.value(training ? "training" : "campaign", false)) return {};
+		fields(root, {"version", "training", "campaign", "scaling", "hit", "critical", "damage",
+			"characters", "skills", "campaignRolls"}, "rules");
+		auto r = std::make_shared<BattleRules>();
+		r->rolls = training || root.value("campaignRolls", true);
+		const auto& s = root.at("scaling");
+		fields(s, {"attackPerStr", "hpPerVit", "endPerDefense", "magicPerInt", "mpPerWil", "wilPerResistance"}, "scaling");
+		r->attackPerStr = read(s, "attackPerStr", 0, 1000, r->attackPerStr);
+		r->hpPerVit = read(s, "hpPerVit", 0, 1000, r->hpPerVit);
+		r->endPerDefense = read(s, "endPerDefense", 1, 1000, r->endPerDefense);
+		r->magicPerInt = read(s, "magicPerInt", 0, 1000, r->magicPerInt);
+		r->mpPerWil = read(s, "mpPerWil", 0, 1000, r->mpPerWil);
+		r->wilPerResistance = read(s, "wilPerResistance", 1, 1000, r->wilPerResistance);
+		const auto& h = root.at("hit");
+		const auto& c = root.at("critical");
+		fields(h, {"base", "agility", "min", "max", "side", "rear"}, "hit");
+		fields(c, {"base", "min", "max", "side", "rear", "damagePercent"}, "critical");
+		chance(h, r->hit, "hit");
+		chance(c, r->critical, "critical");
+		r->agility = read(h, "agility", 0, 100, r->agility);
+		r->criticalPercent = read(c, "damagePercent", 100, 1000, r->criticalPercent);
+		const auto& damage = root.at("damage");
+		fields(damage, {"minimum", "guardPercent"}, "damage");
+		r->minimum = read(damage, "minimum", 1, INT32_MAX, r->minimum);
+		r->guardPercent = read(damage, "guardPercent", 1, 100, r->guardPercent);
+		const auto& profiles = root.at("characters");
+		const auto& skills = root.at("skills");
+		if (!profiles.is_object() || !skills.is_object()) fail("characters and skills must be objects");
+		for (const auto& [id, row] : profiles.items())
+		{
+			if (id.empty()) fail("empty character ID");
+			r->characters.emplace(id, parseProfile(row, "characters." + id));
+		}
+		for (const auto& [id, row] : skills.items())
+		{
+			const auto* def = findSkillDefinition(id);
+			if (!def) fail("unknown skill " + id);
+			auto entry = r->skill(*def);
+			if (def->effect == SkillEffect::Heal)
+			{
+				fields(row, {"power", "healPerWil"}, "skills." + id);
+				entry.healPerWil = read(row, "healPerWil", 0, 1000);
+			}
+			else
+			{
+				if (def->effect != SkillEffect::Strike && def->effect != SkillEffect::Spell)
+					fail("unsupported damage rule for " + id);
+				fields(row, {"power", "heartScale", "alwaysHit", "canCrit", "accuracy", "critical"}, "skills." + id);
+				entry.alwaysHit = row.value("alwaysHit", entry.alwaysHit);
+				entry.canCrit = row.value("canCrit", entry.canCrit);
+				entry.accuracy = read(row, "accuracy", -100, 100);
+				entry.critical = read(row, "critical", -100, 100);
+				entry.heartScale = read(row, "heartScale", 0, 1000, entry.heartScale);
+			}
+			entry.power = read(row, "power", 0, INT32_MAX, entry.power);
+			r->skills.emplace(id, entry);
+		}
+		r->traits = BattleTraits::load(directory, training);
+		r->elements = BattleElements::load(directory, training, r->traits);
+		r->loadStatuses(directory / "status_effects.json", training);
+		return r;
+	}
+	catch (const std::exception& e) { fail(file.generic_string() + ": " + e.what()); }
+}
+
+const BattleRules::Profile& BattleRules::profile(const std::string& actor) const
+{
+	static const Profile empty;
+	const auto it = characters.find(actor);
+	return it == characters.end() ? empty : it->second;
+}
+
+BattleRules::Skill BattleRules::skill(const SkillDefinition& def) const
+{
+	if (const auto it = skills.find(def.id); it != skills.end()) return it->second;
+	const bool physical = def.effect == SkillEffect::Strike;
+	return { !physical, physical, 0, 0, def.power, def.usesHeart ? 1 : 0, 0 };
+}
+
+int BattleRules::Component::total() const
+{
+	return static_cast<int>(std::min<std::int64_t>(INT32_MAX, base + std::int64_t(input) * scale / divisor));
+}
+
+std::array<BattleRules::Component, 4> BattleRules::components(const BattleStats& base, const CombatAttributes& a) const
+{
+	return {{
+		{"attack", "str", base.attack, a.strength, attackPerStr, 1},
+		{"defense", "end", base.defense, a.endurance, 1, endPerDefense},
+		{"magic", "int", base.magic, a.intelligence, magicPerInt, 1},
+		{"resistance", "wil", base.resistance, a.willpower, 1, wilPerResistance}
+	}};
+}
+
+BattleStats BattleRules::derive(const BattleStats& base, const CombatAttributes& a) const
+{
+	const auto add = [](int initial, int value, int scale = 1) {
+		return static_cast<int>(std::min<std::int64_t>(INT32_MAX, initial + std::int64_t(value) * scale));
+	};
+	BattleStats result = base;
+	result.maxHp = add(base.maxHp, a.vitality, hpPerVit);
+	result.maxMp = add(base.maxMp, a.willpower, mpPerWil);
+	const auto [attack, defense, magic, resistance] = components(base, a);
+	result.attack = attack.total();
+	result.defense = defense.total();
+	result.magic = magic.total();
+	result.resistance = resistance.total();
+	result.agility = a.agility;
+	return result;
+}
+
+void BattleRules::apply(BattleUnit& unit) const
+{
+	unit.element = elements.actorElement(unit.actorDefinitionId);
+	if (const auto it = statusProfiles.find(unit.actorDefinitionId); it != statusProfiles.end())
+		unit.statusModifiers = it->second;
+	const auto& p = profile(unit.actorDefinitionId);
+	if (!p.base) return;
+	auto base = *p.base;
+	base.move = unit.base.move;
+	base.jump = unit.base.jump;
+	base.basicAttack = unit.base.basicAttack;
+	unit.base = derive(base, unit.attributes);
+	unit.hp = std::min(unit.hp, unit.base.maxHp);
+	unit.mp = std::min(unit.mp, unit.base.maxMp);
+}
+
+void refreshPartyLimits(PartyMember& member)
+{
+	const auto rules = battleTactics().rules;
+	if (!rules || !member.profile) return;
+	const auto& p = rules->profile(member.id);
+	if (!p.base) return;
+	const auto stats = rules->derive(*p.base, BattleSession::profileFrom(member).attributes);
+	member.maxHp = stats.maxHp;
+	member.maxMp = stats.maxMp;
+	member.hp = std::min(member.hp, member.maxHp);
+	member.mp = std::min(member.mp, member.maxMp);
+}
+}

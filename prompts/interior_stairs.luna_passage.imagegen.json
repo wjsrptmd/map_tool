@@ -1,0 +1,62 @@
+{
+  "mode": "built-in image_gen",
+  "transparent_background": true,
+  "purpose": "루나의 집 1층 계단참 뒤에서 이어지고 2층에서 끝나는 평평한 연결 마루",
+  "assets": [
+    {
+      "refs": [
+        "resources/references/interior_stairs/studies/left_corner/luna_rear_no_beam.png",
+        "resources/objects/00000154/prop.png"
+      ],
+      "prompt": "Create a small modular isometric JRPG wood-floor CORRIDOR sprite for this pixel art game. Extract and extend just the flat passage going into darkness at the top left of the stair landing in the first reference. Reference two shows the attachment point, its uppermost plank floor at the top of the steps. Draw ONLY the short flat connector, a single parallelogram of contiguous uninterrupted wood flooring, isolated on true transparent alpha. Nothing else. No room, no stair, no furniture, no trim, no rails, no supports, no dimensional thickness, no gaps or broken wood. Canvas approximately 2:1 landscape. The four corners of the continuous parallelogram of flooring are located at about (4%,37%), (36%,5%), (96%,64%), (64%,96%), in that order. Exactly 2:1 isometric angles, all sides 26.565 degrees. The floor runs from upper LEFT to lower RIGHT in screen coordinates, like a backslash. The lower-right short edge slopes UP to the right and is the exact line where the wooden floor joins the top of the stairs. Near this edge it is bright warm honey oak like the top platform in the reference, with slender aubergine seams and restrained gold pixel highlights. Four or five simple LONG narrow warm wooden floorboards run parallel, fully flush, LENGTHWISE from upper left to lower right. The clean short edge at lower right is an ordinary cut edge of floor with no molding or frame.\nEssential lighting effect: the floor is well-lit and fully opaque from its lower right end, then it recedes towards the UPPER LEFT into progressively deeper warm reddish-brown shadow, finally fading smoothly to completely transparent at its upper left end as if it vanishes into darkness. This MUST read as a perfectly LEVEL wooden passage disappearing into an unseen room. Keep it very simple, clean crisp low resolution pixel clusters, same grain and golden peach colors as the reference. Transparent PNG containing only this parallelogram floor section cut out with alpha. Never show stair steps, a room, a bridge, a dark background, objects, words, symbols, numbers, mockup or a border.",
+      "source": "resources/sources/chapter1/interiors/luna_passage_study.png"
+    },
+    {
+      "prompt": "Modify this single level wooden floor sprite into a SHORTER and WIDER isometric tile. The proportions and fade are important. See it as a squat diamond, only VERY slightly longer than wide. Isometric 2 across, 1 down. Keep the same perspective, with its 4 corners in this 2:1 canvas at (4%,43%), (44%,3%), (96%,55%), (56%,95%). The near/right short cut end is 40% of the picture width, and the two long sides are only 52% of the image width, like a diamond. Near right fully bright edge (bottom-right edge of diamond) goes from bottom tip to right tip at 1 up for every 2 right. Single flat floor, edge to edge. Have FOUR LONG FLOORBOARDS instead of the many narrow boards. Each seam runs down-right at exactly the same 2:1 slant, continuous. Delicate pixel outlines. Keep wood peach/honey golden at bottom right end, with more subdued red-brown shading in the middle. \nMake outer far left end disappear into the void much more fully. Fade to very very deep, nearly black plum shadow (#160F14) with gradual decreasing opacity to nothing towards upper left. No cloudy white, gray, light or mist on the dark end. Absolutely nothing around it. Texture of a warm pixel art video game room floor. No nails, no studs, no beams or stairs, no overhang or vertical thickness. It is the surface texture of a simple flat wood plank indoor corridor of a fantasy JRPG. Isolated flat single tile, transparent alpha background.",
+      "refs": [
+        "resources/sources/chapter1/interiors/luna_passage_study.png"
+      ],
+      "source": "resources/sources/chapter1/interiors/luna_passage_source.png"
+    }
+  ],
+  "placement": {
+    "canvas": [
+      1288,
+      1016
+    ],
+    "units": "px",
+    "interpolation": "HighQualityBicubic / Half",
+    "ground": {
+      "base": "resources/backup/chapter1-20261225-214545/resources/sources/chapter1/objects/00000133/prop.png",
+      "layer": "behind",
+      "rect": [
+        360,
+        176,
+        230,
+        115
+      ],
+      "rotation": 0,
+      "backdrop": "00000133",
+      "screens": [
+        "resources/references/interior_stairs/luna_passage/luna_ground.png",
+        "resources/references/interior_stairs/luna_passage/luna_climb.png"
+      ]
+    },
+    "upper": {
+      "base": "resources/backup/chapter1-20261225-214545/resources/sources/chapter1/objects/00000155/prop.png",
+      "layer": "above",
+      "rect": [
+        1014,
+        651,
+        234,
+        117
+      ],
+      "rotation": 180,
+      "backdrop": "00000155",
+      "opening": "WOOD_PASSAGE",
+      "screens": [
+        "resources/references/interior_stairs/luna_passage/luna_upstairs.png"
+      ]
+    }
+  }
+}

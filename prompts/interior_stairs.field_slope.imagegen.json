@@ -1,0 +1,39 @@
+{
+  "mode": "built-in image_gen",
+  "backup": "resources/backup/chapter1-20261225-204219",
+  "reference": "resources/references/interior_stairs/applied_a/luna_stairs.png",
+  "preview": "resources/references/interior_stairs/field_slope/luna_stairs.png",
+  "draft": {
+    "references": [
+      "resources/backup/chapter1-20261225-204219/objects/00000154/prop.png",
+      "resources/backup/chapter1-20261225-121533/objects/00000154/prop.png"
+    ],
+    "source": "resources/sources/chapter1/interiors/stairs_open_draft.png",
+    "transparent_background": true,
+    "prompt": "Precise sprite edit for our own isometric pixel art RPG. Image 1 is the current stairs to edit; Image 2 is the exact reference for the correct shallower geometry and for the OPEN LEFT railing. Deliver ONLY ONE clean complete isolated game sprite on true transparent RGBA. Roughly square canvas, entire silhouette visible, close crop with a little clear margin.\nRebuild the too-steep staircase in image 1 with a much LOWER slope: use the flight of image 2: feet travel equally FAR RIGHT as UP, a gentle ascending 45 degree diagonal from lower left to upper right on the screen. Preserve the wide visible stair treads. Stair edges slope down toward the RIGHT at the original 2:1 isometric ratio. Eight broad maple wood steps and a small final flat tread at the top. The run itself occupies only the lower 60 percent of the sprite. Warm luminous golden oak nosings, chestnut risers, deep plum contact edges as image 1. \nLEFT side: REMOVE the tall plaster partition ENTIRELY. Only a slim straight dark wooden handrail parallel to the steps, free-standing supported on just two slender posts with little brass end caps, completely empty TRANSPARENT AIR visible through the space under the rail between the posts and treads. This open rail is on the far (LEFT) side of the flight. No pickets or panels there. \nRIGHT side: keep the slim peach plaster side cheek and one timber upright at the high end from image 1 beside the uppermost steps, with exposed triangular wooden stringer BELOW the treads. Don't obscure the treads.\nMOST IMPORTANT NEW DETAIL: at the far upper RIGHT end, directly behind the very last tread, place a simple deep BLACK recessed stair opening, as wide as a stair tread and a little taller than it is wide. A solid opaque nearly black #110c14 RECTANGULAR EMPTY PASSAGE, drawn in the isometric wall plane with vertical sides and top sloping down-right parallel to tread edges. It is an open void that the person can walk into. Frame it ONLY by a slim dark wooden edge on right, not a decorative portal. Top edge of the BLACK aperture open to the transparent background, NO cross-beam or doorway lintel, roof, stars or arch. No door panel. No stairs painted in the darkness. The player walks up these shallow steps and directly into this dark gap. The black gap is fully opaque inside the silhouette. Preserve the sharp, polished pixel art style and warm palette of image 1; small square color clusters, clean outlines. No room, floor slab, other objects, lettering, labels, figures, background, or shadows outside the object."
+  },
+  "final": {
+    "references": [
+      "resources/sources/chapter1/interiors/stairs_open_draft.png",
+      "resources/backup/chapter1-20261225-121533/objects/00000154/prop.png"
+    ],
+    "source": "resources/sources/chapter1/interiors/stairs_open_source.png",
+    "transparent_background": true,
+    "prompt": "Precision sprite edit, IMAGE 1 is the target. Keep this single low, long, isometric right-rising open staircase. TWO corrections: the black top opening is far too tiny, and the bottom front side must extend to the floor. IMAGE 2 only shows how the lower edge should sit flat on the floor. \n1. Enlarge the opaque black empty stairwell aperture behind the topmost stair. Make its VISIBLE BLACK INTERIOR twice as wide and twice as tall as the current dark opening, 35 percent of the whole object's bounding width and 40 percent of its total height. It must be WIDER than one of the bottom steps. The opening is a tall generous recess for a grown person to walk through, going all the way across from slightly BEHIND the left upper railing post to the right end of the very top step. Keep it solid almost black at top, very dark aubergine toward the bottom with just a suggestion of the next recessed wooden tread deep in shadow at its foot. The upper rim slopes down to the right (2:1 isometric). Keep a warm wooden upright at the extreme right edge, no lintel across the top and no threshold beam. The large dark aperture is an OPAQUE part of the sprite.\n2. Add a full SOLID wooden triangular skirt BELOW THE TREADS on the right facing side, as in IMAGE 2, warm chestnut paneled timber extending down to stand on the floor. The solid bottom edge of this triangular plank support connects the lowest front corner to the rear post following the FLOOR AT A SHALLOW 2:1 ANGLE (two pixels across for one pixel up). NO floating stairs and no wedge of air beneath the flight of steps. \nKeep the single slim grab rail hanging in open air between just TWO posts with brass ball tips on the far left; absolutely no wall there, no balusters, full transparency in the space underneath this rail. Same warm honey treads. Same 45 degree incline: from the bottom tread center to the top tread center the flight travels right and up EQUAL AMOUNTS. Width across the treads is generous. Keep the same crisp square pixel art of this RPG sprite. One complete asset, true transparent RGBA background, nothing else around the object. No base slab, no floor, no labels, no other props, no people. Centered and uncropped.",
+    "sourceRect": [
+      104,
+      78,
+      1040,
+      1100
+    ],
+    "size": [
+      213,
+      234
+    ],
+    "anchor": [
+      175,
+      104
+    ],
+    "sprite": "resources/sources/chapter1/objects/00000154/prop.png"
+  }
+}

@@ -33,6 +33,7 @@ class BattleRenderer
 public:
 	BattleRenderer(BattleCharacterAssets& assets, const MapManger& maps);
 
+	void setHintTop(float top) { hintTop_ = top; }
 	void draw(sf::RenderTarget& out, const BattleController& battle,
 		const BattleProjection& projection, sf::Vector2f origin, const UiResources& ui,
 		const ObjectShadows* shadows, const ShadowSettings& settings);
@@ -44,6 +45,7 @@ public:
 	BattleViewRect viewBounds(const BattleMapDefinition& map, const BattleViewMetrics& metrics) const;
 
 private:
+	float hintTop_ = 0.f;
 	struct HudLayout
 	{
 		sf::FloatRect phase, actor, target, context, returnButton, skills;

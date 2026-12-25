@@ -29,6 +29,13 @@ public:
 
 	explicit BattleController(BattleCharacterAssets& assets);
 
+	void startTraining(std::shared_ptr<const BattleMapDefinition> map, BattleSession session);
+	bool replayTrainingAction();
+	void setTrainingRoll(TrainingRoll roll)
+	{
+		session_.setTrainingRoll(roll);
+		if (pendingSession_) pendingSession_->setTrainingRoll(roll);
+	}
 	void startEncounter(
 		const std::vector<BattleParticipant>& allies,
 		const std::vector<BattleParticipant>& enemies);
@@ -81,6 +88,10 @@ public:
 	bool actionAvailable(BattleMenuAction action) const;
 	bool skillAvailable(const std::string& skillId) const;
 	std::string contextText() const;
+	std::string oddsText() const;
+	std::vector<BattleUnitId> elementTargets() const;
+	std::vector<BattleUnitId> statusTargets() const;
+	std::set<std::pair<BattleUnitId, std::string>> previewTraits() const;
 
 private:
 	BattleOpening opening_;
@@ -120,6 +131,8 @@ private:
 	Outcome outcome_ = Outcome::None;
 	std::vector<std::string> encounterEnemyInstanceIds_;
 	BattleSession session_;
+	struct RecordedAction { BattleSession before; BattleCommand command; };
+	std::optional<RecordedAction> lastAction_;
 	BattleInputState inputState_ = BattleInputState::FreeCursor;
 	Cell cursor_;
 	Cell facing_;

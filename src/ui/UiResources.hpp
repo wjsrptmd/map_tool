@@ -75,6 +75,12 @@ struct UiStatus
 	float skillRowHeight = 64.f;
 	int skillsPerPage = 5;
 	int columns = 2;
+	float hoverDelay = .14f, traitHeight = 80.f, tooltipPadding = 22.f;
+	std::string switchKey = "Q";
+	std::vector<std::string> combatStats{"attack","defense","magic","resistance","hpRegen","mpRegen"};
+	struct Symbol { UiIconStyle icon; sf::Color tint; };
+	std::unordered_map<std::string, Symbol> symbols;
+	std::unordered_map<std::string, std::vector<std::string>> equipment;
 	struct Gauge { std::string id; std::string label; std::string max; std::string color; };
 	std::vector<Gauge> gauges;
 	struct Stat { std::string id; std::string label; };

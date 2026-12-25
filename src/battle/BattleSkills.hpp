@@ -1,5 +1,6 @@
 #pragma once
 #include "BattleTypes.hpp"
+#include <nlohmann/json.hpp>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -21,6 +22,8 @@ enum class SkillEffect
 	Empower,
 	Expose,
 	Slow,
+	Skip,
+	Status,
 	Haste
 };
 
@@ -63,14 +66,34 @@ struct SkillDefinition
 	AttackMotion motion;
 	bool usesHeart = false;
 	int radius = 0;
+	std::string statusTag;
 };
 
+// Level metadata belongs to the actor and skill ID, independent of its equipped slot.
+struct SkillLevel
+{
+	int current = 1;
+	int maximum = 5;
+};
+
+SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId);
+struct SkillLoadout
+{
+	std::vector<std::string> learned;
+	std::vector<std::string> equipped;
+};
+int maxEquippedSkills();
+SkillLoadout readSkillLoadout(const nlohmann::json& row, const std::string& field);
+void validateEquippedSkills(const std::vector<std::string>& learned, const std::vector<std::string>& equipped,
+	const std::string& field);
 void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<SkillDefinition>& skills,
-	const std::function<void()>& tests);
+	const nlohmann::json& characters, const std::function<void()>& tests);
 std::string skillEffectKey(SkillEffect effect);
 void loadCombatConfig(const std::filesystem::path& file);
 BattleTactics battleTactics();
+void overrideBattleStats(BattleStats& stats, const nlohmann::json& overrides, const std::string& field);
 BattleStats battleStatsFor(Team team, const std::string& actorId);
 std::vector<std::string> combatSkillsFor(const std::string& actorId);
 const SkillDefinition* findSkillDefinition(const std::string& id);
+void validateStatusSkills(const BattleRules& rules);
 }

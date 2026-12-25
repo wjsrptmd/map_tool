@@ -1,4 +1,6 @@
 #include "FieldMenu.hpp"
+#include "../battle/BattleRules.hpp"
+#include "../battle/BattleSession.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../battle/SkillNames.hpp"
 #include "../field/FieldController.hpp"
@@ -258,6 +260,7 @@ bool FieldMenu::load(const sf::Font& fallback, bool useLanguageFont)
 
 void FieldMenu::setStory(const StoryState& state, const std::string& journal)
 {
+	statusFlags_ = state.flags;
 	story_ = {};
 	for (const auto& id : state.items)
 	{
@@ -279,6 +282,8 @@ void FieldMenu::setStory(const StoryState& state, const std::string& journal)
 
 void FieldMenu::setParty(std::vector<PartyMember> party)
 {
+	resetStatusHelp();
+	traitPage_ = 0;
 	party_ = std::move(party);
 }
 
@@ -452,6 +457,150 @@ FieldMenu::StatusListLayout FieldMenu::statusListLayout(sf::FloatRect panel) con
 	return layout;
 }
 
+BattleUnit FieldMenu::statusUnit(const PartyMember& member) const
+{
+	BattleUnit unit;
+	unit.actorDefinitionId = member.id;
+	unit.classId = member.classId;
+	unit.base = battleStatsFor(Team::Player, member.id);
+	unit.attributes = BattleSession::profileFrom(member).attributes;
+	unit.base.maxHp = member.maxHp;
+	unit.base.maxMp = member.maxMp;
+	unit.mpRegen = member.mpRegen;
+	if (const auto rules = battleTactics().rules)
+	{
+		rules->apply(unit);
+		rules->traits.equip(unit,statusFlags_);
+		std::erase_if(unit.traits,[&](const auto& slot){ return rules->traits.definitions.at(slot.id).hidden; });
+	}
+	return unit;
+}
+
+void FieldMenu::resetStatusHelp()
+{
+	hoverId_.clear();
+	pinnedHelp_.clear();
+	dismissedHelp_.clear();
+	keyHelp_.clear();
+	helpTime_ = 0.f;
+}
+
+void FieldMenu::cycleMember()
+{
+	if (party_.size() < 2) return;
+	listIndex_ = (listIndex_ + 1) % static_cast<int>(party_.size());
+	const int rows = statusVisibleRows();
+	listScroll_ = std::clamp(listScroll_, std::max(0, listIndex_ - rows + 1), listIndex_);
+	statIndex_ = skillIndex_ = skillScroll_ = traitPage_ = 0;
+	resetStatusHelp();
+	resources_.play("confirm");
+}
+
+std::vector<std::string> FieldMenu::statusEntries() const
+{
+	static const std::vector<std::string> empty;
+	const auto* member = statusMember();
+	if (!member) return empty;
+	if (statusSkillsTab())
+	{
+		auto entries = member->equippedSkills;
+		if (replacingWith_.empty())
+			for (const auto& id : member->skills)
+				if (std::find(member->equippedSkills.begin(), member->equippedSkills.end(), id) == member->equippedSkills.end())
+					entries.push_back(id);
+		return entries;
+	}
+	const auto& gear = resources_.status.equipment;
+	const auto it = gear.find(member->id);
+	return statusTabIs("gear") && it != gear.end() ? it->second : empty;
+}
+
+int FieldMenu::skillPageSize() const
+{
+	const auto& ui = resources_;
+	const auto& style = ui.status;
+	const float height = pageRect(UiScreen::Status).size.y - 2.f * ui.padding - ui.titleHeight
+		- 3.f * ui.titleGap - style.detailPortrait - ui.buttonHeight - style.footerButton.y - ui.sectionGap;
+	const float available = height - (statusSkillsTab() ? 70.f : 20.f);
+	const int fit = static_cast<int>((available + ui.rowGap) / (style.skillRowHeight + ui.rowGap));
+	return std::max(1, std::min(style.skillsPerPage, fit));
+}
+
+void FieldMenu::focusSkill(int index)
+{
+	const int page = skillPageSize();
+	const int count = static_cast<int>(statusEntries().size());
+	skillIndex_ = std::clamp(index, 0, std::max(0, count - 1));
+	skillScroll_ = std::clamp(skillScroll_, std::max(0, skillIndex_ - page + 1), std::min(skillIndex_, std::max(0, count - page)));
+}
+
+void FieldMenu::requestOpeningSlot(const PartyMember& member, const std::string& skill)
+{
+	openPage("status", true);
+	setParty({member});
+	openStatusDetail(0);
+	statusTab_ = 0;
+	while (!statusSkillsTab() && statusTab_+1 < static_cast<int>(resources_.status.tabs.size())) ++statusTab_;
+	if (!statusSkillsTab()) fail("story skill selection requires status.skills tab");
+	openingRequired_ = true;
+	replacingWith_ = skill;
+}
+
+void FieldMenu::editSkills(int shift)
+{
+	if (!statusDetail_ || !statusSkillsTab() || !statusMember()) return;
+	const auto entries = statusEntries();
+	if (skillIndex_ < 0 || skillIndex_ >= static_cast<int>(entries.size())) return;
+	auto& member = party_[listIndex_];
+	auto& slots = member.equippedSkills;
+	const int count = static_cast<int>(slots.size());
+	const auto& selected = entries[skillIndex_];
+	int next = skillIndex_;
+	if (shift)
+	{
+		if (!replacingWith_.empty() || skillIndex_ >= count || count < 2) return;
+		next = (skillIndex_ + shift + count) % count;
+		std::swap(slots[skillIndex_], slots[next]);
+	}
+	else if (!replacingWith_.empty())
+	{
+		if (openingRequired_)
+		{
+			openingSlot_ = skillIndex_;
+			openingRequired_ = false;
+			replacingWith_.clear();
+			statusDetail_ = false;
+			screen_ = UiScreen::Closed;
+			stopRepeat();
+			resources_.play("confirm");
+			return;
+		}
+		slots[skillIndex_] = std::exchange(replacingWith_, {});
+	}
+	else if (skillIndex_ < count)
+	{
+		slots.erase(slots.begin() + skillIndex_);
+		const auto remaining = statusEntries();
+		next = static_cast<int>(std::find(remaining.begin(), remaining.end(), selected) - remaining.begin());
+	}
+	else if (count < maxEquippedSkills())
+	{
+		slots.push_back(selected);
+		next = count;
+	}
+	else
+	{
+		replacingWith_ = selected;
+		focusSkill(0);
+		resources_.play("open");
+		return;
+	}
+	validateEquippedSkills(member.skills, slots, member.id);
+	loadoutChange_.emplace(listIndex_, slots);
+	focusSkill(next);
+	resources_.play("confirm");
+}
+
 FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel) const
 {
 	StatusDetailLayout layout;
@@ -459,6 +608,7 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 	const float width = panel.size.x - resources_.padding * 2.f;
 	const float top = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 	const float tabsY = top + resources_.status.detailPortrait + resources_.titleGap;
+	layout.switchMember = {{x+width-140.f,top}, {140.f,resources_.status.detailPortrait}};
 	const int tabCount = std::max(1, static_cast<int>(resources_.status.tabs.size()));
 	const float tabW = (width - resources_.buttonGap * static_cast<float>(tabCount - 1)) / static_cast<float>(tabCount);
 	for (int i = 0; i < static_cast<int>(resources_.status.tabs.size()); ++i)
@@ -482,23 +632,78 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 		{ std::max(0.f, width - listW - resources_.sectionGap), layout.skills.size.y }
 	};
 	const auto* member = statusMember();
-	if (member && member->points > 0 && statusTab_ == 0)
+	if (member && statusTabIs("stats"))
 	{
-		const int columns = std::max(1, resources_.status.columns);
-		for (int i = 0; i < statCount(); ++i)
+		const auto& style = resources_.status;
+		layout.traits = statusUnit(*member).traits;
+		const int count = static_cast<int>(layout.traits.size());
+		const int columns = std::max(1, static_cast<int>(width / 264.f));
+		layout.traitColumns = columns;
+		const bool pages = count > columns;
+		layout.firstTrait = count ? (traitPage_ % ((count+columns-1)/columns)) * columns : 0;
+		const int visible = std::min(columns, count-layout.firstTrait);
+		const float right = pages ? 68.f : 0.f;
+		const float cardW = (width-right+resources_.buttonGap)/std::max(1,visible)-resources_.buttonGap;
+		const float cardY = contentBottom-style.traitHeight;
+		layout.traitHeading = {{x,cardY-44.f},{width,38.f}};
+		for (int i=0;i<visible;++i)
+			layout.cards.push_back({{x+i*(cardW+resources_.buttonGap),cardY},{cardW,style.traitHeight}});
+		if (pages) layout.traitNext = {{x+width-56.f,cardY},{56.f,style.traitHeight}};
+		const float rowY = layout.contentTop+40.f;
+		const float space = layout.traitHeading.position.y-rowY-8.f;
+		const float columnW = (width-resources_.sectionGap)/2.f;
+		const auto buildRows = [&](std::vector<sf::FloatRect>& rows, float start, int n)
 		{
-			const float left = x + static_cast<float>(i % columns) * (width / columns);
-			layout.statButtons.push_back({ { left + 235.f, layout.contentTop + (i / columns) * 52.f - 4.f }, { 52.f, 42.f } });
+			const float height = space/std::max(1,n);
+			for (int i=0;i<n;++i) rows.push_back({{start,rowY+i*height},{columnW,height}});
+		};
+		buildRows(layout.basic,x,statCount());
+		buildRows(layout.combat,x+columnW+resources_.sectionGap,static_cast<int>(style.combatStats.size()));
+		layout.help = !pinnedHelp_.empty() ? pinnedHelp_ : !keyHelp_.empty() ? keyHelp_
+			: helpTime_ >= style.hoverDelay && dismissedHelp_ != hoverId_ ? hoverId_ : "";
+		if (layout.help.starts_with("combat:"))
+			layout.tip = {{x,layout.contentTop},{columnW,space+40.f}};
+		for (std::size_t i=0;i<layout.cards.size();++i)
+		{
+			if (layout.help != "trait:"+layout.traits[layout.firstTrait+i].id) continue;
+			const float center = layout.cards[i].position.x+cardW*.5f;
+			// Start at a row boundary so text never peeks above the tooltip.
+			const float height = space > 0.f ? std::min(space,
+				std::ceil(216.f/layout.basic.front().size.y)*layout.basic.front().size.y) : 0.f;
+			layout.tip = {{std::clamp(center-columnW*.5f,x,x+width-columnW),layout.traitHeading.position.y-height-9.f},
+				{columnW,height}};
+		}
+		if (member->points>0)
+			for (const auto& row : layout.basic)
+				layout.statButtons.push_back({{x+columnW-54.f,row.position.y+2.f},{52.f,row.size.y-4.f}});
+	}
+	const int count = static_cast<int>(statusEntries().size());
+	const int page = skillPageSize();
+	if (statusSkillsTab())
+	{
+		layout.skillHeader = {{x + 16.f, layout.contentTop + 6.f}, {listW - 32.f, 50.f}};
+		if (count)
+		{
+			const float left = layout.info.position.x + 20.f;
+			const float span = layout.info.size.x - 40.f;
+			const float y = contentBottom - 72.f;
+			const float third = (span - 2.f * resources_.buttonGap) / 3.f;
+			const bool sortable = replacingWith_.empty() && member && member->equippedSkills.size() > 1
+				&& skillIndex_ < static_cast<int>(member->equippedSkills.size());
+			if (sortable)
+			{
+				layout.earlier = {{left,y},{third,54.f}};
+				layout.later = {{left + third + resources_.buttonGap,y},{third,54.f}};
+			}
+			layout.equip = {{sortable ? left + span - third : left,y},{sortable ? third : span,54.f}};
 		}
 	}
-	const int count = member ? static_cast<int>(member->skills.size()) : 0;
-	const int page = std::max(1, resources_.status.skillsPerPage);
 	const float rowH = resources_.status.skillRowHeight;
 	for (int i = 0; i < page; ++i)
 	{
 		const int index = skillScroll_ + i;
 		if (index >= count) break;
-		const float y = layout.skills.position.y + 12.f + static_cast<float>(i) * (rowH + resources_.rowGap);
+		const float y = layout.skills.position.y + (statusSkillsTab() ? 62.f : 12.f) + static_cast<float>(i) * (rowH + resources_.rowGap);
 		if (y + rowH > layout.skills.position.y + layout.skills.size.y - 8.f) break;
 		layout.skillRows.push_back({
 			{ layout.skills.position.x + 12.f, y },
@@ -514,11 +719,13 @@ const PartyMember* FieldMenu::statusMember() const
 	return &party_[static_cast<std::size_t>(listIndex_)];
 }
 
-bool FieldMenu::statusSkillsTab() const
+bool FieldMenu::statusTabIs(std::string_view id) const
 {
 	if (statusTab_ < 0 || statusTab_ >= static_cast<int>(resources_.status.tabs.size())) return false;
-	return resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id == "skills";
+	return resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id == id;
 }
+
+bool FieldMenu::statusSkillsTab() const { return statusTabIs("skills"); }
 
 int FieldMenu::statCount() const
 {
@@ -529,7 +736,7 @@ int FieldMenu::statCount() const
 void FieldMenu::requestPoint(int index)
 {
 	const auto* member = statusMember();
-	if (!member || !statusDetail_ || statusTab_ != 0 || member->points <= 0
+	if (!member || !statusDetail_ || !statusTabIs("stats") || member->points <= 0
 		|| allocation_ || index < 0 || index >= statCount()) return;
 	statIndex_ = index;
 	const auto& stats = resources_.status.stats;
@@ -545,6 +752,9 @@ void FieldMenu::openStatusDetail(int index)
 	refreshSelection();
 	statusDetail_ = true;
 	statusTab_ = 0;
+	while (!statusTabIs("stats") && statusTab_+1 < static_cast<int>(resources_.status.tabs.size())) ++statusTab_;
+	traitPage_ = 0;
+	resetStatusHelp();
 	statIndex_ = 0;
 	skillIndex_ = 0;
 	skillScroll_ = 0;
@@ -557,7 +767,7 @@ std::string FieldMenu::classLabel(const PartyMember& member) const
 	if (member.classId.empty()) return labelOf(resources_.labels, "unknown");
 	const auto found = resources_.status.classes.find(member.classId);
 	if (found != resources_.status.classes.end()) return found->second;
-	return localizedText("class." + member.classId + ".name");
+	return localizedText("class." + member.classId + ".name",member.classId);
 }
 
 std::string FieldMenu::poolText(bool profile, int current, int maximum) const
@@ -596,8 +806,26 @@ std::string FieldMenu::skillEffectText(const SkillDefinition& skill) const
 	const auto fallback = kind == resources_.status.effectKinds.end()
 		? labelOf(resources_.labels, "unknown") : kind->second;
 	const auto text = skill.id.empty() ? fallback : localizedText("skill." + skill.id + ".description", fallback);
+	int power = skill.power;
+	int chance = 0, turns = 0, damage = 0, penalty = 0;
+	if (const auto rules = battleTactics().rules)
+	{
+		if (const auto it = rules->statuses.find(skill.statusTag); it != rules->statuses.end())
+		{
+			chance = it->second.chance;
+			turns = it->second.effect.turns;
+			damage = it->second.effect.damagePerTurn;
+			penalty = it->second.effect.movePenalty;
+		}
+		const auto action = rules->skill(skill);
+		power = action.power;
+		if (const auto* member = statusMember(); member && skill.effect == SkillEffect::Heal)
+			power = static_cast<int>(std::min<std::int64_t>(INT32_MAX, power + std::int64_t(member->willpower) * action.healPerWil));
+	}
 	return fill(text, { { "cost", std::to_string(skill.cost) }, { "range", std::to_string(skill.range) },
-		{ "power", std::to_string(skill.power) } });
+		{ "radius", std::to_string(skill.radius) }, { "chance", std::to_string(chance) },
+		{ "turns", std::to_string(turns) }, { "damage", std::to_string(damage) }, { "penalty", std::to_string(penalty) },
+		{ "power", std::to_string(power) } });
 }
 
 std::string FieldMenu::primaryLabel(PrimaryStat stat) const
@@ -819,6 +1047,12 @@ void FieldMenu::trackPointer(sf::Vector2i pixel, sf::Vector2u window)
 	if (rootMenu() && menuSlideProgress_ < 1.f) return;
 	const auto point = designPoint(pixel, window);
 	const auto id = point ? hitId(*point) : std::string{};
+	if (id != hoverId_)
+	{
+		helpTime_ = 0.f;
+		dismissedHelp_.clear();
+		keyHelp_.clear();
+	}
 	focusPointer(id);
 	hoverId_ = id;
 }
@@ -895,8 +1129,9 @@ void FieldMenu::focusPointer(const std::string& id)
 	}
 	if (id.rfind("skill:", 0) == 0)
 	{
-		const auto* member = statusMember();
-		const int count = member ? static_cast<int>(member->skills.size()) : 0;
+		// Crossing another row on the way to the equip button must not change the selection.
+		if (statusSkillsTab()) return;
+		const int count = static_cast<int>(statusEntries().size());
 		const int index = readIndex(id, 6);
 		if (index < 0 || index >= count) return;
 		if (index == skillIndex_)
@@ -904,10 +1139,7 @@ void FieldMenu::focusPointer(const std::string& id)
 			lastMoveId_ = id;
 			return;
 		}
-		skillIndex_ = index;
-		const int page = std::max(1, resources_.status.skillsPerPage);
-		if (skillIndex_ < skillScroll_) skillScroll_ = skillIndex_;
-		if (skillIndex_ >= skillScroll_ + page) skillScroll_ = skillIndex_ - page + 1;
+		focusSkill(index);
 		playMove(id);
 		return;
 	}
@@ -990,6 +1222,15 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 
 void FieldMenu::closeLayer()
 {
+	if (openingRequired_) return;
+	if (!replacingWith_.empty())
+	{
+		const auto previous = std::exchange(replacingWith_, {});
+		const auto entries = statusEntries();
+		focusSkill(static_cast<int>(std::find(entries.begin(), entries.end(), previous) - entries.begin()));
+		resources_.play("back");
+		return;
+	}
 	if (confirmation_ != Confirmation::None)
 	{
 		confirmation_ = Confirmation::None;
@@ -1011,6 +1252,14 @@ void FieldMenu::closeLayer()
 	}
 	if (screen_ == UiScreen::Status && statusDetail_)
 	{
+		if (!pinnedHelp_.empty() || !keyHelp_.empty())
+		{
+			dismissedHelp_ = hoverId_;
+			pinnedHelp_.clear();
+			keyHelp_.clear();
+			return;
+		}
+		resetStatusHelp();
 		statusDetail_ = false;
 		confirmation_ = Confirmation::None;
 		armed_.clear();
@@ -1050,6 +1299,11 @@ void FieldMenu::confirmCurrent()
 	if (screen_ == UiScreen::Status)
 	{
 		if (!statusDetail_) openStatusDetail(listIndex_);
+		else if (statusSkillsTab()) editSkills();
+		else if (!pinnedHelp_.empty()) closeLayer();
+		else if (!keyHelp_.empty()) activate(keyHelp_);
+		else if (statusTabIs("stats") && (hoverId_.starts_with("combat:") || hoverId_.starts_with("trait:")))
+			activate(hoverId_);
 		else requestPoint(statIndex_);
 		return;
 	}
@@ -1106,20 +1360,34 @@ void FieldMenu::moveSelection(int delta)
 	if (screen_ == UiScreen::Status && statusDetail_)
 	{
 		const auto* member = statusMember();
-		if (statusTab_ == 0 && member && member->points > 0 && statCount() > 0)
+		if (statusTabIs("stats") && keyHelp_.empty() && !pinnedHelp_.empty()) keyHelp_ = pinnedHelp_;
+		if (statusTabIs("stats") && member && member->points > 0 && statCount() > 0 && keyHelp_.empty())
 		{
 			statIndex_ = (statIndex_ + delta + statCount()) % statCount();
 			playMove("spend:" + std::to_string(statIndex_));
 			return;
 		}
-		if (!statusSkillsTab()) return;
-		const int count = member ? static_cast<int>(member->skills.size()) : 0;
+		if (statusTabIs("stats") && member)
+		{
+			const auto layout = statusDetailLayout(pageRect(screen_));
+			std::vector<std::string> ids;
+			for (const auto& id : resources_.status.combatStats) ids.push_back("combat:" + id);
+			for (const auto& slot : layout.traits) ids.push_back("trait:" + slot.id);
+			const auto it = std::find(ids.begin(),ids.end(),keyHelp_);
+			const int n = static_cast<int>(ids.size());
+			if (n == 0) return;
+			const int i = it == ids.end() ? (delta>0 ? 0 : n-1) : (static_cast<int>(it-ids.begin())+delta+n)%n;
+			keyHelp_ = ids[i];
+			if (i >= static_cast<int>(layout.combat.size()) && !layout.cards.empty())
+				traitPage_ = (i-static_cast<int>(layout.combat.size())) / layout.traitColumns;
+			pinnedHelp_.clear();
+			playMove(keyHelp_);
+			return;
+		}
+		const int count = static_cast<int>(statusEntries().size());
 		if (count <= 0) return;
 		const int before = skillIndex_;
-		skillIndex_ = std::clamp(skillIndex_ + delta, 0, count - 1);
-		const int page = std::max(1, resources_.status.skillsPerPage);
-		if (skillIndex_ < skillScroll_) skillScroll_ = skillIndex_;
-		if (skillIndex_ >= skillScroll_ + page) skillScroll_ = skillIndex_ - page + 1;
+		focusSkill(skillIndex_ + delta);
 		if (skillIndex_ != before) playMove("skill:" + std::to_string(skillIndex_));
 		return;
 	}
@@ -1139,6 +1407,7 @@ void FieldMenu::moveSelection(int delta)
 
 void FieldMenu::changeTab(int delta)
 {
+	if (!replacingWith_.empty()) return;
 	if (screen_ == UiScreen::SaveLoad)
 	{
 		if (loadOnly_) return;
@@ -1159,6 +1428,8 @@ void FieldMenu::changeTab(int delta)
 		const int next = std::clamp(statusTab_ + delta, 0, count - 1);
 		if (next == statusTab_) return;
 		statusTab_ = next;
+		skillIndex_ = skillScroll_ = 0;
+		resetStatusHelp();
 		playMove(resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id);
 		return;
 	}
@@ -1217,6 +1488,24 @@ void FieldMenu::useSelected()
 
 void FieldMenu::activate(const std::string& id)
 {
+	if (id == "equip") { editSkills(); return; }
+	if (id == "earlier" || id == "later") { editSkills(id == "earlier" ? -1 : 1); return; }
+	if (!replacingWith_.empty() && (id == "switchMember" || id.starts_with("stab:"))) return;
+	if (id == "switchMember") { cycleMember(); return; }
+	if (id == "dismissHelp") { resetStatusHelp(); return; }
+	if (id == "traitNext") { ++traitPage_; resetStatusHelp(); return; }
+	if (id.starts_with("combat:") || id.starts_with("trait:"))
+	{
+		if (pinnedHelp_ == id)
+		{
+			pinnedHelp_.clear();
+			keyHelp_.clear();
+			dismissedHelp_ = id;
+		}
+		else pinnedHelp_ = id;
+		return;
+	}
+	if (id == "toList") resetStatusHelp();
 	if (id == "back" && screen_ == UiScreen::KeySettings) capturingKey_ = false;
 	if (id == "back" || id == "pageBack" || id == "toList") { closeLayer(); return; }
 	if (id == "no") { closeLayer(); return; }
@@ -1286,7 +1575,9 @@ void FieldMenu::activate(const std::string& id)
 			const int index = std::stoi(id.substr(5));
 			if (index >= 0 && index < static_cast<int>(resources_.status.tabs.size()))
 			{
+				if (index != statusTab_) skillIndex_ = skillScroll_ = 0;
 				statusTab_ = index;
+				resetStatusHelp();
 				playMove(id);
 			}
 		}
@@ -1298,13 +1589,9 @@ void FieldMenu::activate(const std::string& id)
 		try
 		{
 			const int index = std::stoi(id.substr(6));
-			const auto* member = statusMember();
-			const int count = member ? static_cast<int>(member->skills.size()) : 0;
+			const int count = static_cast<int>(statusEntries().size());
 			if (index < 0 || index >= count) return;
-			skillIndex_ = index;
-			const int page = std::max(1, resources_.status.skillsPerPage);
-			if (skillIndex_ < skillScroll_) skillScroll_ = skillIndex_;
-			if (skillIndex_ >= skillScroll_ + page) skillScroll_ = skillIndex_ - page + 1;
+			focusSkill(index);
 			playMove(id);
 		}
 		catch (const std::exception&) {}
@@ -1462,7 +1749,14 @@ bool FieldMenu::tryOpenFromKeys(const KeyManager& keys)
 
 bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
+	if (!replacingWith_.empty()) return false;
 	if (!available() || confirmation_ != Confirmation::None || screen_ == UiScreen::KeySettings) return false;
+	if (screen_ == UiScreen::Status && statusDetail_ && party_.size()>1
+		&& key == KeyManager::keyFromName(resources_.status.switchKey) && !shortcutBlocked(key,keys,std::nullopt))
+	{
+		cycleMember();
+		return true;
+	}
 	const UiMenuItem* item = nullptr;
 	for (const auto& row : resources_.menuItems)
 	{
@@ -1533,7 +1827,25 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		return;
 	}
 	if (!isOpen() || capturingKey_) return;
+	if (screen_ == UiScreen::Status && statusDetail_) helpTime_ += seconds;
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
+	if (screen_ == UiScreen::Status && statusDetail_ && statusSkillsTab() && keys.pressed(KeyAction::BattleCommandNext))
+	{
+		editSkills(1);
+		return;
+	}
+	if (screen_ == UiScreen::Status && statusDetail_ && statusTabIs("stats")
+		&& confirmation_ == Confirmation::None && keys.pressed(KeyAction::BattleCommandNext))
+	{
+		const auto* member = statusMember();
+		// The game checks the pointer every frame. Retain its ID so a stationary
+		// mouse cannot override keyboard focus on the next draw.
+		const bool backToPoints = !keyHelp_.empty() && member && member->points > 0;
+		dismissedHelp_ = hoverId_;
+		pinnedHelp_.clear();
+		keyHelp_ = backToPoints ? "" : "combat:" + resources_.status.combatStats.front();
+		return;
+	}
 	constexpr float slideDuration = 0.24f;
 	if (rootMenu()) menuSlideProgress_ = std::min(1.f, menuSlideProgress_ + seconds / slideDuration);
 	if (confirmation_ != Confirmation::None)
@@ -2072,10 +2384,26 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 				add("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
 			for (int i = 0; i < static_cast<int>(layout.statButtons.size()); ++i)
 				add("spend:" + std::to_string(i), layout.statButtons[i]);
-			if (statusSkillsTab())
+			if (party_.size()>1) add("switchMember",layout.switchMember);
+			if (statusTabIs("stats"))
+			{
+				for (std::size_t i=0;i<layout.combat.size();++i)
+					add("combat:"+resources_.status.combatStats[i],layout.combat[i]);
+				for (std::size_t i=0;i<layout.cards.size();++i)
+					add("trait:"+layout.traits[layout.firstTrait+i].id,layout.cards[i]);
+				if (layout.traitNext.size.x>0) add("traitNext",layout.traitNext);
+				if (!pinnedHelp_.empty() && layout.tip.size.x>0) add("dismissHelp",layout.tip);
+			}
+			else
 			{
 				for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 					add("skill:" + std::to_string(skillScroll_ + i), layout.skillRows[static_cast<std::size_t>(i)]);
+				if (layout.equip.size.x > 0) add("equip",layout.equip);
+				if (layout.earlier.size.x > 0)
+				{
+					add("earlier",layout.earlier);
+					add("later",layout.later);
+				}
 			}
 			add("toList", layout.footer);
 		}
@@ -2421,7 +2749,11 @@ void FieldMenu::runStatusSelfTest()
 		for (int i = 0; i < 6; ++i)
 		{
 			auto member = profile("m" + std::to_string(i), "warrior", 20, 40, 1, 6);
-			if (i == 5) member.skills = { "test_strike", "test_cover" };
+			if (i == 5)
+			{
+				member.skills = { "test_strike", "test_cover", "test_spell", "test_area", "test_bow", "test_extra" };
+				member.equippedSkills = { "test_strike", "test_cover" };
+			}
 			many.push_back(std::move(member));
 		}
 		party_ = many;
@@ -2434,9 +2766,43 @@ void FieldMenu::runStatusSelfTest()
 		openStatusDetail(5);
 		expect(statusDetail_ && statusTab_ == 0 && listIndex_ == 5 && listScroll_ == 2, "detail opens on the stats tab");
 		expect(statusMember() && statusMember()->id == "m5", "opened member");
+		const auto overview = [&] { return statusDetailLayout(pageRect(UiScreen::Status)); };
+		const auto row = overview().combat.front();
+		const auto help = hitId(row.position + row.size * .5f);
+		expect(help == "combat:" + resources_.status.combatStats.front(), "combat value has a tooltip");
+		const sf::Vector2u window(resources_.canvas);
+		const sf::Vector2i pointer(row.position + row.size * .5f);
+		trackPointer(pointer, window);
+		helpTime_ = resources_.status.hoverDelay;
+		expect(overview().help == help && overview().tip.size.x > 0, "combat tooltip on hover");
+		handleMouse(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, pointer}, window);
+		handleMouse(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, pointer}, window);
+		trackPointer({0,0}, window);
+		expect(overview().help == help, "a pinned breakdown stays after pointer exit");
+		closeLayer();
+		expect(statusDetail_ && overview().help.empty(), "cancel dismisses the pin before the page");
+		activate("switchMember");
+		expect(listIndex_ == 0 && statusMember()->id == "m0", "portrait cycles to the first member");
+		openStatusDetail(5);
+		listScroll_ = 2;
 		const int baseStats = static_cast<int>(resources_.status.stats.size());
 		expect(statCount() == baseStats, "heart hidden before unlock");
 		party_[5].points = 1;
+		KeyManager helpKeys;
+		const auto toggleHelp = [&] {
+			helpKeys.reset();
+			helpKeys.handle(sf::Event::KeyPressed{helpKeys.binding(KeyAction::BattleCommandNext)});
+			updateOpen(helpKeys, .05f);
+			trackPointer(pointer, window);
+		};
+		trackPointer(pointer, window);
+		toggleHelp();
+		expect(keyHelp_ == help, "a stationary pointer does not cancel keyboard inspection");
+		toggleHelp();
+		expect(keyHelp_.empty() && overview().help.empty(), "return to points without reopening the tooltip");
+		activate(help);
+		confirmCurrent();
+		expect(!takeAllocation() && pinnedHelp_.empty(), "confirm on a pinned tooltip cannot spend a point");
 		party_[5].heartUnlocked = true;
 		const auto buttons = statusDetailLayout(pageRect(UiScreen::Status)).statButtons;
 		expect(buttons.size() == baseStats + 1, "one button for every available stat");
@@ -2453,6 +2819,33 @@ void FieldMenu::runStatusSelfTest()
 		expect(skillIndex_ == 0, "first skill is selected");
 		moveSelection(1);
 		expect(skillIndex_ == 1 && statusMember()->skills[1] == "test_cover", "skill selection follows the member list");
+		{
+			const auto skillLayout = statusDetailLayout(pageRect(UiScreen::Status));
+			activate(hitId(skillLayout.earlier.getCenter()));
+			expect(skillIndex_ == 0 && statusMember()->equippedSkills.front() == "test_cover", "reorder by button");
+			confirmCurrent();
+			expect(statusMember()->skills.size() == 6 && statusMember()->equippedSkills.size() == 1, "unequip preserves learned skills");
+			focusSkill(0);
+			confirmCurrent();
+			expect(statusMember()->equippedSkills.empty() && BattleSession::profileFrom(*statusMember()).skills.empty(), "allow no skills");
+			for (int i = 0; i < 5; ++i) { focusSkill(i); confirmCurrent(); }
+			const auto full = statusMember()->equippedSkills;
+			moveSelection(1);
+			expect(skillScroll_ > 0 && skillIndex_ == 5, "reach a reserve skill");
+			confirmCurrent();
+			expect(!replacingWith_.empty() && statusMember()->equippedSkills == full, "sixth skill requires a replacement");
+			closeLayer();
+			expect(skillIndex_ == 5 && statusMember()->equippedSkills == full, "cancel replacement");
+			confirmCurrent();
+			moveSelection(2);
+			confirmCurrent();
+			auto expected = full;
+			expected[2] = "test_extra";
+			const auto change = takeLoadout();
+			expect(change && change->first == 5 && change->second == expected
+				&& BattleSession::profileFrom(*statusMember()).skills == expected, "battle uses only five equipped skills in order");
+			expect(party_.front().equippedSkills.empty(), "other member unaffected");
+		}
 		changeTab(1);
 		expect(!statusSkillsTab() && statusMember()->id == "m5", "gear tab keeps the member");
 		closeLayer();
@@ -2473,6 +2866,13 @@ void FieldMenu::runStatusSelfTest()
 		statusDetail_ = false;
 		closeLayer();
 		expect(screen_ == UiScreen::Menu, "status shortcut closes the page instead of stopping on the list");
+		const auto fullMember = party_.at(5);
+		requestOpeningSlot(fullMember, "test_spell");
+		moveSelection(3);
+		closeLayer();
+		expect(isOpen() && statusSkillsTab() && !takeOpeningSlot(), "mandatory opening waits for a slot");
+		confirmCurrent();
+		expect(!isOpen() && takeOpeningSlot() == 3 && !takeLoadout(), "opening choice is separate from field edits");
 
 		restore();
 		if (!ok) fail("party status self-test failed");

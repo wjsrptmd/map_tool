@@ -23,7 +23,8 @@ struct PartyMember
 	int mp = 0;
 	int mpRegen = 0;
 	int maxMp = 0;
-	std::vector<std::string> skills;
+	std::vector<std::string> skills; // All learned skills, in acquisition order.
+	std::vector<std::string> equippedSkills; // Dense, ordered battle slots. An empty selection is valid.
 	int points = 0;
 	int heart = 0;
 	bool heartUnlocked = false;

@@ -18,10 +18,26 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 	for (const auto id : session.recipients(attacker, selected, skill))
 	{
 		const auto& target = *session.unit(id);
+		const auto status = BattleResolver::status(session.tactics(), attacker, target, skill);
+		const auto& effect = status.effect;
+		const auto remaining = target.statuses.find(skill.statusTag);
+		const int additional = effect.turns - (remaining == target.statuses.end() ? 0 : remaining->second.turns);
+		const auto value = (effect.skip ? std::max(1,target.base.attack) : 0LL)
+			+ effect.damagePerTurn + effect.movePenalty + (effect.silence && !target.skills.empty() ? 4 : 0);
+		const auto benefit = value * std::max(0,additional) * status.percent;
+		if (skill.effect != SkillEffect::Strike && skill.effect != SkillEffect::Spell)
+		{
+			score += benefit * 1000;
+			if (skill.effect == SkillEffect::Slow || skill.effect == SkillEffect::Expose)
+				score += std::int64_t(skill.power) * (status.enabled ? status.percent : 100) * 1000;
+			continue;
+		}
 		const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill);
-		score += static_cast<std::int64_t>(hit.damage) * 10;
-		if (id == selected.id || !skill.radius) score -= static_cast<std::int64_t>(hit.counter) * 6;
-		if (hit.damage >= target.hp) score += 1000;
+		score += benefit * (hit.hitPercent * 100 - hit.killBp) / 10;
+		score += (std::int64_t(hit.damage) * hit.normalBp() + std::int64_t(hit.criticalDamage) * hit.criticalBp()) * 10;
+		if (id == selected.id || !skill.radius)
+			score -= (std::int64_t(hit.counter) * hit.normalBp() + std::int64_t(hit.criticalCounter) * hit.criticalBp()) * 6 * hit.counterChance / 100;
+		score += std::int64_t(hit.killBp) * 1000;
 	}
 	return score;
 }
@@ -64,6 +80,8 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	const BattleUnit* actor = session.unit(session.activeId());
 	if (!actor || actor->team != Team::Enemy) return std::nullopt;
 
+	if (actor->passive) return WaitCommand{ actor->id };
+
 	// Treat a wounded ally within reach before advancing.
 	for (const auto& id : actor->skills)
 	{
@@ -78,7 +96,7 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 			for (const auto affected : session.recipients(*actor, *unit, *skill))
 			{
 				const auto* ally = session.unit(affected);
-				total += ally->base.maxHp - ally->hp;
+				total += session.tactics().rules ? BattleResolver::healing(session.tactics(), *actor, *ally, *skill) : ally->base.maxHp - ally->hp;
 			}
 			if (total <= missing) continue;
 			missing = total;
@@ -109,6 +127,7 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	for (const Cell dest : reach.reachable)
 	{
 		candidate.cell = dest;
+		candidate.turnState = moved || dest != actor->cell ? UnitTurnState::Moved : UnitTurnState::Ready;
 		if (!moved && session.tactics().dashSteps > 0)
 			candidate.dashVector = BattleResolver::straightMove(
 				BattlePathfinder::reconstructPath(reach, actor->cell, dest, session.board().width()));
@@ -117,6 +136,7 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 			for (const auto id : session.skillTargets(actor->id, skill->id, dest))
 			{
 				const auto score = scoreAttack(session, candidate, *session.unit(id), *skill);
+				if (score == 0 && !skill->statusTag.empty()) continue;
 				// Current cell and basic attack come first on equal scores.
 				if (!bestTarget || score > bestScore || (score == bestScore && dest == bestCell && skill == bestSkill && id < *bestTarget))
 				{

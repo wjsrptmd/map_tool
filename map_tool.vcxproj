@@ -226,7 +226,15 @@
     <ClCompile Include="src\battle\BattleRenderer.cpp" />
     <ClInclude Include="src\battle\BattleRenderer.hpp" />
     <ClCompile Include="src\battle\BattleScene.cpp" />
+    <ClCompile Include="src\battle\BattleTraining.cpp" />
+    <ClCompile Include="src\battle\BattleElements.cpp" />
+    <ClCompile Include="src\battle\BattleRules.cpp" />
+    <ClCompile Include="src\battle\BattleTraits.cpp" />
     <ClInclude Include="src\battle\BattleScene.hpp" />
+    <ClInclude Include="src\battle\BattleTraining.hpp" />
+    <ClInclude Include="src\battle\BattleElements.hpp" />
+    <ClInclude Include="src\battle\BattleRules.hpp" />
+    <ClInclude Include="src\battle\BattleTraits.hpp" />
     <ClInclude Include="src\battle\BattleTypes.hpp" />
     <ClInclude Include="src\battle\BattleMapDefinition.hpp" />
     <ClCompile Include="src\battle\BattleTileCatalog.cpp" />

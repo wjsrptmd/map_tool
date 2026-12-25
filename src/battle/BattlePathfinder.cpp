@@ -18,7 +18,7 @@ struct Node
 }
 
 MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int movePoints,
-	const std::function<bool(BattleUnitId)>& canPass, std::optional<int> maxStepCost)
+	const std::function<bool(BattleUnitId)>& canPass, std::optional<int> maxStepCost, int terrainDiscount)
 {
 	MoveReach result;
 	if (!board.inBounds(origin) || movePoints < 0) return result;
@@ -44,7 +44,9 @@ MoveReach BattlePathfinder::reachable(const BattleBoard& board, Cell origin, int
 			if (!tile.enterable) continue;
 			if (tile.occupant && (!canPass || !canPass(*tile.occupant))) continue;
 
-			const int stepCost = board.traversalCost(current.cell, next);
+			int stepCost = board.traversalCost(current.cell, next);
+			if (stepCost > 1 && terrainDiscount > 0)
+				stepCost -= std::min(terrainDiscount, board.at(next).moveCost - 1);
 			if (stepCost < 1 || stepCost > movePoints - current.cost || (maxStepCost && stepCost > *maxStepCost)) continue;
 			const int nextCost = current.cost + stepCost;
 			const int nextKey = key(next, width);

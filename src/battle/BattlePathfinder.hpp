@@ -25,7 +25,8 @@ public:
 
 	// Occupied cells require explicit permission to pass and are never destinations.
 	static MoveReach reachable(const BattleBoard& board, Cell origin, int movePoints,
-		const std::function<bool(BattleUnitId)>& canPass = {}, std::optional<int> maxStepCost = std::nullopt);
+		const std::function<bool(BattleUnitId)>& canPass = {}, std::optional<int> maxStepCost = std::nullopt,
+		int terrainDiscount = 0);
 	static std::vector<Cell> reconstructPath(const MoveReach& reach, Cell origin, Cell destination, int width);
 };
 }

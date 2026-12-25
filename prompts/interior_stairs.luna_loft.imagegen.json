@@ -1,0 +1,205 @@
+{
+  "mode": "built-in image_gen",
+  "transparent_background": true,
+  "purpose": "루나의 집 A안 적용. 1층 왼쪽 계단과 현관 옆 창문, 2층 별 장식 아래 침대.",
+  "canvas": [
+    1288,
+    1016
+  ],
+  "scaleFilter": "HighQualityBicubic / Half",
+  "floors": [
+    {
+      "id": 1,
+      "references": [
+        "resources/references/interior_stairs/studies/left_corner/luna_rear_no_beam.png",
+        "resources/references/interior_stairs/studies/left_corner/luna_rear_window.png",
+        "resources/backup/chapter1-20261225-213421/resources/objects/00000133/prop.png"
+      ],
+      "prompt": "Create the actual transparent PNG pixel art background sprite of this original isometric JRPG room for use in a game, by extracting the complete house interior from the FIRST reference. This must look exactly like the FIRST image with only the following changes. Keep the precise angle, architecture, scale, flat diamond plan, pixel details and warm palette. Second image shows the exact tiny window to add. Third shows how a transparent game background is delivered, and is a pixel crispness reference only, ignore its layout. One complete room with transparent exterior, fitted to the image, 5:4 aspect ratio. Do not include the deep plum/black background, HUD, lettering, frame or any UI.\n1. Completely REMOVE the BED, its frame, sheets, pillows and legs on the RIGHT. Replace that spot with uninterrupted bare honey wood plank floor up to the right wall's skirting. Keep the blue gold-star pennant above that spot, whole wall intact. Leave that floor space entirely EMPTY.\n2. Erase the narrow projecting floorboards of the upper storey that extend outward to upper left beyond the top landing into the void in reference 1. Finish the staircase with ONE compact SQUARE FLAT LANDING right next to the hanging lamp. Precisely terminate it on the rear edge of the room, flush with the line of the left wall. The flat landing has straight, clean isometric edges. NO additional floor extending past the room, no stray planks beyond, no hallway or path, no fade, nothing above landing. Over this top landing is simply completely TRANSPARENT negative space. Nothing projects left from the hanging lantern column. Preserve that clean gap in the left wall and NO overhead lintel, NO beam bridging the top stair. Do NOT add a railing. Retain the entire long flight of stairs, wooden paneling, little bookshelf of blue and red books, small green plant and golden glowing ornament below the top landing unchanged from image 1.\n3. Add the SINGLE small warm lit window with tied blue curtains to the left wall, exactly where it is in the SECOND reference, next to the foot of the stairs. Do not copy the overhead beam or path from reference 2.\n4. Remove BOTH characters completely including shadows. Completely remove the tea table and kettle, leaving just the bare royal blue rug with double gold border and gold stars in the center like the rug in reference 3. The characters and table are drawn separately by the game. KEEP THE RUG. Retain the painting, fireplace, log pile, plants and the two little front doorsteps at the very same offset as in image 1.\nPolished sharp 2D isometric pixel sprite with defined clusters and dark plum outlines. Full uncut house from its topmost lantern post cap to the two wooden front steps to the bottom diamond point and left and right corners, small transparent margin all around. No bed, table, people, user interface, shadow under house or background.",
+      "source": "resources/sources/chapter1/interiors/luna_left_landing_source.png",
+      "destinationRect": [
+        32,
+        38,
+        1224,
+        940
+      ],
+      "backdrop": "resources/sources/chapter1/objects/00000133/prop.png",
+      "flight": {
+        "sprite": "resources/sources/chapter1/objects/00000154/prop.png",
+        "sourceRect": [
+          276,
+          231,
+          388,
+          386
+        ],
+        "maskInCanvas": [
+          [
+            279,
+            578
+          ],
+          [
+            279,
+            554
+          ],
+          [
+            300,
+            544
+          ],
+          [
+            300,
+            524
+          ],
+          [
+            322,
+            513
+          ],
+          [
+            322,
+            494
+          ],
+          [
+            344,
+            483
+          ],
+          [
+            344,
+            465
+          ],
+          [
+            366,
+            453
+          ],
+          [
+            366,
+            435
+          ],
+          [
+            388,
+            424
+          ],
+          [
+            388,
+            405
+          ],
+          [
+            408,
+            395
+          ],
+          [
+            408,
+            376
+          ],
+          [
+            429,
+            365
+          ],
+          [
+            429,
+            346
+          ],
+          [
+            452,
+            335
+          ],
+          [
+            452,
+            318
+          ],
+          [
+            475,
+            305
+          ],
+          [
+            475,
+            289
+          ],
+          [
+            573,
+            234
+          ],
+          [
+            615,
+            255
+          ],
+          [
+            615,
+            270
+          ],
+          [
+            632,
+            279
+          ],
+          [
+            636,
+            301
+          ],
+          [
+            636,
+            398
+          ],
+          [
+            657,
+            409
+          ],
+          [
+            660,
+            494
+          ],
+          [
+            550,
+            551
+          ],
+          [
+            518,
+            537
+          ],
+          [
+            359,
+            613
+          ]
+        ],
+        "overlap": 3,
+        "anchor": [
+          304,
+          98
+        ],
+        "origin": [
+          0,
+          1
+        ],
+        "topFoot": [
+          538,
+          290
+        ],
+        "baseFoot": [
+          322,
+          566
+        ]
+      },
+      "screenshots": [
+        "resources/references/interior_stairs/left_landing/luna_ground.png",
+        "resources/references/interior_stairs/left_landing/luna_climb.png"
+      ]
+    },
+    {
+      "id": 2,
+      "references": [
+        "resources/backup/chapter1-20261225-213421/resources/objects/00000155/prop.png",
+        "resources/references/interior_stairs/studies/left_corner/luna_rear_no_beam.png"
+      ],
+      "prompt": "Precise local edit of the first image, a transparent isometric pixel art game sprite of a stargazing attic. Keep the entire FIRST image as it is and replace ONLY the blue armchair and white cushion under the gold star garland with the small blue single bed from the RIGHT of the second reference. The second reference is ONLY for that blue bed with its yellow star pillow, do not use any other element from that image. The head of the bed should sit on the wall where the chair used to be directly under the garland. The foot of the bed extends toward lower left. Modest single bed, sized to fit between the circular crescent rug and back wall, leaving the rightmost corner clear. On the FIRST image (1288x1016) the new bed should fit between x=715..972 and y=400..622. Warm brown frame with round golden finials, cream pillow and star-shaped golden throw pillow, quilted sapphire blue blanket with gold trim. Keep the final stretch of plain FLOOR at the FAR RIGHT completely EMPTY and walkable because the game places a separate stairs there, especially from x=985 to rightmost corner (x=1167). No stair in this sprite. Do not cover any part of the round moon rug.\nMaintain all other features of FIRST image exactly, including the precise shape and location of the blue telescope with golden brass tripod in front of the round window, its left blue curtains, shelf, orrery on top of bookcase, small plant, lantern, timber beams, string of stars, round navy moon rug and proportions of original wooden floor. Crisp, limited-palette pixel art with solid outlines and no blur. No characters, no text, UI, extra objects or extra rooms. Full original composition, original size and proportions, complete uncut room including bottom tip and full floor edges and all roof beams. True transparent background outside the room, no drop shadow, same margins as reference.",
+      "source": "resources/sources/chapter1/interiors/luna_bedroom_source.png",
+      "destinationRect": [
+        0,
+        0,
+        1288,
+        1016
+      ],
+      "backdrop": "resources/sources/chapter1/objects/00000155/prop.png",
+      "screenshots": [
+        "resources/references/interior_stairs/left_landing/luna_upstairs.png",
+        "resources/references/interior_stairs/left_landing/luna_telescope.png"
+      ]
+    }
+  ]
+}

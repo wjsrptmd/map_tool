@@ -1,0 +1,347 @@
+{
+  "mode": "built-in image_gen",
+  "transparent_background": true,
+  "purpose": "지도 할아버지와 낚시꾼 집의 1층 왼쪽 계단과 2층 오른쪽 아치형 입구",
+  "assets": [
+    {
+      "source": "resources/sources/chapter1/interiors/mapmaker_ground_study.png",
+      "refs": [
+        "resources/backup/chapter1-20261225-220924/resources/objects/00000132/prop.png",
+        "resources/sources/chapter1/interiors/luna_left_landing_source.png"
+      ],
+      "prompt": "Two references from the same original pixel art RPG. Edit the FIRST image, the large mapmaker's workshop, into a ready-to-use transparent isometric game background. Transfer the EXACT architectural design of the unrailed wooden staircase from the second image to the left rear of the workshop. Retain the FIRST image's larger room proportions, lit window with blue curtains at far left and the two small projecting front doorstep planks. Keep the exact floor shape and side lengths. Important: ALL central and foreground floor space must be BARE uninterrupted wood, absolutely no furniture in center, no rug, no characters or writing.\nThe staircase: a single straight run of approximately ten unrailed honey oak treads rising from lower left to upper right, tight to the left wall. Copy the reference two's geometry, location, evenly spaced steps, golden lips, slim warm outlines, solid vertical wood paneling, and small bookcase inset below the flat upper landing. On it, put a pot of green leaves and some folded papers to suit the scholar. The top landing must be in the rear corner up against the hanging lantern post. Just as in reference two, there is a clean cutout notch in the left wall above this square landing, completely open to TRANSPARENCY, no wall, no beam, no arch, NO railing, no post, no path sticking out beyond the landing. A separate game tile is used for the connecting floor. Keep a small blue-curtained window on the left wall just to the LEFT of the stair foot, then blank plaster alongside the stair to the wall break. Remove the first image's left-hand hanging map, tall flag and long bookcase that were in the stair's way.\nOn the RIGHT wall: Keep a single clearly visible framed geographical map with blue water, green continents on buff parchment, FOUR gold corner pins as a main focal point. Keep the wooden drawer cabinet with its quill, inkwell AND highly legible blue and gold terrestrial globe. Put the globe toward the right end of the dresser and make sure it does not overlap the map. Keep a round compass, the blue banner and the little barrel of rolled charts to the right near the wall. Close the old gap at the far RIGHT of the room with a complete continuous plaster wall, top wood beam and a vertical wooden post reaching down to the far right tip of the floor, just as in reference two. Do NOT add a fireplace, a rug, a bed, table, any UI, text, other opening or stairs. Crisp pixel art at the same scale as original, bright honey oak and warm plaster, dark plum outlines, clean pixels. Single original 5:4 image, whole room including both extreme corners, the hanging lantern post and the bottom tip visible with small clear transparent margins, transparent PNG with no background or exterior shadows."
+    },
+    {
+      "source": "resources/sources/chapter1/interiors/mapmaker_ground_source.png",
+      "refs": [
+        "resources/sources/chapter1/interiors/mapmaker_ground_study.png"
+      ],
+      "prompt": "Extremely local edit to this original JRPG transparent game sprite. Erase just the little projecting stub of wall and its timber cap to the LEFT of the hanging lantern at the very top center. The rectangular top beam protruding left from the lamp post and the small triangle of cream wall and cross brace underneath it above the stair landing must disappear completely, replaced by genuine TRANSPARENCY. Make the entire space directly above the upper platform completely open, an uninterrupted notch of transparent negative space reaching the lamp on its right. In this 1402x1122 image the area to clear has corners approximately (563,140),(654,92),(671,141),(660,206),(660,291),(582,252),(563,256). Keep the entire central vertical post and golden hanging lantern at x=704, keep the square cap above it, preserve the entire square top stair landing and its edges including its back tip at (582,254); keep the tall left plaster wall that ends before the steps. No overhead timber on the left of hanging lantern. No extra floor or hallway, no lintel or rails. Keep absolutely everything else the same. Preserve the exact step positions, bookcase and papers, large map, globe, wooden desk and scrolls, floor, blue curtains, front steps, thin pixel outlines, scale, framing and lighting. Do not crop any part of the original room. Keep original 5:4 aspect ratio and transparent background."
+    },
+    {
+      "source": "resources/sources/chapter1/interiors/fisher_ground_source.png",
+      "refs": [
+        "resources/backup/chapter1-20261225-220924/resources/objects/00000141/prop.png",
+        "resources/sources/chapter1/interiors/luna_left_landing_source.png"
+      ],
+      "prompt": "Two original pixel art game assets. Edit the FIRST image, the fisherman's room, keeping its colors, teal rug, footprint, camera and the exact pair of front steps. Add the entire LEFT-wall stairway from the second image, at the exact same screen location and proportions as the second image. Make it a matching transparent background sprite for the first image. One medium-size diamond room, 2:1 isometric floor projection.\nKeep ONE small window with its teal blue-green tied curtains at the far left near the foot of the stair. The second window and rods on the left wall are replaced by the warm honey wooden stairs like reference 2, ten open unrailed treads going from lower left to upper right, along the left wall toward the rear corner next to the hanging lantern. Match the second image's warm wood paneled triangular support, but below the flat square landing place a tiny shelf with a small maritime detail like a coiled rope and fishing floats. Important: exactly as in the second image, completely cut away the wall and beam above the top landing all the way to the lantern post, so this little landing opens immediately to transparent negative space. NO railing or banister, NO protruding path beyond the top landing, no beam over the stairs. The left-hand wall ENDS before the top landing. A separate game sprite is used for the connecting floor. Keep floor clear in front of first tread.\nKeep the fisherman's identity, mounted green trout, lanterns, miniature boat, jars, barrels, drawer chest and the oval teal fish rug at center, intact from reference ONE. Keep some of the original decorative fishing net above the small window or on the right wall, and two slim rods at the right end of the cabinet if there is space. Finish the right wall all the way to the far right corner of the floor with continuous peach plaster, complete timber beam and the last vertical post like reference two. Absolutely no right-side stairs, holes or doors in the right wall. No items out on the floor. NO fireplace or blue rug. Preserve broad EMPTY area on wooden floorboards around rug. Keep proportions and scale of the original. Crisp rich JRPG pixel art, very clear sharp edges like the source, plum colored thin outlines. Complete original 5:4 game sprite, all edges and tips in frame with clear margins. Transparent outside the room, no cast shadow, no characters, writing or UI."
+    },
+    {
+      "source": "resources/sources/chapter1/interiors/mapmaker_loft_source.png",
+      "refs": [
+        "resources/backup/chapter1-20261225-220924/resources/objects/00000156/prop.png",
+        "resources/objects/00000155/prop.png"
+      ],
+      "prompt": "A tightly localized edit to the FIRST transparent pixel-art game room. Use the SECOND picture as a reference ONLY for the little arched exit beside the bed on the far right. Retain the entirety of the FIRST room. Add an identical open warm timber archway to the far right-hand wall, right beside the last post. Aim for the same upper floor exit design, proportions, dark depth and trim as in reference two. A curved chestnut arch with honey highlights, thin dark outlines, vertical jambs down to the floor, no step up or down. An unlit deep plum-black passage with a glimpse of shadowed planks vanishing into darkness at floor level. Opaque dark interior in the opening. No closed door, no glowing exterior, no stairs, no railing, no path projecting beyond the house. Threshold flush with floorboards. The threshold slopes DOWN as it goes right, 2:1 like the floor edge. The arch faces front-left. Keep the corner timber and the full outline of the room intact.\nThe FIRST image is the old cartographer's attic. Replace ONLY the book shelves to the RIGHT of the large blue and gold wall map, near the end of the right wall, with this single open arch. Clear the book shelves on this small panel, keep blank plaster around the arch. Round arch fits tightly between map and right corner beam with some breathing space, e.g. in the original 1288x1016 frame it should be about 124 pixels wide, left foot at (1028,607), right foot at (1155,668) and top of arch at (1090,460). Preserve all of the large blue and gold world map in its exact place and shape. Keep blue checked bed by the round window, compass rug, brass instruments, cabinet with papers, books and small globe unchanged.\nThe single change must be confined to this panel. No other modifications. Match exact scale, camera, architecture, room outline, furniture, margins and fine clean pixel details of image ONE. No character, text or user interface. True transparent PNG exterior. Whole original 5:4 image, keep all four outside tips of the diamond including eaves and floor within frame."
+    },
+    {
+      "source": "resources/sources/chapter1/interiors/fisher_loft_source.png",
+      "refs": [
+        "resources/backup/chapter1-20261225-220924/resources/objects/00000157/prop.png",
+        "resources/objects/00000155/prop.png"
+      ],
+      "prompt": "A tightly localized edit to the FIRST transparent pixel-art game room. Use the SECOND picture as a reference ONLY for the little arched exit beside the bed on the far right. Retain the entirety of the FIRST room. Add an identical open warm timber archway to the far right-hand wall, right beside the last post. Aim for the same upper floor exit design, proportions, dark depth and trim as in reference two. A curved chestnut arch with honey highlights, thin dark outlines, vertical jambs down to the floor, no step up or down. An unlit deep plum-black passage with a glimpse of shadowed planks vanishing into darkness at floor level. Opaque dark interior in the opening. No closed door, no glowing exterior, no stairs, no railing, no path projecting beyond the house. Threshold flush with floorboards. The threshold slopes DOWN as it goes right, 2:1 like the floor edge. The arch faces front-left. Keep the corner timber and the full outline of the room intact.\nThe FIRST image is the fisherman's attic. In the FIRST room, replace JUST the rightmost of the two teal curtain windows with the arch, including the end of its shelf. Keep the window that is behind the potted plant. The crown of the arch should be just below the beam. Between the arch and the remaining window is a small stretch of plain peach plaster. In the original 1288 x 1016 reference the new arch should be located at rightmost end of wall, exactly x=966 to 1088, left jamb foot at (966,583), right foot at (1088,647), top of arch near (1022,449). Preserve very precisely the sailboat on the chest under the lantern. Keep teal bed, anchor rug, rope net, bunting, coil of rope and small desk with plant unchanged.\nThe single change must be confined to this panel. No other modifications. Match exact scale, camera, architecture, room outline, furniture, margins and fine clean pixel details of image ONE. No character, text or user interface. True transparent PNG exterior. Whole original 5:4 image, keep all four outside tips of the diamond including eaves and floor within frame."
+    }
+  ],
+  "packing": {
+    "canvas": [
+      1288,
+      1016
+    ],
+    "placementOrder": [
+      "resources/sources/chapter1/interiors/mapmaker_ground_source.png",
+      "resources/sources/chapter1/interiors/fisher_ground_source.png",
+      "resources/sources/chapter1/interiors/mapmaker_loft_source.png",
+      "resources/sources/chapter1/interiors/fisher_loft_source.png"
+    ],
+    "destinationRectangles": [
+      [
+        4,
+        0,
+        1290,
+        1014
+      ],
+      [
+        0,
+        0,
+        1298,
+        1024
+      ],
+      [
+        0,
+        0,
+        1298,
+        1024
+      ],
+      [
+        0,
+        0,
+        1298,
+        1024
+      ]
+    ],
+    "landing": "resources/sources/chapter1/interiors/luna_passage_source.png",
+    "steps": [
+      {
+        "room": 132,
+        "steps": 158,
+        "rect": [
+          193,
+          227,
+          450,
+          426
+        ],
+        "maru": [
+          302,
+          166,
+          248,
+          124
+        ],
+        "points": [
+          [
+            198,
+            610
+          ],
+          [
+            198,
+            588
+          ],
+          [
+            227,
+            572
+          ],
+          [
+            227,
+            556
+          ],
+          [
+            251,
+            543
+          ],
+          [
+            251,
+            526
+          ],
+          [
+            274,
+            511
+          ],
+          [
+            274,
+            494
+          ],
+          [
+            298,
+            481
+          ],
+          [
+            298,
+            463
+          ],
+          [
+            321,
+            450
+          ],
+          [
+            321,
+            433
+          ],
+          [
+            343,
+            420
+          ],
+          [
+            343,
+            403
+          ],
+          [
+            367,
+            390
+          ],
+          [
+            367,
+            373
+          ],
+          [
+            390,
+            360
+          ],
+          [
+            390,
+            343
+          ],
+          [
+            414,
+            330
+          ],
+          [
+            414,
+            313
+          ],
+          [
+            438,
+            301
+          ],
+          [
+            438,
+            281
+          ],
+          [
+            535,
+            232
+          ],
+          [
+            628,
+            278
+          ],
+          [
+            628,
+            396
+          ],
+          [
+            637,
+            401
+          ],
+          [
+            631,
+            502
+          ],
+          [
+            518,
+            557
+          ],
+          [
+            489,
+            545
+          ],
+          [
+            280,
+            648
+          ]
+        ]
+      },
+      {
+        "room": 141,
+        "steps": 161,
+        "rect": [
+          260,
+          244,
+          373,
+          360
+        ],
+        "maru": [
+          324,
+          185,
+          238,
+          119
+        ],
+        "points": [
+          [
+            265,
+            566
+          ],
+          [
+            265,
+            544
+          ],
+          [
+            290,
+            531
+          ],
+          [
+            290,
+            513
+          ],
+          [
+            312,
+            499
+          ],
+          [
+            312,
+            481
+          ],
+          [
+            335,
+            467
+          ],
+          [
+            335,
+            449
+          ],
+          [
+            358,
+            437
+          ],
+          [
+            358,
+            418
+          ],
+          [
+            382,
+            405
+          ],
+          [
+            382,
+            388
+          ],
+          [
+            406,
+            375
+          ],
+          [
+            406,
+            359
+          ],
+          [
+            430,
+            344
+          ],
+          [
+            430,
+            328
+          ],
+          [
+            455,
+            315
+          ],
+          [
+            455,
+            297
+          ],
+          [
+            554,
+            248
+          ],
+          [
+            627,
+            294
+          ],
+          [
+            626,
+            447
+          ],
+          [
+            336,
+            598
+          ]
+        ]
+      }
+    ],
+    "layers": "1층 배경 뒤에 maru 영역으로 연결 마루를 놓는다. 계단은 캔버스 좌표 points로 분리하고 rect로 잘라 배경과 가장자리 3px를 겹친다. 2층 아치는 배경에 포함한다.",
+    "coordinates": "resources/sources/chapter1/houses.py"
+  },
+  "previews": [
+    "resources/references/interior_stairs/village_arch/map_ground.png",
+    "resources/references/interior_stairs/village_arch/map_climb.png",
+    "resources/references/interior_stairs/village_arch/map_upstairs.png",
+    "resources/references/interior_stairs/village_arch/map_entry.png",
+    "resources/references/interior_stairs/village_arch/wall_map.png",
+    "resources/references/interior_stairs/village_arch/globe.png",
+    "resources/references/interior_stairs/village_arch/world_map.png",
+    "resources/references/interior_stairs/village_arch/fisher_ground.png",
+    "resources/references/interior_stairs/village_arch/fisher_climb.png",
+    "resources/references/interior_stairs/village_arch/fisher_upstairs.png",
+    "resources/references/interior_stairs/village_arch/fisher_entry.png",
+    "resources/references/interior_stairs/village_arch/sailboat.png"
+  ]
+}

@@ -14,6 +14,7 @@ struct SavedMember
 	std::string id;
 	int hp = 0;
 	int mp = 0;
+	std::optional<std::vector<std::string>> equippedSkills;
 };
 
 struct SaveSummary

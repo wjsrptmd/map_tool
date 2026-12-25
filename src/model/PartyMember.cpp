@@ -1,4 +1,5 @@
 #include "PartyMember.hpp"
+#include "../battle/BattleRules.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
@@ -15,13 +16,16 @@ void requireObject(const nlohmann::json& object, const std::string& path)
 	if (!object.is_object()) fail(path + " must be an object");
 }
 
-void requireExact(const nlohmann::json& object, std::initializer_list<const char*> keys, const std::string& path)
+void requireExact(const nlohmann::json& object, std::initializer_list<const char*> keys, const std::string& path,
+	std::initializer_list<const char*> optional = {})
 {
 	requireObject(object, path);
 	for (const auto& item : object.items())
 	{
 		bool known = false;
 		for (const char* key : keys)
+			if (item.key() == key) known = true;
+		for (const char* key : optional)
 			if (item.key() == key) known = true;
 		if (!known) fail(path + "." + item.key() + " is unknown");
 	}
@@ -80,7 +84,7 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 		if (!member.is_object())
 			fail(tag + " must be a character ID or a character object");
 
-		requireExact(member, { "id", "classId", "stats", "resources", "skills" }, tag);
+		requireExact(member, { "id", "classId", "stats", "resources" }, tag, { "skills", "learnedSkills", "equippedSkills" });
 		if (!member["id"].is_string() || member["id"].get<std::string>().empty())
 			fail(tag + " id must be a non-empty character ID");
 		if (!member["classId"].is_string() || member["classId"].get<std::string>().empty())
@@ -122,22 +126,11 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 		loaded.mp = requireInt(mp, "current", resourcesPath + ".mp");
 		requireCurrent(loaded.mp, loaded.maxMp, resourcesPath + ".mp.current");
 
-		const std::string skillsPath = tag + " skills";
-		if (!member["skills"].is_array()) fail(skillsPath + " must be an array");
-		for (std::size_t skillIndex = 0; skillIndex < member["skills"].size(); ++skillIndex)
-		{
-			const auto& skill = member["skills"][skillIndex];
-			const std::string field = skillsPath + "[" + std::to_string(skillIndex) + "]";
-			if (!skill.is_string() || skill.get<std::string>().empty())
-				fail(field + " must be a skill ID");
-			const auto skillId = skill.get<std::string>();
-			if (!findSkillDefinition(skillId))
-				fail(field + " is not a defined skill: " + skillId);
-			if (std::find(loaded.skills.begin(), loaded.skills.end(), skillId) != loaded.skills.end())
-				fail(field + " duplicates " + skillId);
-			loaded.skills.push_back(skillId);
-		}
+		auto loadout = readSkillLoadout(member, tag);
+		loaded.skills = std::move(loadout.learned);
+		loaded.equippedSkills = std::move(loadout.equipped);
 
+		refreshPartyLimits(loaded);
 		members.push_back(std::move(loaded));
 	}
 	return members;

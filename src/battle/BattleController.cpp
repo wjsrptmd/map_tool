@@ -2,6 +2,7 @@
 #include "BattleCharacterAssets.hpp"
 #include "BattleSkills.hpp"
 #include "BattleResolver.hpp"
+#include "BattleRules.hpp"
 #include "SkillNames.hpp"
 #include "../model/Localization.hpp"
 #include "../util/Log.hpp"
@@ -27,6 +28,7 @@ void BattleController::beginSession(BattleSession session)
 	opening_ = {};
 	openingCue_ = OpeningCue::None;
 	castingOpening_ = false;
+	lastAction_.reset();
 	session_ = std::move(session);
 	session_.beginBattle();
 	active_ = true;
@@ -104,6 +106,26 @@ std::uint64_t BattleController::nextEncounterSeed()
 	++encounterCounter_;
 	const std::uint64_t mixed = seedRng_() ^ (encounterCounter_ * 0x9e3779b97f4a7c15ULL);
 	return mixed == 0 ? 1 : mixed;
+}
+
+void BattleController::startTraining(std::shared_ptr<const BattleMapDefinition> map, BattleSession session)
+{
+	fieldOrigin_.reset();
+	encounterEnemyInstanceIds_.clear();
+	selectedMap_ = std::move(map);
+	beginSession(std::move(session));
+}
+
+bool BattleController::replayTrainingAction()
+{
+	if (!lastAction_ || inputState_ == BattleInputState::Animating) return false;
+	// Replay from the exact board before the command, including movement, MP and facing.
+	const auto saved = *lastAction_;
+	beginSession(saved.before);
+	entryRemaining_ = 0.f;
+	presentation_.update(0.f, session_);
+	executeAction(saved.command);
+	return true;
 }
 
 void BattleController::startEncounter(
@@ -240,7 +262,7 @@ bool BattleController::actionAvailable(BattleMenuAction action) const
 	if (!unit) return false;
 	if (!opening_.skill.empty()) return action == BattleMenuAction::Skill;
 	if (action == BattleMenuAction::Attack) return session_.usableSkill(unit->id, unit->base.basicAttack) != nullptr;
-	return action != BattleMenuAction::Skill || !unit->skills.empty();
+	return action != BattleMenuAction::Skill || (!unit->skills.empty() && !unit->silenced());
 }
 
 bool BattleController::skillAvailable(const std::string& skillId) const
@@ -248,6 +270,97 @@ bool BattleController::skillAvailable(const std::string& skillId) const
 	const auto* unit = selectedUnit();
 	if (!opening_.skill.empty() && opening_.skill != skillId) return false;
 	return unit && !session_.skillTargets(unit->id, skillId).empty();
+}
+
+std::vector<BattleUnitId> BattleController::elementTargets() const
+{
+	// The same ordering is used by the board markers, the HUD and the actual cast.
+	if (!session_.tactics().useElements || !opening_.replacement.empty()) return {};
+	const auto* skill = targetingSkill();
+	const auto* target = targetUnit();
+	if (!skill || !target || !session_.tactics().rules->elements.skills.contains(skill->id)
+		|| std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end()) return {};
+	return session_.recipients(*selectedUnit(), *target, *skill);
+}
+
+std::vector<BattleUnitId> BattleController::statusTargets() const
+{
+	const auto* skill = targetingSkill();
+	const auto* target = targetUnit();
+	if (!skill || !target || skill->statusTag.empty() || !opening_.replacement.empty()
+		|| std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end()
+		|| !BattleResolver::status(session_.tactics(), *selectedUnit(), *target, *skill).enabled) return {};
+	return session_.recipients(*selectedUnit(), *target, *skill);
+}
+
+std::set<std::pair<BattleUnitId, std::string>> BattleController::previewTraits() const
+{
+	std::set<std::pair<BattleUnitId, std::string>> active;
+	const auto* skill = targetingSkill();
+	const auto* target = targetUnit();
+	if (!session_.tactics().rules || !skill || !target || !opening_.replacement.empty()
+		|| std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end()) return active;
+	const auto& actor = *selectedUnit();
+	const auto add = [&](BattleUnitId unit, const std::string& trait) {
+		if (!trait.empty()) active.emplace(unit, trait);
+	};
+	const auto ids = session_.recipients(actor, *target, *skill);
+	for (const auto id : ids)
+	{
+		const auto& recipient = *session_.unit(id);
+		const auto status = BattleResolver::status(session_.tactics(), actor, recipient, *skill);
+		add(id, status.block);
+		for (const auto& trait : status.casterTraits) add(actor.id, trait);
+		for (const auto& trait : status.targetTraits) add(id, trait);
+		if (skill->effect == SkillEffect::Heal)
+		{
+			std::vector<std::string> used;
+			BattleResolver::healing(session_.tactics(), actor, recipient, *skill, &used);
+			for (const auto& trait : used) add(actor.id, trait);
+		}
+		else if (skill->effect == SkillEffect::Strike || skill->effect == SkillEffect::Spell)
+		{
+			const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill);
+			for (const auto& trait : hit.attackTraits) add(actor.id, trait);
+			for (const auto& trait : hit.defenseTraits) add(id, trait);
+			if (hit.normalBp())
+			{
+				add(id, hit.survival);
+				if (id == ids.front()) add(actor.id, hit.counterSurvival);
+			}
+			if (hit.criticalBp())
+			{
+				add(id, hit.criticalSurvival);
+				if (id == ids.front()) add(actor.id, hit.criticalCounterSurvival);
+			}
+		}
+	}
+	return active;
+}
+
+std::string BattleController::oddsText() const
+{
+	if (!session_.tactics().rules || !opening_.replacement.empty()) return {};
+	const auto* skill = targetingSkill();
+	const auto* target = targetUnit();
+	if (!skill || !target || (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
+		|| std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end()) return {};
+	const auto& actor = *selectedUnit();
+	const auto& recipient = *session_.unit(session_.recipients(actor, *target, *skill).front());
+	const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill);
+	if (hit.immune) return localizedText("battle.roll.immune");
+	const auto percent = [](int bp) {
+		std::string value = std::to_string(bp / 100);
+		if (bp % 100) value += "." + std::to_string(bp / 10 % 10);
+		if (bp % 10) value += std::to_string(bp % 10);
+		return value + "%";
+	};
+	const auto field = [&](const char* key, int bp) {
+		return localizedText(std::string("battle.roll.") + key) + " " + percent(bp);
+	};
+	return field("hit", hit.hitPercent * 100) + "   " + field("evade", (100 - hit.hitPercent) * 100)
+		+ "   " + field("onHit", hit.criticalPercent * 100) + "   " + field("kill", hit.killBp)
+		+ "   " + field("counter", hit.counterBp);
 }
 
 std::string BattleController::contextText() const
@@ -272,14 +385,15 @@ std::string BattleController::contextText() const
 		if (attackTargetIds_.empty()) return localizedText("battle.hud.noAttackTarget");
 		const auto* skill = targetingSkill();
 		const auto* target = targetUnit();
-		if (!skill || !target) return localizedText("battle.hud.chooseTarget");
+		if (!skill || !target || std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end())
+			return localizedText("battle.hud.chooseTarget");
 		const auto& actor = *selectedUnit();
 		const auto cost = localizedText("ui.status.gauges.mp") + " " + std::to_string(skill->cost);
 		// A scripted replacement is revealed only when the player commits.
 		if (!opening_.replacement.empty())
 			return skillDisplayName(skill->id) + " · " + cost + "  |  " + localizedText("battle.hud.chooseTarget");
 		if (skill->effect == SkillEffect::Heal)
-			return localizedText("battle.hud.heal") + " +" + std::to_string(std::min(skill->power, target->base.maxHp - target->hp)) + "  |  " + cost;
+			return localizedText("battle.hud.heal") + " +" + std::to_string(BattleResolver::healing(session_.tactics(), actor, *target, *skill)) + "  |  " + cost;
 		if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
 			return skillDisplayName(skill->id) + " · " + cost + "  |  " + localizedText("battle.hud.chooseTarget");
 		const auto& recipient = *session_.unit(session_.recipients(actor, *target, *skill).front());
@@ -291,9 +405,11 @@ std::string BattleController::contextText() const
 		if (hit.flank) text += localizedText("battle.hud.flank") + " · ";
 		if (hit.rear) text += localizedText("battle.hud.rear") + " · ";
 		if (hit.highGround) text += localizedText("battle.hud.high") + " · ";
-		text += localizedText("battle.hud.damage") + " " + std::to_string(hit.damage);
+		text += localizedText("battle.hud.damage") + " " + std::to_string(hit.shownDamage());
+		if (hit.criticalPercent > 0 && hit.criticalPercent < 100 && hit.hitPercent)
+			text += " · " + localizedText("battle.roll.critical") + " " + std::to_string(hit.criticalDamage);
 		if (skill->id == actor.base.basicAttack)
-			text += "  |  " + localizedText("battle.hud.counter") + " " + (hit.counter ? std::to_string(hit.counter) : "–");
+			text += "  |  " + localizedText("battle.hud.counter") + " " + (hit.shownCounter() ? std::to_string(hit.shownCounter()) : "–");
 		if (skill->cost) text += "  |  " + cost;
 		return text;
 	}
@@ -303,7 +419,8 @@ std::string BattleController::contextText() const
 			return localizedText("battle.hud.waiting");
 		return localizedText("battle.hud.acting");
 	case BattleInputState::EnemyThinking: return localizedText("battle.enemyThinking");
-	case BattleInputState::BattleEnded: return localizedText("battle.hud.return");
+	case BattleInputState::BattleEnded: return localizedText(session_.tactics().training
+		? "battle.training.restart" : "battle.hud.return");
 	default: return localizedText(session_.tactics().teamTurns ? "battle.hud.chooseAlly" : "battle.hud.chooseUnit");
 	}
 }
@@ -473,6 +590,8 @@ void BattleController::executeAction(const BattleCommand& command)
 		openingCue_ = OpeningCue::Cast;
 		castingOpening_ = true;
 	}
+	if (session_.tactics().training)
+		lastAction_ = RecordedAction{ session_, actual };
 	beginAnimating(std::move(next), result);
 }
 

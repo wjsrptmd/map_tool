@@ -33,6 +33,7 @@ struct BattleProp
 	float sortX = 0.f;
 	float sortY = 0.f;
 	bool castShadow = false;
+	bool ground = false;
 };
 
 struct BattleTerrainImages
@@ -55,6 +56,7 @@ struct BattleMapDefinition
 	std::vector<std::vector<int>> elevations;
 	// When true, traversal uses these edge masks and a height step of at most 1.
 	bool fieldMovement = false;
+	bool fieldTiles = false;
 	std::vector<std::vector<std::uint8_t>> movementEdges;
 	std::vector<BattleSlope> slopes;
 	std::vector<Cell> blocked;

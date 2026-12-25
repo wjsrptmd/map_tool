@@ -1,4 +1,5 @@
 #include "Story.hpp"
+#include "../battle/BattleRules.hpp"
 #include "CharacterService.hpp"
 #include "../battle/BattleMapPool.hpp"
 #include "../battle/BattleSkills.hpp"
@@ -225,6 +226,7 @@ bool StoryState::allocate(const std::string& member, const std::string& stat)
 	progress.allocations.emplace_back(member, stat);
 	++*value;
 	--it->points;
+	refreshPartyLimits(*it);
 	return true;
 }
 
@@ -547,6 +549,10 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			}
 		}
 		context = "visuals.json";
+		if (const auto rules = battleTactics().rules)
+			for (const auto& [actor, slots] : rules->traits.characters)
+				for (const auto& [flag, trait] : slots.story)
+					if (!flags.contains(flag)) fail("traits.json unknown story flag " + flag + " for " + actor);
 		loadVisuals(file.parent_path() / "visuals.json", maps, flags);
 		Log::info("story loaded " + std::to_string(events.size()) + " events");
 	}
@@ -682,12 +688,17 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 		const auto& opening = battles.at(e.battle).opening;
 		if (!opening.replacement.empty())
 		{
-			auto& skills = std::find_if(party.begin(), party.end(),
-				[&](const auto& m) { return m.id == opening.actor; })->skills;
+			auto& owner = *std::find_if(party.begin(), party.end(),
+				[&](const auto& m) { return m.id == opening.actor; });
+			auto& skills = owner.skills;
 			const auto slot = std::find(skills.begin(), skills.end(), opening.skill);
 			if (slot == skills.end() || std::find(skills.begin(), skills.end(), opening.replacement) != skills.end())
 				fail("invalid story skill change for " + e.id);
 			*slot = opening.replacement;
+			auto& equipped = owner.equippedSkills;
+			const auto active = std::find(equipped.begin(), equipped.end(), opening.skill);
+			if (active != equipped.end()) *active = opening.replacement;
+			else if (equipped.size() < maxEquippedSkills()) equipped.push_back(opening.replacement);
 		}
 	}
 	if (!e.growthMember.empty())
