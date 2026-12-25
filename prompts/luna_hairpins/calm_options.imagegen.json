@@ -1,0 +1,18 @@
+{
+  "tool": "image_gen",
+  "mode": "built-in",
+  "purpose": "루나 대화 기본 표정 calm 후보 비교",
+  "status": "preview",
+  "candidates": {
+    "A": "냉정한 눈매",
+    "B": "차분하고 또렷한 시선",
+    "C": "옅은 미소"
+  },
+  "file": "resources/references/luna_hairpins/calm_options.png",
+  "references": [
+    "resources/sources/chapter1/dialogue/luna.png",
+    "resources/ui/portraits/luna.png"
+  ],
+  "transparent_background": false,
+  "prompt": "Use case: precise-object-edit / expression study. One finished wide 3-panel comparison illustration of three alternative DEFAULT DIALOGUE portraits for the same original RPG character Luna, in a horizontal strip left to right. Wide landscape, about 2.6:1. \nREFERENCE 1 is the existing sprite atlas. Take ONLY the TOP LEFT portrait as the edit target, and repeat it as three identically sized busts on the same eye line, separated by a small space. Reference 2 is the same sleepy expression enlarged ONLY for the exact costume, character and colors. Change NOTHING except eyelids, iris visibility, eyebrows and the subtle mouth line. KEEP her straight-on head, both upright white fox ears completely visible, smooth inward curling white and lilac bob, straight-cut bangs, two parallel thin gold hairpins at viewer RIGHT, navy and royal blue cape with two simple gold four-point marks, ice blue hem, gold diamond clasp blue center, brown strap. Use reference 1's crisp clean Japanese RPG pixel art finish with fine stairsteps in dark navy outlines, controlled cel shading, luminous blue gradient irises. No new accessories. No ribbon. No 3D or painterly redesign.\nAll 3 are AWAKE. Her normal personality is very reserved and blunt; she is calmly listening to her friend. Raise the UPPER eyelashes noticeably higher than reference 1 top left so the eyes are OPEN, with visible cobalt pupils and bright cyan iris lower halves, one little white catchlight each. They all look right at the player. The aim is to be thoughtful and vividly awake at a small dialogue box scale. Keep the pupils level. NO half closed, bored or tired eyes, no scowling or upturned surprised eyebrows, no blush, no open mouth. Each has a visibly DISTINCT eyelid silhouette and mood. \nLEFT portrait A: cool composed and a little sharp. Confident slender almond-shaped eyes, straight-ish upper lashes with a clean upward sweep at outside, upper eyelids at the top QUARTER of the iris, 70 percent iris exposed, eyebrows taper down slightly toward center without frowning. Tiny straight closed mouth.\nMIDDLE portrait B: Quietly attentive, neutral, her default. Natural open gently curved almond-shaped eyes, 85 percent iris visible, lash arches almost touch top of iris. Relaxed low almost level eyebrows, tiny flat closed mouth. Eyes visibly more open and softer than A, sober and deadpan but attentive and calm, neither smiling nor surprised.\nRIGHT portrait C: subtle kindness, softer rounded open eyes with full iris just touching upper eyelid, very slight downward tilt of outer corners, soft gently curved relaxed brows, small closed mouth with the tiniest hint of a soft smile. \nComposition: all three equally large, match original proportions exactly and keep precisely the same bangs, neckline, hair, angle, framing, eye spacing and iris diameter. A neat level row on a uniform flat deep slate navy (#20273A) background. No scene. No dividers. No words or title. Beneath each bust, in a small dark margin, center only the corresponding single pale gold letter \"A\" \"B\" \"C\" in that order to identify it, in the same simple clean bold pixel type. Keep both ears and cape clasps in frame, minimal empty space."
+}

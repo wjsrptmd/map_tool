@@ -1,0 +1,48 @@
+{
+  "tool": "image_gen",
+  "mode": "built-in",
+  "status": "applied",
+  "selected": "A",
+  "appliedTo": ["resources/characters/00000001/sprites/idle/front.png", "resources/characters/00000001/sprites/walk/front.png"],
+  "previousResources": "resources/backup/chapter1-20261225-115839",
+  "placement": {"idleOpenFrames": 104, "blinkFramesKept": [17, 18, 19, 68, 69, 70, 104, 105, 106], "walkOffsetsXY": [[-6, -2], [-6, -4], [-6, -2], [-6, -4]]},
+  "purpose": "루나의 필드 대기와 걷기에 A안의 무심한 눈매를 적용했다.",
+  "input": "resources/backup/chapter1-20261225-115839/characters/00000001/sprites/idle/front.png",
+  "frame": 0,
+  "referenceBackground": "resources/references/luna_hairpins/field.png",
+  "sourceSheet": {
+    "cropXYWH": [
+      40,
+      14,
+      64,
+      72
+    ],
+    "scale": 12,
+    "columns": 2
+  },
+  "transparent_background": true,
+  "prompt": "Precise-object-edit, game production character eye texture, two-frame transparent pixel art atlas. Image 1 is the edit target at 1536x864. Edit ONLY the two pairs of eyes on this identical sprite pair. Keep absolutely everything else identical pixel-for-pixel at the exact same coordinates and pixel pitch. The blocks of color in this native low-resolution pixel sprite have been nearest-neighbor enlarged 12x; KEEP that art style, crisp large square blocks snapped to the original 12x grid. Do not illustrate new hair or a new face. Both eye designs look ahead with the same blue irises, original width and lower edge, level lashes, a detached deadpan fox girl as if saying '...okay.' \nLEFT frame: noticeably more nonchalant, looking a little unmotivated and low energy, yet awake. Lower both upper eyelashes by TWO chunky pixel rows (24 image pixels) so they cover the upper fourth of the bright blue irises. Upper lash lines should become straighter, calm almost flat, relaxed. Small white eye glints still visible just below lash, deep blue eyes going to cyan at bottom. Leave mouth and cheeks unchanged.\nRIGHT frame: more noticeably apathetic, bored half-lidded gaze, very flat full dark upper lashes, lower them THREE to FOUR chunky rows (about 42 image pixels down), obscuring nearly half of both original blue eyes from above. Bright blue irises still clearly visible, smaller white glint. A cool slightly weary deadpan gaze. Both eyes open. \nNo anger, no V-shaped frown, no smiles, no added eyebrows, no mouth changes, no tears or blush. Keep original two hair clips and both blue bows, white hair, ears and clothes precisely identical. No text, no labels or borders or added background. Same framing and scale as original upload. Only change her eyelids / eyes as described. Retain true alpha transparency.",
+  "preview": "resources/references/luna_128/field_eyes/comparison.png",
+  "variants": {
+    "A": "resources/references/luna_128/field_eyes/A.png",
+    "B": "resources/references/luna_128/field_eyes/B.png"
+  },
+  "eyeRegionsXYWH": [
+    [
+      50,
+      54,
+      15,
+      12
+    ],
+    [
+      68,
+      54,
+      16,
+      12
+    ]
+  ],
+  "displayScale": [
+    1,
+    5
+  ]
+}

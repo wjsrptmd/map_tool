@@ -1,0 +1,167 @@
+{
+  "tool": "image_gen",
+  "mode": "built-in",
+  "design": "초기 루나의 짧고 가볍게 뻗친 은백색 머리, 파란 리본과 금색 네 갈래 별핀. 대화 기본 표정은 차분하고 또렷한 시선의 B안.",
+  "selectedExpression": "resources/references/luna_hairpins/calm_options.png",
+  "expressionRecord": "prompts/luna_hairpins/calm_options.imagegen.json",
+  "previousResources": "resources/backup/chapter1-20261225-112344",
+  "assets": {
+    "10": {
+      "file": "resources/sources/chapter1/illustrations/10.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/10.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/10.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Edit ONLY the hairstyle and accessory on the girl to the LEFT of a glass golden star lamp. Keep her slightly anxious eyes following the waterline, close her mouth like image 1, keep the exact two hands, lamp, glowing star level and measurement ticks, books, desk, room, sky, framing and lighting. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "11": {
+      "file": "resources/sources/chapter1/illustrations/11.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/11.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/11.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Luna is the girl on the LEFT accepting a steaming cup. The girl on the RIGHT with an orange ribbon, amber eyes and fur-trimmed teal coat must stay unchanged. Keep all hands, cup, steam, backpacks, the exact flowing navy cape, stream, landscape, village and tree, colors, and Luna's soft and quiet gaze. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "T": {
+      "file": "resources/sources/chapter1/title_actor.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/title_actor.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/title_actor.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit, title screen actor. Only modify the hair and accessory in IMAGE 1. KEEP ITS ORIGINAL 1672x941 pixels canvas and transparent left half, Luna on the FAR RIGHT. Use image 2 solely for how her feathery hair and bow flutter in the wind and image 3 as her canonical design. Luna's original hair is a fluffy, light, layered shoulder-skimming bob of pearl white and very pale lavender with little turned-out feathered wisps at cheek and neck level, a few swept pieces over her brow, compact dark indigo headband with a thin golden glint at crown and on the viewer's RIGHT immediately below her white fox ear an indigo-blue ribbon bow with two trailing ribbon ends secured by ONE golden four-point diamond-shaped star hairpin. Like the hair in image 2. NO parallel yellow barrettes, no ponytail. Keep both white fox ears, face shape, blue eyes and her current dark royal-blue cape with pale blue edging and two little gold crosses, gold diamond brooch and brown bag EXACTLY as in image 1. Only borrow the HAIR AND STAR BOW from image 2. Let the ends of her hair and ribbon lift gently to the right in the breeze. Keep her face, mouth, eyes, gaze towards the upper left and exact head position unchanged from image 1, so it lines up with her other animation layers. Exact eye positions at x1180 and 1267, y360, ear tips y110. Preserve ALL other elements especially the hand from image 1: ONE index finger pointing UP at x910 y275, all other fingers curled into her palm, fingertip lit gold. No glowing star or spark at fingertip, the game renders the star. No wand. Original pixel art, exact colors and outlines as image 1, matching pixel resolution. Do NOT change the open blue cape with ice blue stripe, boots, satchel, large white tail, scale, angle or framing. No letters, backdrop or border. Full alpha transparency as in image 1 outside her silhouette."
+    },
+    "D": {
+      "file": "resources/sources/chapter1/dialogue/luna.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/dialogue/luna.png",
+        "resources/backup/chapter1-20261225-015742/sources/chapter1/portraits/luna.png",
+        "resources/references/luna_hairpins/calm_options.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit for a game. Transparent RGBA sprite atlas, exactly 1536 x 1024 with three columns and two rows. Edit IMAGE 1 in-place. This is the actual six-portrait atlas. Preserve its layout EXACTLY; never re-center. Change only the hair and accessory across all 6 cells, and the expression in the top LEFT cell. Luna's original hair is a fluffy, light, layered shoulder-skimming bob of pearl white and very pale lavender with little turned-out feathered wisps at cheek and neck level, a few swept pieces over her brow, compact dark indigo headband with a thin golden glint at crown and on the viewer's RIGHT immediately below her white fox ear an indigo-blue ribbon bow with two trailing ribbon ends secured by ONE golden four-point diamond-shaped star hairpin. Like the hair in image 2. NO parallel yellow barrettes, no ponytail. Keep both white fox ears, face shape, blue eyes and her current dark royal-blue cape with pale blue edging and two little gold crosses, gold diamond brooch and brown bag EXACTLY as in image 1. Only borrow the HAIR AND STAR BOW from image 2. For the calm default face use EXACTLY the center B expression in image 3. Quiet and attentive, reserved and unsmiling. Natural OPEN gently arched almond eyes, looking ahead with 85% of the brilliant blue iris visible, relaxed level low brows and a VERY SHORT FLAT STRAIGHT closed mouth. No sleepy horizontal half lids. No angry brows. No smile. No text or letters. Other five faces must retain their distinct original expressions: top middle happy peaceful closed-eye small smile, top right surprised round blue eyes and tiny open mouth, bottom left shy sidelong glance and subtle blush, bottom middle downcast worried sad without tears, bottom right focused and determined with furrowed brows. Keep them restrained. Eyebrows and individual eyes should stay visible. Match exactly image 1's fine pixel art with crisp navy edge pixels, original colors, size, ears, front-facing pose and original blue clothes, NOT the purple clothes or cheerful smile of image 2. Whole figures fit inside their existing 462x456px cells centered at x=272,752,1250. Top row y 3 to 457. Bottom row y 515 to 969. Keep each full bust, both ears intact and fully transparent gutters on all sides with NO bleed between portraits. Empty alpha background, no shadows, no checkerboard, no text."
+    },
+    "P": {
+      "file": "resources/sources/chapter1/portraits/luna.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/portraits/luna.png",
+        "resources/backup/chapter1-20261225-015742/sources/chapter1/portraits/luna.png",
+        "resources/references/luna_hairpins/calm_options.png",
+        "resources/sources/chapter1/dialogue/luna.png"
+      ],
+      "transparent_background": true,
+      "prompt": "Use case: precise-object-edit. ONE single 1254x1254 transparent bust portrait for an RPG. Image 1 is the edit target. Maintain EXACTLY the upright front pose and pixel-art style and size of image 1. Only change her hairstyle, accessory and eyes. Luna's original hair is a fluffy, light, layered shoulder-skimming bob of pearl white and very pale lavender with little turned-out feathered wisps at cheek and neck level, a few swept pieces over her brow, compact dark indigo headband with a thin golden glint at crown and on the viewer's RIGHT immediately below her white fox ear an indigo-blue ribbon bow with two trailing ribbon ends secured by ONE golden four-point diamond-shaped star hairpin. Like the hair in image 2. NO parallel yellow barrettes, no ponytail. Keep both white fox ears, face shape, blue eyes and her current dark royal-blue cape with pale blue edging and two little gold crosses, gold diamond brooch and brown bag EXACTLY as in image 1. Only borrow the HAIR AND STAR BOW from image 2. For the calm default face use EXACTLY the center B expression in image 3. Quiet and attentive, reserved and unsmiling. Natural OPEN gently arched almond eyes, looking ahead with 85% of the brilliant blue iris visible, relaxed level low brows and a VERY SHORT FLAT STRAIGHT closed mouth. No sleepy horizontal half lids. No angry brows. No smile. No text or letters. EXACTLY match the identity of the TOP LEFT ONLY of image 4, which is her approved dialogue portrait. Output the SINGLE large face, as in image 1. Retain same royal-blue cloak with light cyan trim and two gold marks on the right, jewel position, 2 upright white fox ears in frame. Intricate clean pixel clusters. Transparent RGBA, no backdrop or shadow, no halo, no other faces."
+    },
+    "01": {
+      "file": "resources/sources/chapter1/illustrations/01.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/01.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/01.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Luna is the only girl left of center at the wooden table. Match the flowing short locks of image 2 around her cheek. Keep the calm, absorbed look and downward gaze. CRUCIAL: keep the EXACT index fingertip and flame of image 1, using her one bare index finger to light the stove under the copper kettle. Absolutely no wand, no other props, no fire in her hand. Keep the two cups and tabletop and her blue cloak. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "02": {
+      "file": "resources/sources/chapter1/illustrations/02.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/02.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/02.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Luna is the LEFT blue-cloaked girl leaning over a map. Her head is inclined to the right. Do not alter her pointing finger, the map, the entire room or the companion Naru on the right with an orange hair knot. Preserve Luna's thoughtful slightly concerned gaze downward toward the map. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "03": {
+      "file": "resources/sources/chapter1/illustrations/03.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/03.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/03.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Only edit the tiny blue-cloaked girl's hair on the FAR RIGHT (at x 91%, y 20%). The other large girl in the left foreground is Naru and must stay absolutely identical, especially her orange knotted ribbon and antenna hair. Preserve hands, red string from right to left with exactly the same knots, trees, mountains and sky. The little girl far RIGHT has one small dark blue bow with one four-point golden star pin instead of twin yellow bars. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "06": {
+      "file": "resources/sources/chapter1/illustrations/06.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/06.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/06.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Edit only Luna on the LEFT with her lowered gaze looking at the cup. Keep her extended index finger of image 1 just underneath the cup with NO sparks, no spell, no fire and NO wand. Naru and her orange knotted ribbon on the RIGHT are completely unchanged. Preserve white tail, teacup, seated poses, trees and hills, blue cloak and satchel. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "07": {
+      "file": "resources/sources/chapter1/illustrations/07.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/07.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/07.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. In image 1 ONLY edit Luna's reflected hair INSIDE the teacup. The LEFT reflected girl has two thin yellow bar hair clips. Remove the two bars and replace with the blue ribbon and a SINGLE gold 4-point diamond star pin ON THE LEFT SIDE of her reflected head at x720 y186, as in image 2. Keep this tiny starpin and folded ribbon clearly visible. Keep Naru with red tassel unchanged on right in reflection. Keep the same unruffled dark tea with highlights. Absolutely no objects on the grass, NO WAND, no stars outside the tea, sleeves of image 1 plain blue and cyan, NO purple, NO patterned cuff. Keep EXACT original cup position. No ripples yet. Keep plain cuffs, no new objects or people. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    },
+    "08": {
+      "file": "resources/sources/chapter1/illustrations/08.png",
+      "references": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/illustrations/08.png",
+        "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/08.png",
+        "resources/sources/chapter1/portraits/luna.png"
+      ],
+      "transparent_background": false,
+      "prompt": "Use case: precise-object-edit. Original 1672 x 941 pixel-art game illustration for chapter one. Image 1 is the EDIT TARGET. Edit only the small area around Luna's hair. Preserve the rest of the pixels, palette, full framing and composition of image 1. Image 2 is the older version of the scene for HAIRSTYLE AND HEAD ACCESSORY reference only, ignore its clothes, props, poses and facial expression. Image 3 is the approved portrait of Luna. Change ONLY Luna's hair near the CENTER LEFT, girl with royal blue cloak reaching RIGHT towards gold star to fight the wolf. Her face stays focused and resolute with a closed mouth. Her blue bow sits at screen LEFT of her hair beside her ear as in image 2, with short feathered strands flowing to left. Do not touch the other character Naru with orange ribbon on left behind her, wolf, golden star projectile, hands, boots, satchel, cloak, color of sky or plants. Replace Luna's two yellow bar hairclips and smooth blunt hair with the classic fluffy layered pearl-white bob with little turned-out wispy locks at the cheeks, feathered at the nape, slim dark indigo headband and ONE dark blue ribbon bow with two fluttering ends secured by ONE gold four-pointed star hairpin near her ear, exactly like image 2. Keep head scale, two white fox ears and current pose. Keep the existing plain dark royal blue cape and light cyan edging, no violet patterned fabric. No extra pins or headwear. Change nothing else. Match pixel size, clean edge pixels, deep dark blue outlines and dithered painterly clusters in image 1. No text, no border, no notes, no overlay. Output exactly ONE full landscape illustration matching image 1."
+    }
+  },
+  "packing": {
+    "dialogue": {
+      "config": "resources/sources/chapter1/dialogue.json",
+      "default": "calm",
+      "order": [
+        "calm",
+        "happy",
+        "surprise",
+        "shy",
+        "sad",
+        "angry"
+      ]
+    },
+    "title": {
+      "config": "resources/sources/chapter1/title_scene.json",
+      "actor": "resources/sources/chapter1/title_actor.png",
+      "blinkSource": [
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/title_blink_half.png",
+        "resources/backup/chapter1-20261225-112344/sources/chapter1/title_blink_closed.png"
+      ],
+      "blinkFiles": [
+        "resources/sources/chapter1/title_blink_half.png",
+        "resources/sources/chapter1/title_blink_closed.png"
+      ],
+      "blink": "새 캐릭터에 기존 눈깜빡임의 눈 영역을 사용한다. 머리와 리본의 바람 영역은 새 그림에 맞췄다.",
+      "composite": "resources/sources/chapter1/title_source.png",
+      "render": "TitleScene at 0s, 1672×941, without logo or menu"
+    },
+    "teaReflection": {
+      "file": "resources/sources/chapter1/illustrations/07_ripple.png",
+      "base": "resources/sources/chapter1/illustrations/07.png",
+      "reflectionSource": "resources/backup/chapter1-20261225-021935/sources/chapter1/illustrations/07_ripple.png",
+      "ellipseXYWH": [
+        674,
+        105,
+        305,
+        265
+      ]
+    },
+    "unchangedScenes": [
+      "00",
+      "04",
+      "05",
+      "09"
+    ]
+  }
+}

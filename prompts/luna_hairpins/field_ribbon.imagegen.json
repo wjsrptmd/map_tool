@@ -1,0 +1,534 @@
+{
+  "tool": "image_gen",
+  "mode": "built-in",
+  "design": "필드와 동일하게 금색 네 갈래 별핀과 파란 리본을 귀 옆 머리에 직접 고정한다. 머리띠는 그리지 않는다.",
+  "reference": "resources/characters/00000001/sprites/idle/front.png",
+  "previousRecord": "prompts/luna_hairpins/ribbon_b.imagegen.json",
+  "previousResources": "resources/backup/chapter1-20261225-114506",
+  "assets": {
+    "portrait": {
+      "file": "resources/sources/chapter1/portraits/luna.png",
+      "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/portraits/luna.png",
+      "transparent_background": true,
+      "prompt": "Precise object edit. Image 1 is an RGBA game portrait and the target. Remove ONLY the curved navy blue and gold headband between Luna's two furry white fox ears. Where the headband was, draw her uninterrupted pale white lavender hair naturally swept out from a central part at the crown and flowing into the existing fringe. Precisely preserve the height, contour and narrow dark outline of her head. No strip of any color, no band, no second accessory between the ears. KEEP THE GOLDEN FOUR-POINT STAR HAIR CLIP AND BLUE RIBBON BOW immediately below her ear on the viewer's right exactly where they are. Keep all else exactly identical to the source down to individual pixels, including both fox ears, hairstyle, serious open blue eyes, expression, clothes, crisp dark outlines, shading, and position. Keep identical square canvas, transparent background and registration for animation."
+    },
+    "crowns": {
+      "prompt": "Precise object edit. Image 1 is the actual 1536×1024 RGBA SPRITE ATLAS for a video game, 3 columns and 3 rows, nine different close-ups of the same fox girl. Edit the atlas in place, maintain its exact registration. In EACH of the 9 cells remove the entire curved dark BLUE / GOLD HEADBAND that lies on the crown of her head between her two ears. In all NINE cells fill just that narrow region with continuous pearl-white pale lavender HAIR, so her hair now flows naturally from its part at the very top between her ears into the original bangs below. No trace of any band, gold stripe, cord, arc, raised seam or dark stripe across her crown in any cell. Preserve EXACTLY the original outer contour and height of the head, ears, hair length and hair parting. KEEP every single gold four-point STAR CLIP with its dark blue RIBBON BOW in the same pixel position. The clip and bow are pinned directly to her hair. Keep EVERYTHING else pixel-perfect identical to this input texture, including all original backgrounds and transparent regions, face expressions, character sizes, crops, positions, orientations, and the clipped-off bottom faces. No resizing individual cells, no extending the crops. NO added content, no gaps nor separators, no extra outline. Preserve the original vivid pixel artwork. Maintain alpha transparency where transparent in original.",
+      "transparent_background": true,
+      "size": [
+        1536,
+        1024
+      ],
+      "tileSize": [
+        512,
+        340
+      ],
+      "tiles": [
+        {
+          "key": "D",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/dialogue/luna.png",
+          "file": "resources/sources/chapter1/dialogue/luna.png",
+          "sourceXY": [
+            16,
+            0
+          ],
+          "scale": 1,
+          "atlasXY": [
+            0,
+            0
+          ],
+          "registrationOffset": [
+            0,
+            1
+          ]
+        },
+        {
+          "key": "T",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/title_actor.png",
+          "file": "resources/sources/chapter1/title_actor.png",
+          "sourceXY": [
+            1050,
+            75
+          ],
+          "scale": 1,
+          "atlasXY": [
+            512,
+            0
+          ],
+          "registrationOffset": [
+            0,
+            1
+          ]
+        },
+        {
+          "key": "01",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/01.png",
+          "file": "resources/sources/chapter1/illustrations/01.png",
+          "sourceXY": [
+            312,
+            0
+          ],
+          "scale": 1,
+          "atlasXY": [
+            1024,
+            0
+          ],
+          "registrationOffset": [
+            0,
+            1
+          ]
+        },
+        {
+          "key": "02",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/02.png",
+          "file": "resources/sources/chapter1/illustrations/02.png",
+          "sourceXY": [
+            335,
+            0
+          ],
+          "scale": 1,
+          "atlasXY": [
+            0,
+            340
+          ],
+          "registrationOffset": [
+            0,
+            2
+          ]
+        },
+        {
+          "key": "03",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/03.png",
+          "file": "resources/sources/chapter1/illustrations/03.png",
+          "sourceXY": [
+            1410,
+            82
+          ],
+          "scale": 2,
+          "atlasXY": [
+            512,
+            340
+          ],
+          "registrationOffset": [
+            0,
+            2
+          ]
+        },
+        {
+          "key": "06",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/06.png",
+          "file": "resources/sources/chapter1/illustrations/06.png",
+          "sourceXY": [
+            349,
+            4
+          ],
+          "scale": 1,
+          "atlasXY": [
+            1024,
+            340
+          ],
+          "registrationOffset": [
+            0,
+            2
+          ]
+        },
+        {
+          "key": "08",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/08.png",
+          "file": "resources/sources/chapter1/illustrations/08.png",
+          "sourceXY": [
+            260,
+            45
+          ],
+          "scale": 1,
+          "atlasXY": [
+            0,
+            680
+          ],
+          "registrationOffset": [
+            0,
+            3
+          ]
+        },
+        {
+          "key": "10",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/10.png",
+          "file": "resources/sources/chapter1/illustrations/10.png",
+          "sourceXY": [
+            336,
+            0
+          ],
+          "scale": 1,
+          "atlasXY": [
+            512,
+            680
+          ],
+          "registrationOffset": [
+            0,
+            3
+          ]
+        },
+        {
+          "key": "11",
+          "source": "resources/backup/chapter1-20261225-114506/sources/chapter1/illustrations/11.png",
+          "file": "resources/sources/chapter1/illustrations/11.png",
+          "sourceXY": [
+            245,
+            24
+          ],
+          "scale": 1,
+          "atlasXY": [
+            1024,
+            680
+          ],
+          "registrationOffset": [
+            0,
+            3
+          ]
+        }
+      ],
+      "alsoApply": {
+        "D": {
+          "cellOffsets": [
+            [
+              0,
+              0
+            ],
+            [
+              480,
+              0
+            ],
+            [
+              978,
+              0
+            ],
+            [
+              0,
+              512
+            ],
+            [
+              480,
+              512
+            ],
+            [
+              978,
+              512
+            ]
+          ]
+        },
+        "T": {
+          "files": [
+            "resources/sources/chapter1/title_blink_half.png",
+            "resources/sources/chapter1/title_blink_closed.png"
+          ],
+          "preview": "resources/sources/chapter1/title_source.png"
+        }
+      }
+    }
+  },
+  "packing": {
+    "method": "기본 초상화에는 원본 좌표를 쓴다. 나머지 그림은 시트에서 머리띠 부분만 가져오고 원본의 별핀과 리본, 표정, 동작, 배경을 유지한다. 타이틀 미리보기는 로고와 메뉴 없이 0초에 렌더링한다.",
+    "regionXY": {
+      "10": [
+        665,
+        866,
+        687,
+        819,
+        750,
+        780,
+        776,
+        761,
+        848,
+        782,
+        925,
+        817,
+        951,
+        872,
+        933,
+        888,
+        886,
+        847,
+        822,
+        841,
+        743,
+        889,
+        702,
+        919,
+        688,
+        907,
+        676,
+        900,
+        671,
+        879
+      ],
+      "11": [
+        1120,
+        910,
+        1160,
+        833,
+        1216,
+        807,
+        1258,
+        783,
+        1291,
+        783,
+        1332,
+        803,
+        1362,
+        824,
+        1379,
+        837,
+        1371,
+        858,
+        1350,
+        871,
+        1313,
+        854,
+        1241,
+        869,
+        1161,
+        923,
+        1124,
+        922
+      ],
+      "P": [
+        320,
+        409,
+        364,
+        314,
+        418,
+        253,
+        505,
+        204,
+        553,
+        171,
+        695,
+        172,
+        741,
+        210,
+        819,
+        250,
+        847,
+        295,
+        831,
+        337,
+        802,
+        350,
+        679,
+        334,
+        572,
+        329,
+        470,
+        373,
+        394,
+        401,
+        335,
+        424
+      ],
+      "D": [
+        142,
+        140,
+        161,
+        104,
+        204,
+        75,
+        226,
+        53,
+        277,
+        55,
+        307,
+        76,
+        339,
+        105,
+        327,
+        125,
+        311,
+        131,
+        251,
+        117,
+        204,
+        126,
+        158,
+        146
+      ],
+      "T": [
+        619,
+        184,
+        652,
+        153,
+        689,
+        132,
+        737,
+        108,
+        783,
+        111,
+        822,
+        143,
+        831,
+        151,
+        818,
+        179,
+        796,
+        188,
+        748,
+        174,
+        675,
+        171,
+        635,
+        194
+      ],
+      "01": [
+        1134,
+        222,
+        1168,
+        151,
+        1213,
+        118,
+        1259,
+        97,
+        1287,
+        81,
+        1327,
+        88,
+        1377,
+        107,
+        1410,
+        145,
+        1399,
+        168,
+        1380,
+        177,
+        1323,
+        157,
+        1255,
+        155,
+        1195,
+        209,
+        1153,
+        232
+      ],
+      "02": [
+        173,
+        548,
+        223,
+        477,
+        273,
+        450,
+        293,
+        431,
+        324,
+        426,
+        376,
+        449,
+        416,
+        496,
+        405,
+        521,
+        383,
+        530,
+        355,
+        516,
+        292,
+        514,
+        226,
+        553,
+        186,
+        560
+      ],
+      "03": [
+        635,
+        518,
+        675,
+        470,
+        717,
+        453,
+        776,
+        451,
+        822,
+        462,
+        841,
+        486,
+        825,
+        502,
+        807,
+        511,
+        775,
+        493,
+        727,
+        488,
+        695,
+        502,
+        652,
+        531
+      ],
+      "06": [
+        1151,
+        547,
+        1193,
+        474,
+        1253,
+        458,
+        1286,
+        424,
+        1335,
+        426,
+        1388,
+        461,
+        1410,
+        501,
+        1399,
+        520,
+        1381,
+        526,
+        1346,
+        505,
+        1302,
+        500,
+        1244,
+        519,
+        1177,
+        562
+      ],
+      "08": [
+        180,
+        946,
+        218,
+        914,
+        245,
+        887,
+        282,
+        892,
+        314,
+        896,
+        356,
+        954,
+        356,
+        967,
+        331,
+        951,
+        283,
+        939,
+        236,
+        956,
+        206,
+        970,
+        199,
+        960,
+        194,
+        954
+      ]
+    },
+    "featherPx": {
+      "portrait": 10,
+      "crowns": 5
+    }
+  },
+  "unchangedScenes": [
+    "00",
+    "04",
+    "05",
+    "07_ripple",
+    "07",
+    "09"
+  ]
+}
