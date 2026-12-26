@@ -147,7 +147,10 @@ void BattleScene::hoverCell(std::optional<Cell> cell)
 
 void BattleScene::clickCell(std::optional<Cell> cell, bool primary)
 {
+	const Cell cameraBefore = controller_.cameraCell();
 	controller_.clickCell(cell, primary);
+	if (controller_.cameraCell() != cameraBefore)
+		cameraPan_ = {};
 }
 
 void BattleScene::pressPrimary(sf::Vector2f design, std::optional<Cell> cell)
@@ -180,10 +183,7 @@ void BattleScene::releasePrimary()
 	const bool click = !dragged_;
 	dragged_ = false;
 	if (!click) return;
-	const Cell cameraBefore = controller_.cameraCell();
-	controller_.clickCell(pressCell_, true);
-	if (controller_.cameraCell() != cameraBefore)
-		cameraPan_ = {};
+	clickCell(pressCell_, true);
 }
 
 void BattleScene::cancelPrimary()
@@ -225,6 +225,7 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 		if (hit != armed) return true;
 		switch (hit->control)
 		{
+		case BattleHudControl::Move: controller_.selectCommand(BattleMenuAction::Move); break;
 		case BattleHudControl::Attack: controller_.selectCommand(BattleMenuAction::Attack); break;
 		case BattleHudControl::SkillMenu: controller_.selectCommand(BattleMenuAction::Skill); break;
 		case BattleHudControl::Defend: controller_.selectCommand(BattleMenuAction::Defend); break;
@@ -241,6 +242,7 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 			}
 			break;
 		}
+		case BattleHudControl::Rollback: clickCell(std::nullopt, false); break;
 		case BattleHudControl::Return: controller_.clickCell(std::nullopt, true); break;
 		case BattleHudControl::Surface: break;
 		}

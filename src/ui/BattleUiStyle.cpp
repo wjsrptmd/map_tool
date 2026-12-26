@@ -251,9 +251,11 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("tipHalfHeight", style.tooltip.tipHalfHeight);
 	}
 	const auto shapes = root.child("icons");
+	loadIcon(shapes.child("move"), style.icons.move);
 	loadIcon(shapes.child("attack"), style.icons.attack);
 	loadIcon(shapes.child("skill"), style.icons.skill);
 	loadIcon(shapes.child("defend"), style.icons.defend);
+	loadIcon(shapes.child("rollback"), style.icons.rollback);
 	loadIcon(shapes.child("wait"), style.icons.wait);
 	loadIcon(shapes.child("cover"), style.icons.cover);
 	battleHud.style = std::move(style);

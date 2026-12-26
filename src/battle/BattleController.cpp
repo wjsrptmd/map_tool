@@ -252,7 +252,8 @@ const SkillDefinition* BattleController::targetingSkill() const
 
 const BattleUnit* BattleController::targetUnit() const
 {
-	if (inputState_ == BattleInputState::ChoosingFacing) return nullptr;
+	if (inputState_ == BattleInputState::ChoosingMove || inputState_ == BattleInputState::ChoosingFacing
+		|| (inputState_ == BattleInputState::ChoosingTarget && attackTargetIds_.empty())) return nullptr;
 	const auto id = session_.board().occupant(cursor_);
 	if (!id || (id == selected_ && inputState_ != BattleInputState::ChoosingTarget)) return nullptr;
 	const auto* target = session_.unit(*id);
@@ -264,6 +265,7 @@ bool BattleController::actionAvailable(BattleMenuAction action) const
 	const auto* unit = selectedUnit();
 	if (!unit) return false;
 	if (!opening_.skill.empty()) return action == BattleMenuAction::Skill;
+	if (action == BattleMenuAction::Move) return unit->turnState == UnitTurnState::Ready && moveTiles_.reachable.size() > 1;
 	if (action == BattleMenuAction::Attack) return session_.usableSkill(unit->id, unit->base.basicAttack) != nullptr;
 	return action != BattleMenuAction::Skill || (!unit->skills.empty() && !unit->silenced());
 }
@@ -272,7 +274,8 @@ bool BattleController::skillAvailable(const std::string& skillId) const
 {
 	const auto* unit = selectedUnit();
 	if (!opening_.skill.empty() && opening_.skill != skillId) return false;
-	return unit && !session_.skillTargets(unit->id, skillId).empty();
+	// A usable skill can show its range even when there is no legal target to confirm.
+	return unit && session_.usableSkill(unit->id, skillId) != nullptr;
 }
 
 std::vector<BattleUnitId> BattleController::elementTargets() const
@@ -380,20 +383,10 @@ std::string BattleController::contextText() const
 			if (basic && !basic->canAttackAfterMove)
 				return localizedText("battle.hud.noAttackAfterMove");
 		}
-		return moveTiles_.reachable.size() > 1 ? localizedText("battle.hud.chooseMoveOrAction")
+		return actionAvailable(BattleMenuAction::Move) ? localizedText("battle.hud.chooseMoveOrAction")
 			: localizedText("battle.hud.chooseAction");
-	case BattleInputState::ChoosingSkill:
-	{
-		const auto* actor = selectedUnit();
-		if (actor && skillIndex_ < actor->skills.size())
-		{
-			const auto& id = actor->skills[skillIndex_];
-			const auto* skill = session_.usableSkill(actor->id,id);
-			if (skill && skill->removesEffects() && !skillAvailable(id))
-				return localizedText("battle.remove.unavailable");
-		}
-		return localizedText("battle.hud.chooseSkill");
-	}
+	case BattleInputState::ChoosingMove: return localizedText("battle.chooseMove");
+	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill");
 	case BattleInputState::ChoosingFacing: return localizedText("battle.hud.face");
 	case BattleInputState::ChoosingTarget:
 	{
@@ -643,6 +636,7 @@ void BattleController::selectCommand(BattleMenuAction action)
 	menuAction_ = action;
 	switch (action)
 	{
+	case BattleMenuAction::Move: inputState_ = BattleInputState::ChoosingMove; break;
 	case BattleMenuAction::Attack: chooseTarget({}); break;
 	case BattleMenuAction::Skill:
 		skillIndex_ = 0;
@@ -719,7 +713,8 @@ void BattleController::onCancel()
 	}
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
 		return;
-	if (inputState_ == BattleInputState::ChoosingSkill || inputState_ == BattleInputState::ChoosingFacing)
+	if (inputState_ == BattleInputState::ChoosingMove || inputState_ == BattleInputState::ChoosingSkill
+		|| inputState_ == BattleInputState::ChoosingFacing)
 	{
 		cursor_ = focus_ = selectedUnit()->cell;
 		inputState_ = BattleInputState::UnitCommand;
@@ -793,6 +788,13 @@ void BattleController::onInteract()
 		return;
 	}
 
+	if (inputState_ == BattleInputState::ChoosingMove)
+	{
+		// Only the destination matters here. Occupied or unreachable cells leave the grid open.
+		moveTo(cursor_);
+		return;
+	}
+
 	if (inputState_ == BattleInputState::UnitCommand)
 	{
 		if (!opening_.skill.empty() || cursor_ == selectedUnit()->cell) selectCommand(menuAction_);
@@ -805,7 +807,7 @@ void BattleController::onInteract()
 			chooseTarget({});
 			cursor_ = focus_ = session_.unit(*occ)->cell;
 		}
-		else if (moveTiles_.reachable.size() > 1) moveTo(cursor_);
+		else if (actionAvailable(BattleMenuAction::Move)) moveTo(cursor_);
 		return;
 	}
 
@@ -872,7 +874,7 @@ void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 		onInteract();
 		return;
 	}
-	if (inputState_ == BattleInputState::UnitCommand)
+	if (inputState_ == BattleInputState::UnitCommand || inputState_ == BattleInputState::ChoosingMove)
 	{
 		if (opening_.skill.empty() && *cell != selectedUnit()->cell)
 		{
@@ -1161,7 +1163,14 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		probe.onInteract();
 		expect(probe.actionAvailable(BattleMenuAction::Attack) && probe.skillAvailable("test_spell"),
 			"stationary attack and spell enabled");
-		probe.moveTo({ 2, 1 });
+		probe.selectCommand(BattleMenuAction::Move);
+		expect(probe.inputState_ == BattleInputState::ChoosingMove, "move opens destination selection");
+		probe.clickCell(probe.session_.unit(2)->cell, true);
+		expect(probe.inputState_ == BattleInputState::ChoosingMove, "occupied tile keeps destination selection open");
+		probe.moveCursor({ -1, 0 });
+		probe.moveCursor({ 0, 1 });
+		probe.onInteract();
+		expect(probe.inputState_ == BattleInputState::Animating, "confirming a reachable tile starts movement");
 		probe.update(probe.animationDuration_ * .5f, keys);
 		checkMovementPose(1);
 		probe.update(probe.animationDuration_, keys);
@@ -1172,6 +1181,20 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		expect(probe.skillAvailable("test_strike") && probe.menuAction_ == BattleMenuAction::Skill,
 			"mobile skill remains selectable after bow movement");
 		expect(probe.actionAvailable(BattleMenuAction::Defend), "defend still available after movement");
+		probe.selectCommand(BattleMenuAction::Skill);
+		probe.selectSkill(1);
+		expect(probe.inputState_ == BattleInputState::ChoosingTarget && probe.targetingSkill()
+			&& probe.attackTargetIds_.empty() && !probe.targetUnit(), "out-of-range strike can preview range");
+		probe.clickCell(probe.session_.unit(2)->cell, true);
+		probe.onInteract();
+		expect(probe.inputState_ == BattleInputState::ChoosingTarget && probe.selectedUnit()->mp == 6,
+			"invalid click or confirm should leave skill targeting open");
+		probe.onCancel();
+		expect(probe.inputState_ == BattleInputState::UnitCommand && probe.selectedUnit()->turnState == UnitTurnState::Moved,
+			"cancel targeting preserves pending move");
+		probe.onCancel();
+		expect(probe.selectedUnit() && probe.selectedUnit()->cell == map.playerSpawns.front()
+			&& probe.selectedUnit()->turnState == UnitTurnState::Ready, "cancel pending move restores original position");
 	}
 	begin();
 	// Exercise both facings and their mirrors with a non-default cast duration.

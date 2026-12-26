@@ -563,7 +563,7 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 - `remove`를 생략하면 해제 가능한 효과를 모두 지운다. `remove.types`는 정화에만 쓴다. 수면·중독·둔화·침묵은 `ailment`, 능력치 보정으로 적용한 약화는 `debuff`다. 기본은 두 종류 모두다. 특정 효과만 지우려면 `"remove": { "tags": ["poison"] }`처럼 상태 ID를 지정한다. `types`와 `tags`를 함께 쓰면 두 조건을 모두 만족해야 한다. 배열을 지정할 때는 중복 없이 한 항목 이상 넣는다.
 - `remove.limit`은 유닛마다 해제할 서로 다른 효과 수, `remove.stacks`는 각 효과에서 뺄 중첩 수다. 각각 생략하거나 0이면 제한이 없다. 일부만 지운 경우 남은 중첩의 지속 시간은 그대로다. 기술 설명에는 `{removeLimit}`, `{removeStacks}`, `{radius}`를 쓸 수 있다.
 - [상태 설정](../resources/config/status_effects.json)의 `definitions`에서 `removable`을 `false`로 지정하면 지속 시간이 끝날 때까지 보호한다. 기본값은 `true`다. `removalPriority`는 0~100이며 기본값은 0이다. 높은 수부터 해제하고 동점이면 상태 ID 오름차순을 따른다. `tags`를 생략하면 기존 일회성 공격 강화·가속 또는 노출·감속도 상태 ID가 있는 효과 다음에 처리한다. 방어·엄호·특성은 유지한다.
-- 범위 안에 해제할 효과가 하나라도 있어야 선택할 수 있다. 지울 효과와 중첩 변화는 자동 검사에서 확인한다. 확정하면 명중·저항 판정 없이 처리하며 MP와 행동은 한 번만 소비한다. 진영 턴에서 잠든 동료는 진영 종료 전 깨우면 행동할 수 있다. 민첩 순 턴에서는 동료의 차례가 오기 전에 깨워야 한다. 이미 받은 지속 피해와 지나간 행동은 되돌리지 않는다.
+- 해제할 효과가 없어도 기술을 선택해 사거리를 볼 수 있다. 대상의 효과 범위 안에 지울 효과가 하나 이상 있어야 시전을 확정할 수 있다. 지울 효과와 중첩 변화는 자동 검사에서 확인한다. 확정하면 명중·저항 판정 없이 처리하며 MP와 행동은 한 번만 소비한다. 진영 턴에서 잠든 동료는 진영 종료 전 깨우면 행동할 수 있다. 민첩 순 턴에서는 동료의 차례가 오기 전에 깨워야 한다. 이미 받은 지속 피해와 지나간 행동은 되돌리지 않는다.
 - [훈련장](../resources/battles/tests/training.json) 31~34번에서 종류별 정화·범위 정화·중첩 제거·범위 제거를 시험한다. 유닛마다 `"initialStatuses": { "poison": {}, "tailwind": { "turns": 2, "stacks": 2 } }`처럼 지정한다. F5로 배치와 상태 수치를 갱신하고 공용 기술과 번역 변경 후에는 재실행한다. [자동 검사](../resources/battles/tests/checks.json)의 `removals`는 [유닛 번호, 상태 ID, 해제한 중첩, 남은 중첩], `stacks`는 [유닛 번호, 상태 ID, 남은 중첩] 목록이다. `active`는 행동 후 조작할 유닛 번호다.
 
 ### 전투 특성 설정
@@ -786,7 +786,8 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 - `ui_config.json`의 `battleHud.actor`는 아군 한 명의 상태창 크기(기본 288×104)를 정한다. `unitPanel`은 아군과 적의 상태창에 공통으로 적용한다. `layout.maxPanelWidthRatio`는 상태창과 기술 목록의 최대 너비를 캔버스 너비에 대한 비율로 정한다. `frame.panelCut`은 모서리를 깎는 크기다.
 - `actor.useDialoguePortraits`를 켜면 `field_ui.json`의 `dialogue.portraits`에서 해당 인물의 초상화를 찾는다. `actor.dialogueCrop`은 이미지에 대한 비율 `[x, y, 너비, 높이]`다. 초상화가 없으면 전투 애니메이션을 사용한다. 아군은 `actor.crop`으로 자르고 적은 프레임 위쪽 여백만 덜어 낸다.
 - `roster.visible`은 왼쪽 위의 아군 전체 목록을 켠다. 끄면 선택한 아군만 표시한다. `size`는 초상화 최대 크기, `gap`은 행 간격, `inset`은 초상화 안쪽 여백이다. `ally`와 `enemy`는 진영별 색이고 `inactive`는 행동을 마쳤거나 잠들거나 쓰러진 인물의 색이다.
-- `battleHud.command`는 캐릭터 주변의 각 행동 버튼 크기다. `layout.commandOffset`으로 메뉴 중심을 조절한다. `icons.attack`, `icons.skill`, `icons.defend`에 공격·기술·대기 아이콘을 둔다.
+- `battleHud.command`는 캐릭터 오른쪽에 세로로 놓는 각 버튼의 크기다. 기본값은 112×44이고 버튼 사이의 세로 간격은 `battleHud.gap`의 절반이다. 선택한 캐릭터 오른쪽에서 `battleHud.gap`만큼 띄운 뒤 `layout.commandOffset`으로 행동 버튼과 기술 목록 위치를 함께 조절한다. 주변 캐릭터와 겹쳐도 위치를 유지한다. `icons.move`, `icons.attack`, `icons.skill`, `icons.defend`에 이동·공격·기술·대기 아이콘을 둔다. 이동 버튼은 맨 위에 표시하며 이동 후에는 다른 버튼을 옮기지 않고 숨긴다.
+- 오른쪽 위 롤백 버튼은 `icons.rollback`과 번역 키 `battle.hud.rollback`을 사용한다. `hint.visible`을 꺼도 취소할 수 있는 동안에는 버튼이 보인다.
 - `skills.maxRows`는 캐릭터 옆에 한 번에 표시할 기술 수다. `width`와 `rowHeight`로 목록 너비와 행 높이를 바꾼다.
 
 `unitPanel.showStats`는 능력치 요약, `unitPanel.showTraits`는 보유 특성 목록, `tiles.showPathDots`는 이동 경로의 점을 제어한다. 1장에서는 세 값을 모두 `false`로 둔다. 항목을 생략하면 기존 리소스와 호환되도록 `true`로 처리한다. 상태 이상과 버프·디버프, 이동 가능 범위와 목적지 테두리는 이 설정과 관계없이 표시된다.

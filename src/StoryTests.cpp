@@ -375,14 +375,14 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 			healed = true;
 			++stats["heals"];
 		}
-		else if (!preferSkill.empty() && controller_.skillAvailable(preferSkill))
+		else if (const auto preferredTargets = !preferSkill.empty() && controller_.skillAvailable(preferSkill)
+			? session.skillTargets(id, preferSkill) : std::vector<BattleUnitId>{}; !preferredTargets.empty())
 		{
 			const auto slot = std::find(actor.skills.begin(), actor.skills.end(), preferSkill);
-			const auto targets = session.skillTargets(id, preferSkill);
-			if (slot == actor.skills.end() || targets.empty()) fail("invalid test skill " + preferSkill);
+			if (slot == actor.skills.end()) fail("invalid test skill " + preferSkill);
 			controller_.selectCommand(BattleMenuAction::Skill);
 			controller_.selectSkill(static_cast<std::size_t>(slot - actor.skills.begin()));
-			clickCell(session.unit(targets.front())->cell, true);
+			clickCell(session.unit(preferredTargets.front())->cell, true);
 			if (controller_.inputState() != BattleInputState::Animating) fail("cannot cast " + preferSkill);
 			++stats["preferredCasts"];
 		}

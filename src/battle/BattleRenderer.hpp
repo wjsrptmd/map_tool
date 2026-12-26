@@ -19,7 +19,7 @@ struct BattleUnit;
 struct AttackPlayback;
 struct UiResources;
 
-enum class BattleHudControl { Surface, Attack, SkillMenu, Defend, Skill, Portrait, Return };
+enum class BattleHudControl { Surface, Move, Attack, SkillMenu, Defend, Skill, Portrait, Rollback, Return };
 
 struct BattleHudHit
 {
@@ -60,9 +60,9 @@ private:
 		std::vector<HudUnit> allies;
 		HudUnit target;
 		sf::FloatRect phase, phaseDetail, returnButton, skills;
-		sf::FloatRect commandHint, selectHint, cancelHint;
-		static constexpr std::array controls{ BattleHudControl::Attack, BattleHudControl::SkillMenu,
-			BattleHudControl::Defend };
+		sf::FloatRect commandHint, selectHint, cancelHint, rollback;
+		static constexpr std::array controls{ BattleHudControl::Move, BattleHudControl::Attack,
+			BattleHudControl::SkillMenu, BattleHudControl::Defend };
 		std::array<sf::FloatRect, controls.size()> commands{};
 		std::vector<sf::FloatRect> skillRows;
 		std::size_t firstSkill = 0;
@@ -78,7 +78,6 @@ private:
 	// The last rendered, interactive frames in draw order, relative to the board.
 	struct UnitSprite { BattleUnitId id; sf::Sprite sprite; sf::FloatRect hudBounds; };
 	std::vector<UnitSprite> unitSprites_;
-	std::vector<sf::Vector2f> moveCenters_;
 	mutable std::map<const sf::Texture*, sf::Image> spriteImages_;
 	BattleCharacterAssets& assets_;
 	const MapManger& maps_;

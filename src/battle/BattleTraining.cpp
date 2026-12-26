@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <cstdint>
 #include <set>
@@ -446,23 +447,53 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			for (std::size_t j = 0; j < layout.allies.size(); ++j)
 				if (layout.allies[j].unit != initial.allies[j].unit || layout.allies[j].panel != initial.allies[j].panel)
 					fail("selection moved ally row");
-			constexpr std::array expected{BattleHudControl::Attack, BattleHudControl::SkillMenu, BattleHudControl::Defend};
+		};
+		const auto verifyCommands = [&] {
+			const auto layout = hud();
+			constexpr std::array expected{BattleHudControl::Move, BattleHudControl::Attack,
+				BattleHudControl::SkillMenu, BattleHudControl::Defend};
 			if (layout.commands.size() != expected.size()) fail("unexpected action menu size");
-			for (std::size_t j = 0; j < layout.commands.size(); ++j)
+			const std::size_t firstRow = battle.actionAvailable(BattleMenuAction::Move) ? 0 : 1;
+			if (firstRow && layout.commands.front().size.x) fail("unavailable move button blocks input");
+			for (std::size_t j = firstRow; j < layout.commands.size(); ++j)
 			{
 				const auto& rect = layout.commands[j];
 				const auto hit = layout.hit(rect.getCenter(), battle.inputState());
 				if (!hit || hit->control != expected[j]) fail("unexpected action button");
 				if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.x > ui_->canvas.x
 					|| rect.position.y + rect.size.y > ui_->canvas.y) fail("command outside viewport");
-				for (std::size_t k = 0; k < j; ++k)
-					if (rect.findIntersection(layout.commands[k])) fail("overlapping action buttons");
+				if (j == firstRow) continue;
+				const auto& prev = layout.commands[j - 1];
+				const float spacing = rect.position.y - prev.position.y - prev.size.y;
+				if (rect.position.x != prev.position.x || rect.size != prev.size
+					|| std::abs(spacing - ui_->battleHud.gap * .5f) > .01f) fail("action buttons not in a fixed column");
 			}
+			const auto& sprites = scene.renderer_.unitSprites_;
+			const auto actor = std::find_if(sprites.begin(), sprites.end(), [&](const auto& entry) {
+				return battle.selected() == entry.id;
+			});
+			if (actor == sprites.end()) fail("no actor for command column");
+			const auto& middle = layout.commands[static_cast<std::size_t>(BattleMenuAction::Skill)];
+			const auto& config = ui_->battleHud;
+			const auto offset = config.style.layout.commandOffset;
+			const float left = actor->hudBounds.position.x + actor->hudBounds.size.x + config.gap + offset.x;
+			if (std::abs(middle.position.x - left) > .01f
+				|| std::abs(middle.getCenter().y - actor->hudBounds.getCenter().y - offset.y) > .01f)
+				fail("command column shifted away from the selected actor");
+			return middle.getCenter() - actor->hudBounds.getCenter();
 		};
 		click(ally->panel);
 		verifySelection();
 		capture("commands");
-		scene.clickCell(std::nullopt, false);
+		const auto beforeMove = verifyCommands();
+		const auto id = ally->unit->id;
+		const auto origin = ally->unit->cell;
+		const auto direction = ally->unit->direction;
+		const auto mp = ally->unit->mp;
+		const auto rollback = hud().rollback;
+		click(rollback);
+		if (battle.selected() || battle.inputState() != BattleInputState::FreeCursor || hud().rollback.size.x)
+			fail("rollback did not cancel ally selection");
 		const auto& sprites = scene.renderer_.unitSprites_;
 		const auto sprite = std::find_if(sprites.begin(), sprites.end(), [&](const auto& entry) {
 			return entry.id == ally->unit->id;
@@ -477,10 +508,14 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		verifySelection();
 		checkedRoster = true;
 		if (!battle.actionAvailable(BattleMenuAction::Skill)) continue;
-		click(hud().commands[static_cast<std::size_t>(BattleMenuAction::Skill)]);
+		const auto skillButton = hud().commands[static_cast<std::size_t>(BattleMenuAction::Skill)];
+		click(skillButton);
 		const auto skills = hud();
 		if (battle.inputState() != BattleInputState::ChoosingSkill || skills.skillRows.empty()
 			|| skills.commands.front().size.x) fail("skill list failed");
+		if (std::abs(skills.skills.position.x - skillButton.position.x) > .01f
+			|| std::abs(skills.skills.getCenter().y - skillButton.getCenter().y) > .01f)
+			fail("nearby units displaced the skill list");
 		const auto p = pixel(skills.skillRows.back());
 		send(sf::Event::MouseMoved{p});
 		if (battle.skillIndex() != skills.skillRows.size() - 1) fail("skill hover did not focus its row");
@@ -490,8 +525,29 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		click(skills.allies.front().panel);
 		if (battle.inputState() != BattleInputState::ChoosingSkill) fail("roster click cast a skill");
 
-		// A destination click from the three-button menu must start movement directly.
-		scene.clickCell(std::nullopt, false);
+		// A skill with no target should still enter range preview and wait for an explicit cancel.
+		for (std::size_t j = 0; j < skills.skillRows.size(); ++j)
+		{
+			const auto& skill = ally->unit->skills[skills.firstSkill + j];
+			if (!scene.session().usableSkill(id, skill) || !scene.session().skillTargets(id, skill).empty()) continue;
+			click(skills.skillRows[j]);
+			if (battle.inputState() != BattleInputState::ChoosingTarget || !battle.targetingSkill()
+				|| !battle.attackTargetIds().empty() || battle.targetUnit() || hud().rollback != rollback)
+				fail("no-target skill preview unavailable");
+			capture("range");
+			scene.clickCell(origin, true);
+			scene.update(.25f, input);
+			if (battle.inputState() != BattleInputState::ChoosingTarget || scene.session().unit(id)->mp != mp
+				|| scene.session().unit(id)->turnState != UnitTurnState::Ready) fail("empty cast consumed action or MP");
+			click(rollback);
+			if (battle.inputState() != BattleInputState::UnitCommand) fail("rollback did not exit targeting");
+			click(hud().commands[static_cast<std::size_t>(BattleMenuAction::Skill)]);
+			break;
+		}
+		click(rollback);
+		if (battle.inputState() != BattleInputState::UnitCommand) fail("rollback did not close skill list");
+
+		// Picking a visible tile directly remains a shortcut, even with a dedicated Move button.
 		const auto& reachable = battle.moveTiles().reachable;
 		const auto dest = std::find_if(reachable.begin(), reachable.end(), [&](Cell at) {
 			return !scene.session().board().occupant(at);
@@ -502,7 +558,58 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		settle();
 		if (!battle.selectedUnit() || battle.selectedUnit()->cell != destination
 			|| battle.inputState() != BattleInputState::UnitCommand) fail("direct movement failed");
+		if (battle.actionAvailable(BattleMenuAction::Move)) fail("second move available after moving");
 		capture("move");
+		const auto afterMove = verifyCommands();
+		// Projecting world coordinates through the window may round by one pixel.
+		if (std::abs(beforeMove.x - afterMove.x) > 1.5f || std::abs(beforeMove.y - afterMove.y) > 1.5f)
+			fail("command column changed position relative to actor after move");
+		click(hud().commands[static_cast<std::size_t>(BattleMenuAction::Defend)]);
+		if (battle.inputState() != BattleInputState::ChoosingFacing) fail("wait did not request a direction");
+		click(rollback);
+		if (battle.inputState() != BattleInputState::UnitCommand || battle.selectedUnit()->cell != destination)
+			fail("rollback skipped facing cancellation");
+		click(rollback);
+		if (battle.selected() != id || battle.inputState() != BattleInputState::UnitCommand
+			|| battle.selectedUnit()->cell != origin || battle.selectedUnit()->direction != direction
+			|| battle.selectedUnit()->turnState != UnitTurnState::Ready || scene.session().board().occupant(origin) != id
+			|| scene.session().board().occupant(destination)) fail("rollback did not restore the original position");
+		capture("rollback");
+		verifyCommands();
+
+		// The same pixel that hit a command should pick the tile underneath once Move is pressed.
+		const auto commands = hud().commands;
+		const auto& move = commands[static_cast<std::size_t>(BattleMenuAction::Move)];
+		click(move);
+		if (battle.inputState() != BattleInputState::ChoosingMove || hud().rollback != rollback)
+			fail("move did not enter destination selection");
+		click(rollback);
+		if (battle.inputState() != BattleInputState::UnitCommand || battle.selected() != id
+			|| hud().commands != commands) fail("cancel move did not restore commands");
+		click(move);
+		capture("destination");
+		for (const auto& rect : hud().commands)
+			if (rect.size.x > 0.f) fail("command still covers the map in move mode");
+		const auto& view = window.getView();
+		const auto mapOrigin = scene.frameOrigin(view.getCenter(), {}, 2.f * view.getCenter().x / view.getSize().x);
+		const auto& destinations = battle.moveTiles().reachable;
+		for (const auto& rect : commands)
+		{
+			const auto at = pixel(rect);
+			const auto world = window.mapPixelToCoords(at);
+			const auto tile = scene.cellAt(world, mapOrigin);
+			if (!tile || *tile == origin || std::find(destinations.begin(), destinations.end(), *tile) == destinations.end())
+				continue;
+			if (scene.handleHudEvent(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, at}, window, *ui_))
+				fail("hidden command intercepted a reachable tile");
+			scene.pressPrimary(world, tile);
+			scene.releasePrimary();
+			settle();
+			if (battle.inputState() != BattleInputState::UnitCommand || battle.selected() != id
+				|| battle.selectedUnit()->cell != *tile) fail("could not move to previously covered tile");
+			capture("uncovered");
+			break;
+		}
 	}
 
 	// Reference cases run through the same controls and animation commits as interactive play.

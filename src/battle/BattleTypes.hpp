@@ -90,6 +90,7 @@ enum class BattleInputState
 	FreeCursor,
 	UnitSelected,
 	UnitCommand,
+	ChoosingMove,
 	ChoosingSkill,
 	ChoosingTarget,
 	ChoosingFacing,
@@ -100,6 +101,7 @@ enum class BattleInputState
 
 enum class BattleMenuAction
 {
+	Move,
 	Attack,
 	Skill,
 	Defend

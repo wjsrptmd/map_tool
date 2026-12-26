@@ -1606,10 +1606,10 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	}
 	if (state == BattleInputState::UnitCommand)
 	{
-		const std::array symbols{ &theme.icons.attack, &theme.icons.skill, &theme.icons.defend };
-		const std::array names{ localizedText("battle.attack"), localizedText("battle.hud.skills"),
-			localizedText("battle.wait") };
-		const std::array accents{ roster.enemy, gold, gaugeStyle.allyHp };
+		const std::array symbols{ &theme.icons.move, &theme.icons.attack, &theme.icons.skill, &theme.icons.defend };
+		const std::array names{ localizedText("ui.status.aliases.move"), localizedText("battle.attack"),
+			localizedText("battle.hud.skills"), localizedText("battle.wait") };
+		const std::array accents{ roster.ally, roster.enemy, gold, gaugeStyle.allyHp };
 		const bool hoveringCommand = hover &&
 			std::find(layout.controls.begin(), layout.controls.end(), hover->control) != layout.controls.end();
 		for (std::size_t i = 0; i < layout.commands.size(); ++i)
@@ -1623,34 +1623,24 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			const auto tint = !enabled ? roster.inactive : selected ? dark : accents[i];
 			const auto edge = hot ? command.hoverEdge : selected ? gold : enabled ? command.edge : command.disabledEdge;
 			const auto stroke = selected ? command.selectedStroke : command.stroke;
-			const float caption = std::min(rect.size.y * .4f, command.fontSize + command.padding);
-			const float radius = std::min(rect.size.y - caption * .70f, rect.size.x) * .5f;
-			const auto center = snap(rect.position + sf::Vector2f{rect.size.x * .5f, radius});
-			const auto disc = [&](float r, sf::Color fill, sf::Color line, float border, sf::Vector2f shift = {}) {
-				sf::CircleShape shape(r, 40);
-				shape.setOrigin({r,r});
-				shape.setPosition(center + shift);
-				shape.setFillColor(fill);
-				shape.setOutlineColor(line);
-				shape.setOutlineThickness(-border);
-				out.draw(shape);
-			};
-			disc(radius + frameStyle.shadowStroke, frameStyle.shadow, frameStyle.shadowOutline, frameStyle.shadowStroke,
-				frameStyle.shadowOffset);
-			disc(radius, selected ? command.selected : frameStyle.bottom, edge, stroke);
-			disc(std::max(1.f, radius - command.hoverInset), selected ? gold : frameStyle.top,
-				selected ? trim : command.disabledEdge, 1.f);
-			const float icon = std::min({command.iconSize, radius * 1.25f, rect.size.x * command.iconWidthRatio,
-				rect.size.y * command.iconHeightRatio});
-			const auto iconPos = center - sf::Vector2f{icon * .5f,icon * .5f + caption * .1f};
-			if (symbols[i]->empty()) drawUiStar(out, center, icon * .45f, tint);
+			auto surface = frameStyle;
+			if (selected) { surface.top = command.selected; surface.bottom = trim; }
+			drawUiFrame(out, surface, rect, command.cut, edge, stroke);
+			if (hot)
+			{
+				const sf::Vector2f inner{command.hoverInset, command.hoverInset};
+				outline({rect.position + inner, rect.size - inner * 2.f}, std::max(0.f, command.cut - command.hoverInset), trim, 1.f);
+			}
+			const float icon = std::min({command.iconSize, rect.size.y * command.iconHeightRatio,
+				rect.size.x * command.iconWidthRatio});
+			const float inset = std::max(command.padding, (rect.size.y - icon) * .5f);
+			const sf::Vector2f iconPos{rect.position.x + inset, rect.getCenter().y - icon * .5f};
+			if (symbols[i]->empty()) drawUiStar(out, iconPos + sf::Vector2f{icon, icon} * .5f, icon * .45f, tint);
 			else drawStyledIcon(out, ui, *symbols[i], iconPos, icon, tint);
-			const sf::FloatRect label{{rect.position.x,rect.position.y + rect.size.y - caption}, {rect.size.x,caption}};
-			auto ribbon = frameStyle;
-			if (selected) { ribbon.top = gold; ribbon.bottom = trim; }
-			drawUiFrame(out, ribbon, label, command.cut, edge, stroke);
-			if (selected) drawUiStar(out, center - sf::Vector2f{0.f,radius}, panelStyle.cornerRadius, edge);
-			const auto textSize = fitSize(names[i], static_cast<unsigned>(command.fontSize), label.size.x - command.padding * 2.f);
+			if (selected) drawUiStar(out, {rect.position.x, rect.getCenter().y}, panelStyle.cornerRadius, edge);
+			const float start = inset + icon;
+			const sf::FloatRect label{rect.position + sf::Vector2f{start, 0.f}, {rect.size.x - start - inset, rect.size.y}};
+			const auto textSize = fitSize(names[i], static_cast<unsigned>(command.fontSize), label.size.x - command.padding);
 			drawCenteredText(out, font, names[i], textSize, label, !enabled ? roster.inactive : selected ? dark : ink);
 		}
 	}
@@ -1696,25 +1686,37 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			alignedText({{end - col, origin.y}, {col, row.size.y}}, cost, hintSize, enabled ? roster.ally : disabled, true);
 		}
 	}
-	const auto shortcut = [&](const sf::FloatRect& rect, const std::string& key, const std::string& text) {
+	const auto shortcut = [&](const sf::FloatRect& rect, const std::string& key, const std::string& text, bool rollback = false) {
 		if (rect.size.x <= 0.f) return;
-		drawGradient(out, rect, hint.top, hint.bottom);
+		const bool hot = rollback && hover && hover->control == BattleHudControl::Rollback;
+		if (rollback)
+		{
+			drawUiFrame(out, frameStyle, rect, command.cut, hot ? command.hoverEdge : gold, command.selectedStroke);
+			if (hot) drawGradient(out, rect, command.hover, sf::Color::Transparent);
+		}
+		else drawGradient(out, rect, hint.top, hint.bottom);
 		const float pad = std::min({ hint.inset, rect.size.x * 0.45f, rect.size.y * 0.45f });
 		const sf::FloatRect cap{ rect.position + sf::Vector2f{ pad, pad },
 			{ std::min(hint.capWidth, rect.size.x - 2.f * pad), rect.size.y - 2.f * pad } };
 		drawGradient(out, cap, hint.capTop, hint.capBottom);
 		outline(cap, 0.f, command.edge, command.stroke);
 		drawCenteredText(out, font, key, fitSize(key, hintSize, cap.size.x - 2.f * hint.capPadding), cap, hint.keyColor);
-		const float textX = pad + cap.size.x + hint.textGap;
+		float textX = pad + cap.size.x + hint.textGap;
+		const auto tint = rollback && !hot ? gold : ink;
+		if (rollback && !theme.icons.rollback.empty())
+		{
+			const float icon = std::min(command.iconSize, rect.size.y * command.iconHeightRatio);
+			drawStyledIcon(out, ui, theme.icons.rollback, {rect.position.x + textX, rect.getCenter().y - icon * .5f}, icon, tint);
+			textX += icon + command.padding;
+		}
 		alignedText({ rect.position + sf::Vector2f{ textX, 0.f }, { rect.size.x - textX - hint.rightPadding, rect.size.y } },
-			text, hintSize, ink);
+			text, hintSize, tint);
 	};
 	shortcut(layout.commandHint, commandKey, localizedText(state == BattleInputState::FreeCursor
 		? "battle.hud.nextAlly" : "battle.hud.nextCommand"));
 	shortcut(layout.selectHint, selectKey, localizedText("battle.hud.select"));
-	const bool undo = state == BattleInputState::UnitCommand && battle.selectedUnit()
-		&& battle.selectedUnit()->turnState == UnitTurnState::Moved;
-	shortcut(layout.cancelHint, cancelKey, localizedText(undo ? "battle.hud.undoMove" : "battle.hud.cancel"));
+	shortcut(layout.cancelHint, cancelKey, localizedText("battle.hud.cancel"));
+	shortcut(layout.rollback, cancelKey, localizedText("battle.hud.rollback", localizedText("battle.hud.cancel")), true);
 	if (traitTip)
 	{
 		const auto& style = theme.tooltip;

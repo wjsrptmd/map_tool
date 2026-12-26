@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <random>
 #include <string>
 #include <variant>
@@ -233,6 +232,7 @@ const sf::Image& BattleRenderer::spritePixels(const sf::Texture& texture) const
 std::optional<Cell> BattleRenderer::unitAt(const BattleController& battle, sf::Vector2f local) const
 {
 	const auto state = battle.inputState();
+	// ChoosingMove picks the ground diamond even when a sprite covers it.
 	if (state != BattleInputState::FreeCursor && state != BattleInputState::UnitCommand
 		&& state != BattleInputState::ChoosingTarget) return std::nullopt;
 	for (auto it = unitSprites_.rbegin(); it != unitSprites_.rend(); ++it)
@@ -266,7 +266,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	const auto state = battle.inputState();
 	const bool targeting = state == BattleInputState::ChoosingTarget;
 	const bool facing = state == BattleInputState::ChoosingFacing;
-	const bool showMoves = state == BattleInputState::UnitCommand;
+	const bool showMoves = state == BattleInputState::UnitCommand || state == BattleInputState::ChoosingMove;
 	const bool showGrid = showMoves || targeting || facing;
 	if (map.width != board.width() || map.height != board.height())
 		maptool::fail("battle map definition size does not match the board");
@@ -503,7 +503,6 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 
-	const auto toHud = [&](sf::Vector2f p) { return out.mapPixelToCoords(out.mapCoordsToPixel(p), hudView); };
 	const auto markCell = [&](Cell cell, BattleDrawLayer layer, int id, const BattleUiStyle::Tile& tile) {
 		const auto x = static_cast<float>(cell.x);
 		const auto y = static_cast<float>(cell.y);
@@ -511,16 +510,13 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		const auto center = projection.project(x, y, static_cast<float>(board.at(cell).elevation));
 		pushDiamond(origin.y + ground.y - metrics.tileHeight * 0.25f, origin.x + ground.x, layer, id,
 			origin.x + center.x, origin.y + center.y, tile);
-		return sf::Vector2f{origin.x + center.x, origin.y + center.y};
 	};
-	moveCenters_.clear();
 	if (showMoves)
 	{
 		for (const Cell cell : battle.moveTiles().reachable)
 		{
 			if (board.occupant(cell) == battle.selected()) continue;
-			const auto point = markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x, tiles.move);
-			moveCenters_.push_back(toHud(point));
+			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x, tiles.move);
 		}
 	}
 
@@ -698,6 +694,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	std::stable_sort(items.begin(), items.end(), drawOrder);
 
 	unitSprites_.clear();
+	const auto toHud = [&](sf::Vector2f p) { return out.mapPixelToCoords(out.mapCoordsToPixel(p), hudView); };
 	auto drawSprite = [&](const SpritePayload& spritePayload, const BattleDrawItem& item)
 	{
 		sf::Sprite sprite(*spritePayload.texture, spritePayload.textureRect);
@@ -928,7 +925,10 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	// Training reserves both upper corners for its controls.
 	const float sideTop = std::max(margin, hintTop_);
 	float rightTop = sideTop;
-	if (hints.visible && state != BattleInputState::Animating && state != BattleInputState::EnemyThinking)
+	const bool canRollback = (state == BattleInputState::UnitCommand && battle.canCancelCommand())
+		|| state == BattleInputState::ChoosingSkill || state == BattleInputState::ChoosingTarget
+		|| state == BattleInputState::ChoosingMove || state == BattleInputState::ChoosingFacing;
+	if ((hints.visible || canRollback) && state != BattleInputState::Animating && state != BattleInputState::EnemyThinking)
 	{
 		const float room = canvas.x - margin - (layout.phase.position.x + layout.phase.size.x) - gap;
 		const sf::Vector2f hint{ std::min(hints.width, canvas.x - margin * 2.f), ui.fontHint + hints.heightPadding };
@@ -941,11 +941,16 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 			rightTop = std::max(rightTop, rect.position.y + hint.y + gap);
 			return rect;
 		};
-		if (state == BattleInputState::UnitCommand || (state == BattleInputState::FreeCursor && battle.session().tactics().teamTurns))
-			layout.commandHint = nextHint();
-		else if (state != BattleInputState::ChoosingTarget || !battle.attackTargetIds().empty()) layout.selectHint = nextHint();
-		if (state != BattleInputState::FreeCursor && (state != BattleInputState::UnitCommand || battle.canCancelCommand()))
-			layout.cancelHint = nextHint();
+		if (hints.visible)
+		{
+			// Reserve the shortcut row even when there is no target. Rollback stays in place.
+			const auto first = nextHint();
+			if (state == BattleInputState::UnitCommand || (state == BattleInputState::FreeCursor && session.tactics().teamTurns))
+				layout.commandHint = first;
+			else if (state != BattleInputState::ChoosingTarget || !battle.attackTargetIds().empty()) layout.selectHint = first;
+			if (ended) layout.cancelHint = nextHint();
+		}
+		if (canRollback) layout.rollback = nextHint();
 	}
 
 	if (ended) return layout;
@@ -1056,31 +1061,18 @@ void BattleRenderer::placeMenu(HudLayout& layout, const BattleController& battle
 	const float margin = std::min(config.margin, canvas.x * style.layout.maxMarginRatio);
 	const float top = std::max(margin, hintTop_);
 	const float gap = config.gap;
-	const auto center = body.getCenter() + style.layout.commandOffset;
-	const auto keepInside = [&](sf::Vector2f point, sf::Vector2f size) {
-		const auto clamp = [](float value, float lo, float hi) { return std::clamp(value, lo, std::max(lo,hi)); };
-		return sf::FloatRect{{clamp(point.x - size.x * .5f, margin, canvas.x - size.x - margin),
-			clamp(point.y - size.y * .5f, top, canvas.y - size.y - margin)},size};
-	};
-	const auto obstruction = [&](const sf::FloatRect& box) {
-		float penalty = 0.f;
-		const auto avoid = [&](const sf::FloatRect& other) {
-			if (const auto hit = box.findIntersection(other)) penalty += 1.f + hit->size.x * hit->size.y;
-		};
-		for (const auto& sprite : unitSprites_) avoid(sprite.hudBounds);
-		for (const auto& ally : layout.allies)
-		{
-			avoid(ally.panel);
-			avoid(ally.details);
-		}
-		avoid(layout.phase);
-		avoid(layout.phaseDetail);
-		avoid(layout.commandHint);
-		avoid(layout.selectHint);
-		avoid(layout.cancelHint);
-		avoid(layout.target.panel);
-		avoid(layout.target.details);
-		return penalty;
+	// Both menus use the same anchor, regardless of who occupies the surrounding cells.
+	const auto anchor = sf::Vector2f{body.position.x + body.size.x + gap, body.getCenter().y} + style.layout.commandOffset;
+	const auto placeRight = [&](sf::Vector2f size, float lift = 0.f) {
+		const float x = std::clamp(anchor.x, margin, std::max(margin, canvas.x - size.x - margin));
+		float minY = top;
+		// Keep the fixed rollback control clickable in the upper right corner.
+		const auto& rollback = layout.rollback;
+		if (rollback.size.x > 0.f && x + size.x > rollback.position.x && x < rollback.position.x + rollback.size.x)
+			minY = std::max(minY, rollback.position.y + rollback.size.y + gap);
+		const float bottom = std::max(top, canvas.y - size.y - margin);
+		const float y = std::clamp(anchor.y - size.y * .5f - lift, std::min(minY, bottom), bottom);
+		return sf::FloatRect{{x, y}, size};
 	};
 
 	if (battle.inputState() == BattleInputState::ChoosingSkill)
@@ -1095,53 +1087,29 @@ void BattleRenderer::placeMenu(HudLayout& layout, const BattleController& battle
 		const float padding = std::min(list.padding, width * .45f);
 		const float rowHeight = std::min(list.rowHeight, std::max(1.f, canvas.y - top - margin - padding * 2.f) / rows);
 		const sf::Vector2f size{width, rowHeight * rows + 2.f * padding};
-		const auto shift = (body.size + size) * .5f + sf::Vector2f{gap,gap};
-		float best = std::numeric_limits<float>::max();
-		for (const auto delta : { sf::Vector2f{shift.x,0.f}, {-shift.x,0.f}, {0.f,-shift.y} })
-		{
-			const auto candidate = keepInside(center + delta, size);
-			const float score = obstruction(candidate);
-			if (score < best) { best = score; layout.skills = candidate; }
-		}
+		layout.skills = placeRight(size);
 		for (std::size_t i = 0; i < rows; ++i)
 			layout.skillRows.emplace_back(layout.skills.position + sf::Vector2f{ padding, padding + i * rowHeight },
 				sf::Vector2f{ width - 2.f * padding, rowHeight });
 		return;
 	}
 
-	// Prefer the two sides and the arc above the character. Move individual
-	// buttons into vacant slots if a neighbour or the viewport edge gets in the way.
-	const auto size = config.command;
-	const auto half = (body.size + size) * .5f;
-	const float dx = std::max(size.x, half.x) + gap;
-	const float dy = std::max(size.y, half.y) + 2.f * gap;
-	const std::array<sf::Vector2f, 8> slots{{
-		{-dx,0.f}, {-dx,-dy}, {0.f,-dy}, {dx,-dy}, {dx,0.f}, {dx,dy}, {0.f,dy}, {-dx,dy}
-	}};
-	// Keep all eight slots distinct when the camera is panned past an edge.
-	const sf::Vector2f reach{std::min(dx, std::max(0.f, (canvas.x - 2.f * margin - size.x) * .5f)),
-		std::min(dy, std::max(0.f, (canvas.y - top - margin - size.y) * .5f))};
-	const auto pivot = keepInside(center - sf::Vector2f{0.f, gap * 1.5f}, size + reach * 2.f).getCenter();
-	struct Slot { std::size_t index; sf::FloatRect rect; float score; };
-	std::array<Slot, 8> candidates;
-	for (std::size_t i = 0; i < slots.size(); ++i)
-	{
-		const auto rect = keepInside(pivot + slots[i], size);
-		const bool preferred = i == 0 || i == 2 || i == 4;
-		const float preference = preferred ? 0.f : i < 5 ? 1.f : i == 6 ? 3.f : 2.f;
-		// A tile is selected directly. Prefer slots that leave its center clickable.
-		const auto covered = std::count_if(moveCenters_.begin(), moveCenters_.end(),
-			[&](sf::Vector2f point) { return rect.contains(point); });
-		candidates[i] = { i, rect, obstruction(rect) * 10.f + covered * 5.f + preference };
-	}
-	std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.score < b.score; });
-	std::sort(candidates.begin(), candidates.begin() + layout.commands.size(),
-		[](const auto& a, const auto& b) { return a.index < b.index; });
-	for (std::size_t i = 0; i < layout.commands.size(); ++i) layout.commands[i] = candidates[i].rect;
+	// Clamp the entire column so moving never reorders the commands or changes their spacing.
+	const float count = static_cast<float>(layout.commands.size());
+	const float spacing = gap * .5f;
+	const float available = std::max(1.f, (canvas.y - top - margin - (count - 1.f) * spacing) / count);
+	const sf::Vector2f button{std::min(config.command.x, canvas.x - 2.f * margin), std::min(config.command.y, available)};
+	const sf::Vector2f size{button.x, count * button.y + (count - 1.f) * spacing};
+	// Reserve the top row for Move. Keep Skill aligned with the skill list even when Move disappears.
+	const auto column = placeRight(size, (button.y + spacing) * .5f);
+	const std::size_t first = battle.actionAvailable(BattleMenuAction::Move) ? 0 : 1;
+	for (std::size_t i = first; i < layout.commands.size(); ++i)
+		layout.commands[i] = {column.position + sf::Vector2f{0.f, i * (button.y + spacing)}, button};
 }
 
 std::optional<BattleHudHit> BattleRenderer::HudLayout::hit(sf::Vector2f point, BattleInputState state) const
 {
+	if (rollback.contains(point)) return BattleHudHit{ BattleHudControl::Rollback };
 	for (std::size_t i = 0; i < skillRows.size(); ++i)
 		if (skillRows[i].contains(point)) return BattleHudHit{ BattleHudControl::Skill, firstSkill + i };
 	for (std::size_t i = 0; i < controls.size(); ++i)
