@@ -49,7 +49,7 @@ int number(const Json& row, const char* key, int fallback, int minimum = 0, int 
 void configure(BattleUnit& unit, const Json& row, const std::string& at, const BattleRules* rules)
 {
 	keys(row, {"actor", "at", "facing", "classId", "attributes", "combat", "skills", "learnedSkills", "equippedSkills", "hp", "mp",
-		"mpRegen", "passive", "infiniteHp", "defending", "traits", "flags", "element", "statusModifiers"}, at);
+		"mpRegen", "passive", "infiniteHp", "defending", "traits", "flags", "element", "statusModifiers","initialStatuses"}, at);
 	unit.direction = row.value("facing", unit.direction);
 	if (unit.direction != "left" && unit.direction != "right" && unit.direction != "up" && unit.direction != "down")
 		fail(at + " invalid facing " + unit.direction);
@@ -74,6 +74,22 @@ void configure(BattleUnit& unit, const Json& row, const std::string& at, const B
 	if (rules) rules->apply(unit);
 	if (row.contains("statusModifiers") && rules && !rules->statuses.empty())
 		rules->readStatusModifiers(unit.statusModifiers, row.at("statusModifiers"), at);
+	if (row.contains("initialStatuses") && rules && !rules->statuses.empty())
+	{
+		const auto& initial = row.at("initialStatuses");
+		if (!initial.is_object()) fail(at + ".initialStatuses expected an object");
+		for (const auto& [tag, settings] : initial.items())
+		{
+			const auto path = at + ".initialStatuses." + tag;
+			keys(settings,{"turns","stacks"},path);
+			const auto it = rules->statuses.find(tag);
+			if (it == rules->statuses.end()) fail(path + " unknown status");
+			auto& effect = unit.statuses[tag];
+			effect = it->second.effect;
+			effect.turns = number(settings,"turns",effect.turns,1,99);
+			effect.stacks = number(settings,"stacks",1,1,effect.maxStacks);
+		}
+	}
 	if (row.contains("element") && rules && rules->elements.enabled)
 	{
 		unit.element = row.at("element").get<std::string>();
@@ -357,8 +373,7 @@ void BattleTraining::draw(sf::RenderTarget& target, const sf::Font& fallback, co
 		+ std::to_string(presets_.size()) + "     " + p.label, true, false);
 	for (int i = 0; i < static_cast<int>(buttons_.size()); ++i)
 		panel(buttons_[i], "F"+std::to_string(i+2)+"  "+options[i], i == 2 && roll != TrainingRoll::Natural, hovered_==i);
-	const auto detail = notice_.empty() ? breakdown(scene.controller_) : notice_;
-	if (!detail.empty()) panel(detail_, detail, true, false);
+	if (!notice_.empty()) panel(detail_, notice_, true, false);
 	target.setView(previous);
 }
 
@@ -386,12 +401,108 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 	press(sf::Keyboard::Key::F2);
 	press(sf::Keyboard::Key::F5);
 	if (current_ != first || !notice_.empty()) fail("training preset navigation or reload failed");
+
+	// Exercise real, viewport-scaled HUD events on a suitable preset without depending on actor IDs.
+	const auto hud = [&] { return scene.renderer_.hudLayout(battle, *ui_); };
+	const auto pixel = [&](sf::FloatRect rect) {
+		return window.mapCoordsToPixel(rect.getCenter(), controlView(window.getSize(), ui_->canvas));
+	};
+	const auto send = [&](const sf::Event& event) {
+		if (!scene.handleHudEvent(event, window, *ui_)) fail("HUD event reached battlefield");
+	};
+	const auto click = [&](sf::FloatRect rect) {
+		const auto p = pixel(rect);
+		send(sf::Event::MouseMoved{p});
+		send(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, p});
+		send(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, p});
+	};
+	bool checkedRoster = false;
 	for (std::size_t i = 0; i < presets_.size(); ++i)
 	{
 		current_ = i;
 		start(scene);
 		settle();
 		capture(std::to_string(current_ + 1));
+		const auto initial = hud();
+		if (battle.inputState() == BattleInputState::BattleEnded || !ui_->battleHud.style.roster.visible) continue;
+		std::size_t row = 0;
+		for (const auto& unit : scene.session().units())
+		{
+			if (unit.team != Team::Player) continue;
+			if (row >= initial.allies.size() || initial.allies[row++].unit != &unit) fail("missing or reordered ally");
+		}
+		if (row != initial.allies.size()) fail("enemy on ally roster");
+		if (checkedRoster || battle.inputState() != BattleInputState::FreeCursor || !scene.session().tactics().teamTurns)
+			continue;
+		const auto ally = std::find_if(initial.allies.begin(), initial.allies.end(), [&](const auto& entry) {
+			return entry.unit->id != scene.session().activeId() && entry.unit->turnState == UnitTurnState::Ready;
+		});
+		if (ally == initial.allies.end()) continue;
+		const auto verifySelection = [&] {
+			const auto layout = hud();
+			if (battle.selectedUnit() != ally->unit || battle.inputState() != BattleInputState::UnitCommand)
+				fail("ally selection failed");
+			if (layout.allies.size() != initial.allies.size()) fail("roster size changed");
+			for (std::size_t j = 0; j < layout.allies.size(); ++j)
+				if (layout.allies[j].unit != initial.allies[j].unit || layout.allies[j].panel != initial.allies[j].panel)
+					fail("selection moved ally row");
+			constexpr std::array expected{BattleHudControl::Attack, BattleHudControl::SkillMenu, BattleHudControl::Defend};
+			if (layout.commands.size() != expected.size()) fail("unexpected action menu size");
+			for (std::size_t j = 0; j < layout.commands.size(); ++j)
+			{
+				const auto& rect = layout.commands[j];
+				const auto hit = layout.hit(rect.getCenter(), battle.inputState());
+				if (!hit || hit->control != expected[j]) fail("unexpected action button");
+				if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.x > ui_->canvas.x
+					|| rect.position.y + rect.size.y > ui_->canvas.y) fail("command outside viewport");
+				for (std::size_t k = 0; k < j; ++k)
+					if (rect.findIntersection(layout.commands[k])) fail("overlapping action buttons");
+			}
+		};
+		click(ally->panel);
+		verifySelection();
+		capture("commands");
+		scene.clickCell(std::nullopt, false);
+		const auto& sprites = scene.renderer_.unitSprites_;
+		const auto sprite = std::find_if(sprites.begin(), sprites.end(), [&](const auto& entry) {
+			return entry.id == ally->unit->id;
+		});
+		if (sprite == sprites.end()) fail("selected ally missing on map");
+		const auto bounds = sprite->sprite.getGlobalBounds();
+		const auto point = bounds.getCenter();
+		const auto cell = scene.cellAt(point, {});
+		if (cell != ally->unit->cell) fail("map sprite hit test failed");
+		scene.pressPrimary(point, cell);
+		scene.releasePrimary();
+		verifySelection();
+		checkedRoster = true;
+		if (!battle.actionAvailable(BattleMenuAction::Skill)) continue;
+		click(hud().commands[static_cast<std::size_t>(BattleMenuAction::Skill)]);
+		const auto skills = hud();
+		if (battle.inputState() != BattleInputState::ChoosingSkill || skills.skillRows.empty()
+			|| skills.commands.front().size.x) fail("skill list failed");
+		const auto p = pixel(skills.skillRows.back());
+		send(sf::Event::MouseMoved{p});
+		if (battle.skillIndex() != skills.skillRows.size() - 1) fail("skill hover did not focus its row");
+		send(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical, 1.f, p});
+		if (battle.skillIndex() != (skills.skillRows.size() > 1 ? skills.skillRows.size() - 2 : 0)) fail("skill wheel focus");
+		capture("skills");
+		click(skills.allies.front().panel);
+		if (battle.inputState() != BattleInputState::ChoosingSkill) fail("roster click cast a skill");
+
+		// A destination click from the three-button menu must start movement directly.
+		scene.clickCell(std::nullopt, false);
+		const auto& reachable = battle.moveTiles().reachable;
+		const auto dest = std::find_if(reachable.begin(), reachable.end(), [&](Cell at) {
+			return !scene.session().board().occupant(at);
+		});
+		if (dest == reachable.end()) continue;
+		const Cell destination = *dest;
+		scene.clickCell(destination, true);
+		settle();
+		if (!battle.selectedUnit() || battle.selectedUnit()->cell != destination
+			|| battle.inputState() != BattleInputState::UnitCommand) fail("direct movement failed");
+		capture("move");
 	}
 
 	// Reference cases run through the same controls and animation commits as interactive play.
@@ -412,7 +523,8 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		if (mode == "natural" && !scene.session().tactics().rules) continue;
 		if (test.contains("traits") && (!scene.session().tactics().rules || !scene.session().tactics().rules->traits.enabled)) continue;
 		if (test.contains("elements") && !scene.session().tactics().useElements) continue;
-		if (test.contains("statusOdds") && (!scene.session().tactics().rules || scene.session().tactics().rules->statuses.empty())) continue;
+		if ((test.contains("statusOdds") || test.contains("removals")) &&
+			(!scene.session().tactics().rules || scene.session().tactics().rules->statuses.empty())) continue;
 		++executed;
 		const auto wanted = mode == "natural" ? TrainingRoll::Natural : mode == "hit" ? TrainingRoll::Hit :
 			mode == "miss" ? TrainingRoll::Miss : TrainingRoll::Critical;
@@ -447,6 +559,22 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		else scene.clickCell(aim, true);
 		if (!battle.targetingSkill() || battle.targetUnit() != scene.session().unit(target))
 			fail(at + " targeting failed");
+		const auto preview = hud();
+		if (preview.target.unit)
+		{
+			click(preview.target.panel);
+			if (battle.inputState() != BattleInputState::ChoosingTarget) fail(at + " target panel cast a skill");
+		}
+		if (test.contains("targets") && test.at("targets") != battle.attackTargetIds())
+			fail(at + " incorrect target options " + Json(battle.attackTargetIds()).dump());
+		if (test.contains("removals"))
+		{
+			Json actual = Json::array();
+			for (auto id : battle.statusTargets())
+				for (const auto& entry : BattleResolver::removals(*scene.session().unit(id),*battle.targetingSkill()))
+					actual.push_back({id,entry.tag,entry.stacks,entry.remaining});
+			if (actual != test.at("removals")) fail(at + " removal preview " + actual.dump());
+		}
 		if (test.contains("statusOdds"))
 		{
 			const auto& session = scene.session();
@@ -482,7 +610,7 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			if (actual != test.at("forecast")) fail(at + " forecast=" + actual.dump());
 			const auto odds = battle.oddsText();
 			if (odds.empty() || odds != battle.oddsText()) fail(at + " unstable preview");
-			Log::info(at + " " + odds);
+			Log::info(at + " " + odds + " " + breakdown(battle));
 		}
 		if (test.contains("traits"))
 		{
@@ -493,12 +621,25 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 					if (slot.used) fail(at + " preview consumed a trait");
 		}
 		capture("aim-" + std::to_string(index));
+		const auto* skill = battle.targetingSkill();
+		const int priorHp = scene.session().unit(target)->hp;
 		scene.clickCell(aim, true);
-		Json firstStatuses;
+		Json firstStatuses, firstStacks;
 		for (int pass = 0; pass < 2; ++pass)
 		{
 			if (pass) press(sf::Keyboard::Key::F6);
 			if (battle.inputState() != BattleInputState::Animating || !notice_.empty()) fail(at + " action failed");
+			if (skill->effect == SkillEffect::Heal && skill->motion.visual && skill->motion.cast >= 0.f)
+			{
+				const auto& motion = skill->motion;
+				battle.update(motion.cast + motion.travel + motion.visual->duration * .4f, input);
+				const auto& shown = *battle.presentation().visual(target);
+				const auto& effect = battle.presentation().effect();
+				if (!effect || effect->phase != EffectPhase::Impact || effect->target != target ||
+					shown.hitLabel != HitLabel::Heal || shown.popup != shown.hp - priorHp)
+					fail(at + " healing effect and HP indicator");
+				if (!pass) capture("heal-" + std::to_string(index));
+			}
 			if (!pass && (mode == "critical" || mode == "miss" || test.contains("indicator")))
 			{
 				const auto indicator = test.value("indicator", "");
@@ -511,7 +652,9 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 					scene.update(.025f, input);
 					const auto* visual = battle.presentation().visual(target);
 					if (!visual) continue;
-					const bool matches = indicator == "tick" ? visual->statusResult == BattleEvent::StatusResult::Tick :
+					const bool matches = indicator == "cleanse" ? visual->statusResult == BattleEvent::StatusResult::Cleansed :
+						indicator == "dispel" ? visual->statusResult == BattleEvent::StatusResult::Dispelled :
+						indicator == "tick" ? visual->statusResult == BattleEvent::StatusResult::Tick :
 						indicator == "resistedHit" ? visual->statusResult == BattleEvent::StatusResult::Resisted && visual->popup < 0 :
 						visual->hitLabel == expected;
 					if (matches)
@@ -526,12 +669,38 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			settle();
 			std::vector<int> hp;
 			for (const auto& u : scene.session().units()) hp.push_back(u.hp);
-			Json statuses = Json::array();
+			Json statuses = Json::array(), stacks = Json::array();
 			for (const auto& u : scene.session().units())
-				for (const auto& [tag, effect] : u.statuses) statuses.push_back({u.id, tag, effect.turns});
+				for (const auto& [tag, effect] : u.statuses)
+				{
+					statuses.push_back({u.id, tag, effect.turns});
+					stacks.push_back({u.id, tag, effect.stacks});
+				}
+			if (!pass) firstStacks = stacks;
+			if (stacks != firstStacks || (test.contains("stacks") && stacks != test.at("stacks")))
+				fail(at + " status stacks " + stacks.dump());
+			if (test.contains("active") && scene.session().activeId() != test.at("active"))
+				fail(at + " wrong active unit " + std::to_string(scene.session().activeId()));
 			if (!pass) firstStatuses = statuses;
 			if (statuses != firstStatuses || (test.contains("statuses") && statuses != test.at("statuses")))
 				fail(at + " status result " + statuses.dump());
+			if (test.contains("stats"))
+			{
+				for (const auto& entry : test.at("stats"))
+				{
+					const auto* owner = scene.session().unit(entry.at(0).get<BattleUnitId>());
+					const auto name = entry.at(1).get<std::string>();
+					const auto key = std::find(battleStatKeys.begin(),battleStatKeys.end(),name);
+					if (!owner || key == battleStatKeys.end()) fail(at + " invalid stat check " + entry.dump());
+					const auto actual = owner->stat(static_cast<BattleStat>(key - battleStatKeys.begin()));
+					if (actual != entry.at(2)) fail(at + " expected " + entry.dump() + " got " + std::to_string(actual));
+				}
+				if (!pass)
+				{
+					scene.hoverCell(aim);
+					capture("stats-" + std::to_string(index));
+				}
+			}
 			if (test.contains("skipped") && scene.session().unit(target)->skipsTurn() != test.at("skipped").get<bool>())
 				fail(at + " incorrect status result");
 			if (test.contains("spent"))

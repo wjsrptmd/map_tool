@@ -1,4 +1,5 @@
 #include "OpeningScene.hpp"
+#include "../render/ArtPalette.hpp"
 #include "UiFrame.hpp"
 #include "UiResources.hpp"
 #include "../model/Localization.hpp"
@@ -67,13 +68,13 @@ OpeningScene::OpeningScene(const std::filesystem::path& file, const sf::Font& fo
 	centered(chapter_, data.at("chapterKey").get<std::string>(), 1.32f);
 	centered(title_, data.at("titleKey").get<std::string>(), 1.08f);
 	const auto image = path("image");
-	if (!image_.loadFromFile(image)) throw std::runtime_error("cannot load " + image.generic_string());
+	if (!loadArtTexture(image_,image)) throw std::runtime_error("cannot load " + image.generic_string());
 	// Extra assets may fail independently. A still image with the chapter title can always play.
 	auto warn = [&](const std::string& message) {
 		if (testing) throw std::runtime_error(message);
 		Log::warning(file.generic_string() + ": " + message);
 	};
-	if (data.contains("nextImage") && !next_.loadFromFile(path("nextImage")))
+	if (data.contains("nextImage") && !loadArtTexture(next_,path("nextImage")))
 		warn("cannot load " + path("nextImage").generic_string());
 	if (data.contains("effect"))
 	{

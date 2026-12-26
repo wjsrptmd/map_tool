@@ -1,6 +1,8 @@
 #pragma once
 #include "BattleTypes.hpp"
 #include <nlohmann/json.hpp>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -10,7 +12,9 @@ namespace maptool
 enum class SkillTarget
 {
 	Enemy,
-	Ally
+	Ally,      // Another ally.
+	Friendly,  // Self or another ally.
+	Self
 };
 
 enum class SkillEffect
@@ -24,6 +28,10 @@ enum class SkillEffect
 	Slow,
 	Skip,
 	Status,
+	Buff,
+	Debuff,
+	Cleanse,
+	Dispel,
 	Haste
 };
 
@@ -47,8 +55,56 @@ struct AttackVisual
 	std::vector<EffectLayer> layers;
 	float duration = .38f;
 	float lean = 0.f, bounce = 0.f;
+	float hitStop = 0.f;
 	float sourceHeight = 44.f, targetHeight = 36.f;
 	bool aboveBars = false;
+};
+
+struct BattleSound
+{
+	std::filesystem::path file;
+	float volume = 100.f, at = 0.f; // Percent of effects mix, fraction of the chosen phase.
+};
+
+struct SkillSounds
+{
+	std::optional<BattleSound> cast, flight, impact;
+};
+
+struct BasicMeleeSounds
+{
+	std::optional<BattleSound> swing, hit;
+};
+
+struct BattleSounds
+{
+	std::map<std::string, BattleSound> entries;
+	std::map<std::string, BasicMeleeSounds> basicMelee;
+	std::map<std::string, SkillSounds> skills;
+	std::optional<BattleSound> hit, critical, miss, immune, resisted, tick;
+};
+
+const BattleSounds& battleSounds();
+
+struct DefeatVisual
+{
+	using Color = std::array<std::uint8_t, 3>;
+	struct Glint { float x, y, start, radius; };
+	std::optional<BattleSound> sound;
+	float duration;
+	Color color, highlight;
+	int particleCount;
+	float rise, spread, ringRadius, glow;
+	std::vector<Glint> glints;
+};
+
+const DefeatVisual* enemyDefeatEffect();
+
+struct RemovalRule
+{
+	bool ailments = true, debuffs = true;
+	std::set<std::string> tags;
+	int limit = 0, stacks = 0; // Per recipient and per effect respectively. Zero means all.
 };
 
 // Shared cost, range, and effect. Party members store only skill IDs.
@@ -67,6 +123,9 @@ struct SkillDefinition
 	bool usesHeart = false;
 	int radius = 0;
 	std::string statusTag;
+	RemovalRule removal;
+	int powerBonus = 0;
+	bool removesEffects() const { return effect == SkillEffect::Cleanse || effect == SkillEffect::Dispel; }
 };
 
 // Level metadata belongs to the actor and skill ID, independent of its equipped slot.
@@ -76,7 +135,10 @@ struct SkillLevel
 	int maximum = 5;
 };
 
-SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId);
+SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId, const CharacterGrowth& growth = {});
+const SkillDefinition* skillAtLevel(const std::string& id, int level);
+const SkillDefinition* actorSkill(const std::string& actor, const std::string& id, const CharacterGrowth& growth);
+int skillGrowthLimit(const std::string& id);
 struct SkillLoadout
 {
 	std::vector<std::string> learned;
@@ -84,6 +146,8 @@ struct SkillLoadout
 };
 int maxEquippedSkills();
 SkillLoadout readSkillLoadout(const nlohmann::json& row, const std::string& field);
+std::vector<std::string> restoreEquippedSkills(const std::string& actor, const std::vector<std::string>& learned,
+	std::vector<std::string> equipped);
 void validateEquippedSkills(const std::vector<std::string>& learned, const std::vector<std::string>& equipped,
 	const std::string& field);
 void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<SkillDefinition>& skills,
@@ -91,6 +155,7 @@ void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<S
 std::string skillEffectKey(SkillEffect effect);
 void loadCombatConfig(const std::filesystem::path& file);
 BattleTactics battleTactics();
+std::shared_ptr<const AttackVisual> basicMeleeVisualFor(const std::string& actorId);
 void overrideBattleStats(BattleStats& stats, const nlohmann::json& overrides, const std::string& field);
 BattleStats battleStatsFor(Team team, const std::string& actorId);
 std::vector<std::string> combatSkillsFor(const std::string& actorId);

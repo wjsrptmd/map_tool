@@ -226,7 +226,23 @@ void SaveService::runSelfTests()
 		SaveService second(resources);
 		expect(second.slots()[0].status == SlotStatus::Empty, "different game has empty slots");
 		record.party.front().hp = 4;
+		auto& savedGrowth = record.party.front().growth.emplace();
+		savedGrowth.level = 3;
+		savedGrowth.sp = 1;
+		savedGrowth.exp = 27;
+		savedGrowth.skills["spell"] = 1;
+		savedGrowth.skillCosts["spell"] = {growthRules().upgradeCost(1)};
+		savedGrowth.earnedStatPoints = 2 * growthRules().statPointsPerLevel;
+		record.fieldAllocations.emplace_back("leader", "vit");
 		second.save(1, record, false);
+		expect(second.load(1, false).party.front().growth == savedGrowth, "save partial EXP");
+		expect(second.load(1, false).fieldAllocations == record.fieldAllocations, "field stat allocation");
+		auto previous = readJson(second.slotPath(1, false));
+		for (const auto key : {"exp", "earnedStatPoints", "skillCosts"})
+			previous.at("party").at(0).at("growth").erase(key);
+		std::ofstream(second.slotPath(1, false)) << previous;
+		savedGrowth.exp = 0;
+		expect(second.load(1, false).party.front().growth == savedGrowth, "old growth keeps ranks, level and SP");
 		configure(1);
 		expect(SaveService(resources).load(1, false).party.front().hp == 7 && second.load(1, false).party.front().hp == 4,
 			"resource replacement keeps games separate");
@@ -267,6 +283,8 @@ SaveRecord SaveService::read(const fs::path& file) const
 		for (const auto& step : story.at("history"))
 			progress.history.push_back({ requiredText(step.at("id")), integer(step.at("option"), -1) });
 	}
+	else if (data.contains("allocations"))
+		record.fieldAllocations = data.at("allocations").get<decltype(record.fieldAllocations)>();
 	const auto timestamp = requiredText(data.at("savedAt"));
 	record.summary = { integer(player.at("chapter")), requiredText(display.at("mapName")), slotDate(timestamp) };
 	if (record.summary.chapter < 1 || integer(display.at("chapter")) != record.summary.chapter
@@ -287,6 +305,51 @@ SaveRecord SaveService::read(const fs::path& file) const
 		record.party.push_back({ requiredText(member.at("id")), integer(member.at("hp")), integer(member.at("mp")) });
 		if (member.contains("equippedSkills"))
 			record.party.back().equippedSkills = member.at("equippedSkills").get<std::vector<std::string>>();
+		if (member.contains("growth"))
+		{
+			const auto& data = member.at("growth");
+			auto& growth = record.party.back().growth.emplace();
+			growth.level = integer(data.at("level"), 1);
+			growth.sp = integer(data.at("sp"));
+			growth.exp = data.contains("exp") ? integer(data.at("exp")) : 0;
+			if (growth.level > 10000) throw std::runtime_error("invalid saved level");
+			// Pre-stat saves get credit for past levels once. Later tuning only affects new levels.
+			growth.earnedStatPoints = data.contains("earnedStatPoints") ? integer(data.at("earnedStatPoints"))
+				: (growth.level - 1) * growthRules().statPointsPerLevel;
+			const auto readRanks = [&](const char* key, CharacterGrowth::Ranks& ranks) {
+				const auto& rows = data.at(key);
+				if (!rows.is_object()) throw std::runtime_error("invalid growth ranks");
+				for (const auto& [id, value] : rows.items())
+				{
+					const int steps = integer(value, 1);
+					if (id.empty() || steps > 4) throw std::runtime_error("invalid growth step");
+					ranks.emplace(id, steps);
+				}
+			};
+			readRanks("skills", growth.skills);
+			readRanks("traits", growth.traits);
+			if (data.contains("skillCosts"))
+			{
+				const auto& costs = data.at("skillCosts");
+				if (!costs.is_object() || costs.size() != growth.skills.size())
+					throw std::runtime_error("invalid skill payments");
+				for (const auto& [id, steps] : growth.skills)
+				{
+					const auto& paid = costs.at(id);
+					if (!paid.is_array() || paid.size() != std::size_t(steps))
+						throw std::runtime_error("invalid skill payment count");
+					for (const auto& value : paid)
+					{
+						const int cost = integer(value, 1);
+						if (cost > 10000) throw std::runtime_error("invalid skill payment");
+						growth.skillCosts[id].push_back(cost);
+					}
+				}
+			}
+			else
+				for (const auto& [id, steps] : growth.skills)
+					growth.skillCosts[id].assign(steps, growthRules().upgradeCost(1));
+		}
 	}
 	if (record.party.front().id != record.characterId) throw std::runtime_error("invalid save party leader");
 	const auto& enemies = data.at("defeatedEnemies");
@@ -350,6 +413,11 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 	{
 		party.push_back({ { "id", member.id }, { "hp", member.hp }, { "mp", member.mp } });
 		if (member.equippedSkills) party.back()["equippedSkills"] = *member.equippedSkills;
+		if (member.growth)
+			party.back()["growth"] = {{"level", member.growth->level}, {"sp", member.growth->sp},
+				{"exp", member.growth->exp}, {"skills", member.growth->skills},
+				{"traits", member.growth->traits}, {"earnedStatPoints", member.growth->earnedStatPoints},
+				{"skillCosts", member.growth->skillCosts}};
 	}
 	json data{
 		{ "version", record.story ? storySaveVersion : 1 }, { "gameId", gameId_ }, { "savedAt", timestamp },
@@ -370,6 +438,7 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 		data["story"] = { { "objective", record.story->objective }, { "history", std::move(history) },
 			{ "allocations", record.story->allocations } };
 	}
+	else if (!record.fieldAllocations.empty()) data["allocations"] = record.fieldAllocations;
 	bool backupReplaced = false;
 	bool hadBackup = false;
 	try

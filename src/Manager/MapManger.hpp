@@ -122,6 +122,7 @@ struct BoundaryExit
     Cell outward;
     Cell destinationMap;
     bool wholeEdge = false;
+    std::string blockedEvent;
 };
 
 // Owns the selected project's tile info, the current world map, and the adjacent maps kept ready for travel.
@@ -162,6 +163,7 @@ public:
     Cell boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell landing) const;
     void setExplicitExits(bool enabled, std::vector<BoundaryExit> exits);
     const BoundaryExit* boundaryExit(Cell tile, Cell outward = {}) const noexcept;
+    std::optional<BoundaryExit> takeBlockedExit();
     std::optional<Cell> pollNeighbor();
 
 private:
@@ -210,6 +212,7 @@ private:
     int chapter_ = 0;
     bool explicitExits_ = false;
     std::vector<BoundaryExit> exits_;
+    std::optional<BoundaryExit> blockedExit_;
     int currentX_ = 0, currentY_ = 0;
     std::map<MapCoord, MapData> loaded_;
     std::future<std::optional<PendingMap>> pending_;

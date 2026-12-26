@@ -143,11 +143,13 @@ SaveRecord Game::captureSave() const
 	record.defeated = service_.defeatedHostiles();
 	record.defeatedOnMap = service_.defeatedOnMap();
 	if (story_.enabled()) record.story = state_.progress;
+	else record.fieldAllocations = state_.progress.allocations;
 	for (const auto& member : settings_.party)
 	{
 		const auto base = battleStatsFor(Team::Player, member.id);
 		record.party.push_back({ member.id, member.profile ? member.hp : base.maxHp, member.profile ? member.mp : base.maxMp });
 		if (member.profile) record.party.back().equippedSkills = member.equippedSkills;
+		if (member.profile) record.party.back().growth = member.growth;
 	}
 	return record;
 }
@@ -156,18 +158,18 @@ void Game::restoreSave(const SaveRecord& record)
 {
 	if (story_.enabled() != record.story.has_value() || (record.story && record.summary.chapter != settings_.chapter))
 		fail("save and chapter story do not match");
-	auto state = record.story ? story_.restore(*record.story, record.worldMap) : story_.initial;
-	const auto& roster = state.party;
+	auto state = record.story ? story_.restoreHistory(*record.story, record.worldMap) : story_.initial;
+	std::vector<PartyMember> roster;
+	roster.swap(state.party);
 	if (record.characterId != settings_.characterId || record.party.size() != roster.size())
 		maptool::fail("saved party does not match configured members");
-	std::vector<PartyMember> party;
-	party.reserve(record.party.size());
+	state.party.reserve(record.party.size());
 	std::vector<bool> used(roster.size());
 	for (const auto& saved : record.party)
 	{
 		std::size_t index = 0;
 		while (index < roster.size() && (used[index] || roster[index].id != saved.id)) ++index;
-		if (index == roster.size() || (record.story && index != party.size()))
+		if (index == roster.size() || (record.story && index != state.party.size()))
 			maptool::fail("unknown or misplaced saved party member " + saved.id);
 		used[index] = true;
 		auto member = roster[index];
@@ -176,19 +178,33 @@ void Game::restoreSave(const SaveRecord& record)
 			const auto base = battleStatsFor(Team::Player, member.id);
 			member.maxHp = base.maxHp;
 			member.maxMp = base.maxMp;
-			member.profile = saved.hp != member.maxHp || saved.mp != member.maxMp;
+			member.profile = saved.growth.has_value() || saved.hp != member.maxHp || saved.mp != member.maxMp;
 		}
-		// Story restoration has already applied stat allocations and recomputed the limits.
+		if (saved.equippedSkills)
+			member.equippedSkills = restoreEquippedSkills(saved.id, member.skills, *saved.equippedSkills);
+		if (saved.growth)
+		{
+			// History reconstructs levels for legacy saves. Never add them to a saved level.
+			member.growth = *saved.growth;
+			validateGrowth(member, state.flags);
+			// A lower threshold in a rebalanced resource pack can complete the current level.
+			member.growth.gainExperience(0);
+		}
+		state.party.push_back(std::move(member));
+	}
+
+	// Restore both sources of points before replaying allocations. VIT and WIL can raise the saved limits.
+	const auto& allocations = record.story ? record.story->allocations : record.fieldAllocations;
+	for (const auto& [id, stat] : allocations)
+		if (!state.allocate(id, stat)) fail("invalid saved attribute allocation");
+	for (std::size_t i = 0; i < state.party.size(); ++i)
+	{
+		auto& member = state.party[i];
+		const auto& saved = record.party[i];
 		if (saved.hp > member.maxHp || saved.mp > member.maxMp || saved.hp < 0 || saved.mp < 0)
-			maptool::fail("invalid saved HP or MP for " + saved.id);
+			fail("invalid saved HP or MP for " + saved.id);
 		member.hp = saved.hp;
 		member.mp = saved.mp;
-		if (saved.equippedSkills)
-		{
-			validateEquippedSkills(member.skills, *saved.equippedSkills, "save " + saved.id);
-			member.equippedSkills = *saved.equippedSkills;
-		}
-		party.push_back(std::move(member));
 	}
 
 	MapManger maps;
@@ -196,7 +212,7 @@ void Game::restoreSave(const SaveRecord& record)
 	CharacterManager characters;
 	CharacterService service(maps, characters);
 	DialogueManager dialogues(dialogues_.language(), defaultLanguage().dialogueFolder);
-	for (const auto& member : party) characters.character(member.id);
+	for (const auto& member : state.party) characters.character(member.id);
 	maps.bind(objects);
 	maps.loadChapter(record.summary.chapter);
 	objects.loadChapter(record.summary.chapter, maps.chapterMaps());
@@ -210,8 +226,8 @@ void Game::restoreSave(const SaveRecord& record)
 		restoredAudio.emplace().load(projectDirectory(), maps, story_);
 		restoredDialogue.emplace().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps.currentChapter())), story_);
 	}
-	auto menuParty = party;
-	state.party = party;
+	auto menuParty = state.party;
+	auto party = state.party;
 
 	// Controllers retain references to these managers, so commit at their existing addresses.
 	maps_ = std::move(maps);
@@ -243,8 +259,13 @@ void Game::applyPartyEdits()
 		member.equippedSkills = std::move(change->second);
 		settings_.party.at(index).equippedSkills = member.equippedSkills;
 	}
+	const auto purchase = menu_.takeUpgrade();
 	const auto request = menu_.takeAllocation();
-	if (!request || !state_.allocate(request->first, request->second)) return;
+	if (purchase)
+	{
+		if (!upgrade(state_.party.at(purchase->first), state_.flags, purchase->second)) return;
+	}
+	else if (!request || !state_.allocate(request->first, request->second)) return;
 	settings_.party = state_.party;
 	menu_.setParty(settings_.party);
 }
@@ -313,7 +334,7 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 	FieldBattleRequest request;
 	request.mapWidth = maps_.current().width;
 	request.mapHeight = maps_.current().height;
-	request.radius = settings_.battleRadius;
+	request.radius = enemy.body.battleRadius.value_or(settings_.battleRadius);
 	request.contact = contact.contact;
 	request.ally = contact.ally;
 	request.enemy = contact.enemy;
@@ -396,12 +417,8 @@ void Game::refreshStory()
 	}
 	for (const auto& event : story_.events)
 	{
+		if (event.boundary()) continue;
 		const bool visible = !event.automatic && event.point.map == storyMap_ && state_.available(event);
-		if (visible && event.boundary())
-		{
-			exits.push_back({ event.point.tile, event.boundaryStep, event.destination->map, event.wholeEdge });
-			continue;
-		}
 		if (visible) markers.push_back(&event);
 		// A stairway is part of the room even before its floor transition is unlocked.
 		if ((event.stairs && event.point.map == storyMap_) || (visible && event.thresholdOffset))
@@ -413,6 +430,17 @@ void Game::refreshStory()
 		actor.instanceId = event.actorInstanceId();
 		actor.collision = true;
 		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible);
+	}
+	// Resolve required companions after all waitHere events have removed their actors.
+	for (const auto& event : story_.events)
+	{
+		if (!event.boundary() || event.point.map != storyMap_) continue;
+		const bool missing = !event.requiresFollower.empty()
+			&& std::find(followers.begin(), followers.end(), event.requiresFollower) == followers.end();
+		if (!missing && !state_.available(event)) continue;
+		if (missing && event.lines.empty()) continue;
+		exits.push_back({event.point.tile, event.boundaryStep, event.destination->map, event.wholeEdge,
+			missing ? event.id : std::string{}});
 	}
 	service_.syncFollowers(followers);
 	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
@@ -506,12 +534,14 @@ void Game::finishStoryBattle(bool won)
 	arenaShadows_.reset();
 	keys_.reset();
 	field_.clearPlayerInput();
+	const auto& battle = story_.battles.at(running_->battle);
+	auto actor = running_->actor.empty() ? std::string{} : running_->actorInstanceId();
 	if (!won)
 	{
 		// Keep the pre-encounter snapshot and require a deliberate retry while still in the zone.
 		retry_ = running_;
 		running_ = nullptr;
-		field_.showStory({ { {}, "story.retry" } }, state_);
+		if (!battle.retry.empty()) field_.showStory(battle.retry, state_, nullptr, actor);
 	}
 	else
 	{
@@ -519,11 +549,17 @@ void Game::finishStoryBattle(bool won)
 		if (!running_->replay)
 		{
 			battle_.session().updatePartyResources(state_.party);
-			field_.showStory(story_.battles.at(running_->battle).victory, state_, nullptr, running_->actor.empty() ? std::string{} : running_->actorInstanceId());
+			// Remove only the defeated event actor before the first victory line. Story rewards still commit afterwards.
+			if (!actor.empty() && std::find(battle.enemies.begin(), battle.enemies.end(), running_->actor) != battle.enemies.end())
+			{
+				service_.syncStoryNpc(running_->actor, running_->point.tile, { .instanceId = actor }, false);
+				actor.clear();
+			}
+			field_.showStory(battle.victory, state_, nullptr, actor);
 		}
 	}
 	mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
-	if (!field_.dialogueOpen()) updateStory();
+	if (won && !field_.dialogueOpen()) updateStory();
 }
 
 void Game::updateField(float seconds)
@@ -550,8 +586,23 @@ void Game::updateStory()
 	if (!story_.enabled() || field_.dialogueOpen() || maps_.loading() || mode_ == GameMode::Battle) return;
 	if (field_.transitioning() && !field_.readyToEnter()) return;
 	if (storyMap_ != Cell{ maps_.currentMapX(), maps_.currentMapY() }) refreshStory();
+	bool preserveInput = false;
 	if (!running_)
 	{
+		// A blocked exit is a reminder only. Never commit it or follow its destination.
+		if (!service_.playerGliding())
+		{
+			if (const auto exit = maps_.takeBlockedExit(); exit && exit->tile == service_.playerCell())
+			{
+				const auto event = std::find_if(story_.events.begin(), story_.events.end(),
+					[&](const StoryEvent& e) { return e.id == exit->blockedEvent; });
+				if (event == story_.events.end()) fail("unknown blocked boundary " + exit->blockedEvent);
+				service_.facePlayerToward(exit->tile + exit->outward);
+				field_.showStory(event->lines, state_, &*event);
+				if (field_.dialogueOpen()) mode_ = GameMode::Dialogue;
+				return;
+			}
+		}
 		running_ = field_.storyInteraction(keys_.pressed(KeyAction::Interact));
 		for (const auto& e : story_.events)
 		{
@@ -573,12 +624,17 @@ void Game::updateStory()
 			field_.beginDoorFade();
 			return;
 		}
-		keys_.reset();
-		field_.showStory(running_->lines, state_, running_);
-		if (field_.dialogueOpen())
+		// A silent automatic progress update should not interrupt a held key or click path.
+		preserveInput = running_->automatic && running_->lines.empty() && running_->battle.empty() && !running_->destination;
+		if (!preserveInput)
 		{
-			mode_ = GameMode::Dialogue;
-			return;
+			keys_.reset();
+			field_.showStory(running_->lines, state_, running_);
+			if (field_.dialogueOpen())
+			{
+				mode_ = GameMode::Dialogue;
+				return;
+			}
 		}
 	}
 	if (!running_->battle.empty() && !victory_)
@@ -588,7 +644,7 @@ void Game::updateStory()
 	}
 	story_.commit(state_, *running_, running_->hasChoice() ? field_.selectedOption() : -1);
 	settings_.party = state_.party;
-	menu_.setParty(settings_.party);
+	menu_.setParty(settings_.party, !running_->battle.empty() && !running_->replay);
 	if (const auto& to = running_->destination)
 	{
 		maps_.setCurrentMap(to->map.x, to->map.y);
@@ -602,7 +658,7 @@ void Game::updateStory()
 	}
 	Log::info("story finished " + running_->id);
 	// Keep held keys until their release during or after a door transition.
-	if (!running_->door()) keys_.reset();
+	if (!running_->door() && !preserveInput) keys_.reset();
 	running_ = nullptr;
 	mode_ = GameMode::Field;
 	refreshStory();
@@ -632,8 +688,16 @@ void Game::returnFromBattle()
 		return;
 	}
 	battle_.session().updatePartyResources(settings_.party);
+	if (battle_.outcome() == BattleController::Outcome::Victory)
+	{
+		std::vector<std::string> defeated;
+		for (const auto& unit : battle_.session().units())
+			if (unit.team == Team::Enemy && unit.turnState == UnitTurnState::Defeated)
+				defeated.push_back(unit.actorDefinitionId);
+		awardVictoryExperience(settings_.party, defeated);
+	}
 	state_.party = settings_.party;
-	menu_.setParty(settings_.party);
+	menu_.setParty(settings_.party, battle_.outcome() == BattleController::Outcome::Victory);
 	applyFieldBattlePositions();
 	const auto& enemyIds = battle_.encounterEnemyInstanceIds();
 	if (battle_.outcome() == BattleController::Outcome::Victory)
@@ -712,6 +776,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 		sf::Listener::setGlobalVolume(menu_.uiResources().selfTestVolume);
 		Log::info("self-test output volume " + std::to_string(sf::Listener::getGlobalVolume()) + "%");
 	}
+	battle_.loadAudio(menu_.uiResources());
 	field_.configureCameraZoom(menu_.uiResources().cameraZoomPresets, settings.cameraZoom);
 	settings_.cameraZoom = field_.cameraZoom();
 	Log::info("field cameraZoom " + std::to_string(settings_.cameraZoom));
@@ -935,9 +1000,11 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 
 		float deltaSeconds = animation.restart().asSeconds();
 		if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
-		menu_.tickSaveNotice(deltaSeconds);
+		menu_.tickHudNotice(deltaSeconds);
 		const auto& sound = menu_.uiResources();
-		field_.delivery().setVolume(window.hasFocus() ? sound.effectsVolume() : 0.f);
+		const float effectsVolume = window.hasFocus() ? sound.effectsVolume() : 0.f;
+		field_.delivery().setVolume(effectsVolume);
+		battle_.setEffectsVolume(effectsVolume);
 
 		window.clear(toSf(config.background));
 

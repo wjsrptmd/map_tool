@@ -289,9 +289,9 @@ void CharacterService::enterMap()
         + " npcs " + std::to_string(spawned));
 }
 
-void CharacterService::spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn)
+int CharacterService::spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn)
 {
-    characters_.appear(id, position.x, position.y, spawn);
+    const int instance = characters_.appear(id, position.x, position.y, spawn);
     if (const auto* move = characters_.movement(id))
     {
         NpcMovementState state;
@@ -302,6 +302,7 @@ void CharacterService::spawnNpc(const std::string& id, Cell origin, Cell positio
         motions_.insert_or_assign(spawn.instanceId, std::move(state));
     }
     else motions_.erase(spawn.instanceId);
+    return instance;
 }
 
 void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible)
@@ -335,7 +336,9 @@ void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpa
             }
         }
     }
-    spawnNpc(id, origin, position, spawn);
+    // A story encounter owns its trigger and rewards even when its actor also appears in the wild.
+    const int instance = spawnNpc(id, origin, position, spawn);
+    characters_.at(instance).isEnemy = false;
 }
 
 void CharacterService::syncFollowers(const std::vector<std::string>& ids)

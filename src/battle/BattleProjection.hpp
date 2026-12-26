@@ -12,7 +12,7 @@ struct BattleViewMetrics
 	float tileHeight = IsometricMetrics{}.tileHeight;
 	float elevationStep = IsometricMetrics{}.elevationStep;
 	float characterHeight = 128.f;
-	float statusUiHeight = 112.f;
+	float statusUiHeight = 0.f;
 	bool drawOuterCliffs = true;
 };
 

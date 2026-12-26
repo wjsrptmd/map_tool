@@ -280,8 +280,33 @@ void FieldMenu::setStory(const StoryState& state, const std::string& journal)
 		story_.records.push_back({ item.id, item.name, item.description, item.id });
 }
 
-void FieldMenu::setParty(std::vector<PartyMember> party)
+void FieldMenu::setParty(std::vector<PartyMember> party, bool showRewards)
 {
+	if (showRewards)
+	{
+		std::string message;
+		for (std::size_t i = 0; i < party.size() && i < party_.size(); ++i)
+		{
+			const auto& member = party[i];
+			const auto& prior = party_[i];
+			if (prior.id != member.id) continue;
+			const auto experience = member.growth.totalExperience() - prior.growth.totalExperience();
+			if (experience <= 0) continue;
+			const int gain = member.growth.level - prior.growth.level;
+			if (!message.empty()) message += "      ·      ";
+			message += fill(localizedText(gain ? "ui.status.growth.gain" : "ui.status.growth.expGain"), {
+				{"name",localizedText("character."+member.id+".name", member.id)},
+				{"exp",std::to_string(experience)},
+				{"level",std::to_string(member.growth.level)},
+				{"points",std::to_string(gain * growthRules().pointsPerLevel)},
+				{"stats",std::to_string(member.growth.earnedStatPoints - prior.growth.earnedStatPoints)}});
+		}
+		if (!message.empty())
+		{
+			levelNotice_ = std::move(message);
+			noticeSeconds_ = 3.f;
+		}
+	}
 	resetStatusHelp();
 	traitPage_ = 0;
 	party_ = std::move(party);
@@ -375,7 +400,8 @@ void FieldMenu::finishSaveRequest(const SaveRequest& request, bool succeeded)
 		hoverId_.clear();
 		stopRepeat();
 		loadOnly_ = false;
-		loadNoticeSeconds_ = 3.f;
+		levelNotice_.clear();
+		noticeSeconds_ = 3.f;
 		return;
 	}
 	saveMessage_ = "loadFailed";
@@ -390,9 +416,9 @@ void FieldMenu::finishSaveRequest(const SaveRequest& request, bool succeeded)
 	loadButtonSelected_ = false;
 }
 
-void FieldMenu::tickSaveNotice(float seconds) noexcept
+void FieldMenu::tickHudNotice(float seconds) noexcept
 {
-	loadNoticeSeconds_ = std::max(0.f, loadNoticeSeconds_ - seconds);
+	noticeSeconds_ = std::max(0.f, noticeSeconds_ - seconds);
 }
 
 int FieldMenu::saveVisibleRows() const
@@ -461,6 +487,7 @@ BattleUnit FieldMenu::statusUnit(const PartyMember& member) const
 {
 	BattleUnit unit;
 	unit.actorDefinitionId = member.id;
+	unit.growth = member.growth;
 	unit.classId = member.classId;
 	unit.base = battleStatsFor(Team::Player, member.id);
 	unit.attributes = BattleSession::profileFrom(member).attributes;
@@ -471,7 +498,7 @@ BattleUnit FieldMenu::statusUnit(const PartyMember& member) const
 	{
 		rules->apply(unit);
 		rules->traits.equip(unit,statusFlags_);
-		std::erase_if(unit.traits,[&](const auto& slot){ return rules->traits.definitions.at(slot.id).hidden; });
+		std::erase_if(unit.traits,[&](const auto& slot){ return rules->traits.definitionFor(slot).hidden; });
 	}
 	return unit;
 }
@@ -480,6 +507,7 @@ void FieldMenu::resetStatusHelp()
 {
 	hoverId_.clear();
 	pinnedHelp_.clear();
+	helpScroll_ = 0;
 	dismissedHelp_.clear();
 	keyHelp_.clear();
 	helpTime_ = 0.f;
@@ -501,6 +529,12 @@ std::vector<std::string> FieldMenu::statusEntries() const
 	static const std::vector<std::string> empty;
 	const auto* member = statusMember();
 	if (!member) return empty;
+	if (statusTabIs("growth"))
+	{
+		std::vector<std::string> entries;
+		for (const auto& item : growthOptions(*member, statusFlags_)) entries.push_back(item.id);
+		return entries;
+	}
 	if (statusSkillsTab())
 	{
 		auto entries = member->equippedSkills;
@@ -521,7 +555,7 @@ int FieldMenu::skillPageSize() const
 	const auto& style = ui.status;
 	const float height = pageRect(UiScreen::Status).size.y - 2.f * ui.padding - ui.titleHeight
 		- 3.f * ui.titleGap - style.detailPortrait - ui.buttonHeight - style.footerButton.y - ui.sectionGap;
-	const float available = height - (statusSkillsTab() ? 70.f : 20.f);
+	const float available = height - (statusSkillsTab() || statusTabIs("growth") ? 70.f : 20.f);
 	const int fit = static_cast<int>((available + ui.rowGap) / (style.skillRowHeight + ui.rowGap));
 	return std::max(1, std::min(style.skillsPerPage, fit));
 }
@@ -544,6 +578,17 @@ void FieldMenu::requestOpeningSlot(const PartyMember& member, const std::string&
 	if (!statusSkillsTab()) fail("story skill selection requires status.skills tab");
 	openingRequired_ = true;
 	replacingWith_ = skill;
+}
+
+void FieldMenu::requestUpgrade()
+{
+	if (upgrade_ || !statusDetail_ || !statusTabIs("growth") || !statusMember() || openingRequired_) return;
+	const auto options = growthOptions(*statusMember(), statusFlags_);
+	if (skillIndex_ < 0 || skillIndex_ >= static_cast<int>(options.size())) return;
+	const auto& option = options[skillIndex_];
+	if (!option.canUpgrade(statusMember()->growth)) return;
+	upgrade_.emplace(listIndex_, option);
+	resources_.play("confirm");
 }
 
 void FieldMenu::editSkills(int shift)
@@ -635,9 +680,10 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 	if (member && statusTabIs("stats"))
 	{
 		const auto& style = resources_.status;
-		layout.traits = statusUnit(*member).traits;
+		const auto unit = statusUnit(*member);
+		layout.traits = unit.traits;
 		const int count = static_cast<int>(layout.traits.size());
-		const int columns = std::max(1, static_cast<int>(width / 264.f));
+		const int columns = std::max(1, static_cast<int>(width / 232.f));
 		layout.traitColumns = columns;
 		const bool pages = count > columns;
 		layout.firstTrait = count ? (traitPage_ % ((count+columns-1)/columns)) * columns : 0;
@@ -673,13 +719,14 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 			layout.tip = {{std::clamp(center-columnW*.5f,x,x+width-columnW),layout.traitHeading.position.y-height-9.f},
 				{columnW,height}};
 		}
-		if (member->points>0)
+		if (layout.tip.size.y > 0.f) layoutStatusHelp(layout, unit, member->profile);
+		if (member->availablePoints()>0)
 			for (const auto& row : layout.basic)
 				layout.statButtons.push_back({{x+columnW-54.f,row.position.y+2.f},{52.f,row.size.y-4.f}});
 	}
 	const int count = static_cast<int>(statusEntries().size());
 	const int page = skillPageSize();
-	if (statusSkillsTab())
+	if (statusSkillsTab() || statusTabIs("growth"))
 	{
 		layout.skillHeader = {{x + 16.f, layout.contentTop + 6.f}, {listW - 32.f, 50.f}};
 		if (count)
@@ -688,7 +735,7 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 			const float span = layout.info.size.x - 40.f;
 			const float y = contentBottom - 72.f;
 			const float third = (span - 2.f * resources_.buttonGap) / 3.f;
-			const bool sortable = replacingWith_.empty() && member && member->equippedSkills.size() > 1
+			const bool sortable = statusSkillsTab() && replacingWith_.empty() && member && member->equippedSkills.size() > 1
 				&& skillIndex_ < static_cast<int>(member->equippedSkills.size());
 			if (sortable)
 			{
@@ -703,7 +750,7 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 	{
 		const int index = skillScroll_ + i;
 		if (index >= count) break;
-		const float y = layout.skills.position.y + (statusSkillsTab() ? 62.f : 12.f) + static_cast<float>(i) * (rowH + resources_.rowGap);
+		const float y = layout.skills.position.y + (layout.skillHeader.size.y > 0.f ? 62.f : 12.f) + static_cast<float>(i) * (rowH + resources_.rowGap);
 		if (y + rowH > layout.skills.position.y + layout.skills.size.y - 8.f) break;
 		layout.skillRows.push_back({
 			{ layout.skills.position.x + 12.f, y },
@@ -736,7 +783,7 @@ int FieldMenu::statCount() const
 void FieldMenu::requestPoint(int index)
 {
 	const auto* member = statusMember();
-	if (!member || !statusDetail_ || !statusTabIs("stats") || member->points <= 0
+	if (!member || !statusDetail_ || !statusTabIs("stats") || member->availablePoints() <= 0
 		|| allocation_ || index < 0 || index >= statCount()) return;
 	statIndex_ = index;
 	const auto& stats = resources_.status.stats;
@@ -802,30 +849,8 @@ std::string FieldMenu::skillCostText(const SkillDefinition& skill) const
 
 std::string FieldMenu::skillEffectText(const SkillDefinition& skill) const
 {
-	const auto kind = resources_.status.effectKinds.find(skillEffectKey(skill.effect));
-	const auto fallback = kind == resources_.status.effectKinds.end()
-		? labelOf(resources_.labels, "unknown") : kind->second;
-	const auto text = skill.id.empty() ? fallback : localizedText("skill." + skill.id + ".description", fallback);
-	int power = skill.power;
-	int chance = 0, turns = 0, damage = 0, penalty = 0;
-	if (const auto rules = battleTactics().rules)
-	{
-		if (const auto it = rules->statuses.find(skill.statusTag); it != rules->statuses.end())
-		{
-			chance = it->second.chance;
-			turns = it->second.effect.turns;
-			damage = it->second.effect.damagePerTurn;
-			penalty = it->second.effect.movePenalty;
-		}
-		const auto action = rules->skill(skill);
-		power = action.power;
-		if (const auto* member = statusMember(); member && skill.effect == SkillEffect::Heal)
-			power = static_cast<int>(std::min<std::int64_t>(INT32_MAX, power + std::int64_t(member->willpower) * action.healPerWil));
-	}
-	return fill(text, { { "cost", std::to_string(skill.cost) }, { "range", std::to_string(skill.range) },
-		{ "radius", std::to_string(skill.radius) }, { "chance", std::to_string(chance) },
-		{ "turns", std::to_string(turns) }, { "damage", std::to_string(damage) }, { "penalty", std::to_string(penalty) },
-		{ "power", std::to_string(power) } });
+	const auto* member = statusMember();
+	return resources_.skillEffectText(skill, battleTactics().rules.get(), member ? member->willpower : 0);
 }
 
 std::string FieldMenu::primaryLabel(PrimaryStat stat) const
@@ -1130,7 +1155,7 @@ void FieldMenu::focusPointer(const std::string& id)
 	if (id.rfind("skill:", 0) == 0)
 	{
 		// Crossing another row on the way to the equip button must not change the selection.
-		if (statusSkillsTab()) return;
+		if (statusSkillsTab() || statusTabIs("growth")) return;
 		const int count = static_cast<int>(statusEntries().size());
 		const int index = readIndex(id, 6);
 		if (index < 0 || index >= count) return;
@@ -1300,6 +1325,7 @@ void FieldMenu::confirmCurrent()
 	{
 		if (!statusDetail_) openStatusDetail(listIndex_);
 		else if (statusSkillsTab()) editSkills();
+		else if (statusTabIs("growth")) requestUpgrade();
 		else if (!pinnedHelp_.empty()) closeLayer();
 		else if (!keyHelp_.empty()) activate(keyHelp_);
 		else if (statusTabIs("stats") && (hoverId_.starts_with("combat:") || hoverId_.starts_with("trait:")))
@@ -1361,7 +1387,7 @@ void FieldMenu::moveSelection(int delta)
 	{
 		const auto* member = statusMember();
 		if (statusTabIs("stats") && keyHelp_.empty() && !pinnedHelp_.empty()) keyHelp_ = pinnedHelp_;
-		if (statusTabIs("stats") && member && member->points > 0 && statCount() > 0 && keyHelp_.empty())
+		if (statusTabIs("stats") && member && member->availablePoints() > 0 && statCount() > 0 && keyHelp_.empty())
 		{
 			statIndex_ = (statIndex_ + delta + statCount()) % statCount();
 			playMove("spend:" + std::to_string(statIndex_));
@@ -1488,14 +1514,17 @@ void FieldMenu::useSelected()
 
 void FieldMenu::activate(const std::string& id)
 {
+	if (id == "upgrade") { requestUpgrade(); return; }
 	if (id == "equip") { editSkills(); return; }
 	if (id == "earlier" || id == "later") { editSkills(id == "earlier" ? -1 : 1); return; }
 	if (!replacingWith_.empty() && (id == "switchMember" || id.starts_with("stab:"))) return;
 	if (id == "switchMember") { cycleMember(); return; }
 	if (id == "dismissHelp") { resetStatusHelp(); return; }
+	if (id == "helpBody") return;
 	if (id == "traitNext") { ++traitPage_; resetStatusHelp(); return; }
 	if (id.starts_with("combat:") || id.starts_with("trait:"))
 	{
+		helpScroll_ = 0;
 		if (pinnedHelp_ == id)
 		{
 			pinnedHelp_.clear();
@@ -1840,7 +1869,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		const auto* member = statusMember();
 		// The game checks the pointer every frame. Retain its ID so a stationary
 		// mouse cannot override keyboard focus on the next draw.
-		const bool backToPoints = !keyHelp_.empty() && member && member->points > 0;
+		const bool backToPoints = !keyHelp_.empty() && member && member->availablePoints() > 0;
 		dismissedHelp_ = hoverId_;
 		pinnedHelp_.clear();
 		keyHelp_ = backToPoints ? "" : "combat:" + resources_.status.combatStats.front();
@@ -2158,6 +2187,19 @@ bool FieldMenu::overHudMenu(sf::Vector2i pixel, sf::Vector2u window) const
 	return point && hudMenuRect().contains(*point);
 }
 
+void FieldMenu::dragStatusHelp(sf::Vector2f point, bool begin)
+{
+	if (pinnedHelp_.empty()) return;
+	const auto layout = statusDetailLayout(pageRect(UiScreen::Status));
+	const auto& content = layout.tipContent;
+	const float travel = content.track.size.y - content.thumb.size.y;
+	if (travel <= 0.f) return;
+	if (begin)
+		helpGrab_ = content.thumb.contains(point) ? point.y - content.thumb.position.y : content.thumb.size.y * .5f;
+	const float ratio = std::clamp((point.y - content.track.position.y - helpGrab_) / travel, 0.f, 1.f);
+	helpScroll_ = static_cast<int>(std::round(ratio * content.limit()));
+}
+
 bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 {
 	if (!available()) return false;
@@ -2182,6 +2224,18 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	}
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
+		if (confirmation_ == Confirmation::None && screen_ == UiScreen::Status && statusDetail_
+			&& statusTabIs("stats") && !pinnedHelp_.empty())
+		{
+			if (wheel->wheel == sf::Mouse::Wheel::Vertical && wheel->delta != 0.f)
+			{
+				const auto layout = statusDetailLayout(pageRect(screen_));
+				const auto& content = layout.tipContent;
+				const int steps = static_cast<int>(std::ceil(std::abs(wheel->delta)));
+				helpScroll_ = std::clamp(content.first + (wheel->delta > 0.f ? -steps : steps), 0, content.limit());
+			}
+			return true;
+		}
 		if (screen_ == UiScreen::Settings && wheel->delta != 0.f)
 		{
 			const auto point = designPoint(wheel->position, window);
@@ -2204,6 +2258,7 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 		if (press->button != sf::Mouse::Button::Left) return true;
 		const auto point = designPoint(press->position, window);
 		armed_ = point ? hitId(*point) : "";
+		if (point && armed_ == "helpScroll") dragStatusHelp(*point, true);
 		if (point && armed_.ends_with(":slider")) dragVolume(*point);
 		return true;
 	}
@@ -2211,6 +2266,12 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	{
 		if (release->button != sf::Mouse::Button::Left) return true;
 		const auto point = designPoint(release->position, window);
+		if (armed_ == "helpScroll")
+		{
+			if (point) dragStatusHelp(*point, false);
+			armed_.clear();
+			return true;
+		}
 		if (armed_.ends_with(":slider"))
 		{
 			if (point) dragVolume(*point);
@@ -2241,6 +2302,11 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	}
 	if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
 	{
+		if (armed_ == "helpScroll")
+		{
+			if (const auto point = designPoint(moved->position, window)) dragStatusHelp(*point, false);
+			return true;
+		}
 		if (armed_.ends_with(":slider"))
 		{
 			if (const auto point = designPoint(moved->position, window)) dragVolume(*point);
@@ -2392,13 +2458,18 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 				for (std::size_t i=0;i<layout.cards.size();++i)
 					add("trait:"+layout.traits[layout.firstTrait+i].id,layout.cards[i]);
 				if (layout.traitNext.size.x>0) add("traitNext",layout.traitNext);
-				if (!pinnedHelp_.empty() && layout.tip.size.x>0) add("dismissHelp",layout.tip);
+				if (!pinnedHelp_.empty() && layout.tip.size.x>0)
+				{
+					add("helpBody",layout.tip);
+					add("dismissHelp",layout.tipContent.close);
+					if (layout.tipContent.track.size.y>0) add("helpScroll",layout.tipContent.track);
+				}
 			}
 			else
 			{
 				for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 					add("skill:" + std::to_string(skillScroll_ + i), layout.skillRows[static_cast<std::size_t>(i)]);
-				if (layout.equip.size.x > 0) add("equip",layout.equip);
+				if (layout.equip.size.x > 0) add(statusTabIs("growth") ? "upgrade" : "equip",layout.equip);
 				if (layout.earlier.size.x > 0)
 				{
 					add("earlier",layout.earlier);
@@ -2683,7 +2754,8 @@ void FieldMenu::runStatusSelfTest()
 			expect(strike && strike->cost == 4 && !skillCostText(*strike).empty(), "power strike cost");
 			expect(cover && cover->cost == 3 && !skillCostText(*cover).empty(), "cover cost");
 			for (auto effect : { SkillEffect::Strike, SkillEffect::Spell, SkillEffect::Cover, SkillEffect::Heal,
-				SkillEffect::Empower, SkillEffect::Expose, SkillEffect::Slow, SkillEffect::Haste })
+				SkillEffect::Empower, SkillEffect::Expose, SkillEffect::Slow, SkillEffect::Haste, SkillEffect::Buff, SkillEffect::Debuff,
+				SkillEffect::Cleanse, SkillEffect::Dispel })
 			{
 				SkillDefinition sample;
 				sample.effect = effect;
@@ -2779,15 +2851,40 @@ void FieldMenu::runStatusSelfTest()
 		handleMouse(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, pointer}, window);
 		trackPointer({0,0}, window);
 		expect(overview().help == help, "a pinned breakdown stays after pointer exit");
+		const auto wheel = [&](float delta) {
+			handleMouse(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical, delta, pointer}, window);
+		};
+		const auto full = overview().tipContent;
+		wheel(-1.f);
+		expect(full.limit() == 0 && full.track.size.y == 0.f && helpScroll_ == 0 && pinnedHelp_ == help,
+			"a short description has no scroll bar and the wheel cannot change selection");
+		// Reduce the viewport to one line without changing the active language or any game files.
+		const float height = resources_.status.window.y;
+		resources_.status.window.y -= full.body.size.y - (resources_.fontSmall + 6.f);
+		const auto compact = overview().tipContent;
+		expect(compact.visible == 1 && compact.limit() > 0 && compact.first == 0, "overflow starts at the top");
+		wheel(-100.f);
+		expect(overview().tipContent.first == compact.limit() && pinnedHelp_ == help, "wheel stops at the final line");
+		const sf::Vector2i thumb(overview().tipContent.thumb.getCenter());
+		const sf::Vector2i top(compact.track.position);
+		handleMouse(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, thumb}, window);
+		handleMouse(sf::Event::MouseMoved{top}, window);
+		handleMouse(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, top}, window);
+		expect(overview().tipContent.first == 0 && pinnedHelp_ == help, "drag scrolls back without dismissing");
+		wheel(-1.f);
+		resources_.status.window.y = height;
 		closeLayer();
 		expect(statusDetail_ && overview().help.empty(), "cancel dismisses the pin before the page");
+		activate(help);
+		expect(helpScroll_ == 0, "reopening a pinned description starts at the top");
+		closeLayer();
 		activate("switchMember");
 		expect(listIndex_ == 0 && statusMember()->id == "m0", "portrait cycles to the first member");
 		openStatusDetail(5);
 		listScroll_ = 2;
 		const int baseStats = static_cast<int>(resources_.status.stats.size());
 		expect(statCount() == baseStats, "heart hidden before unlock");
-		party_[5].points = 1;
+		party_[5].storyPoints = 1;
 		KeyManager helpKeys;
 		const auto toggleHelp = [&] {
 			helpKeys.reset();
@@ -2812,7 +2909,7 @@ void FieldMenu::runStatusSelfTest()
 			activate(hitId(button.position + button.size * .5f));
 			expect(takeAllocation() == Allocation{ "m5", "heart" }, "heart button hit");
 		}
-		party_[5].points = 0;
+		party_[5].storyPoints = 0;
 		expect(statusDetailLayout(pageRect(UiScreen::Status)).statButtons.empty(), "no spending without points");
 		changeTab(1);
 		expect(statusSkillsTab() && listIndex_ == 5 && statusMember()->id == "m5", "skills tab keeps the member");

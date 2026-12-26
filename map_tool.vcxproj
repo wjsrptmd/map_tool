@@ -163,6 +163,8 @@
     <ClCompile Include="src\render\IsometricProjection.cpp" />
     <ClInclude Include="src\render\IsometricProjection.hpp" />
     <ClCompile Include="src\render\ObjectShadows.cpp" />
+    <ClCompile Include="src\render\ArtPalette.cpp" />
+    <ClInclude Include="src\render\ArtPalette.hpp" />
     <ClInclude Include="src\render\ObjectShadows.hpp" />
     <ClInclude Include="src\render\FacingResolve.hpp" />
     <ClInclude Include="src\render\CharacterFrame.hpp" />
@@ -185,6 +187,7 @@
     <ClCompile Include="src\model\MapFile.cpp" />
     <ClInclude Include="src\model\MapFile.hpp" />
     <ClCompile Include="src\model\PartyMember.cpp" />
+    <ClInclude Include="src\model\Growth.hpp" />
     <ClInclude Include="src\model\PartyMember.hpp" />
     <ClCompile Include="src\manager\MapManger.cpp" />
     <ClInclude Include="src\manager\MapManger.hpp" />
@@ -223,6 +226,7 @@
     <ClCompile Include="src\battle\BattlePresentation.cpp" />
     <ClInclude Include="src\battle\BattlePresentation.hpp" />
     <ClCompile Include="src\battle\BattleProjectile.cpp" />
+    <ClCompile Include="src\battle\BattleDefeatEffect.cpp" />
     <ClCompile Include="src\battle\BattleRenderer.cpp" />
     <ClInclude Include="src\battle\BattleRenderer.hpp" />
     <ClCompile Include="src\battle\BattleScene.cpp" />

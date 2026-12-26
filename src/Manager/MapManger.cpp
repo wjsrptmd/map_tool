@@ -380,6 +380,7 @@ void MapManger::setExplicitExits(bool enabled, std::vector<BoundaryExit> exits)
 {
     explicitExits_ = enabled;
     exits_.clear();
+    blockedExit_.reset();
     for (const auto& exit : exits)
     {
         if (!exit.wholeEdge)
@@ -402,7 +403,7 @@ void MapManger::setExplicitExits(bool enabled, std::vector<BoundaryExit> exits)
             const auto landing = landingCell(outside, current_.width, current_.height, neighbor->width, neighbor->height);
             if (!landing || !walkable(tile) || !crossingAllows(outside, dest.x, dest.y, *landing)) continue;
             if (objects_ && objects_->blocked(dest.x, dest.y, *landing)) continue;
-            exits_.push_back({tile, exit.outward, dest});
+            exits_.push_back({tile, exit.outward, dest, false, exit.blockedEvent});
         }
     }
 }
@@ -414,6 +415,11 @@ const BoundaryExit* MapManger::boundaryExit(Cell tile, Cell outward) const noexc
         return e.tile == tile && (outward == Cell{} || e.outward == outward);
     });
     return it == exits_.end() ? nullptr : &*it;
+}
+
+std::optional<BoundaryExit> MapManger::takeBlockedExit()
+{
+    return std::exchange(blockedExit_, std::nullopt);
 }
 
 bool MapManger::beginNeighbor(Cell cell)
@@ -434,6 +440,12 @@ bool MapManger::beginNeighbor(Cell cell)
         // same landing coordinates, collision, elevation and asynchronous load.
         const auto* link = boundaryExit(source, step);
         if (!link) return false;
+        if (!link->blockedEvent.empty())
+        {
+            // Arrival can still be animating. Report the attempt without loading another map.
+            blockedExit_ = *link;
+            return false;
+        }
         next = link->destinationMap;
     }
     const int nextX = next.x;

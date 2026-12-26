@@ -1,4 +1,6 @@
 #pragma once
+#include "Growth.hpp"
+#include <set>
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <string>
@@ -25,10 +27,18 @@ struct PartyMember
 	int maxMp = 0;
 	std::vector<std::string> skills; // All learned skills, in acquisition order.
 	std::vector<std::string> equippedSkills; // Dense, ordered battle slots. An empty selection is valid.
-	int points = 0;
+	int storyPoints = 0;
+	int allocatedPoints = 0;
+	std::int64_t availablePoints() const { return std::int64_t(growth.earnedStatPoints) + storyPoints - allocatedPoints; }
 	int heart = 0;
 	bool heartUnlocked = false;
+	CharacterGrowth growth;
 };
+
+void awardVictoryExperience(std::vector<PartyMember>& party, const std::vector<std::string>& defeatedActors);
+std::vector<GrowthOption> growthOptions(const PartyMember& member, const std::set<std::string>& flags);
+bool upgrade(PartyMember& member, const std::set<std::string>& flags, const GrowthOption& request);
+void validateGrowth(const PartyMember& member, const std::set<std::string>& flags);
 
 // Throws via fail() when a required field is missing or a resource is out of range.
 // `source` is included in the message together with the member index or id and the field path.

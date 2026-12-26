@@ -6,6 +6,8 @@
 #include "BattleTypes.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/KeyManager.hpp"
+#include <SFML/Audio/Sound.hpp>
+#include <SFML/Audio/SoundBuffer.hpp>
 #include <SFML/Graphics.hpp>
 #include <cstdint>
 #include <functional>
@@ -23,6 +25,8 @@ public:
 	BattleScene(CharacterManager& characters, const MapManger& maps);
 
 	void setSpeed(float speed);
+	void loadAudio(const UiResources& ui);
+	void setEffectsVolume(float volume);
 	void setOpening(const BattleOpening& opening) { controller_.setOpening(opening); }
 	OpeningCue takeOpeningCue() noexcept { return controller_.takeOpeningCue(); }
 	float speed() const noexcept { return speed_; }
@@ -78,6 +82,15 @@ private:
 	BattleCharacterAssets assets_;
 	BattleController controller_;
 	BattleRenderer renderer_;
+	struct Voice
+	{
+		explicit Voice(const std::filesystem::path& path) : buffer(path), sound(buffer) {}
+		sf::SoundBuffer buffer;
+		sf::Sound sound;
+		float gain = 1.f;
+	};
+	std::map<std::filesystem::path, Voice> voices_;
+	float effectsVolume_ = 0.f;
 	float speed_ = 1.f;
 	bool pressing_ = false;
 	bool dragged_ = false;

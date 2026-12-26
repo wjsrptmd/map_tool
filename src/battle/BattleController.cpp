@@ -7,6 +7,7 @@
 #include "../model/Localization.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
+#include <cmath>
 
 
 namespace maptool
@@ -47,8 +48,10 @@ void BattleController::beginSession(BattleSession session)
 
 void BattleController::updateEntry(float deltaSeconds)
 {
+	const float previous = animationElapsed_;
 	animationElapsed_ += deltaSeconds;
 	entryRemaining_ = presentation_.showEntry(session_, animationElapsed_);
+	presentation_.playSounds(previous, animationElapsed_, playSound_);
 	if (entryRemaining_ > 0.f)
 	{
 		inputState_ = BattleInputState::Animating;
@@ -251,7 +254,7 @@ const BattleUnit* BattleController::targetUnit() const
 {
 	if (inputState_ == BattleInputState::ChoosingFacing) return nullptr;
 	const auto id = session_.board().occupant(cursor_);
-	if (!id || id == selected_) return nullptr;
+	if (!id || (id == selected_ && inputState_ != BattleInputState::ChoosingTarget)) return nullptr;
 	const auto* target = session_.unit(*id);
 	return target && target->turnState != UnitTurnState::Defeated ? target : nullptr;
 }
@@ -287,9 +290,10 @@ std::vector<BattleUnitId> BattleController::statusTargets() const
 {
 	const auto* skill = targetingSkill();
 	const auto* target = targetUnit();
-	if (!skill || !target || skill->statusTag.empty() || !opening_.replacement.empty()
-		|| std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end()
-		|| !BattleResolver::status(session_.tactics(), *selectedUnit(), *target, *skill).enabled) return {};
+	if (!skill || !target || !opening_.replacement.empty()
+		|| std::find(attackTargetIds_.begin(), attackTargetIds_.end(), target->id) == attackTargetIds_.end()) return {};
+	if (!skill->removesEffects() && !BattleResolver::status(session_.tactics(), *selectedUnit(), *target, *skill).enabled)
+		return {};
 	return session_.recipients(*selectedUnit(), *target, *skill);
 }
 
@@ -378,7 +382,18 @@ std::string BattleController::contextText() const
 		}
 		return moveTiles_.reachable.size() > 1 ? localizedText("battle.hud.chooseMoveOrAction")
 			: localizedText("battle.hud.chooseAction");
-	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill");
+	case BattleInputState::ChoosingSkill:
+	{
+		const auto* actor = selectedUnit();
+		if (actor && skillIndex_ < actor->skills.size())
+		{
+			const auto& id = actor->skills[skillIndex_];
+			const auto* skill = session_.usableSkill(actor->id,id);
+			if (skill && skill->removesEffects() && !skillAvailable(id))
+				return localizedText("battle.remove.unavailable");
+		}
+		return localizedText("battle.hud.chooseSkill");
+	}
 	case BattleInputState::ChoosingFacing: return localizedText("battle.hud.face");
 	case BattleInputState::ChoosingTarget:
 	{
@@ -568,7 +583,9 @@ void BattleController::executeAction(const BattleCommand& command)
 		if (!opening_.replacement.empty())
 		{
 			// Apply only the new spell on a trial session. Cancelling or losing never edits the field party.
-			auto& slots = next.unit(cast->caster)->skills;
+			auto& caster = *next.unit(cast->caster);
+			auto& slots = caster.skills;
+			caster.growth.replaceSkill(caster.actorDefinitionId, opening_.skill, opening_.replacement);
 			std::replace(slots.begin(), slots.end(), opening_.skill, opening_.replacement);
 			cast->skillId = opening_.replacement;
 		}
@@ -583,7 +600,9 @@ void BattleController::executeAction(const BattleCommand& command)
 	{
 		if (!opening_.replacement.empty())
 		{
-			auto& slots = session_.unit(session_.activeId())->skills;
+			auto& caster = *session_.unit(session_.activeId());
+			auto& slots = caster.skills;
+			caster.growth.replaceSkill(caster.actorDefinitionId, opening_.skill, opening_.replacement);
 			std::replace(slots.begin(), slots.end(), opening_.skill, opening_.replacement);
 		}
 		opening_ = {};
@@ -702,6 +721,7 @@ void BattleController::onCancel()
 		return;
 	if (inputState_ == BattleInputState::ChoosingSkill || inputState_ == BattleInputState::ChoosingFacing)
 	{
+		cursor_ = focus_ = selectedUnit()->cell;
 		inputState_ = BattleInputState::UnitCommand;
 		return;
 	}
@@ -872,6 +892,11 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		if (!condition) maptool::fail(std::string("battle animation self-test: ") + message);
 	};
 	BattleController probe(assets_);
+	const auto* effect = enemyDefeatEffect();
+	const bool audible = effect && effect->sound && effect->sound->volume > 0.f;
+	int defeatSounds = 0;
+	const auto recordDefeat = [&](const BattleSound&) { ++defeatSounds; };
+	probe.setSoundPlayer(recordDefeat);
 	KeyManager keys;
 	BattleMapDefinition map;
 	map.id = "animation_self_test";
@@ -882,26 +907,48 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 	map.enemySpawns = { { 2, 0 } };
 	const auto checkEntry = [&] {
 		float duration = 0.f;
+		std::vector<std::pair<float, std::filesystem::path>> expected;
+		const auto& entries = battleSounds().entries;
 		for (const auto& unit : probe.session_.units())
 		{
-			const auto* clip = assets_.findAnimation(unit.actorDefinitionId, "battle_enter", unit.direction);
+			const auto* clip = assets_.findAnimation(unit.actorDefinitionId, unit.entryAnimation, unit.direction);
 			const auto* visual = probe.presentation_.visual(unit.id);
 			const bool plays = clip && clip->fps > 0.f && clip->frames > 0;
-			expect(visual && visual->pose == (plays ? "battle_enter" : "battle_idle"), "initial pose by direction");
+			expect(visual && visual->pose == (plays ? unit.entryAnimation : "battle_idle"), "initial pose by direction");
 			if (!plays) continue;
 			assets_.spriteSheet(*clip);
-			duration = std::max(duration, static_cast<float>(clip->frames) / clip->fps);
+			const float seconds = static_cast<float>(clip->frames) / clip->fps;
+			duration = std::max(duration, seconds);
+			const auto it = entries.find(unit.actorDefinitionId);
+			if (it == entries.end() || it->second.volume <= 0.f) continue;
+			const auto& cue = it->second;
+			const float time = seconds * cue.at;
+			if (std::none_of(expected.begin(), expected.end(), [&](const auto& e) {
+				return e.second == cue.file && std::abs(e.first - time) < .001f;
+			})) expected.emplace_back(time, cue.file);
 		}
 		expect((probe.inputState_ == BattleInputState::Animating) == (duration > 0.f), "entry is optional");
 		if (duration == 0.f) return;
+		std::stable_sort(expected.begin(), expected.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+		std::size_t heard = 0;
+		probe.setSoundPlayer([&](const BattleSound& cue) {
+			expect(heard < expected.size() && expected[heard].second == cue.file &&
+				expected[heard].first <= probe.animationElapsed_, "unexpected or early entry sound");
+			++heard;
+		});
+		probe.update(0.f, keys);
+		expect(heard == 0, "paused entry is silent");
 		const auto active = probe.session_.activeId();
 		const auto cursor = probe.cursor_;
 		probe.clickCell(cursor, true);
 		probe.hoverCell(Cell{ 0, 0 });
 		probe.update(duration * .5f, keys);
+		expect(heard == expected.size() || expected[heard].first > duration * .5f, "entry sound on time");
 		expect(probe.cursor_ == cursor && !probe.selected_ && !probe.pendingSession_ &&
 			probe.inputState_ == BattleInputState::Animating, "no input or AI during entry");
 		probe.update(duration * .5f, keys);
+		expect(heard == expected.size(), "entry sounds play once even when skipping frames");
+		probe.setSoundPlayer(recordDefeat);
 		expect(probe.session_.activeId() == active && probe.inputState_ != BattleInputState::Animating,
 			"entry does not consume a turn");
 		for (const auto& visual : probe.presentation_.visuals())
@@ -921,7 +968,134 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 			Log::info("battle self-test actor " + unit.actorDefinitionId + " basicAttack " + unit.base.basicAttack);
 		expect(probe.encounterEnemyInstanceIds() == std::vector<std::string>{ "field_actor" },
 			"only the field actor counts for defeat records");
+		{
+			BattleSounds bank;
+			bank.skills["shot"] = {BattleSound{"cast", 60.f, .5f}, BattleSound{"flight"}, BattleSound{"impact"}};
+			bank.skills[battle.unit(2)->base.basicAttack].cast = BattleSound{"counter"};
+			bank.hit = BattleSound{"hit"};
+			bank.critical = BattleSound{"critical"};
+			bank.miss = BattleSound{"miss"};
+			bank.immune = BattleSound{"immune"};
+			bank.tick = BattleSound{"tick"};
+			bank.resisted = BattleSound{"resisted"};
+			CommandResult shot;
+			shot.skillId = "shot";
+			shot.motion = {AttackMode::Projectile, .2f, .3f};
+			using Event = BattleEventType;
+			using Result = BattleEvent::StatusResult;
+			auto& view = probe.presentation_;
+			std::string heard;
+			const auto listen = [&](float from, float to) {
+				view.playSounds(from, to, [&](const BattleSound& cue) { heard += cue.file.string() + " "; });
+			};
+			shot.events = {{Event::Damaged,1,2,2}, {Event::Damaged,1,3,4,{},true}, {Event::Damaged,2,1,1}};
+			const auto end = view.prepareAction(battle, shot, bank);
+			listen(0.f, .09f);
+			expect(heard.empty(), "no premature cast sound");
+			listen(.09f, .2f);
+			listen(.2f, .2f);
+			expect(heard == "cast flight ", "phase timing and no repeat on pause");
+			listen(.2f, end);
+			expect(heard == "cast flight impact critical counter hit ", "one area impact then separate counter");
+			const auto check = [&](const std::string& expected) {
+				heard.clear();
+				listen(0.f, view.prepareAction(battle, shot, bank));
+				expect(heard == expected, "battle sound by outcome");
+			};
+			shot.events = {{Event::Missed,1,2,0}};
+			check("cast flight miss ");
+			shot.events.front().value = 1;
+			check("cast flight immune ");
+			for (const int amount : {3, 0})
+			{
+				shot.events = {{Event::Healed,1,1,amount}};
+				check("cast flight impact ");
+				view.update(0.f, battle);
+				view.showAction(.5f);
+				const auto& healed = *view.visual(1);
+				expect(healed.hitLabel == HitLabel::Heal && healed.popup == amount, "show actual healing including zero");
+			}
+			view.update(0.f, battle);
+			expect(view.visual(1)->hitLabel == HitLabel::None, "clear healing indicator");
+			shot.events = {{Event::Applied,1,2,0,{},false,false,Result::Resisted}};
+			check("cast flight resisted ");
+			shot = {};
+			shot.events = {{Event::Damaged,2,2,1,{},false,false,Result::Tick}};
+			check("tick ");
+			shot.events.clear();
+			shot.skillId = "guard";
+			bank.skills["guard"].impact = BattleSound{"guard"};
+			check("guard ");
+			bank.skills["guard"].impact->volume = 0.f;
+			check("");
+			// An actor-specific melee strike replaces the generic swing and ordinary hit only.
+			bank.basicMelee[lead] = {BattleSound{"staff-swing", 80.f, .4f}, BattleSound{"staff-hit"}};
+			shot = {};
+			shot.skillId = battle.unit(1)->base.basicAttack;
+			shot.events = {{Event::Damaged,1,2,2}};
+			check("staff-swing staff-hit ");
+			shot.events.front().critical = true;
+			check("staff-swing critical ");
+			shot.events = {{Event::Missed,1,2,0}};
+			check("staff-swing miss ");
+			shot.events.front().value = 1;
+			check("staff-swing immune ");
+			shot.skillId = "shot";
+			shot.motion = {AttackMode::Projectile, .2f, .3f};
+			shot.events = {{Event::Damaged,1,2,1}};
+			check("cast flight impact hit ");
+			shot.events = {{Event::Damaged,2,1,1}, {Event::Damaged,1,2,1}};
+			check("cast flight impact hit staff-swing staff-hit ");
+		}
 		battle.unit(2)->hp = battle.unit(3)->hp = 1;
+		if (effect)
+		{
+			auto& view = probe.presentation_;
+			const auto defeatSoundDue = [&](float previous, float elapsed) {
+				int count = 0;
+				view.playSounds(previous, elapsed, [&](const BattleSound&) { ++count; });
+				expect(count <= 1, "simultaneous defeats play only one sound");
+				return count == 1;
+			};
+			// One impact, two casualties. Both effects must finish in parallel.
+			CommandResult group;
+			for (const auto id : {2u, 3u})
+			{
+				group.events.push_back({BattleEventType::Damaged, 1, id, 1});
+				group.events.push_back({BattleEventType::Defeated, 1, id});
+			}
+			const auto duration = view.prepareAction(battle, group);
+			expect(defeatSoundDue(0.f, duration) == audible, "defeat sound when skipping animation frames");
+			if (audible)
+			{
+				const float cue = duration - effect->duration * (1.f - effect->sound->at);
+				expect(!defeatSoundDue(0.f, cue - .001f) && defeatSoundDue(cue - .001f, cue + .001f)
+					&& !defeatSoundDue(cue + .001f, duration), "one sound at the configured defeat time");
+			}
+			view.update(0.f, battle);
+			view.showAction(duration - .5f * effect->duration);
+			for (const auto id : {2u, 3u})
+			{
+				const auto& v = *view.visual(id);
+				expect(v.visible && v.hp == 0 && v.defeatProgress > .49f && v.defeatProgress < .51f,
+					"simultaneous enemy defeat effects");
+			}
+			for (const auto id : {1u, 2u})
+			{
+				view.update(0.f, battle);
+				CommandResult tick;
+				tick.events.push_back({BattleEventType::Damaged, id, id, battle.unit(id)->hp,
+					{}, false, false, BattleEvent::StatusResult::Tick});
+				tick.events.push_back({BattleEventType::Defeated, id, id});
+				const auto end = view.prepareAction(battle, tick);
+				expect(defeatSoundDue(0.f, end) == (audible && id == 2), "only enemy turn deaths trigger sound");
+				view.showAction(std::lerp(.46f, end, .5f));
+				const auto& v = *view.visual(id);
+				expect(v.visible && v.hp == 0 && (id == 1 ? v.defeatProgress < 0.f :
+					v.defeatProgress > .49f && v.defeatProgress < .51f), "turn damage respects team defeat effect");
+			}
+			view.update(0.f, battle);
+		}
 		expect(battle.execute(AttackCommand{ 1, 2 }).ok && battle.phase() == BattlePhase::EnemyPhase,
 			"second enemy keeps battle active");
 		expect(battle.execute(WaitCommand{ 3 }).ok, "remaining enemy can act");
@@ -1000,6 +1174,90 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		expect(probe.actionAvailable(BattleMenuAction::Defend), "defend still available after movement");
 	}
 	begin();
+	// Exercise both facings and their mirrors with a non-default cast duration.
+	for (const Cell delta : { Cell{0,1}, Cell{0,-1}, Cell{1,0}, Cell{-1,0} })
+	{
+		const auto* clip = assets_.findAnimation(lead, "battle_cast", battleDirection(delta));
+		if (!clip) continue;
+		assets_.spriteSheet(*clip);
+		auto battle = probe.session_;
+		if (delta.y < 0) battle.unit(1)->cell.y = 1;
+		battle.unit(2)->cell = battle.unit(1)->cell + delta;
+		CommandResult spell;
+		spell.skillId = "test_spell";
+		spell.motion = {AttackMode::Projectile, .2f, .35f};
+		spell.motion.visual = std::make_shared<AttackVisual>();
+		spell.events = {{BattleEventType::Damaged,1,2,1}};
+		auto& view = probe.presentation_;
+		view.prepareAction(battle, spell);
+		for (const float t : {.05f, .15f, .2f, .4f})
+		{
+			view.update(0.f, battle);
+			view.showAction(t);
+			const auto& caster = *view.visual(1);
+			expect(!caster.offsetX && !caster.offsetY && !caster.dashing && caster.direction == battleDirection(delta),
+				"spell does not step toward target");
+			if (t <= .2f) expect(caster.pose == "battle_cast", "caster raises staff");
+			if (t == .2f && clip->frames > 1 && clip->fps > 0.f)
+				expect(animationFrame(*clip, caster.elapsed) == clip->frames / 2, "staff reaches the release pose");
+			if (t >= .2f)
+				expect(view.effect() && view.effect()->phase == EffectPhase::Flight, "projectile flies during recovery");
+		}
+		// Instant spells share the casting clip and show the impact directly at the target.
+		spell.skillId = "test_area";
+		spell.motion.mode = AttackMode::Instant;
+		spell.motion.travel = 0.f;
+		view.prepareAction(battle, spell);
+		view.update(0.f, battle);
+		view.showAction(.2f);
+		expect(view.visual(1)->pose == "battle_cast" && view.effect() && view.effect()->phase == EffectPhase::Impact,
+			"same casting pose for a spell without a projectile");
+		view.update(0.f, probe.session_);
+	}
+	// Only a basic melee command or the return strike may use the dedicated clip.
+	if (const auto* clip = assets_.findAnimation(lead, "battle_basic_melee", "right"))
+	{
+		auto& view = probe.presentation_;
+		const auto& battle = probe.session_;
+		assets_.spriteSheet(*clip);
+		CommandResult action;
+		action.skillId = battle.unit(1)->base.basicAttack;
+		action.events = {{BattleEventType::Damaged,1,2,1}};
+		view.prepareAction(battle,action);
+		view.showAction(0.f);
+		expect(view.visual(1)->pose == "battle_basic_melee", "dedicated basic attack animation");
+		if (const auto strike = basicMeleeVisualFor(lead); strike && clip->fps > 0.f && clip->frames > 1)
+		{
+			const float contact = float(clip->frames / 2) / clip->fps;
+			const float sample = contact + .5f * std::min(strike->hitStop, strike->duration);
+			const int hp = battle.unit(2)->hp;
+			view.update(0.f, battle);
+			view.showAction(sample);
+			expect(view.effect() && view.effect()->motion.visual == strike && view.effect()->phase == EffectPhase::Impact,
+				"basic strike plays its configured impact");
+			expect(view.visual(1)->elapsed == contact && view.visual(2)->hp == hp - 1,
+				"hit stop holds the swing without delaying damage");
+			auto miss = action;
+			miss.events = {{BattleEventType::Missed,1,2,0}};
+			view.update(0.f, battle);
+			view.prepareAction(battle, miss);
+			view.showAction(sample);
+			expect(!view.effect() && view.visual(1)->elapsed == sample && view.visual(2)->hp == hp,
+				"miss skips impact and hit stop");
+		}
+		action.skillId = "test_strike";
+		view.update(0.f,battle);
+		view.prepareAction(battle,action);
+		view.showAction(0.f);
+		expect(view.visual(1)->pose != "battle_basic_melee", "a melee skill keeps its own presentation");
+		action.skillId = battle.unit(1)->base.basicAttack;
+		action.motion.mode = AttackMode::Projectile;
+		view.update(0.f,battle);
+		view.prepareAction(battle,action);
+		view.showAction(0.f);
+		expect(view.visual(1)->pose != "battle_basic_melee", "ranged basic attacks do not swing");
+		view.update(0.f,battle);
+	}
 	const int heroHp = probe.session_.unit(1)->hp;
 	const int goblinHp = probe.session_.unit(2)->hp;
 	BattleSession expected = probe.session_;
@@ -1019,10 +1277,11 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		expect(probe.session_.unit(1)->hp == heroHp && probe.session_.unit(2)->hp == goblinHp,
 			"combat results are held until playback ends");
 		if (goblin->hp < goblinHp && hero->hp == heroHp) hitBeforeCounter = true;
-		if (goblin->hp < goblinHp && (goblin->pose == "battle_attack" || goblin->offsetX != 0.f))
+		if (goblin->hp < goblinHp && (goblin->pose == "battle_attack" || goblin->pose == "battle_basic_melee" || goblin->offsetX != 0.f))
 			counterPose = true;
 	}
 	expect(hitBeforeCounter && counterPose && probe.session_.unit(1)->hp < heroHp, "counter follows the first hit");
+	expect(defeatSounds == 0, "nonlethal hit played a defeat sound");
 	expect(probe.session_.unit(1)->hp == expected.unit(1)->hp && probe.session_.unit(2)->hp == expected.unit(2)->hp,
 		"playback commits the resolved HP exactly once");
 
@@ -1030,16 +1289,18 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 	probe.session_.unit(2)->hp = 1;
 	probe.executeAction(AttackCommand{ 1, 2 });
 	const float defeatStep = probe.animationDuration_ / 100.f;
-	bool sawFade = false;
+	bool sawDefeat = false;
 	for (int frame = 0; frame < 110 && probe.inputState_ == BattleInputState::Animating; ++frame)
 	{
 		probe.update(defeatStep, keys);
 		const auto* goblin = probe.presentation_.visual(2);
-		if (goblin->hp == 0 && goblin->visible && goblin->alpha > 0.f && goblin->alpha < 255.f)
-			sawFade = true;
+		if (goblin->hp == 0 && goblin->visible && (enemyDefeatEffect()
+			? goblin->defeatProgress > 0.f : goblin->alpha > 0.f && goblin->alpha < 255.f))
+			sawDefeat = true;
 	}
-	expect(sawFade && !probe.presentation_.visual(2)->visible && probe.outcome_ == Outcome::Victory,
-		"defeat fades before the victory screen");
+	expect(sawDefeat && !probe.presentation_.visual(2)->visible && probe.outcome_ == Outcome::Victory,
+		"defeat effect finishes before the victory screen");
+	expect(defeatSounds == (audible ? 1 : 0), "defeat sound must play exactly once");
 
 	map.enemySpawns = { { 4, 0 } };
 	begin();
@@ -1070,7 +1331,9 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 	}
 	if (inputState_ == BattleInputState::Animating)
 	{
+		const float previous = animationElapsed_;
 		animationElapsed_ += deltaSeconds;
+		if (!movingUnit_) presentation_.playSounds(previous, animationElapsed_, playSound_);
 		if (animationElapsed_ >= animationDuration_)
 		{
 			finishAnimating();

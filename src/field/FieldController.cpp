@@ -1,4 +1,5 @@
 #include "FieldController.hpp"
+#include "../render/ArtPalette.hpp"
 #include "../model/Localization.hpp"
 #include "../ui/FieldUiStyle.hpp"
 #include "../model/MapFile.hpp"
@@ -445,7 +446,7 @@ namespace maptool
 	{
 		const auto key = animation.image.generic_string();
 		if (const auto found = sprites_.find(key); found != sprites_.end()) return found->second;
-		sf::Texture texture(animation.image);
+		sf::Texture texture(artImage(animation.image));
 		const auto& sheet = characters_.config();
 		texture.setSmooth(sheet.textureSmooth);
 		const auto size = texture.getSize();
@@ -944,7 +945,7 @@ void main()
 			for (int partIndex = 0; partIndex < static_cast<int>(info.renderParts.size()); ++partIndex)
 			{
 				const auto& part = info.renderParts[static_cast<std::size_t>(partIndex)];
-				if (!part.isOcclusion) continue;
+				if (part.ground || !part.isOcclusion) continue;
 				const float partSortY = objectPartSortPoint(info, instance, partIndex, view_.projection()).y;
 				const float objectLevel = maps_.current().surfaceHeight(instance.position.x + info.sortAnchor.x,
 					instance.position.y + info.sortAnchor.y);
@@ -1067,6 +1068,13 @@ void main()
 			const int partCount = static_cast<int>(info.renderParts.size());
 			for (int partIndex = 0; partIndex < partCount; ++partIndex)
 			{
+				// A foot can overlap the deck before its interpolated depth reaches the first tile.
+				const auto& part = info.renderParts[partIndex];
+				if (part.ground)
+				{
+					drawObject(out, instance, part.image, camera, 255, std::nullopt, focusFor(instance, part));
+					continue;
+				}
 				const IsoPoint sort = objectPartSortPoint(info, instance, partIndex, view_.projection());
 				WorldDraw item;
 				item.sortY = sort.y;
@@ -1846,12 +1854,17 @@ void main()
 		revealedActor_.clear();
 		clearHover();
 		approaching_ = nullptr;
+		// Arriving or loading a save on a threshold is not a step onto it.
+		landingDoor_ = nullptr;
+		for (const auto* door : markers_)
+			if (door->stepOn && door->point.tile == service_.playerCell()) landingDoor_ = door;
 	}
 
 	void FieldController::showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const StoryEvent* interaction, const std::string& actorInstance)
 	{
 		clearPlayerInput();
+		if (interaction && interaction->boundary()) ignoreHeldMove_ = true;
 		clearHover();
 		storyLines_.clear();
 		dialogueSpeaker_ = -1;
@@ -1923,7 +1936,7 @@ void main()
 		for (const auto* event : markers_)
 		{
 			// A house exit has a floor tile as well as the wooden steps outside the grid.
-			if (!event->hitPolygon.empty() && !event->thresholdOffset) continue;
+			if (!event->hitPolygon.empty() && !event->thresholdOffset && event != landingDoor_) continue;
 			if ((event->hit && !event->door()) || cell != storyTile(*event)) continue;
 			return event;
 		}
@@ -1948,7 +1961,8 @@ void main()
 		const auto here = service_.playerCell();
 		for (const auto* e : markers_)
 		{
-			if (!interact && e != approaching_ && !(e->stepOn && e->point.tile == here)) continue;
+			const bool steppedOn = e->stepOn && e != landingDoor_ && e->point.tile == here;
+			if (!interact && e != approaching_ && !steppedOn) continue;
 			const auto tile = storyTile(*e);
 			const bool near = manhattan(here, tile) <= 1;
 			const auto* actor = storyActor(*e);
@@ -2032,7 +2046,7 @@ void main()
 		illustration_.reset();
 		if (path.empty()) return;
 		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error) || !illustration_.emplace().loadFromFile(path))
+		if (!std::filesystem::is_regular_file(path, error) || !loadArtTexture(illustration_.emplace(),path))
 		{
 			illustration_.reset();
 			Log::warning("cannot load dialogue illustration " + path.generic_string());
@@ -2391,6 +2405,8 @@ void main()
 					const Cell tile = door->point.tile;
 					if (tile == here)
 					{
+						// The stair base is always south of the top. Up deliberately goes back in.
+						if (door == landingDoor_ && (!door->stairs || desired != Cell{0, -1})) continue;
 						// A held key must stop at the threshold, including a return landing.
 						service_.clearPlayerInput();
 						approaching_ = door;
@@ -2440,6 +2456,7 @@ void main()
 		else if (!clickPath_.empty())
 			boundary = CharacterService::BoundaryMove::ClickDestination;
 		service_.advancePlayer(deltaSeconds, desired, boundary);
+		if (landingDoor_ && service_.playerCell() != landingDoor_->point.tile) landingDoor_ = nullptr;
 		if (maps_.loading()) clearClickMove();
 		else if (!dialogueOpen_ && clickFollow_ && !clickFollow_->enemy) tryStartFollowInteraction();
 		// Game resolves the interaction immediately after this update. Keep nearby

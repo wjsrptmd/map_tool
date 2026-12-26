@@ -106,6 +106,8 @@ FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources
 			if (!std::filesystem::is_regular_file(*path) || !portrait.loadFromFile(*path))
 				throw std::runtime_error("cannot load " + path->generic_string());
 			portrait.setSmooth(true);
+			// The battle roster uses the same artwork at thumbnail scale.
+			if (!portrait.generateMipmap()) Log::warning(portraits.path + "." + speaker + ": mipmaps unavailable");
 			d.portraits.emplace(speaker, std::move(portrait));
 		}
 		catch (const std::exception& error)
@@ -307,7 +309,6 @@ bool UiResources::load(const sf::Font& fallback)
 			battleHud.phase = hudSize("phase", battleHud.phase);
 			battleHud.actor = hudSize("actor", battleHud.actor);
 			battleHud.command = hudSize("command", battleHud.command);
-			battleHud.context = hudSize("context", battleHud.context);
 			battleHud.margin = std::max(0.f, battleHud.margin);
 			battleHud.gap = std::clamp(battleHud.gap, 4.f, 30.f);
 		}

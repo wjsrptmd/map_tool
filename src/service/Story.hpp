@@ -96,6 +96,7 @@ struct StoryEvent
 	bool waitHere = false;
 	Cell boundaryStep{};
 	bool wholeEdge = false;
+	std::string requiresFollower; // Boundary lines play only when this companion is absent.
 	bool boundary() const { return boundaryStep != Cell{}; }
 	// Clickable area in sprite pixels relative to the interaction tile.
 	std::optional<std::array<int, 4>> hit;
@@ -158,6 +159,7 @@ struct StoryBattle
 	std::vector<StoryLine> cast;
 	std::vector<StoryLine> afterCast;
 	std::vector<StoryLine> victory;
+	std::vector<StoryLine> retry{ StoryLine{ .text = "story.retry" } }; // An explicit empty list skips the prompt.
 };
 
 struct StoryScene
@@ -199,7 +201,7 @@ public:
 	void load(const MapManger& maps, CharacterManager& characters, const std::vector<PartyMember>& starting);
 	bool enabled() const { return !events.empty(); }
 	void commit(StoryState& state, const StoryEvent& event, int option = -1) const;
-	StoryState restore(const StoryProgress& progress, Cell savedMap) const;
+	StoryState restoreHistory(const StoryProgress& progress, Cell savedMap) const;
 	const PartyMember& profile(const std::string& id) const;
 	std::vector<StoryEvent> events;
 	std::vector<StoryScene> scenes;

@@ -1,4 +1,5 @@
 #include "DialogueDelivery.hpp"
+#include "../render/ArtPalette.hpp"
 #include "../model/Localization.hpp"
 #include "../service/Story.hpp"
 #include "../util/Log.hpp"
@@ -140,7 +141,7 @@ void DialogueDelivery::load(const std::filesystem::path& folder, const Story& st
 				auto [it, inserted] = textures_.try_emplace(frame.file);
 				if (inserted)
 				{
-					if (std::filesystem::is_regular_file(source) && it->second.loadFromFile(source))
+					if (std::filesystem::is_regular_file(source) && loadArtTexture(it->second,source))
 						it->second.setSmooth(true);
 					else Log::warning("dialogue image unavailable: " + frame.file);
 				}
@@ -165,7 +166,7 @@ void DialogueDelivery::load(const std::filesystem::path& folder, const Story& st
 				if (!line.action) byKey[line.text] = line.speaker;
 		};
 		for (const auto& e : story.events) collect(e.lines);
-		for (const auto& [id, b] : story.battles) { collect(b.cast); collect(b.afterCast); collect(b.victory); }
+		for (const auto& [id, b] : story.battles) { collect(b.cast); collect(b.afterCast); collect(b.victory); collect(b.retry); }
 		const auto lines = group("lines");
 		for (const auto& [key, row] : lines.items())
 		{

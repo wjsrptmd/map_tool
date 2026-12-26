@@ -113,6 +113,7 @@ bool requireBool(const nlohmann::json& object, const std::string& id, const char
 void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
 {
     const auto& id = defined.id;
+    const bool ground = value.contains("ground") && requireBool(value, id, "ground");
     if (!value.contains("renderParts"))
     {
         ObjectRenderPart part;
@@ -121,6 +122,7 @@ void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
         part.visualAnchor = defined.info.visualAnchor;
         part.sortAnchor = defined.info.sortAnchor;
         part.isOcclusion = defined.info.isOcclusion;
+        part.ground = ground;
         defined.info.authoredParts = false;
         defined.info.renderParts.push_back(std::move(part));
         return;
@@ -137,7 +139,7 @@ void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
         if (!partValue.is_object()) maptool::fail(id + " render part needs an object");
         for (const auto& field : partValue.items())
             if (field.key() != "name" && field.key() != "image" && field.key() != "anchor"
-                && field.key() != "sortAnchor" && field.key() != "isOcclusion")
+                && field.key() != "sortAnchor" && field.key() != "isOcclusion" && field.key() != "ground")
                 maptool::fail(id + " render part has unknown key " + field.key());
         ObjectRenderPart part;
         part.name = requireText(partValue, id + " render part", "name");
@@ -166,6 +168,7 @@ void readRenderParts(const nlohmann::json& value, DefinedObject& defined)
             || part.sortAnchor.x > maxAnchorX || part.sortAnchor.y > maxAnchorY)
             maptool::fail(id + " " + part.name + " sortAnchor is outside the footprint");
         part.isOcclusion = requireBool(partValue, id + " " + part.name, "isOcclusion");
+        part.ground = partValue.contains("ground") ? requireBool(partValue, id + " " + part.name, "ground") : ground;
         defined.info.renderParts.push_back(std::move(part));
     }
 }
@@ -176,7 +179,8 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
             && field.key() != "sortAnchor" && field.key() != "anchor" && field.key() != "collision"
-            && field.key() != "isOcclusion" && field.key() != "renderParts" && field.key() != "groundImage")
+            && field.key() != "isOcclusion" && field.key() != "renderParts" && field.key() != "groundImage"
+            && field.key() != "ground")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
@@ -791,6 +795,12 @@ void ObjectManager::runSelfTests()
     const auto single = readObjectDefinition(sampleObject());
     if (single.info.authoredParts || single.info.renderParts.size() != 1 || single.info.renderParts[0].name != "sprite")
         maptool::fail("missing renderParts did not become one sprite");
+    auto deck = sampleObject();
+    deck["ground"] = true;
+    if (single.info.renderParts[0].ground || !readObjectDefinition(deck).info.renderParts[0].ground)
+        maptool::fail("wrong default or explicit ground layer");
+    deck["ground"] = "yes";
+    requireRejected("ground type", deck);
 
     auto parts = sampleObject();
     parts["size"] = {{"x", 3}, {"y", 3}};
@@ -816,6 +826,11 @@ void ObjectManager::runSelfTests()
     if (!split.info.authoredParts || split.info.renderParts.size() != 3) maptool::fail("render parts were dropped");
     if (split.info.isOcclusion || !split.info.renderParts[1].isOcclusion || split.info.renderParts[0].isOcclusion)
         maptool::fail("render part isOcclusion was copied from the wrong part");
+    auto mixed = parts;
+    mixed["renderParts"][0]["ground"] = true;
+    const auto layers = readObjectDefinition(mixed);
+    if (!layers.info.renderParts[0].ground || layers.info.renderParts[1].ground)
+        maptool::fail("ground layer leaked across object parts");
     auto yard = sampleObject();
     yard["groundImage"] = "yard.png";
     const auto layered = readObjectDefinition(yard);

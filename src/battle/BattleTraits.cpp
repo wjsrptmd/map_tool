@@ -69,12 +69,19 @@ TraitDefinition parseTrait(const Json& row)
 		d.receivedPercent = number(effect,"receivedPercent",-100,500);
 		if (d.element.empty() || (!d.dealtPercent && !d.receivedPercent)) fail("empty element effect");
 	}
-	else if (trigger == "turnStart" || trigger == "movement")
+	else if (trigger == "turnStart" || trigger == "movement" || trigger == "battleStart")
 	{
 		keys(when, {}, "when");
 		if (row.contains("uses") || row.contains("group") || row.contains("priority"))
 			fail("passive effects cannot have uses, groups or priority");
-		if (trigger == "turnStart")
+		if (trigger == "battleStart")
+		{
+			d.trigger = TraitTrigger::BattleStart;
+			keys(effect, {"animation"}, "effect");
+			d.entryAnimation = effect.at("animation").get<std::string>();
+			if (d.entryAnimation.empty()) fail("empty battle start animation");
+		}
+		else if (trigger == "turnStart")
 		{
 			d.trigger = TraitTrigger::TurnStart;
 			keys(effect, {"hpPercent","mpPercent","mpBoost"}, "effect");
@@ -164,7 +171,25 @@ BattleTraits BattleTraits::parse(const Json& root)
 	for (const auto& [id, row] : defs.items())
 	{
 		if (id.empty()) fail("empty trait ID");
-		try { t.definitions.emplace(id, parseTrait(row)); }
+		try
+		{
+			auto base = row;
+			if (row.contains("levels")) base.erase("levels");
+			t.definitions.emplace(id, parseTrait(base));
+			if (!row.contains("levels")) continue;
+			const auto& levels = row.at("levels");
+			if (!levels.is_array() || levels.empty() || levels.size() > 4)
+				fail("levels requires one to four upgrades");
+			for (const auto& patch : levels)
+			{
+				keys(patch, {"effect","uses"}, "levels");
+				if (patch.empty()) fail("empty upgrade");
+				auto ranked = base;
+				if (patch.contains("effect")) ranked.at("effect").update(patch.at("effect"));
+				if (patch.contains("uses")) ranked["uses"] = patch.at("uses");
+				t.levels[id].push_back(parseTrait(ranked));
+			}
+		}
 		catch (const std::exception& e) { fail("definitions." + id + ": " + e.what()); }
 	}
 	const auto reference = [&](const std::string& id) {
@@ -174,10 +199,16 @@ BattleTraits BattleTraits::parse(const Json& root)
 	const auto actors = root.value("characters", Json::object());
 	const auto races = root.value("races", Json::object());
 	if (!races.is_object()) fail("races must map race IDs to traits");
-	for (const auto& [race, id] : races.items())
+	for (const auto& [race, grants] : races.items())
 	{
 		if (race.empty()) fail("empty race");
-		t.races[race] = reference(id);
+		auto& ids = t.races[race];
+		if (grants.is_string()) ids.push_back(reference(grants));
+		else
+		{
+			if (!grants.is_array() || grants.empty()) fail("races." + race + " needs one or more traits");
+			for (const auto& id : grants) ids.push_back(reference(id));
+		}
 	}
 	const auto jobs = root.value("classes", Json::object());
 	if (!actors.is_object() || !jobs.is_object()) fail("characters and classes must be objects");
@@ -217,6 +248,12 @@ const TraitSlots& BattleTraits::slots(const std::string& actor) const
 	return it == characters.end() ? empty : it->second;
 }
 
+const TraitDefinition& BattleTraits::atLevel(const std::string& id, int level) const
+{
+	if (level <= 1) return definitions.at(id);
+	return levels.at(id).at(level - 2);
+}
+
 int TurnRecovery::amount() const
 {
 	// Keep fractions through the boost and round up only once.
@@ -228,7 +265,7 @@ TurnRecovery BattleTraits::recovery(const BattleUnit& unit, bool mp) const
 	TurnRecovery r{ mp ? std::max(0, unit.mpRegen) : 0, mp ? unit.base.maxMp : unit.base.maxHp };
 	for (const auto& slot : unit.traits)
 	{
-		const auto& d = definitions.at(slot.id);
+		const auto& d = definitionFor(slot);
 		r.percent = std::min(100, r.percent + (mp ? d.mpPercent : d.hpPercent));
 		if (mp) r.boost = std::min(10000, r.boost + d.mpBoost);
 	}
@@ -239,13 +276,14 @@ int BattleTraits::terrainDiscount(const BattleUnit& unit) const
 {
 	int discount = 0;
 	for (const auto& slot : unit.traits)
-		discount = std::max(discount, definitions.at(slot.id).terrainDiscount);
+		discount = std::max(discount, definitionFor(slot).terrainDiscount);
 	return discount;
 }
 
 void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, const Json* overrides) const
 {
 	unit.traits.clear();
+	unit.entryAnimation = "battle_enter";
 	if (!enabled) return;
 	TraitSlots slot;
 	if (const auto p = characters.find(unit.actorDefinitionId); p != characters.end()) slot = p->second;
@@ -259,12 +297,22 @@ void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, c
 		slot.selected = overrides->value("selected",slot.selected);
 	}
 	std::set<std::string> seen;
+	bool hasEntry = false;
 	const auto add = [&](const std::string& id, const char* source, const std::string& origin = "") {
 		if (id.empty() || !seen.insert(id).second) return;
-		if (!definitions.contains(id)) fail("unknown trait " + id);
-		unit.traits.push_back({id,source,0,origin});
+		const auto def = definitions.find(id);
+		if (def == definitions.end()) fail("unknown trait " + id);
+		if (def->second.trigger == TraitTrigger::BattleStart)
+		{
+			if (hasEntry && unit.entryAnimation != def->second.entryAnimation)
+				fail("conflicting entry animations for " + unit.actorDefinitionId);
+			unit.entryAnimation = def->second.entryAnimation;
+			hasEntry = true;
+		}
+		unit.traits.push_back({id,source,0,origin,1 + unit.growth.spentRanks(true, id)});
 	};
-	if (const auto i = races.find(slot.race); i != races.end()) add(i->second,"race",slot.race);
+	if (const auto i = races.find(slot.race); i != races.end())
+		for (const auto& id : i->second) add(id,"race",slot.race);
 	add(slot.personal,"personal");
 	if (const auto i = classes.find(unit.classId); i != classes.end()) add(i->second,"class",unit.classId);
 	for (const auto& job : slot.additionalClasses)
@@ -285,7 +333,7 @@ TraitEffects BattleTraits::evaluate(TraitTrigger trigger, const BattleUnit& owne
 	std::vector<const EquippedTrait*> eligible;
 	for (const auto& slot : owner.traits)
 	{
-		const auto& t = definitions.at(slot.id);
+		const auto& t = definitionFor(slot);
 		if (t.trigger != trigger || (t.uses && slot.used >= t.uses)) continue;
 		if ((!t.skill.empty() && t.skill != skill.id) || (!t.status.empty() && t.status != skill.statusTag)
 			|| (t.kind == "magic" && skill.effect != SkillEffect::Spell)
@@ -298,13 +346,13 @@ TraitEffects BattleTraits::evaluate(TraitTrigger trigger, const BattleUnit& owne
 		eligible.push_back(&slot);
 	}
 	std::sort(eligible.begin(),eligible.end(),[&](const auto* a, const auto* b) {
-		const auto x = definitions.at(a->id).priority, y = definitions.at(b->id).priority;
+		const auto x = definitionFor(*a).priority, y = definitionFor(*b).priority;
 		return x == y ? a->id < b->id : x > y;
 	});
 	std::set<std::string> groups;
 	for (const auto* slot : eligible)
 	{
-		const auto& t = definitions.at(slot->id);
+		const auto& t = definitionFor(*slot);
 		if (!t.group.empty() && !groups.insert(t.group).second) continue;
 		result.ids.push_back(slot->id);
 		result.power += t.power;
@@ -320,12 +368,12 @@ TraitEffects BattleTraits::evaluate(TraitTrigger trigger, const BattleUnit& owne
 void BattleTraits::commit(BattleUnit& unit, const std::set<std::string>& activated) const
 {
 	for (auto& slot : unit.traits)
-		if (activated.contains(slot.id) && definitions.at(slot.id).uses) ++slot.used;
+		if (activated.contains(slot.id) && definitionFor(slot).uses) ++slot.used;
 }
 
 void BattleTraits::resetRound(BattleUnit& unit) const
 {
 	for (auto& slot : unit.traits)
-		if (slot.used && definitions.at(slot.id).perRound) slot.used = 0;
+		if (slot.used && definitionFor(slot).perRound) slot.used = 0;
 }
 }

@@ -7,6 +7,7 @@
 #include "BattleTypes.hpp"
 #include "../manager/KeyManager.hpp"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -61,6 +62,7 @@ public:
 	OpeningCue takeOpeningCue() noexcept;
 
 	void update(float deltaSeconds, KeyManager& keys);
+	void setSoundPlayer(std::function<void(const BattleSound&)> play) { playSound_ = std::move(play); }
 	void hoverCell(std::optional<Cell> cell);
 	void clickCell(std::optional<Cell> cell, bool primary);
 	void selectCommand(BattleMenuAction action);
@@ -118,6 +120,7 @@ private:
 
 	BattleCharacterAssets& assets_;
 	BattlePresentation presentation_;
+	std::function<void(const BattleSound&)> playSound_;
 	std::optional<BattleMapPool> mapPool_;
 	std::shared_ptr<const BattleMapDefinition> selectedMap_;
 	std::optional<Cell> fieldOrigin_;

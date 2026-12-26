@@ -1,4 +1,5 @@
 #include "BattleCharacterAssets.hpp"
+#include "../render/ArtPalette.hpp"
 #include "../render/FacingResolve.hpp"
 #include "../render/CharacterFrame.hpp"
 #include "../util/Log.hpp"
@@ -90,7 +91,7 @@ const BattleSpriteSheet& BattleCharacterAssets::spriteSheet(const Animation& ani
 	if (!std::filesystem::is_regular_file(animation.image))
 		maptool::fail("missing character image " + key);
 
-	const sf::Image image(animation.image);
+	const auto image = artImage(animation.image);
 	const auto size = image.getSize();
 	const CharacterFrame layout(sheet(), animation, size);
 	BattleSpriteSheet loaded{ sf::Texture(image), {} };

@@ -57,6 +57,7 @@
 - `objects/{id}/info.json`에 `id`, `name`, `image`, `size`, 기준 픽셀 `anchor`, 칸 기준 `sortAnchor`, `collision`, `isOcclusion`을 둔다. 충돌은 폭만큼의 문자열을 높이만큼 쌓고 `0`은 통과, `1`은 차단으로 쓴다. `object_placements.json`에서 맵별 `instanceId`, `objectId`, 점유 영역 좌상단 `position`을 정한다.
 - 오브젝트 본체·마당·분할 이미지와 전투 소품은 필드 타일과 같은 배율로 제작한다. 현재 배율은 1이며 `anchor`는 원본 이미지의 픽셀 좌표다.
 - `renderParts`의 각 파트는 고유 `name`, `image`, 공통 `anchor`, 점유 범위 안의 `sortAnchor`와 `isOcclusion`을 갖는다. 원본 캔버스와 배치 발을 공유하며 충돌은 본체에만 둔다. 지붕과 벽을 합치면 원본과 같아야 한다. `groundImage`는 충돌·가림에서 제외한다.
+- 다리 상판처럼 발밑에 놓이는 그림은 `ground: true`로 설정한다. 필드와 필드 접촉전에서 이동 중인 인물과 칸 표시보다 먼저 그린다. 기본값은 `false`이며 각 `renderParts` 파트에서 본체의 값을 덮어쓸 수 있다. 다리에 난간이 있으면 상판만 바닥으로 지정한다. 통행과 충돌 설정은 그대로 유지된다.
 - 시작 화면과 필드의 **환경 설정 → 그림자 효과**에서 오브젝트 그림자, 캐릭터 발밑 그림자, 접촉 그림자, 주변광 차폐(AO)를 함께 켜거나 끈다. 전투에도 같은 설정을 적용한다.
 - `shadowsEnabled`가 없는 이전 설정에서 `castShadows`, `blobShadows`, `contactShadows`, `ambientOcclusion` 중 하나라도 `false`이면 전체를 끈다. 다음에 환경 설정을 저장할 때는 그림자 항목으로 `shadowsEnabled`만 기록한다.
 - 야외에서 본체의 `isOcclusion`이 `true`인 나무·건물 등은 `image`의 불투명한 부분을 기준으로 그림자를 드리운다. 분할 건물도 본체 그림자 하나만 그린다. 접촉 그림자와 AO는 `isOcclusion`이 켜져 있거나 충돌 칸이 있는 물체의 하단 불투명 픽셀과 지형 단차를 사용한다. 실내 방 배경은 제외한다. 별도의 그림자 이미지가 필요하지 않다.
@@ -92,9 +93,10 @@
 - `itemOption`은 `options` 두 개 중 `item`을 받을 선택의 번호(0 또는 1)다. 다른 쪽은 소지품에 추가하지 않는다. 두 선택 모두 사건 완료와 선택 플래그가 저장된다.
 - `growth.member`는 보상을 받을 파티원 ID다. `growth.points`는 추가 능력치 포인트이며 `growth.unlockHeart`는 수치와 설명을 감춘 일곱 번째 능력치 배분을 연다. 반복 사건에는 지정할 수 없다.
 - `story.json`의 `partyFollows`는 기본값이 `false`다. `true`이면 현재 파티에서 플레이어를 제외한 동료를 편성 순으로 필드에 표시한다. 각 동료에 네 방향의 `idle`과 `walk`가 필요하다. 해당 맵에서 같은 인물이 사건이나 장면에 별도로 등장할 때는 그 배치를 우선한다. 1장의 나루는 지도 할아버지 집에서 합류한 뒤 루나를 따라간다. 다음 날 집 앞에서는 대화를 기다리고 대화가 끝나면 다시 동행한다.
+- `partyFollows`가 켜진 장의 `boundary` 사건에 `requiresFollower`로 동료 ID를 지정할 수 있다. 동료가 합류하기 전이나 `waitHere`로 다른 곳에 있을 때 출구로 이동하면 현재 맵에 머물며 해당 사건의 `lines`를 보여 준다. 대사만 표시하므로 목표와 진행 기록은 바뀌지 않는다. 동행 중에는 동료 표시 옵션과 관계없이 원래의 이동 조건을 따른다.
 - `companions.members`는 시작 파티와 같은 형식이다. `join`으로 임시 합류하고 `invite`와 두 `options`로 동행을 묻는다. 선택은 `{id}.yes` 또는 `{id}.no`로 남긴다. `depart`는 약속한 임시 동료만 남기고 `rest`는 파티의 HP·MP를 채운다.
-- `battle`은 `battles`의 키다. `arena`와 참가 순서대로 `allies/enemies`를 지정한다. `zoom`은 필드 배율에 곱하는 선택값이다. 범위는 0.5~3이며 기본값은 1이다. 1장의 물슬라임전과 산늑대전에서는 `zoom`을 생략해 필드 배율을 그대로 유지한다. `victory`는 승리 대사, `replay`는 회상에 쓴다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
-- 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고 사거리가 짧아지지 않으며 비용이 늘지 않는 다른 기술이어야 한다.
+- `battle`은 `battles`의 키다. `arena`와 참가 순서대로 `allies/enemies`를 지정한다. `zoom`은 필드 배율에 곱하는 선택값이다. 범위는 0.5~3이며 기본값은 1이다. 1장의 물슬라임전과 산늑대전에서는 `zoom`을 생략해 필드 배율을 그대로 유지한다. `victory`는 승리 대사, `retry`는 패배 후 안내, `replay`는 회상에 쓴다. `retry`를 생략하면 `story.retry`를 보여 준다. `victory`와 `retry`에 빈 배열을 지정하면 결과 확인 후 대화창 없이 필드로 돌아간다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
+- 첫 행동을 자유롭게 두려면 `opening`을 생략한다. 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고 사거리가 짧아지지 않으며 비용이 늘지 않는 다른 기술이어야 한다.
 
 ### 공통 이벤트 연출
 
@@ -126,7 +128,7 @@
 
 - `actor`와 `target`은 `player`(조작 캐릭터), `event`(현재 사건의 배우), 또는 맵에 있는 인스턴스 ID다. 동료는 `follower:인물ID`, 다른 사건 인물은 `story:사건ID`를 쓴다. `direction`은 `up`, `down`, `left`, `right` 중 하나다. `seconds`는 0 초과 60 이하의 초 단위 값이다.
 - 이동은 경계와 출입문을 넘지 않는다. 막힌 길, 현장에 없는 인물, 없는 자세는 로그에 기록하고 다음 줄로 넘어간다. 동료가 따로 걸었으면 다른 인물이 이동하기 전이나 사건 종료 직전에 자동 복귀한다. 조작 캐릭터가 걸으면 동료가 뒤따른다.
-- 전투의 `opening.cast`와 `opening.afterCast`에서는 `wait`, `sound`, `audio`, `screen`을 쓴다. 전투가 끝난 뒤 필드에서 재생하는 `victory`에는 인물 동작도 넣을 수 있다. 문과 경계 이동은 기존 전환 규칙을 따른다.
+- 전투의 `opening.cast`와 `opening.afterCast`에서는 `wait`, `sound`, `audio`, `screen`을 쓴다. 전투가 끝난 뒤 필드에서 재생하는 `victory`와 `retry`에는 인물 동작도 넣을 수 있다. 문과 경계 이동은 기존 전환 규칙을 따른다.
 - 1장은 [staging.json](../resources/sources/chapter1/staging.json)에 사건 ID별로 명령을 모은다. 각 번역 키 아래 배열은 그 대사 직전에 삽입한다. `$end`는 마지막 대사 뒤를 뜻한다. 원본을 바꾼 뒤 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하고 게임을 다시 시작한다. 설치된 [story.json](../resources/maps/world/chapter1/story.json)을 직접 편집해 시험할 수도 있다. 이 경우 다음 설치에서 덮어쓰므로 유지할 내용은 제작 원본에도 반영한다.
 
 ### 맵과 이벤트 음악
@@ -272,7 +274,7 @@
 
 | 항목 | 설정 방법 |
 |---|---|
-| `speakers` · `lines` | 각각 이야기의 `speaker`와 `text` 키를 쓴다. 전투의 첫 시전과 승리 대사에도 적용된다. 일반 NPC 대화는 화자별 설정까지 적용된다. |
+| `speakers` · `lines` | 각각 이야기의 `speaker`와 `text` 키를 쓴다. 전투의 첫 시전과 승리·패배 대사에도 적용된다. 일반 NPC 대화는 화자별 설정까지 적용된다. |
 | `image` · `frames` | 챕터 기준 상대 경로로 시트를 지정한다. 각 표정은 시트의 [왼쪽, 위, 너비, 높이] 픽셀 좌표나 개별 PNG 경로다. 표정 이름은 자유롭게 정한다. |
 | `expression` | 화자의 `frames` 키다. `null`이면 UI의 기본 초상화로 돌아간다. |
 | `bubble` | `bubbles`의 아이콘 키다. `null`이면 숨긴다. `pixels`는 가로·세로 각각 1~20칸인 직사각형이다. `#`은 `ink` 색, `.`은 빈칸이다. |
@@ -282,17 +284,17 @@
 
 1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. 루나의 [여섯 표정](../resources/sources/chapter1/dialogue/luna.png)은 가로 462px, 세로 456px로 표시한다. 좌상단 x는 41, 521, 1019이고 y는 2와 514다. [표정 시트 제작 기록](luna_hairpins/ribbon_b.imagegen.json) · [필드와 머리 장식을 맞춘 기록](luna_hairpins/field_ribbon.imagegen.json)
 
-루나의 기본 표정은 [B안](../resources/references/luna_hairpins/calm_options.png)이다. 푸른 눈을 자연스럽게 뜨고 상대를 또렷이 바라본다. 눈썹에는 힘을 빼고 입은 짧게 다문다. 일상적인 질문과 농담에는 기본 표정을 유지한다. 기쁠 때는 눈을 감고 가볍게 웃고, 놀랄 때는 눈을 크게 뜨고 입을 살짝 벌린다. 쑥스러우면 옆을 보고 뺨을 옅게 붉힌다. 걱정할 때는 눈꼬리와 입꼬리가 처지고, 결의를 드러낼 때는 눈썹을 모으고 입을 꾹 다문다. 대사별 설정에서 표정을 생략하면 화자의 기본 표정을 쓴다. [게임 속 대화](../resources/references/luna_hairpins/chapter1.html)
+루나의 기본 표정은 [B안](../resources/references/luna_hairpins/calm_options.png)이다. 루비색 눈을 자연스럽게 뜨고 상대를 또렷이 바라본다. 눈썹에는 힘을 빼고 입은 짧게 다문다. 일상적인 질문과 농담에는 기본 표정을 유지한다. 기쁠 때는 눈을 감고 가볍게 웃고, 놀랄 때는 눈을 크게 뜨고 입을 살짝 벌린다. 쑥스러우면 옆을 보고 뺨을 옅게 붉힌다. 걱정할 때는 눈꼬리와 입꼬리가 처지고, 결의를 드러낼 때는 눈썹을 모으고 입을 꾹 다문다. 대사별 설정에서 표정을 생략하면 화자의 기본 표정을 쓴다. [게임 속 대화](../resources/references/luna_crimson/dialogue.png)
 
 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하면 다음 설치에도 변경이 유지된다. 실행본만 직접 편집했다면 설치 전에 제작용 파일에도 같은 내용을 반영한다.
 
 ### 장면 일러스트
 
-장면 전체를 그릴 때는 `story.json`의 각 대사에 `"illustration": "illustrations/01.png"`처럼 해당 챕터 폴더 기준의 상대 경로를 넣는다. 절대 경로와 상위 폴더 참조는 허용하지 않는다. 일반 대사와 전투의 `opening.cast`, `opening.afterCast`, `victory`에서 같은 형식을 쓴다. 같은 그림이 이어지는 대사마다 경로를 넣고, 평소 화면으로 돌아갈 대사부터 생략한다. [표시와 누락 처리](code.md#필드-메뉴와-언어)
+장면 전체를 그릴 때는 `story.json`의 각 대사에 `"illustration": "illustrations/01.png"`처럼 해당 챕터 폴더 기준의 상대 경로를 넣는다. 절대 경로와 상위 폴더 참조는 허용하지 않는다. 일반 대사와 전투의 `opening.cast`, `opening.afterCast`, `victory`, `retry`에서 같은 형식을 쓴다. 같은 그림이 이어지는 대사마다 경로를 넣고, 평소 화면으로 돌아갈 대사부터 생략한다. [표시와 누락 처리](code.md#필드-메뉴와-언어)
 
 1장에서는 [illustrations.json](../resources/sources/chapter1/illustrations.json)에서 그림과 표시 구간을 함께 정한다. [대본의 번호](../story/chapter1_story.md#일러스트-목록)에 맞춰 [원본 폴더](../resources/sources/chapter1/illustrations/)에 한·영 공용 PNG를 넣는다. 그림은 1672×941을 기준으로 하며 중요한 손동작과 소품을 화면 위쪽 3분의 2에 배치했다. [초기 제작 기록](chapter1_illustrations.imagegen.json) · [별핀과 리본 적용 기록](luna_hairpins/field_ribbon.imagegen.json) · [이전 B안 제작 기록](luna_hairpins/ribbon_b.imagegen.json) · [이전 A안과 손끝 연출 제작 기록](luna_hairpins/c_curl.imagegen.json) · [이전 장면 제작 기록](luna_hairpins/chapter1.imagegen.json)
 
-[제1장 원화와 게임 화면](../resources/references/luna_hairpins/chapter1.html)에서 루나의 짧은 은백색 머리와 파란 리본, 금색 네 갈래 별핀, 망토의 하늘색 테두리를 확인한다. 01에서는 검지 끝에 작은 불꽃을 피워 주전자를 데운다. 06에서는 같은 손끝을 찻잔 밑에 대지만 불씨가 생기지 않는다. 07의 두 장은 찻물 안쪽만 다르다. 물결이 잦아들면 찻잔에 루나의 별핀과 나루의 붉은 매듭이 또렷하게 비친다. 루나의 머리가 보이지 않는 00, 04, 05, 09는 기존 그림을 유지한다.
+[1장 연출 화면](../resources/references/luna_crimson/tea.png)에서 루나의 짧은 은백색 머리와 와인색 리본, 금색 네 갈래 별핀, 진홍색 망토의 크림색 테두리를 확인한다. 01에서는 검지 끝에 작은 불꽃을 피워 주전자를 데운다. 06에서는 같은 손끝을 찻잔 밑에 대지만 불씨가 생기지 않는다. 07의 두 장은 찻물 안쪽만 다르다. 물결이 잦아들면 찻잔에 루나의 별핀과 나루의 붉은 매듭이 또렷하게 비친다. 04·05는 루나의 소매에 색을 적용한다. 나루만 등장하는 00과 낯선 손이 나오는 09는 그대로 유지한다.
 
 | 항목 | 적용 방법 |
 |---|---|
@@ -345,6 +347,7 @@
 - 필드에서 **동료 상태 → 기술**을 연다. 클릭·방향키·휠로 고르고 장착·해제 버튼 또는 상호작용 키를 누른다. 번호가 붙으면 장착 상태다. 앞으로·뒤로 버튼이나 전투 명령 전환 키로 순서를 바꾼다. 가득 찬 경우 교체할 칸을 선택하며 취소하면 원래 편성을 유지한다.
 - 전투 시작 시 장착 목록을 복사한다. 기술을 빼도 습득 기록과 레벨은 유지한다. 첫 행동에 필요한 기술은 빈칸에 임시로 넣거나 플레이어가 바꿀 칸을 고른다. 산늑대전의 별똥별은 승리할 때 파이어볼 자리에 확정한다.
 - 저장 파일의 `party[].equippedSkills`는 이야기 이력으로 배운 기술을 복원한 후 적용한다. 이전 저장에 이 키가 없으면 기본 편성을 사용한다. 한도를 줄일 때는 먼저 파티·적·훈련장의 장착 수와 사용할 저장 파일을 확인한다. 설정 한도를 넘는 명시적 장착 목록은 거부한다.
+- `combat.json`의 `characters.<ID>.retiredSkills`에 이전에 부여했던 기술 ID를 배열로 지정한다. 불러올 때 해당 인물이 더 이상 배우지 않은 기술만 편성에서 제외한다. 루나의 이전 편성에서는 `lightning`을 제외한다. 다른 인물과 나머지 기술의 순서는 유지하며 다시 배운 경우에는 제외하지 않는다.
 
 표시 문구는 [한국어](../resources/locales/ko/skill_loadout.json)와 [영어](../resources/locales/en/skill_loadout.json)에서 바꾼다. [상태창](../resources/ui/status.json)의 `skillsPerPage`는 한 화면에 보일 행 수만 정한다.
 
@@ -352,9 +355,49 @@
 
 [combat.json](../resources/config/combat.json)의 `skillLevels`에서 `initial`은 공통 시작 레벨, `max`는 상한이다. 기본값은 각각 1과 5다. 레벨은 1 이상으로 상한을 넘지 않는 정수여야 한다.
 
-`characters.<인물 ID>.skillLevels`에 기술 ID와 시작 레벨을 지정하면 해당 인물의 그 기술에만 적용된다. 예를 들어 루나의 기존 설정에 `"skillLevels": { "fireball": 3 }`을 추가하면 파이어볼은 `Lv.3/5`, 번개는 `Lv.1/5`로 표시된다. 기술 ID는 `skills`에 정의되어 있어야 한다. 레벨만 지정해도 기술이 자동으로 지급되지는 않는다.
+`characters.<인물 ID>.skillLevels`에 기술 ID와 시작 레벨을 지정하면 해당 인물의 그 기술에만 적용된다. 예를 들어 루나의 기존 설정에 `"skillLevels": { "fireball": 3 }`을 추가하면 파이어볼은 `Lv.3/5`로 표시된다. 별똥별로 교체하면 새 기술의 시작 레벨 위에 파이어볼에 투자한 단계를 더한다. 상한을 넘는 단계는 SP로 돌아온다. 기술 ID는 `skills`에 정의되어 있어야 한다. 레벨만 지정해도 기술이 자동으로 지급되지는 않는다.
 
-상태창과 전투 기술 목록은 같은 값을 읽는다. 형식은 각 언어의 `status_details.json`에서 `ui.status.skillLevel`로 조정한다. 레벨 상승 방식과 강화 효과는 미정이다.
+상태창과 전투 기술 목록은 같은 값을 읽는다. [상태창](../resources/ui/status.json)의 `tabs`에서 `growth` 탭 순서를 바꿀 수 있다. 각 언어의 `status_details.json`에서 `ui.status.growth.*`와 `ui.status.skillLevel` 문구를 바꾼다.
+
+#### 경험치와 레벨업
+
+[combat.json](../resources/config/combat.json)의 `growth.experience`가 지정한 [experience.json](../resources/config/experience.json)에서 몬스터와 레벨 차이, 필요 경험치를 편집한다.
+
+| 항목 | 키 | 값 |
+|---|---|---|
+| `monsterExp` | 몬스터 캐릭터 ID | `level`은 몬스터 레벨, `exp`는 한 마리의 기본 경험치다. 미등록 ID와 기본 경험치가 0인 몬스터는 보상이 없다. |
+| `levelGap` | `minGap` 이상 | `percent`로 지급 비율을 정하거나 `fixedExp`로 한 마리당 고정 지급량을 정한다. |
+| `expToNextLevel` | 현재 캐릭터 레벨 | 다음 레벨로 올라가는 데 필요한 EXP. 1 이상의 정수로 1부터 상한 직전까지 빠짐없이 입력한다. |
+
+예를 들어 `monsterExp`의 `"00000124": {"level":1,"exp":55}`는 1레벨 물슬라임의 기본 보상이 55 EXP라는 뜻이다. 이전 숫자 형식의 보상은 1레벨로 해석한다. `expToNextLevel`의 `"1": 100`, `"2": 200`이면 1레벨에서 3레벨에 이르기까지 총 300 EXP가 든다. 상한을 낮출 때는 뒤쪽 표를 남겨 둘 수 있다.
+
+기본 표의 필요 EXP는 100, 200, 320, 460, 630, 830, 1,070 순으로 커진다. 첫 증가폭은 100이다. 이후 증가폭에 20을 두 번, 30을 두 번, 40을 두 번 더하는 식으로 49레벨까지 계산했다. 49레벨에서 50레벨까지는 111,180 EXP가 필요하다. 게임은 표의 값을 그대로 읽으므로 각 구간을 개별적으로 조정할 수 있다.
+
+레벨 차이는 **동료의 전투 시작 레벨 − 몬스터 레벨**이다. 차이 이하의 가장 큰 `minGap`을 적용하며, 해당 구간이 없으면 기본 경험치 전액을 준다. `minGap`은 중복되지 않는 양의 정수다. 한 구간에는 0~100 사이의 정수 `percent`와 0 이상의 정수 `fixedExp` 중 하나만 넣는다. `{"minGap":10,"fixedExp":1}`이면 10레벨 이상 높은 동료는 몬스터 한 마리당 1 EXP를 받는다. 보스 등 특정 몬스터에 `"ignoreLevelGap": true`를 추가하면 모든 구간에서 기본 보상을 지급한다.
+
+- 본편에서 승리할 때 동료별로 몬스터 한 마리마다 경험치를 계산하고 반올림한 뒤 합산한다. 기본 보상과 지급 비율이 모두 양수면 최소 1 EXP를 보장한다. 같은 종류가 여러 마리라면 마리 수만큼 더한다. 패배, 회상, 훈련장에서는 지급하지 않는다.
+- 현재 레벨의 필요치만큼 차감한 뒤 남은 EXP가 다음 필요치 이상이면 또 레벨을 올린다. 오른 레벨마다 `statPointsPerLevel`만큼 능력치 포인트를, `pointsPerLevel`만큼 SP를 지급한다. 상한 도달 후에는 추가 경험치와 포인트를 지급하지 않는다.
+- 동료 목록과 상세 상태창의 EXP 표시는 [status.json](../resources/ui/status.json)의 `gauges` 중 `exp` 항목에서 조정한다. 승리 알림과 최대 레벨 문구는 언어별 `status_details.json`에 있다.
+
+#### 성장 포인트와 강화 효과
+
+[combat.json](../resources/config/combat.json)의 최상위 `growth`에서 캐릭터별 성장을 조정한다. 캐릭터는 1레벨에서 시작하며 동료 상태 → 성장에서 기술과 특성에 같은 SP를 사용한다. 동료 상태 → 능력치에서는 레벨업과 이야기 보상으로 받은 능력치 포인트를 합산해 배분한다. 두 종류의 포인트는 서로 차감되지 않는다.
+
+| 값 | 현재 설정 | 적용 |
+|---|---:|---|
+| `levelCap` | 50 | 캐릭터 레벨 상한 |
+| `experience` | `experience.json` | 몬스터별 지급량과 레벨별 필요치를 읽을 설정 파일 |
+| `statPointsPerLevel` | 3 | 캐릭터 레벨 한 단계마다 얻는 능력치 포인트 |
+| `pointsPerLevel` | 1 | 캐릭터 레벨 한 단계마다 얻는 SP |
+| `upgradeCosts` | `[1, 2, 4, 8]` | 현재 기술·특성 레벨 1, 2, 3, 4에서 다음 단계로 올릴 때 드는 SP |
+| `maxTraitLevel` | 5 | 특성 상한. 기술은 `skillLevels.max`를 사용한다. 두 상한은 1~5 범위다. |
+
+- `statPointsPerLevel`과 `pointsPerLevel`은 각각 0~10,000의 정수다. `upgradeCosts`에는 1~10,000의 정수 네 개를 쓴다. 한 항목에 필요한 누적 비용은 2레벨 1 SP, 3레벨 3 SP, 4레벨 7 SP, 5레벨 15 SP다. 예를 들어 처음부터 2레벨인 기술을 3레벨로 올리면 두 번째 값인 2 SP를 쓴다.
+- 이전 설정의 `upgradeCost` 단일 정수는 모든 단계에 같은 가격을 적용한다. `upgradeCosts`와 함께 쓰지 않는다. `statPointsPerLevel`을 생략한 이전 팩은 기존처럼 레벨업에 따른 능력치 포인트가 없다.
+- 기술의 `skills.<ID>.levels`와 [특성](../resources/config/traits.json)의 `definitions.<ID>.levels` 배열에는 2~5레벨 순으로 최대 네 항목을 둔다. 각 항목은 1레벨을 기준으로 설정한다. 이전 단계에 더하지 않는다. 배열이 없으면 강화를 제공하지 않는다.
+- 기술은 `powerBonus`로 기본 위력에 더할 수치를 정한다. `battle_rules.json`에서 기본 위력을 지정한 치유 기술도 같은 보너스를 적용한다. `cost`, `range`, `radius`는 해당 단계의 MP 비용, 사거리, 범위로 대체한다. 파이어볼의 설정은 `[{"powerBonus":2},{"powerBonus":4},{"powerBonus":6},{"powerBonus":9}]`이다.
+- 특성은 `effect` 안에 바꿀 수치를 넣거나 `uses`로 발동 횟수를 정한다. 예를 들어 집중 시전의 2레벨 항목 `{"effect":{"power":3}}`은 위력 보너스를 3으로 설정한다. 회복은 기존 규칙대로 보정 후 한 번 올림하므로 최대 MP가 낮을 때는 인접한 두 단계의 실제 회복량이 같을 수 있다.
+- 세이브에는 캐릭터 레벨, 현재 레벨의 누적 EXP, 남은 SP, 레벨업으로 받은 누적 능력치 포인트(`earnedStatPoints`), 기술·특성 ID별 투자 단계와 기술별 실제 지불액(`skillCosts`)을 기록한다. 누적 능력치 정보가 없는 이전 세이브는 `(저장 레벨 − 1) × statPointsPerLevel`을 복원한다. 기존 강화 단계는 유지하며 구버전의 단계당 비용은 첫 단계 가격으로 간주한다. 기술 교체로 계승하지 못한 단계는 해당 단계의 지불액만 돌려준다. 지급량과 비용을 조정해도 이미 받은 SP와 소비한 SP는 유지된다. 현재 보유 단계보다 낮게 상한을 줄이거나 강화한 항목을 삭제하면 저장을 불러올 수 없으므로 테스트용 저장으로 조정한다. 기존 저장에 레벨과 SP만 있으면 해당 레벨의 0 EXP부터 시작한다. 성장 정보 자체가 없으면 이야기 기록의 승리 보상으로 복원한다. 레벨별 필요치를 낮춰 저장된 EXP가 필요치 이상이면 불러올 때 새 기준으로 레벨을 올리고 두 종류의 포인트를 지급한다.
 
 ### 전투 훈련장
 
@@ -405,7 +448,7 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 
 예를 들어 나루의 지구력 9와 기초 방어 1에서 `endPerDefense`가 3이면 방어력은 4다. 이를 4로 바꾸고 F5를 누르면 방어력이 3이 되고 산늑대에게 받는 반격 피해가 5에서 6으로 늘어난다. 정면·측면·후면의 수치 비교는 [전투 설계의 비교 기준](battle_design.md#비교-기준)에 있다.
 
-기존 `combat.json`의 `tactics`가 위치별 **피해율**을 정하고 새 파일은 **확률**을 정한다. 새 규칙에서는 `primary`를 위력에 다시 합산하지 않는다. 예를 들어 루나의 마력 12는 지능 10을 포함한다. 속성 보정 전, 저항 0인 대상에게 파이어볼은 15, 번개는 각 14의 피해를 준다. 나루의 치유는 기본 5와 정신 11을 더해 최대 16을 회복한다.
+기존 `combat.json`의 `tactics`가 위치별 **피해율**을 정하고 새 파일은 **확률**을 정한다. 새 규칙에서는 `primary`를 위력에 다시 합산하지 않는다. 예를 들어 루나의 마력 12는 지능 10을 포함한다. 속성 보정 전, 저항 0인 대상에게 루나의 파이어볼은 15, 훈련용 마법사의 번개는 대상마다 14의 피해를 준다. 나루의 치유는 기본 5와 정신 11을 더해 최대 16을 회복한다.
 
 ### 속성과 상성 설정
 
@@ -425,9 +468,11 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 
 `.\battle-test.cmd element_area`로 20번 배치를 연다. 번개를 물 대상에게 조준하면 물·불·땅 순으로 21·14·11이 표시된다. `chart.electric.water`를 100으로 바꾸고 F5를 누르면 물 대상만 14로 바뀐다.
 
+훈련장 8·12·19·20번의 번개 검사는 `test_mage`가 담당한다. [훈련장 설정](../resources/battles/tests/training.json)에서 훈련용 고블린에게 이 배치에서만 불 속성과 마력 12를 지정했다. 루나는 본편과 훈련장에서 번개를 배우지 않는다.
+
 ### 상태 이상과 저항
 
-[상태 설정](../resources/config/status_effects.json)의 버전은 1이다. [전투 규칙](../resources/config/battle_rules.json)과 상태 설정에서 각각 `campaign` 또는 `training`을 켠다. 본편의 `campaignRolls`는 명중과 치명타만 제어한다. 상태 설정이 꺼져 있으면 전용 `status` 기술은 쓸 수 없고 피해 기술은 직접 피해만 처리한다. 기존 `skip`은 한 번의 행동을 막는다.
+[상태 설정](../resources/config/status_effects.json)의 버전은 1이다. [전투 규칙](../resources/config/battle_rules.json)과 상태 설정에서 각각 `campaign` 또는 `training`을 켠다. 본편의 `campaignRolls`는 명중과 치명타만 제어한다. 상태 설정이 꺼져 있으면 `status`·`buff`·`debuff` 전용 기술은 쓸 수 없고 피해 기술은 직접 피해만 처리한다. 기존 `skip`은 한 번의 행동을 막는다.
 
 **설정 예시**　`definitions`에 상태를 만들고 [기술](../resources/config/combat.json)의 `statusTag`로 연결한다. 아래는 독안개가 적용하는 중독과 늑대의 저항을 발췌한 예다.
 
@@ -442,19 +487,84 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 |---|---|
 | `chance`, `turns` | 기본 성공률 0~100과 대상의 행동 기회 1~99회다. 생략하면 100%, 1회다. |
 | `skip`, `silence` | 각각 행동과 반격을 막거나 편성한 기술 사용만 막는다. 침묵 중에는 기본 공격·이동·대기가 가능하다. |
-| `damagePerTurn`, `movePenalty` | 매 턴 고정 HP 피해 0~10000과 이동력 감소량 0~100이다. 이동력은 0 아래로 내려가지 않는다. 네 효과 중 하나 이상을 지정하며 여러 효과를 조합할 수 있다. |
+| `damagePerTurn`, `movePenalty` | 매 턴 고정 HP 피해 0~10000과 이동력 감소량 0~100이다. 이동력은 0 아래로 내려가지 않는다. [능력치 보정](#버프와-디버프)을 포함해 한 가지 이상의 효과를 지정한다. |
 | `characters.<ID>.accuracy`, `resistance` | 상태 ID별 성공 보정과 저항이다. 각 값은 −100~100%p다. 전체 상태에 적용하는 `"*"`와 개별 보정은 더한다. 마법방어력과 독립이다. |
 | `combat.json`의 `skills.<ID>` | `effect`가 `status`면 위력·주 능력치 없이 상태만 시도한다. `strike`나 `spell`에 태그를 붙이면 공격이 명중하고 살아남은 대상에게만 추가로 시도한다. 엄호·범위 처리를 마친 실제 대상마다 따로 판정한다. |
 
-**판정**　상태 무효 특성을 먼저 확인한다. 이후 **기본 성공률 + 시전자 보정 − 대상 저항**을 0~100%로 제한한다. 독안개는 물슬라임에게 75%, 늑대에게 55%, 내독 특성까지 가진 늑대에게 25% 확률로 중독을 건다. 무효와 저항은 구분해서 표시하며 둘 다 직접 피해나 소모 MP를 되돌리지 않는다. 같은 상태를 다시 거는 데 성공하면 지속 시간만 갱신한다. 서로 다른 상태는 함께 유지한다.
+**판정**　상태 무효 특성을 먼저 확인한다. 이후 **기본 성공률 + 시전자 보정 − 대상 저항**을 0~100%로 제한한다. 독안개는 물슬라임에게 75%, 늑대에게 55%, 내독 특성까지 가진 늑대에게 25% 확률로 중독을 건다. 무효와 저항은 구분해서 표시하며 둘 다 직접 피해나 소모 MP를 되돌리지 않는다. 같은 상태가 다시 성공하면 지속 시간을 갱신한다. 중첩을 허용한 능력치 보정은 한도까지 쌓인다. 서로 다른 상태는 함께 유지한다.
 
 **턴 처리**　진영 턴은 자기 진영 시작에, 민첩 순 턴은 본인 차례 시작에 회복한 뒤 상태 ID 순으로 지속 피해를 받는다. 치명적인 피해에는 생존 특성이 적용된다. 수면으로 행동을 건너뛴 경우에도 이 처리를 거친다. 행동을 마치거나 건너뛰면 남은 횟수를 한 번 줄인다. 이동·취소·재선택은 시간을 소모하지 않는다. 상태는 전투가 끝나면 사라진다.
 
-**표시와 검사**　[한국어](../resources/locales/ko/status_effects.json)와 [영어](../resources/locales/en/status_effects.json)의 `status.<ID>.name`과 `.description`에 이름과 설명을 넣는다. 전투 카드에서 남은 턴을 보고 마우스를 올려 설명을 읽는다. 설명에는 `{damage}`와 `{penalty}`를 쓴다. 기술 설명은 `{chance}`, `{turns}`, `{radius}`도 지원한다.
+**표시와 검사**　[한국어](../resources/locales/ko/status_effects.json)와 [영어](../resources/locales/en/status_effects.json)의 `status.<ID>.name`과 `.description`에 이름과 설명을 넣는다. 전투 상태창에서 남은 턴을 보고 마우스를 올려 설명을 읽는다. 설명에는 `{damage}`와 `{penalty}`를 쓴다. 기술 설명은 `{chance}`, `{turns}`, `{radius}`도 지원한다.
 
 - [훈련장](../resources/battles/tests/training.json)에서 `poison`, `chill`, `silence`, `venom` 배치를 선택한다. 유닛의 `statusModifiers`에 `accuracy` 또는 `resistance`를 지정하면 같은 키의 캐릭터 설정을 덮어쓴다.
 - F4로 아군의 확률 적용과 고정 판정을 바꾼다. 회피 고정은 상태도 실패한다. 명중·치명타 고정에서는 성공률이 0보다 클 때만 강제로 성공한다. 무효는 유지한다. F5로 수치 변경을 반영하고 F6으로 직전 행동을 재현한다.
 - [자동 검사](../resources/battles/tests/checks.json)의 `statusOdds`에는 실제 피격 순서대로 [유닛 번호, 상태 판정 시 성공률, 지속 턴]을, `statuses`에는 행동 처리 후 남은 [유닛 번호, 상태 ID, 남은 턴]을 넣는다.
+
+### 버프와 디버프
+
+[상태 설정](../resources/config/status_effects.json)의 `definitions`에 효과를 두고 [기술 설정](../resources/config/combat.json)의 `skills`에서 `statusTag`로 연결한다. 버프와 디버프도 상태 설정의 `campaign`, `training` 스위치를 따른다. 새 기술을 파티에서 쓰려면 [기술 편성](#전투-기술-편성)에 추가한다. 1장 파티의 기본 편성은 유지하고 [훈련장](../resources/battles/tests/training.json)에 예시를 배치했다.
+
+**범위 버프 예시**　나루가 용기의 노래를 부르면 대상과 주변 한 칸의 아군은 2턴 동안 공격과 마력이 3씩 증가한다. 마나 비용은 시전 한 번에 3이다.
+
+```json
+{
+  "definitions": {
+    "valor": { "turns": 2, "flat": { "attack": 3, "magic": 3 } }
+  }
+}
+```
+
+```json
+{
+  "skills": {
+    "rally": {
+      "mode": "instant", "effect": "buff", "target": "ally", "statusTag": "valor",
+      "cost": 3, "range": 3, "radius": 1, "cast": 0.25
+    }
+  }
+}
+```
+
+| 기술 설정 | 판정 |
+|---|---|
+| `effect: buff` | 양수 보정을 확정 적용한다. 저항·면역과 훈련장 회피 고정의 영향을 받지 않는다. `chance`는 생략하거나 100을 쓴다. |
+| 버프의 `target` | 기본 `ally`는 자신을 포함한 아군, `otherAlly`는 자신을 제외한 아군, `self`는 자신을 중심으로 지정한다. `radius`가 1 이상이면 같은 편의 주변 칸도 포함한다. `otherAlly`는 범위 안에 시전자가 있어도 제외한다. |
+| `effect: debuff` | 적에게 음수 보정을 시도한다. `chance`와 [저항·면역](#상태-이상과-저항)을 적용한다. `buff`와 `debuff`에는 `power`와 주 능력치를 지정하지 않는다. |
+| `effect: strike` 또는 `spell` | 디버프 태그를 붙이면 명중 후 생존한 대상에게만 추가 판정을 한다. 저항해도 공격 피해는 유지한다. 피해와 반격 예상치는 행동을 시작할 때의 능력치로 산출한다. |
+
+**수치**　같은 태그에 강화와 약화를 섞지 않는다. 다음 보정은 모두 정수이고 변화가 없는 키는 생략한다.
+
+- `flat`은 고정값, `percent`는 원래 능력치의 백분율이다. `attack`·`defense`·`magic`·`resistance`·`agility`·`move`에 고정값 ±1~10000과 비율 ±1~100을 함께 쓸 수 있다. `resistance`는 마법방어력이다.
+- `accuracy`·`evasion`·`critical`·`criticalResistance`·`statusAccuracy`·`statusResistance`는 `flat`에만 ±1~100%p를 넣는다. 마지막 두 항목은 모든 해로운 상태의 성공률과 저항에 적용한다. 명중·치명타는 [전투 규칙](../resources/config/battle_rules.json)의 판정 스위치와 상한을 따른다.
+- 원래 능력치에 고정값 합계와 **원래 능력치 × 비율 합계 ÷ 100**을 더한다. 비율 부분은 한 번만 반올림하며 절댓값이 0.5면 1로 처리한다. 예를 들어 공격 8에 +2 및 +25%가 두 번 쌓이면 8 + 4 + 4 = 16이다. 이동력과 전투 능력치는 0 아래로 내려가지 않는다.
+- `turns`는 대상의 행동 기회 1~99회다. 자신에게 부여한 버프는 시전 행동을 빼고 다음 차례부터 차감한다. `maxStacks`는 1~9이고 기본값은 1이다. 같은 태그가 다시 성공하면 한도까지 1중첩씩 쌓고 지속 시간을 갱신한다. 한도에서는 시간만 갱신한다. 중첩은 `flat`과 `percent`에만 적용하며 같은 태그의 모든 중첩은 함께 만료된다.
+- 효과명과 설명은 [한국어](../resources/locales/ko/modifiers.json)와 [영어](../resources/locales/en/modifiers.json)에 둔다. `{modifiers}`는 기술 설명에서 1중첩 수치, 전투 상태창 설명에서 현재 중첩 합계다. `{maxStacks}`는 한도다. 전투 상태창의 효과 색상은 [UI 설정](../resources/ui/ui_config.json)의 `colors.battleBuff`와 `colors.battleDebuff`로 바꾼다.
+- 훈련장 27~30번에서 용기의 노래·수호의 빛, 바람걸음, 방어 붕괴, 쇠약의 빛을 시험한다. F5는 상태 수치를 다시 읽는다. 공용 기술과 번역을 바꾼 뒤에는 게임을 재실행한다. [자동 검사](../resources/battles/tests/checks.json)의 `targets`는 선택 가능한 유닛 번호 목록이고 `stats`는 [유닛 번호, 능력치 키, 적용 후 수치] 배열이다. 확률 계열 수치는 일시적 보정분을 검사한다.
+
+### 상태 해제와 버프 제거
+
+[기술 설정](../resources/config/combat.json)의 `skills`에서 아군 정화는 `cleanse`, 적의 버프 제거는 `dispel`로 지정한다. 아래 두 기술은 각각 상태 이상 한 종류와 버프 한 종류의 1중첩을 지운다. 새 기술은 [기술 편성](#전투-기술-편성)에 등록하고 [한국어](../resources/locales/ko/removal.json)와 [영어](../resources/locales/en/removal.json)에 이름과 설명을 둔다.
+
+```json
+{
+  "clear_mind": {
+    "mode": "instant", "effect": "cleanse", "cost": 1, "range": 3, "cast": 0.2,
+    "remove": { "types": ["ailment"], "limit": 1 }
+  },
+  "unravel": {
+    "mode": "instant", "effect": "dispel", "cost": 1, "range": 3, "cast": 0.2,
+    "remove": { "limit": 1, "stacks": 1 }
+  }
+}
+```
+
+- `cleanse`의 `target`은 자신 포함 아군 `ally`가 기본이다. 자신만 고르면 `self`, 자신을 제외하면 `otherAlly`다. `dispel`은 적에게만 쓰며 `target`을 생략한다. `radius`는 선택한 유닛을 중심으로 가로와 세로 칸 수를 더해 잰 반경이다. 기본값 0이면 단일 대상, 1이면 상하좌우 한 칸까지 적용한다.
+- `remove`를 생략하면 해제 가능한 효과를 모두 지운다. `remove.types`는 정화에만 쓴다. 수면·중독·둔화·침묵은 `ailment`, 능력치 보정으로 적용한 약화는 `debuff`다. 기본은 두 종류 모두다. 특정 효과만 지우려면 `"remove": { "tags": ["poison"] }`처럼 상태 ID를 지정한다. `types`와 `tags`를 함께 쓰면 두 조건을 모두 만족해야 한다. 배열을 지정할 때는 중복 없이 한 항목 이상 넣는다.
+- `remove.limit`은 유닛마다 해제할 서로 다른 효과 수, `remove.stacks`는 각 효과에서 뺄 중첩 수다. 각각 생략하거나 0이면 제한이 없다. 일부만 지운 경우 남은 중첩의 지속 시간은 그대로다. 기술 설명에는 `{removeLimit}`, `{removeStacks}`, `{radius}`를 쓸 수 있다.
+- [상태 설정](../resources/config/status_effects.json)의 `definitions`에서 `removable`을 `false`로 지정하면 지속 시간이 끝날 때까지 보호한다. 기본값은 `true`다. `removalPriority`는 0~100이며 기본값은 0이다. 높은 수부터 해제하고 동점이면 상태 ID 오름차순을 따른다. `tags`를 생략하면 기존 일회성 공격 강화·가속 또는 노출·감속도 상태 ID가 있는 효과 다음에 처리한다. 방어·엄호·특성은 유지한다.
+- 범위 안에 해제할 효과가 하나라도 있어야 선택할 수 있다. 지울 효과와 중첩 변화는 자동 검사에서 확인한다. 확정하면 명중·저항 판정 없이 처리하며 MP와 행동은 한 번만 소비한다. 진영 턴에서 잠든 동료는 진영 종료 전 깨우면 행동할 수 있다. 민첩 순 턴에서는 동료의 차례가 오기 전에 깨워야 한다. 이미 받은 지속 피해와 지나간 행동은 되돌리지 않는다.
+- [훈련장](../resources/battles/tests/training.json) 31~34번에서 종류별 정화·범위 정화·중첩 제거·범위 제거를 시험한다. 유닛마다 `"initialStatuses": { "poison": {}, "tailwind": { "turns": 2, "stacks": 2 } }`처럼 지정한다. F5로 배치와 상태 수치를 갱신하고 공용 기술과 번역 변경 후에는 재실행한다. [자동 검사](../resources/battles/tests/checks.json)의 `removals`는 [유닛 번호, 상태 ID, 해제한 중첩, 남은 중첩], `stacks`는 [유닛 번호, 상태 ID, 남은 중첩] 목록이다. `active`는 행동 후 조작할 유닛 번호다.
 
 ### 전투 특성 설정
 
@@ -465,7 +575,7 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 | 위치 | 역할 |
 |---|---|
 | `definitions.<특성 ID>` | 발동 시점, 조건과 효과를 정의한다. 이름과 설명은 [한국어](../resources/locales/ko/traits.json)와 [영어](../resources/locales/en/traits.json)의 `trait.<ID>.name`, `trait.<ID>.description`에 넣는다. 효과 수치는 `{mpPercent}`, `{hpPercent}`, `{mpBoost}`, `{power}`, `{healing}`, `{targetHpMax}`, `{terrainDiscount}` 등으로 삽입한다. |
-| `races.<종족 ID>` | 기본 특성 ID 하나를 연결한다. 흰여우는 `white_fox`에 `mana_regen`을 지정한다. |
+| `races.<종족 ID>` | 기본 특성 ID 하나 또는 한 개 이상을 담은 배열을 쓴다. 흰여우는 `["mana_regen", "weapon_summon"]`을 순서대로 받는다. 같은 ID는 한 번만 적용한다. |
 | `characters.<캐릭터 ID>` | `race`에 종족, `additionalClasses`에 추가 직업 ID 배열을 넣는다. 추가 직업도 `classes`에서 특성을 가져온다. 캐릭터의 단일 속성은 `elements.json`에 지정한다. |
 | `characters.<캐릭터 ID>.personal` | 개인 고유 특성 1개를 설정한다. |
 | `classes.<직업 ID>` | 현재 `classId`에 따라 직업 특성 1개를 추가한다. 직업이 바뀌면 다음 전투에서 새 직업의 특성을 읽는다. |
@@ -497,6 +607,7 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 
 | `trigger` | 조건 | `effect` |
 |---|---|---|
+| `battleStart` | 전투 시작 시 한 번 적용한다. `when` 조건이나 횟수, 그룹, 우선순위는 지정하지 않는다. | `animation`에 캐릭터별 동작 키를 넣는다. `weapon_summon`은 `battle_summon`을 사용한다. 서로 다른 진입 동작을 동시에 부여할 수 없다. |
 | `attack` | 공격 시도 시 `kind`가 `physical` 또는 `magic`인지 검사한다. `moved`, `rear`, `flank`, `highGround`, `dash`, `usesHeart`는 참·거짓 조건이다. `skill`과 양쪽 HP 조건도 쓸 수 있다. | `power`는 위력, `accuracy`와 `critical`은 명중률과 명중 시 치명타 확률의 %p 보정이다. 확정 명중 및 치명 불가 설정은 유지한다. |
 | `turnStart` | 2라운드부터 살아 있는 유닛의 차례마다 한 번 회복한다. | `hpPercent`, `mpPercent`는 최대치 비율이다. MP는 고정 회복과 비율 회복을 합친 뒤 `mpBoost`%만큼 늘린다. 마지막에 한 번 올림하고 부족량으로 제한한다. |
 | `movement` | 험지에 진입할 때 적용한다. | 가장 큰 `terrainDiscount`만큼 지형 비용을 줄인다. 최저 비용은 1이며 높이 차에 따른 비용은 별도다. |
@@ -545,15 +656,92 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 
 #### 효과 폴더
 
+[치유의 손길](../resources/battles/effects/healing_touch/effect.json)은 `visual: "healing_touch"`로 지정한다. 시전 0.30초 뒤 대상의 발을 기준으로 원형 빛과 회복 표시가 0.80초 동안 올라온다. [BakeHealingTouch.ps1](../resources/sources/chapter1/BakeHealingTouch.ps1)을 실행하면 160×160px 크기의 24프레임을 6열로 묶은 발광 시트와 일반 시트를 다시 만든다.
+
 [불꽃 연출 예시](../resources/battles/effects/ember/effect.json)와 [빛 연출 예시](../resources/battles/effects/starlight/effect.json)를 참고한다. 새 폴더에 `effect.json`과 PNG 시트를 둔다. `layers`의 순서대로 그린다.
 
 - `phase`는 `cast`(시전), `flight`(비행), `impact`(명중 후) 중 하나다. 재생 시간이 없는 단계는 건너뛴다. `duration`은 명중 후 재생 시간으로 기본 0.38초다.
 - 각 레이어에 파일명 `image`와 한 프레임 안의 기준점 `anchor: [x, y]`를 지정한다. `frames`는 전체 프레임 수로 기본값은 1이다. `columns`는 한 행에 들어갈 수로 기본값은 전체 프레임 수다. 같은 크기의 프레임을 왼쪽에서 오른쪽으로 채우고 다음 줄로 넘어간다. 마지막 행의 남는 칸도 확보한다.
 - `at`은 `source`, `moving`, `target`을 지원한다. 시전·비행·명중 단계의 기본 위치가 각각 이 순서다. `sourceHeight`와 `targetHeight`는 발에서 위로 잰 기준 높이로 기본 44px, 36px이다. 바닥 효과는 `targetHeight`를 0으로 둔다.
 - `blend`는 기본 `alpha`, 발광용은 `add`다. 오른쪽을 향한 그림에 `orient: true`를 지정하면 비행 방향에 맞춰 회전한다. `stretch: true`는 오른쪽 끝을 기준점으로 둔 꼬리 그림을 시전자부터 현재 위치까지 늘린다.
-- `aboveBars`는 체력바 앞에 그릴지 결정한다. `lean`과 `bounce`는 전용 동작이 없는 시전자와 피격자의 반동 크기를 칸 단위로 정한다. 기본값은 0이다.
+- `aboveBars`는 체력바 앞에 그릴지 결정한다. `lean`은 근접 기본 공격의 준비 동작에서 몸을 뒤로 빼는 거리 또는 전용 동작이 없는 시전자의 반동 크기다. `bounce`는 피격 동작이 없는 대상의 반동 거리다. 두 값은 칸 단위이며 기본값은 0이다.
+- [combat.json](../resources/config/combat.json)의 `basicMeleeVisuals`는 캐릭터 ID와 `battles/effects` 아래의 효과 폴더 이름을 연결한다. 근접 기본 공격과 반격에 사용하며, 생략한 캐릭터는 기존 연출을 유지한다. [루나](../resources/battles/effects/cinder_strike/effect.json)와 [나루](../resources/battles/effects/sprout_strike/effect.json)의 `hitStop`은 타격 순간 공격 동작을 멈추는 시간으로 각각 0.048초, 0.026초다. 설정 범위는 0~0.15초, 기본값은 0초다. 빗나감과 면역에는 일시 정지와 `impact` 효과를 적용하지 않는다.
 
 이전 묶음의 개별 `projectile` 값은 제거하고 각 기술에 `mode`를 지정한다. 1장 [설치 원본](../resources/sources/chapter1/skills.json)과 [시트 내보내기 도구](../resources/sources/chapter1/BakeEffects.ps1)는 제작용이다. 게임은 배포된 설정과 시트만 읽는다. 다른 게임의 효과를 추가할 때 이 도구를 수정할 필요가 없다.
+
+### 전투 효과음
+
+[전투 설정](../resources/config/combat.json) 최상위의 `"battleSounds": "sounds.json"`으로 [전투 효과음 목록](../resources/battles/sounds/sounds.json)을 선택한다. 목록과 WAV 파일은 모두 `resources/battles/sounds/`에 둔다. 파일을 수정하고 본편이나 훈련장을 다시 실행하면 적용된다. `battleSounds`를 생략하면 아래 소리가 꺼지고 [처치 연출](#몬스터-처치-연출)의 설정은 유지된다.
+
+`entries`와 `basicMelee`는 캐릭터 ID를, `skills`는 기술 ID를 키로 쓴다. 아래 예시는 루나의 지팡이 소환음과 기본 공격음, 파이어볼의 세 단계, 일반 피격음을 설정한다.
+
+```json
+{
+  "entries": {
+    "00000001": { "file": "staff_summon.wav", "volume": 64, "at": 0.2 }
+  },
+  "basicMelee": {
+    "00000001": {
+      "swing": { "file": "staff_heavy_swing.wav", "volume": 78, "at": 0.28 },
+      "hit":   { "file": "staff_heavy_hit.wav", "volume": 78, "at": 0 }
+    }
+  },
+  "skills": {
+    "fireball": {
+      "cast":   { "file": "ignite.wav", "volume": 46, "at": 0 },
+      "flight": { "file": "flame.wav",  "volume": 67, "at": 0 },
+      "impact": { "file": "burst.wav",  "volume": 62, "at": 0 }
+    }
+  },
+  "reactions": {
+    "hit": { "file": "hit.wav", "volume": 68, "at": 0 }
+  }
+}
+```
+
+- `file`은 같은 폴더의 파일 이름이다. 여러 기술이 한 파일을 공유할 수 있다.
+- `volume`은 마스터와 효과음 설정에 추가로 곱할 0~100 사이의 백분율이다. 기본값은 100이다. 한 소리만 끄려면 0으로 두거나 해당 항목을 생략한다.
+- `at`은 **해당 단계** 안의 시작 비율이다. 0 이상 1 미만이며 기본값 0은 단계 시작과 동시에 재생한다. 예를 들어 비행 시간이 0.53초일 때 `flight.at`이 0.5이면 발사 0.265초 뒤에 재생한다. 음원의 길이와 음높이는 변하지 않는다.
+
+| 위치 | 재생 조건 |
+|---|---|
+| `entries.{캐릭터 ID}` | 전투 시작과 재도전 시 해당 캐릭터가 바라보는 방향의 전투 진입 동작에 맞춰 한 번 재생한다. 진입 동작이 없으면 생략한다. |
+| `basicMelee.{캐릭터 ID}.swing` | 근접 기본 공격과 반격에서 휘두르는 소리. `at`은 공격 시작부터 타격까지의 시간에 적용한다. |
+| `basicMelee.{캐릭터 ID}.hit` | 일반 피해가 발생한 순간의 타격음. 치명타는 기존 `reactions.critical`을 우선한다. 빗나감과 면역에는 타격음을 재생하지 않는다. |
+| `skills.{id}.cast` | 공격 준비나 시전. 일반 근접 공격의 휘두르기와 활시위 소리도 이 단계에 있다. |
+| `skills.{id}.flight` | 투사체가 발사된 뒤부터 도착할 때까지. `projectile` 기술에만 지정한다. |
+| `skills.{id}.impact` | 공격이 닿거나 치유·보호·상태 변화 등이 적용될 때. 모두 빗나가거나 막히면 생략한다. |
+| `reactions.hit`, `critical`, `tick` | 실제 피해를 받은 순간의 일반·치명·턴 피해 반응. 치명 또는 턴 피해 항목이 없으면 일반 피격음을 쓴다. |
+| `reactions.miss`, `immune`, `resisted` | 빗나감·면역·상태 변화 저항. 피격음과 구분한다. |
+
+루나의 [소환음](../resources/battles/sounds/staff_summon.wav)은 진입 동작 5장 중 두 번째 장에서 시작한다. 6fps에서 `5 / 6 × 0.2`는 약 0.17초다. 소리가 커지다가 네 번째 장에서 지팡이가 나타날 때 맑게 울린다. 진입음만 끄려면 해당 캐릭터의 `volume`을 0으로 두거나 항목을 지운다. 여러 캐릭터가 함께 등장하면 각자 동작의 길이를 기준으로 `at`을 계산한다. 루나와 나루는 같은 파일을 같은 시점에 소환음으로 써서 함께 등장해도 한 번만 울린다.
+
+루나와 나루는 [C5 시안](../resources/references/staff_hits/c_series/C5.wav)을 각각 양손용 `staff_heavy`와 한손용 `staff_light`로 나눠 쓴다. `basicMelee`에 등록한 캐릭터는 근접 기본 공격과 반격에서 전용 소리가 공통 기술음과 일반 피격음을 대체한다. 캐릭터 항목을 지우면 공통 설정으로 돌아간다. 항목을 유지하고 `swing` 또는 `hit`만 생략하면 해당 단계가 무음이 된다.
+
+범위 공격은 한 번의 시전과 명중에 기술음과 반응음을 각각 한 번만 재생한다. 여러 결과가 섞이면 피해를 우선하고 치명타가 있으면 치명음을 쓴다. 반격은 반격자의 기본 공격 설정을 따른다. 소리 파일을 읽을 수 없으면 해당 경로를 로그에 남기고 나머지 연출을 계속한다.
+
+### 몬스터 처치 연출
+
+[전투 설정](../resources/config/combat.json) 최상위의 `"enemyDefeatEffect": "stardust"`가 [별가루 설정](../resources/battles/effects/stardust/effect.json)을 선택한다. 폴더를 복사하고 이 값을 새 폴더 이름으로 바꾸면 다른 색과 속도를 시험할 수 있다. 본편과 훈련장을 다시 실행하면 반영된다. 항목을 생략하면 적도 아군처럼 0.18초 동안 서서히 사라진다.
+
+`battles/effects/{enemyDefeatEffect}/effect.json`에는 아래 항목을 쓴다. 몬스터의 전투 시트에서 직접 입자 위치를 구하므로 별도 이미지가 필요 없다.
+
+| 항목 | 별가루 설정 | 조절 방법 |
+|---|---|---|
+| `duration` | 0.83 | 피격이 끝난 뒤 시각 효과를 재생할 시간(0.05~5초) |
+| `sound.file` | `stardust.wav` | `effect.json`과 같은 폴더에 있는 효과음 파일 이름 |
+| `sound.volume` | 68 | 마스터와 효과음 볼륨에 추가로 곱할 비율(0~100%, 생략 시 100) |
+| `sound.at` | 0 | 연출 중 소리를 내기 시작할 시점(0 이상 1 미만, 생략 시 0) |
+| `color`, `highlight` | [255, 193, 68], [255, 253, 227] | 기본색과 밝은 중심색. RGB 각 0~255 정수 |
+| `particleCount` | 78 | 몸에서 피어오르는 작은 입자 수(0~512 정수) |
+| `rise`, `spread` | 92, 46 | 입자가 오르는 높이와 좌우로 퍼지는 폭(각 0~512px) |
+| `ringRadius` | 58 | 바닥 빛고리의 가로 반지름(0~256px). 0이면 숨긴다. |
+| `glow` | 1 | 몸과 별 주위에 번지는 빛의 세기(0~2). 0이면 끈다. |
+| `glints` | 별 9개 | 각 별을 `[x, y, 시작 비율, 반지름]`으로 지정한다. 최대 64개이며 `[]`로 비울 수 있다. |
+
+발을 원점으로 오른쪽과 아래쪽이 양수다. 예를 들어 `[-9, -34, 0.223, 15]`는 발에서 왼쪽 9px, 위쪽 34px를 기준으로 전체 시간의 22.3% 지점에 반짝이기 시작한다. 좌표는 각각 −512~512px, 시작 비율은 0 이상 1 미만, 반지름은 1~64px다.
+
+효과음은 선택 사항이다. 예를 들어 `"sound": { "file": "stardust.wav", "volume": 68, "at": 0.25 }`로 설정하면 피격이 끝나고 별가루가 퍼지기 시작한 뒤 전체 연출 시간의 25% 지점에서 소리가 난다. `duration`을 바꿔도 음원 자체의 길이와 음높이는 유지한다. `sound`를 생략하거나 `volume`을 0으로 두면 시각 효과만 재생한다. 범위 공격으로 같은 순간에 여러 적이 쓰러지면 한 번만 들린다.
 
 ### 전투 순서와 위치 보정
 
@@ -568,8 +756,9 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 | `dashSteps` | 3 | 한 방향으로 연속 이동해야 하는 최소 칸 수. 0이면 돌진을 끈다. |
 | `dashBonus` | 50 | 직선 이동 직후 전방의 인접한 적에게 물리 기본 공격을 할 때 추가 피해율(%) |
 | `counterFromRear` | `false` | 후방 물리 기본 공격을 받았을 때 반격을 허용할지 정한다. |
+| `countersPerRound` | 1 | 유닛마다 한 라운드에 가능한 반격 횟수다. 0이면 반격을 끈다. |
 
-정수 설정은 0~1000이다. 생략한 항목은 엔진에서 민첩 순서, 수치 0, 후방 반격 허용으로 해석한다. 측면과 후방은 동시에 적용되지 않는다. 보정률을 합산해 기본 피해에 곱하고 반올림한 뒤 대기 방어를 적용한다. 기본 피해가 10이면 후방 돌진은 19, 대기 중인 상대에게는 10이다. 휘어진 이동 경로에는 돌진이 붙지 않는다. 주문과 치유에는 위치 보정이 없다.
+정수 설정은 0~1000이다. 생략한 항목은 엔진에서 민첩 순서, 보정과 돌진 수치 0, 후방 반격 허용, 라운드당 반격 1회로 해석한다. 측면과 후방은 동시에 적용되지 않는다. 보정률을 합산해 기본 피해에 곱하고 반올림한 뒤 대기 방어를 적용한다. 기본 피해가 10이면 후방 돌진은 19, 대기 중인 상대에게는 10이다. 휘어진 이동 경로에는 돌진이 붙지 않는다. 주문과 치유에는 위치 보정이 없다.
 
 ## 언어와 화면
 
@@ -580,7 +769,7 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 
 ### 필드 메뉴와 전투 HUD
 
-`ui/` 안에서 상대 경로를 사용한다. 기본 시안은 차콜 바탕에 금색 테두리다. 색은 `#RRGGBB`, `#RRGGBBAA` 또는 공용 색상 키로 지정한다. 설정은 시작 시 읽으며 변경 후 재실행한다.
+`ui/` 안에서 상대 경로를 사용한다. 기본 배경색은 필드 메뉴가 차콜, 전투 HUD가 남색이며 테두리는 금색이다. 색은 `#RRGGBB`, `#RRGGBBAA` 또는 공용 색상 키로 지정한다. 설정은 시작 시 읽으며 변경 후 재실행한다.
 
 | 파일 | 조정할 내용 |
 |---|---|
@@ -589,22 +778,33 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 | `inventory.json`, `equipment.json`, `journal.json` | 탭, 목록, 설명과 확인 문구. 저장 화면은 `save_load.json`에서 정한다. |
 | [status.json](../resources/ui/status.json) | 파티 행·상세 탭·게이지·초상화. 필드 크롭은 픽셀 `[x, y, 너비, 높이]`다. 현재 1장은 HP와 MP를 표시한다. |
 | `settings.json` | 환경설정 창 크기와 배경 밝기 선택지. `cameraZoomPresets`는 환경설정과 마우스 휠에서 공유한다. 기본값과 1장 설정은 `[0.5, 1, 2, 3, 4]`다. 이 목록 안에서 1을 포함해 중복 없이 오름차순으로 지정한다. |
-| `battle_ui.json` | `battleHud.style`로 연결한다. `tiles`, `unitHp`, `arrow`, `layout`, `actor/target`, `gauge`, `command`, `skills`, `tooltip`을 설정한다. `unitHp.offset`은 캐릭터의 보이는 맨 윗부분에서 체력바 채움 영역의 아래쪽 중앙까지의 거리다. 1장은 `arrow.visible`을 `false`로 두고 `unitHp.visible`은 `true`로 유지한다. 아군 초상화 크롭은 한 프레임에 대한 비율이다. 체형이 다양한 적은 프레임 전체를 쓴다. |
+| [battle_ui.json](../resources/ui/battle_ui.json) | `battleHud.style`로 연결한다. `tiles`, `unitHp`, `arrow`, `frame`, `gauge`, `command`, `hint`, `tooltip`으로 전장 표시와 명령, 조작 안내를 조정한다. `unitHp.offset`은 캐릭터의 보이는 맨 윗부분에서 체력바 채움 영역의 아래쪽 중앙까지의 거리다. 1장은 `arrow.visible`을 `false`로 두고 `unitHp.visible`은 `true`로 유지한다. |
+
+**전투 화면 배치**
+
+- `backdrop.visible`은 전장 뒤의 밤하늘을 켠다. `center`와 `edge`는 중앙과 가장자리 색, `star`와 `stars`는 별의 색과 개수(0~1024)다.
+- `ui_config.json`의 `battleHud.actor`는 아군 한 명의 상태창 크기(기본 288×104)를 정한다. `unitPanel`은 아군과 적의 상태창에 공통으로 적용한다. `layout.maxPanelWidthRatio`는 상태창과 기술 목록의 최대 너비를 캔버스 너비에 대한 비율로 정한다. `frame.panelCut`은 모서리를 깎는 크기다.
+- `actor.useDialoguePortraits`를 켜면 `field_ui.json`의 `dialogue.portraits`에서 해당 인물의 초상화를 찾는다. `actor.dialogueCrop`은 이미지에 대한 비율 `[x, y, 너비, 높이]`다. 초상화가 없으면 전투 애니메이션을 사용한다. 아군은 `actor.crop`으로 자르고 적은 프레임 위쪽 여백만 덜어 낸다.
+- `roster.visible`은 왼쪽 위의 아군 전체 목록을 켠다. 끄면 선택한 아군만 표시한다. `size`는 초상화 최대 크기, `gap`은 행 간격, `inset`은 초상화 안쪽 여백이다. `ally`와 `enemy`는 진영별 색이고 `inactive`는 행동을 마쳤거나 잠들거나 쓰러진 인물의 색이다.
+- `battleHud.command`는 캐릭터 주변의 각 행동 버튼 크기다. `layout.commandOffset`으로 메뉴 중심을 조절한다. `icons.attack`, `icons.skill`, `icons.defend`에 공격·기술·대기 아이콘을 둔다.
+- `skills.maxRows`는 캐릭터 옆에 한 번에 표시할 기술 수다. `width`와 `rowHeight`로 목록 너비와 행 높이를 바꾼다.
+
+`unitPanel.showStats`는 능력치 요약, `unitPanel.showTraits`는 보유 특성 목록, `tiles.showPathDots`는 이동 경로의 점을 제어한다. 1장에서는 세 값을 모두 `false`로 둔다. 항목을 생략하면 기존 리소스와 호환되도록 `true`로 처리한다. 상태 이상과 버프·디버프, 이동 가능 범위와 목적지 테두리는 이 설정과 관계없이 표시된다.
 
 `field_ui.json`의 `hover`에서 적·상호작용·이동 가능·이동 불가 타일의 강조 색을 각각 `enemy`, `interactable`, `walkable`, `blocked`로 설정한다. 투명도를 포함한 색상이나 공용 색상 키를 쓸 수 있다.
 
-**동료 상태창**　파티 목록에서 동료를 선택한다. `switchKey`(기본 Q) 또는 다음 동료의 초상화로 전환한다. 전투 능력치나 특성에 포인터를 올리면 설명이 열리고 클릭하면 고정된다. Esc로 고정을 푼다. 키보드는 Tab으로 전투 능력치에 진입하고 위아래로 항목을 고른다. 포인트가 남아 있을 때 Tab을 다시 누르면 투자로 돌아간다.
+**동료 상태창**　파티 목록에서 동료를 선택한다. `switchKey`(기본 Q) 또는 다음 동료의 초상화로 전환한다. 종합 능력치 항목이나 보유 특성 카드에 포인터를 올리면 설명이 열리고, 좌클릭하면 고정된다. 고정한 설명이 칸을 넘을 때만 스크롤바가 나타난다. 마우스 휠이나 스크롤바 드래그로 본문을 읽는다. 다른 항목을 선택하면 첫 줄부터 표시한다. 같은 항목을 다시 클릭하거나 × 또는 Esc로 고정을 푼다. 키보드는 Tab으로 종합 능력치에 진입하고 위아래로 항목을 고른다. 포인트가 남아 있을 때 Tab을 다시 누르면 투자로 돌아간다.
 
 - `combatStats`에는 `attack`, `defense`, `magic`, `resistance`, `hpRegen`, `mpRegen` 중 표시할 항목을 순서대로 넣는다. 계산은 전투와 같은 규칙을 쓴다. 흰여우의 비율은 [traits.json](../resources/config/traits.json)의 `definitions.mana_regen.effect.mpPercent`이며 현재 2다. 본편과 훈련장의 고정 MP 회복은 0으로 둔다.
-- `symbols`에는 탭·속성·특성별 아이콘 경로와 색을 둔다. `hoverDelay`는 초 단위 대기 시간, `traitHeight`는 카드 높이, `tooltipPadding`은 설명창 안쪽 여백이다. 특성 카드는 해당 특성만 설명한다. 여러 보정의 계산 과정은 전투 능력치에서 확인한다.
+- `symbols`에는 탭·속성·특성별 아이콘 경로와 색을 둔다. `hoverDelay`는 초 단위 대기 시간, `traitHeight`는 카드 높이, `tooltipPadding`은 설명창 안쪽 여백이다. 특성 카드는 해당 특성만 설명한다. 여러 보정의 계산 과정은 종합 능력치에서 확인한다.
 - `equipment.<캐릭터 ID>`는 표시용 장비 ID 목록이다. 장비 교체나 능력치 보정은 없다. 장비명·부위·설명과 계산 문구는 [한국어](../resources/locales/ko/status_details.json)와 [영어](../resources/locales/en/status_details.json)로 분리한다.
 
-`status.json`의 `effectKinds`에 기술 효과별 설명 키를 둔다. 개별 기술 설명을 기본 언어에서도 찾지 못하면 해당 효과의 설명을 사용한다. `strike`, `spell`, `cover`는 필수다. `heal`, `empower`, `expose`, `haste`, `slow`를 생략하면 해당 효과는 공통 미등록 문구를 쓴다.
+`status.json`의 `effectKinds`에 기술 효과별 설명 키를 둔다. 개별 기술 설명을 기본 언어에서도 찾지 못하면 해당 효과의 설명을 사용한다. `strike`, `spell`, `cover`는 필수다. `heal`, `empower`, `expose`, `haste`, `slow`, `buff`, `debuff`, `cleanse`, `dispel`을 생략하면 해당 효과는 공통 미등록 문구를 쓴다.
 
 대화 초상화는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
 
 - 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `resources/sources/chapter1/portraits/`에 둔다.
-- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나의 외형은 [초기 스프라이트](../resources/characters/00000001/previews/luna_128.png)와 [기본 초상화](../resources/sources/chapter1/portraits/luna.png)를 기준으로 한다. 짧은 은백색 머리의 끝이 볼과 목 옆에서 가볍게 뻗친다. 정면에서 보았을 때 화면 오른쪽 귀 아래에 금색 네 갈래 별핀으로 파란 리본을 고정한다. 필드와 마찬가지로 대화, 타이틀, 스토리 일러스트에도 머리띠를 그리지 않는다. 기본 표정은 차분하고 또렷한 B안이다. 나루는 [루나의 대화 초상화](../resources/references/field_ui/dialogue_luna.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/field_ui/dialogue_luna.png) · [나루 대화 화면](../resources/references/field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
+- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나의 외형은 [채택 시안](../resources/references/luna_crimson/approved.png)와 [기본 초상화](../resources/sources/chapter1/portraits/luna.png)를 기준으로 한다. 짧은 은백색 머리의 끝이 볼과 목 옆에서 가볍게 뻗친다. 정면에서 보았을 때 화면 오른쪽 귀 아래에 금색 네 갈래 별핀으로 와인색 리본을 고정한다. 필드와 마찬가지로 대화, 타이틀, 스토리 일러스트에도 머리띠를 그리지 않는다. 기본 표정은 차분하고 또렷한 B안이다. 나루는 [루나의 대화 초상화](../resources/references/luna_crimson/dialogue.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/field_ui/dialogue_luna.png) · [나루 대화 화면](../resources/references/field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](dialogue_portraits.imagegen.json)
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
@@ -637,14 +837,30 @@ F5는 현재 배치 ID를 유지하며 `battle_rules.json`, `traits.json`, `elem
 
 | 1장 인물 | 외형과 장비 | 시작 능력과 기술 |
 |---|---|---|
-| 루나 `00000001` | [은백색 단발과 파란 리본, 금색 별핀](../resources/characters/00000001/previews/luna_128.png), 푸른 눈, 푸른 망토, 닫힌 갈색 옆가방 | HP 40, MP 12, 민첩 14. 파이어볼에서 별똥별로 변경 |
+| 루나 `00000001` | [은백색 단발과 와인색 리본, 금색 별핀](../resources/references/luna_crimson/approved.png), 루비색 눈, 진홍색 망토, 닫힌 갈색 옆가방 | HP 40, MP 12, 민첩 14. 파이어볼에서 별똥별로 변경 |
 | 나루 `00000121` | 바깥으로 뻗친 흰 단발, 호박색 눈, 붉은 리본, 청록 망토, 갈색 백팩 하나 | HP 42, MP 12, 민첩 10. 치유의 손길만 보유 |
 
 루나와 나루는 작은 흰여우 귀와 꼬리 하나가 있다. 필드 대기 키는 두 사람 모두 귀 끝부터 부츠 밑까지 102픽셀이다.
 
-루나는 실내·야외와 전투에서 [초기 스프라이트](../resources/characters/00000001/previews/luna_128.png)를 쓴다. [필드 대기와 걷기](../resources/characters/00000001/previews/luna_idle_walk.gif)는 빈손이다. 전투가 시작되면 [지팡이 소환](../resources/references/luna_128/ribbon_staff.gif)을 한 번 재생한다. 푸른 불빛이 수정 지팡이로 변하고 루나는 지팡이를 두 손으로 잡는다. 전투 대기(`battle_idle`), 이동(`battle_walk`), 피격(`battle_hurt`) 중에도 지팡이를 유지한다. [타이틀과 스토리 일러스트 및 대화 초상화](../resources/references/luna_hairpins/chapter1.html)에도 초기 루나의 짧은 은백색 머리와 파란 리본, 금색 네 갈래 별핀을 적용했다.
+루나는 [초기 스프라이트](../resources/characters/00000001/previews/luna_128.png)의 동작에 [현재 색상](#그림별-색상-설정)을 적용한다. [필드 대기와 걷기](../resources/characters/00000001/previews/luna_idle_walk.gif)는 빈손이다. 전투가 시작되면 [지팡이 소환](../resources/references/luna_128/ribbon_staff.gif)을 한 번 재생한다. 불빛이 붉은 수정 지팡이로 변하고 루나는 지팡이를 두 손으로 잡는다. 전투 대기(`battle_idle`), 이동(`battle_walk`), 피격(`battle_hurt`) 중에도 지팡이를 유지한다. 짧은 은백색 머리와 금색 네 갈래 별핀을 유지한다.
+
+나루는 필드에서 빈손으로 다니고 전투 중에는 초록색 한손 지팡이를 든다. [원본과 시트 제작 스크립트](../resources/sources/chapter1/characters/00000121/sources/summon/Pack.ps1)는 각 동작의 손 위치를 기준으로 소환·대기·이동·피격 시트를 만든다. 실행하면 제작용 `sprites` 폴더가 갱신된다. 게임에 반영할 때는 이 네 폴더를 `resources/characters/00000121/sprites/`에도 복사한다.
+
+[시전 동작 제작](../resources/sources/chapter1/BakeStaffStrikes.ps1) 시 `-Cast`를 붙이면 두 사람의 `sprites/battle_cast`와 나루의 챕터 원본만 갱신한다. 두 캐릭터 모두 주문 종류에 관계없이 각자의 시전 동작을 공유한다. 투사체는 `sourceHeight`로 출발 높이를 정하고, 대상에게 바로 나타나는 마법은 `at: "target"`과 `targetHeight`로 표시 위치를 정한다.
+
+루나와 나루의 근접 기본 공격은 [BakeStaffStrikes.ps1](../resources/sources/chapter1/BakeStaffStrikes.ps1)로 다시 만든다. [동작 설정](../resources/sources/chapter1/BakeStaffStrikes.cpp)의 앞뒤 자세와 손 좌표, 지팡이 각도를 조정한 뒤 실행하면 두 캐릭터의 `sprites/battle_basic_melee`와 나루의 제작용 시트, `cinder_strike`와 `sprout_strike`의 `glow.png` 및 `impact.png`가 갱신된다. 지팡이의 궤적은 공격 동작에 포함하며, 명중 섬광과 입자는 별도 시트로 만든다. 루나의 시트에는 `config/art_palettes.json`으로 전투 대기와 같은 색을 적용한다.
 
 [초기 제작 원화](../resources/characters/00000001/sources/)와 [생성 기록](../resources/characters/00000001/sources/luna_128.imagegen.json)을 참고한다. [초기 설치본](../resources/backup/chapter1-20261225-015742/characters/00000001/)에는 `character.json`, 앞뒤 시트 8장, 미리보기 1장이 들어 있다. 루나의 필드와 전투에는 [눈매 비교](../resources/references/luna_128/field_eyes/comparison.png)에서 채택한 [A안](../resources/references/luna_128/field_eyes/A.png)을 쓴다. 필드 정면 대기에서 눈을 뜬 104개 프레임과 걷기 4개 프레임의 눈을 교체했다. 눈을 깜빡이는 9개 프레임과 뒷모습은 그대로 유지한다. [제작 기록](luna_hairpins/field_eyes.imagegen.json)에 걷기 프레임별 위치를 적었다.
+
+### 그림별 색상 설정
+
+[색상표](../resources/config/art_palettes.json)는 선택 설정이다. 파일을 생략하면 모든 그림에 원래 색을 쓴다. [채택 시안](../resources/references/luna_crimson/approved.png) · [제작 기록](luna_crimson.imagegen.json) · [타이틀](../resources/references/luna_crimson/title.png) · [대화](../resources/references/luna_crimson/dialogue.png) · [전투](../resources/references/luna_crimson/battle.png)
+
+- `version`은 1이다. `ramps`에서 `hue`에 원본 색상각의 구간을 0~360도 안에서 지정한다. 경계 안쪽 5도에서는 원래 색과 섞는다. `chroma`는 RGB 최댓값과 최솟값의 차이가 이 수치보다 작은 색에 적용 강도를 낮추는 기준이다. 기본값은 24다.
+- `stops`에는 [밝기, 빨강, 초록, 파랑]을 0~255 정수로 넣는다. 밝기는 RGB의 최댓값과 최솟값의 평균을 내림한 값이다. 첫 행은 0, 마지막은 255이며 사이 색은 선형 보간한다.
+- `textures[].files`에는 게임이 읽는 경로를 `resources/` 기준으로 한 번씩 등록한다. `grid`는 윤곽 좌표의 기준 너비와 높이다. 가로 시트에서 `frameWidth`를 실제 프레임 폭으로 지정하면 칸마다 같은 영역을 반복한다.
+- `regions`마다 `ramp`에 색상표 이름을 넣고 `polygon`에 [x1, y1, x2, y2, …] 순으로 꼭짓점을 넣는다. 윤곽을 생략하면 전체가 대상이다. 겹치면 뒤에 지정한 영역을 쓴다. 예를 들어 망토와 리본에는 진홍색을, 그 안의 눈동자와 수정에는 루비색을 쓴다. 배경이나 다른 인물과 색이 겹치는 삽화는 옷과 눈 등의 윤곽을 따로 지정한다. 구도가 바뀌면 윤곽을 검토하고 게임을 재실행한다.
+- 루나의 기본 초상화는 투명 PNG다. 필드와 전투의 동작 시트, 여섯 표정, 타이틀의 인물과 눈 깜빡임, 1장 삽화는 게임에서 색상을 적용하므로 원본 파일을 열면 이전 색이 보인다. 프레임 위치와 투명도는 유지한다.
 
 [전투 원화](../resources/characters/00000001/sources/ribbon_staff/)와 [제작 기록](luna_hairpins/ribbon_staff.imagegen.json)을 함께 관리한다. [Pack.ps1](../resources/characters/00000001/sources/ribbon_staff/Pack.ps1)의 `-OutputDirectory`에 새 폴더를 지정하면 전투 시트 8장과 미리보기가 만들어진다. 전투 시작 자세와 눈매는 현재 필드 대기 시트에서 가져온다. 소환, 대기, 이동, 피격 중 눈을 뜨는 12개 프레임에는 같은 A안을 쓴다. 소환 중에 눈을 감는 동작과 대기 중 깜빡임, 피격 표정은 유지한다. 전투 이동은 [꼬리 레이어](../resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png)의 0번과 11번을 번갈아 쓴다. [절반 속도 미리보기](../resources/references/luna_128/ribbon_staff_slow.gif)에서 앞뒤 동작을 확인할 수 있다.
 
@@ -668,12 +884,14 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | 루나 `idle` | 113장, 14.4fps | (70, 124). 3초 대기 후 2회 왕복한다. 한 왕복은 2.5초다. |
 | 나루 `idle` | 113장, 35fps | (70, 124). 2초 대기 후 3회 왕복한다. 한 왕복은 약 1.03초다. |
 | `walk` | 4장, 8fps 반복 | (64, 120). 양발을 번갈아 내딛고 반대쪽 팔을 내민다. |
-| `battle_enter` (선택) | 루나 5장, 6fps 한 번 | (64, 120). 빈손 → 집중 → 불빛 → 지팡이 소환 → 두 손으로 잡기. |
-| `battle_walk` (선택) | 4장, 8fps 반복 | (64, 120). 루나는 지팡이를 두 손으로 잡고 걷는다. 전용 동작이 없는 방향에서는 일반 걷기를 쓴다. |
+| `battle_summon` | 루나·나루 5장, 6fps 한 번 | (64, 120). 빈손 → 집중 → 불빛 → 지팡이 소환 → 잡기. 루나는 두 손, 나루는 한 손을 쓴다. |
+| `battle_walk` (선택) | 4장, 8fps 반복 | (64, 120). 루나는 두 손, 나루는 한 손으로 지팡이를 잡고 걷는다. 전용 동작이 없는 방향에서는 일반 걷기를 쓴다. |
 | `battle_idle` | 4장, 4fps 반복 | (64, 120). 발을 고정하고 가볍게 호흡한다. |
+| `battle_cast` (선택) | 13장, 20fps 한 번 | (64, 120). 7번째 프레임에서 시전이 완료된다. 루나는 두 손으로, 나루는 한 손으로 지팡이를 들어 주문을 시전한다. |
+| `battle_basic_melee` (선택) | 11장, 루나 20fps·나루 22fps 한 번 | (64, 120). 근접 기본 공격과 반격에 사용한다. 여섯 번째 장에서 루나는 두 손으로 내려치고 나루는 한 손으로 휘두른다. |
 | `battle_hurt` | 4장, 10fps 한 번 | (64, 120). 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
 
-**전투 진입** — 캐릭터의 `character.json`에서 `animations.battle_enter`의 `front`와 `back`에 각 방향의 `image`, `frames`, `fps`, `loop: false`를 지정한다. 한 번 재생하는 시간은 기본 속도에서 `frames / fps`초다. 해당 방향의 동작을 생략하면 `battle_idle`로 시작한다. 루나의 소환 동작 첫 장은 필드 대기 자세의 발을 전투 기준점에 맞춘 것이다.
+**전투 진입** — 진입 특성이 없으면 `battle_enter`를 사용한다. 흰여우는 `character.json`에서 `animations.battle_summon`의 `front`와 `back`에 각 방향의 `image`, `frames`, `fps`, `loop: false`를 지정한다. 한 번 재생하는 시간은 기본 속도에서 `frames / fps`초다. 해당 방향의 동작을 생략하면 `battle_idle`로 시작한다. 루나의 소환 동작 첫 장은 필드 대기 자세의 발을 전투 기준점에 맞춘 것이다.
 
 **필드 대기 모션** — `character.json` 최상위의 선택 항목 `idlePlayback`은 모든 `idle` 방향에 적용한다. 각 방향은 `loop: true`와 양수 `fps`를 쓴다. `waitSeconds`는 대기 시간(초), `waitFrames`는 대기 중 한 번 재생할 구간, `motion`은 이어서 재생할 구간의 배열이다. 구간은 0부터 세어 양 끝을 포함한 `[첫 프레임, 마지막 프레임]`으로 적는다. 모든 구간은 시트 안에 있어야 하며 대기 시간은 `waitFrames`를 재생하기에 충분해야 한다.
 
@@ -703,14 +921,16 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | 사건 | 진행과 확인할 결과 |
 |---|---|
 | `wish` → `pack` | 샘물 언덕 집에서 루나 혼자 시작한다. 꽃창 골목 또는 빵집 광장을 지나 강가 나루터의 돌다리를 건넌다. 별바라기 언덕 파란 지붕 집에서 탁자 밑 꼬리를 조사한다. 첫 대사에 나루가 나타나며 합류와 지도 지급은 한 번뿐이다. |
-| `uphill` → `creek` → `pine` → `ridge` | 물슬라임 둘을 물리치고 그을린 솔가지를 얻는다. 부러진 나무를 조사해 능선으로 향한다. |
+| `uphill` → `creek` → `pine` → `ridge` | 물슬라임 둘을 물리치면 그을린 솔가지를 얻는다. `pine`이 자동으로 완료되고 소나무를 조사하지 않아도 동쪽 능선으로 갈 수 있다. `stone`에서 황금빛 돌을 조사할 때 대사가 재개된다. |
 | `stone` → `wake` → `spark` | 금빛 실이 루나의 손에 닿는다. 나루가 치료한 뒤 무늬가 사라진 돌을 손수건에 싸서 챙긴다. 차를 데우려 해도 불꽃이 나오지 않는다. |
-| `fall` | 산늑대 둘과 싸운다. 두 전투 모두 루나가 이동 전 파이어볼을 고른다. 늑대전 첫 대상 확정 때 같은 슬롯이 별똥별로 바뀌며 승리해야 저장에 남는다. |
+| `fall` | 산늑대 둘과 싸운다. 이 전투에서 루나가 이동 전 파이어볼을 고른다. 첫 대상 확정 때 같은 슬롯이 별똥별로 바뀌며 승리해야 저장에 남는다. |
 | `descent` → `tea` → `home` → `letter` | 하산 후 빵집 광장 스승의 집에서 등잔을 확인하고 소개장을 받는다. `wake`와 `letter`에서 두 사람의 HP·MP를 모두 회복한다. |
 | `morning` → `road` | 다음 날 샘물 언덕에서 만나 강가 나루터 남쪽 길로 왕도를 향해 떠난다. 다음 목적지 ‘물안개 나루’를 표시하면 1장이 끝난다. |
 
-- **뒷산 왕복** — 나루 합류 후 `hill_to_forest`와 `forest_to_hill`이 별바라기 언덕 동쪽과 소나무 숲 서쪽의 통행 가능한 같은 행을 연결한다. 두 칸 폭의 흙길은 10·11행에서 이어진다. 방향키로 경계를 넘거나 끝 칸을 클릭해 이동하며 별표는 표시하지 않는다. 숲에 처음 도착할 때만 `uphill` 대화가 자동으로 열린다. 옛 소나무 대화를 마치고 언덕으로 돌아오면 `home`이 한 번만 스승 방문 목표를 설정한다.
-- **개울 돌다리** — 소나무 숲의 개울은 맵 위아래 끝까지 이어진다. `world.py`의 `CREEK_SPAN`은 폭 한 칸인 돌다리의 두 칸 `[11, 14]`와 `[12, 14]`를 지정한다. 동서로만 열리는 타일 `00000601` 위에 [돌다리](../resources/sources/chapter1/objects/00000160/bridge.png)를 놓는다. [생성 기록](creek_bridge.imagegen.json)에 원화와 배율을 남긴다. 첫 칸에서 두 번째 칸을 지키는 물슬라임과 대사 없이 전투를 시작한다. 전장 `ch1_creek`에서도 다리로만 건널 수 있다. 첫 주문과 승리 대사는 유지하며 승리 후에는 자유롭게 왕복한다.
+- **뒷산 왕복** — `hill_to_forest`와 `forest_to_hill`이 별바라기 언덕 동쪽과 소나무 숲 서쪽의 통행 가능한 같은 행을 연결한다. 두 칸 폭의 흙길은 10·11행에서 이어진다. 방향키로 경계를 넘거나 끝 칸을 클릭해 이동하며 별표는 표시하지 않는다. 나루가 동행하지 않을 때 숲으로 나가려 하면 루나는 언덕에 멈춰 “나루와 함께 가자…”라고 말한다. 대사 키는 `story.hill_to_forest.0`이다. 숲에 처음 도착할 때만 `uphill` 대화가 자동으로 열린다. 옛 소나무 대화를 마치고 언덕으로 돌아오면 `home`이 한 번만 스승 방문 목표를 설정한다.
+- **개울 돌다리** — 소나무 숲의 개울은 맵 위아래 끝까지 이어진다. `world.py`의 `CREEK_SPAN`은 폭 한 칸인 돌다리의 두 칸 `[11, 14]`와 `[12, 14]`를 지정한다. 동서로만 열리는 타일 `00000601` 위에 [돌다리](../resources/sources/chapter1/objects/00000160/bridge.png)를 놓는다. [생성 기록](creek_bridge.imagegen.json)에 원화와 배율을 남긴다. 첫 칸에서 두 번째 칸을 지키는 물슬라임과 대사 없이 전투를 시작한다. 전장 `ch1_creek`에서도 다리로만 건널 수 있다. 첫 행동은 자유롭게 고른다. 파이어볼 사용 여부와 관계없이 승리하면 그을린 솔가지를 얻고 다리를 자유롭게 왕복한다. 승패에 관계없이 전투 전후 대사는 없다.
+- **다리 건너 공터** — [숲 배치](../resources/sources/chapter1/world.py)의 `FOREST_SLIMES`는 두 무리의 필드 인스턴스와 위치, 전투 인원수를 지정한다. [설치 스크립트](../resources/sources/chapter1/install.py)는 `--story-only`에서도 [배치 파일](../resources/maps/world/chapter1/character_placements.json)에 두 인스턴스를 갱신한다. `party[].count`에는 필드에 보이는 한 마리도 포함한다. 물가의 `ch1_creek_bank`는 2마리, 숲 쪽 `ch1_creek_grove`는 3마리다. 양쪽 모두 선택 전투다.
+- [물슬라임 설정](../resources/characters/00000124/character.json)의 `isEnemy: true`는 접촉 전투를 켜고 `respawnOnMapReentry: true`는 맵 재진입 시 같은 자리에 다시 등장하게 한다. `battleRadius`는 필드 전투 반경을 지정하는 1 이상의 정수다. 물슬라임은 3칸을 사용한다. 생략하면 게임 공통 반경을 따른다.
 - **능선 왕복** — 능선을 한 번 방문하면 동쪽 `[31, 12]`에서 `ridge_back`으로 숲에 돌아가고, 숲의 동쪽 능선에서 `ridge_again`으로 다시 오른다. 서쪽 산길의 `descent`를 완료하면 그 자리도 `descent_again`으로 다시 이용할 수 있다. 반복 이동은 진행 목표나 보상을 바꾸지 않는다.
 - **주민과 선택 사건** — 마을 어귀의 버섯꾼과 꽃창 골목 아주머니는 자유롭게 만날 수 있다. 늑대전 승리 후 하산 전까지 능선 서쪽 `[0, 13]`에 당근이 있다. 먹으면 사라지고 안 먹으면 보관한다. 어느 쪽이든 뽑은 자리에서 서쪽으로 넘어가면 숨은 공터(`1_5.map`)가 나온다. 당근을 지나쳐도 하산할 수 있다.
 - **별의 흔적** — 공터의 갈라진 바위는 처음 조사했을 때만 기억과 1점(잠정)을 준다. 기억을 본 경우에만 스승에게 바위 이야기를 한다. 루나의 `마음: ???`는 늑대전 이후 상태창에 나타나며 배분 즉시 별똥별 위력에 반영된다.
@@ -718,12 +938,12 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 - **맵과 집** — 마을 네 구역과 별바라기 언덕은 각각 24×20칸이다. 이끼 지붕 집 아홉 채와 금색 별이 있는 파란 지붕 집 한 채를 구분한다. 실내 맵 좌표와 오브젝트 ID는 저장 호환을 위해 유지한다. 탁자와 흰 꼬리는 클릭 영역을 공유하고 꼬리는 24장·9fps로 반복한다.
 - **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·양봉가), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·빵집·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 지도·지구본·망원경·모형 돛단배의 클릭 영역과 흰색 테두리를 새 그림에 맞춘다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 중앙 러그는 유지하고 현관은 매트 없이 나무 계단만 둔다.
 - **야외 돌계단** — 루나·낚시꾼·스승·나무 조각가·지도 할아버지 집 앞은 `yard.png`에 돌계단만 얹는다. 길과 풀은 마을 지형에서 그린다. 실내 원화와 돌계단의 집별 위치는 `sampleImages/world2x/starlight-world/village-detail/`의 원본과 `imagegen.json`에 남긴다.
-- **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. [houses.py](../resources/sources/chapter1/houses.py)의 `Flight`에 1층 계단 오브젝트와 길이, 발 위치 보정값, 클릭 윤곽과 꼭대기 좌표를 지정한다. `Upstairs.up`은 1층 꼭대기, `Upstairs.down`은 2층 출입구다. 1층 배경과 계단은 서로 다른 오브젝트로 설치한다.
-  - **루나의 집** — [1층](../resources/references/interior_stairs/luna_passage/luna_ground.png) 현관 옆에 파란 커튼 창문이 있다. 계단과 아래 책장은 `00000154`(388×386px, 기준점 `[304, 98]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸 올라가면 2층으로 이동한다. 계단참 뒤에는 짧은 연결 마루를 그려 두고 머리 위 공간을 비운다. 내려오면 `[0, 6]`에 선다. [2층](../resources/references/interior_stairs/luna_arch/luna_upstairs.png) 별 장식 아래에 침대가 있고 [망원경](../resources/references/interior_stairs/luna_arch/luna_telescope.png)은 `[3, 5]`에서 조사한다. [방 제작 기록](interior_stairs.luna_loft.imagegen.json) · [연결 마루 제작 기록](interior_stairs.luna_passage.imagegen.json) · [계단 이동](../resources/references/interior_stairs/luna_passage/luna_climb.png)
-  - **지도 할아버지의 집** — [1층](../resources/references/interior_stairs/village_arch/map_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/map_climb.png)과 아래 책장은 `00000158`(450×426px, 기준점 `[387, 61]`)에 묶인다. `[0, 6]`에서 `[0, 1]`까지 다섯 칸을 오르고, 내려오면 `[0, 7]`에 선다. 오른쪽 서랍장 위의 [벽 지도](../resources/references/interior_stairs/village_arch/wall_map.png)는 `[3, 2]`, [지구본](../resources/references/interior_stairs/village_arch/globe.png)은 `[5, 2]`에서 조사한다. [2층](../resources/references/interior_stairs/village_arch/map_upstairs.png)의 [세계 지도](../resources/references/interior_stairs/village_arch/world_map.png) 옆에 아치형 입구가 있다.
-  - **낚시꾼의 집** — [1층](../resources/references/interior_stairs/village_arch/fisher_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/fisher_climb.png)과 낚시용품 선반은 `00000161`(373×360px, 기준점 `[320, 71]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸을 오르고, 내려오면 `[0, 6]`에 선다. [2층](../resources/references/interior_stairs/village_arch/fisher_upstairs.png) 창문 옆에 아치형 입구가 있고 [모형 돛단배](../resources/references/interior_stairs/village_arch/sailboat.png)는 `[2, 2]`에서 조사한다. [두 집의 제작 기록](interior_stairs.village_arch.imagegen.json)
+- **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. [houses.py](../resources/sources/chapter1/houses.py)의 `Flight`에 1층 계단 오브젝트와 길이, 발 위치 보정값, 클릭 윤곽과 꼭대기 좌표를 지정한다. `Upstairs.up`은 1층에서 올라가는 칸이자 2층에서 돌아오는 칸이다. 세 집 모두 `[0, 1]`의 계단참에서 계단 아래쪽을 바라본다. `Upstairs.down`은 2층 출입구다. 1층 배경과 계단은 서로 다른 오브젝트로 설치한다.
+  - **루나의 집** — [1층](../resources/references/interior_stairs/luna_passage/luna_ground.png) 현관 옆에 파란 커튼 창문이 있다. 계단과 아래 책장은 `00000154`(388×386px, 기준점 `[304, 98]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸 올라가면 2층으로 이동한다. 계단참 뒤에는 짧은 연결 마루를 그려 두고 머리 위 공간을 비운다. [2층](../resources/references/interior_stairs/luna_arch/luna_upstairs.png) 별 장식 아래에 침대가 있고 [망원경](../resources/references/interior_stairs/luna_arch/luna_telescope.png)은 `[3, 5]`에서 조사한다. [방 제작 기록](interior_stairs.luna_loft.imagegen.json) · [연결 마루 제작 기록](interior_stairs.luna_passage.imagegen.json) · [계단 이동](../resources/references/interior_stairs/luna_passage/luna_climb.png)
+  - **지도 할아버지의 집** — [1층](../resources/references/interior_stairs/village_arch/map_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/map_climb.png)과 아래 책장은 `00000158`(450×426px, 기준점 `[387, 61]`)에 묶인다. `[0, 6]`에서 `[0, 1]`까지 다섯 칸을 오른다. 오른쪽 서랍장 위의 [벽 지도](../resources/references/interior_stairs/village_arch/wall_map.png)는 `[3, 2]`, [지구본](../resources/references/interior_stairs/village_arch/globe.png)은 `[5, 2]`에서 조사한다. [2층](../resources/references/interior_stairs/village_arch/map_upstairs.png)의 [세계 지도](../resources/references/interior_stairs/village_arch/world_map.png) 옆에 아치형 입구가 있다.
+  - **낚시꾼의 집** — [1층](../resources/references/interior_stairs/village_arch/fisher_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/fisher_climb.png)과 낚시용품 선반은 `00000161`(373×360px, 기준점 `[320, 71]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸을 오른다. [2층](../resources/references/interior_stairs/village_arch/fisher_upstairs.png) 창문 옆에 아치형 입구가 있고 [모형 돛단배](../resources/references/interior_stairs/village_arch/sailboat.png)는 `[2, 2]`에서 조사한다. [두 집의 제작 기록](interior_stairs.village_arch.imagegen.json)
   - **발 위치** — `stairs.baseOffset`과 `stairs.topOffset`은 높이를 반영한 바닥 칸과 꼭대기 칸 중심에서 각각 발 위치까지의 보정값이다. `baseOffset`을 생략하면 `[0, 0]`이다. 루나의 집은 `[-2, -19]`와 `[-42, -39]`, 지도 할아버지의 집은 `[-8, -14]`와 `[-48, -8]`, 낚시꾼의 집은 `[-12, -23]`과 `[-42, -21]`을 쓴다. 보행과 클릭 판정에는 같은 위치를 쓰며 클릭 다각형은 위쪽 디딤판의 발 위치를 기준으로 한다.
-  - **2층** — 세 집 모두 오른쪽 벽의 아치를 배경에 포함한다. [houses.py](../resources/sources/chapter1/houses.py)의 `Upstairs.opening`에 아치의 클릭 윤곽을, `Opening.inset`에 오른쪽 끝에서 입구 중앙까지의 칸 수를 지정한다. [루나](interior_stairs.luna_arch.imagegen.json)는 `ARCHWAY`의 `[7, 0]`, [지도 할아버지](../resources/references/interior_stairs/village_arch/map_entry.png)는 `MAP_ARCH`의 `[7, 0]`, [낚시꾼](../resources/references/interior_stairs/village_arch/fisher_entry.png)은 `FISHER_ARCH`의 `[6, 0]`이 출입 칸이다. 2층에 도착하면 입구 한 칸 앞(Y1)에서 방 안쪽을 바라본다. 아치를 누르거나 방향키로 출입 칸(Y0)에 들어서면 1층 계단 앞으로 돌아간다(`stepOn: true`).
+  - **2층** — 세 집 모두 오른쪽 벽의 아치를 배경에 포함한다. [houses.py](../resources/sources/chapter1/houses.py)의 `Upstairs.opening`에 아치의 클릭 윤곽을, `Opening.inset`에 오른쪽 끝에서 입구 중앙까지의 칸 수를 지정한다. [루나](interior_stairs.luna_arch.imagegen.json)는 `ARCHWAY`의 `[6, 0]`, [지도 할아버지](../resources/references/interior_stairs/village_arch/map_entry.png)는 `MAP_ARCH`의 `[7, 0]`, [낚시꾼](../resources/references/interior_stairs/village_arch/fisher_entry.png)은 `FISHER_ARCH`의 `[6, 0]`이 출입 칸이다. 2층에 도착하면 입구 한 칸 앞(Y1)에서 방 안쪽을 바라본다. 아치를 누르거나 방향키로 출입 칸(Y0)에 들어서면 1층 계단참으로 돌아간다(`stepOn: true`). 출입 칸을 옮길 때 아치 그림이 그대로라면 `outline`은 칸 중심의 투영 위치가 바뀐 만큼 반대 방향으로 보정한다.
 - **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`, 바위 회상에는 `threads`를 지정한다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
 
 기존 리소스와 루나 팩이 설치된 프로젝트의 루트에서 다음 명령으로 대사와 표정·말하기 효과음, 사건, 장면 일러스트와 화면 연출, BGM과 환경음을 갱신한다. `--story-only`는 맵·건물·전투 수치를 유지한다. 전체 설치 명령인 `python -B resources/sources/chapter1/install.py`를 실행하면 시작 설정·맵·건물·전투·타이틀도 갱신한다. 두 방식 모두 기존 파일의 내용이 바뀔 때만 변경 전 파일을 `resources/backup/chapter1-날짜-시각/` 아래에 원래 폴더 구조대로 보관한다.
@@ -760,7 +980,7 @@ python -B resources/sources/chapter1/install.py --story-only --apply-balance
 **검수 기준**
 
 - [검사 경로](../resources/sources/chapter1/scenario.py)는 합류·경계·실내 검사를 따로 두고 본편을 네 가지 방식으로 끝까지 진행한다. `main`은 당근을 지나치고 두 전투에서 패배 후 재시도한다. `eat`과 `keep`은 당근 선택 후 바위를 조사한다. `skip_memory`는 당근을 보관하고 바위를 조사하지 않은 채 하산한 뒤 다시 능선에 오른다.
-- 범위는 양 끝을 포함하는 `[최솟값, 최댓값]`이다. `openingTargets`는 첫 기술의 선택 가능 대상 수, `openingDamage`는 대상의 실제 HP 감소량, `openingCost`는 소모 MP, `openingKO`는 대상 처치 여부(0 또는 1)다. `rounds`, `survivors`, `partyHp`는 각각 승리 라운드, 아군 생존 인원, 생존자의 남은 HP 합계다.
-- 첫 주문 뒤 `preferSkill`로 지정한 기술이 사용 가능하면 기본 공격보다 먼저 선택한다. `preferredCasts`는 이 기술의 사용 횟수, `heals`는 치유 시전 횟수다. 실제로 장착한 기술로만 검사한다. 의도적 패배는 보고서에 별도로 남기고 승리 범위 검사에서 제외한다.
+- 범위는 양 끝을 포함하는 `[최솟값, 최댓값]`이다. `guidedOpening`은 첫 주문 지정 여부다. 개울은 0, 산늑대전은 1이다. 첫 주문을 검사할 때 `openingTargets`는 선택 가능 대상 수, `openingDamage`는 대상의 실제 HP 감소량, `openingCost`는 소모 MP, `openingKO`는 대상 처치 여부(0 또는 1)다. `rounds`, `survivors`, `partyHp`는 각각 승리 라운드, 아군 생존 인원, 생존자의 남은 HP 합계다.
+- `preferSkill`에 지정한 기술이 사용 가능하면 기본 공격보다 먼저 선택한다. 개울에서는 `main`과 `eat`이 파이어볼을 직접 고르고, `keep`과 `skip_memory`는 파이어볼을 쓰지 않고 승리한다. 후자의 두 경로는 첫 주문 수치 검사를 생략하고 승리 후 단서 획득과 다음 사건을 확인한다. `preferredCasts`는 이 기술의 사용 횟수, `heals`는 치유 시전 횟수다. 실제로 장착한 기술로만 검사한다. 의도적 패배는 보고서에 별도로 남기고 승리 범위 검사에서 제외한다.
 - `loadoutCheck`는 동료 상태창에서 편성·교체를 확인할 테스트 전용 기술 목록이다. 이 목록은 미리보기에서만 읽고 실제 파티에는 추가하지 않는다.
 - `available`과 `unavailable`에는 완료 조건에 따라 열리거나 닫혀야 하는 사건 ID 목록을 넣는다. `journal`은 표시할 번역 키다. `captureJournal`을 함께 지정하면 수첩 화면을 저장한다. [실행 결과 확인](code.md#변경-후-검증)

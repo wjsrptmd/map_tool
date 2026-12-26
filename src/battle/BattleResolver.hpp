@@ -58,6 +58,7 @@ public:
 		const BattleUnit& target, const SkillDefinition& skill);
 	static StatusForecast status(const BattleTactics& tactics, const BattleUnit& caster,
 		const BattleUnit& target, const SkillDefinition& skill);
+	static std::vector<EffectRemoval> removals(const BattleUnit& target, const SkillDefinition& skill);
 	static int skillDamage(const BattleUnit& caster, const BattleUnit& recipient, const SkillDefinition& skill);
 	static int physicalDamage(const BattleUnit& attacker, const BattleUnit& defender, std::int64_t skillPower = 0);
 };

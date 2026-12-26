@@ -86,10 +86,11 @@ class FieldMenu
 public:
 	explicit FieldMenu(FieldController& field) : field_(field) { stopRepeat(); }
 	bool load(const sf::Font& fallback, bool useLanguageFont);
-	void setParty(std::vector<PartyMember> party);
+	void setParty(std::vector<PartyMember> party, bool showRewards = false);
 	void setStory(const StoryState& state, const std::string& journal);
 	using Allocation = std::pair<std::string, std::string>;
 	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
+	auto takeUpgrade() { return std::exchange(upgrade_, std::nullopt); }
 	using LoadoutChange = std::pair<std::size_t, std::vector<std::string>>;
 	std::optional<LoadoutChange> takeLoadout() { return std::exchange(loadoutChange_, std::nullopt); }
 	void requestOpeningSlot(const PartyMember& member, const std::string& skill);
@@ -102,7 +103,7 @@ public:
 	bool fullscreen() const { return display_.fullscreen(); }
 	void setSaveSlots(std::vector<SaveSlotInfo> slots);
 	void finishSaveRequest(const SaveRequest& request, bool succeeded);
-	void tickSaveNotice(float seconds) noexcept;
+	void tickHudNotice(float seconds) noexcept;
 	bool available() const noexcept { return resources_.available(); }
 	void playSound(const std::string& cue) { resources_.play(cue); }
 	const UiResources& uiResources() const noexcept { return resources_; }
@@ -152,6 +153,16 @@ private:
 	struct MenuGeom { sf::FloatRect panel; std::vector<MenuRow> rows; sf::FloatRect footer; bool hasFooter = false; };
 	struct StatusRowGeom { sf::FloatRect row; sf::FloatRect button; bool rule = false; int index = 0; };
 	struct StatusListLayout { std::vector<StatusRowGeom> rows; sf::FloatRect footer; };
+	struct StatusHelpLayout
+	{
+		struct Line { std::string text, value; bool total = false; };
+		std::vector<Line> lines;
+		sf::FloatRect body, track, thumb, close;
+		unsigned fontSize = 0;
+		float step = 0.f;
+		int first = 0, visible = 0;
+		int limit() const { return static_cast<int>(lines.size()) - visible; }
+	};
 	struct StatusDetailLayout
 	{
 		std::vector<sf::FloatRect> tabs;
@@ -164,6 +175,7 @@ private:
 		std::vector<EquippedTrait> traits;
 		sf::FloatRect switchMember, traitNext, traitHeading;
 		sf::FloatRect tip;
+		StatusHelpLayout tipContent;
 		std::string help;
 		int firstTrait = 0;
 		int traitColumns = 1;
@@ -215,6 +227,8 @@ private:
 	std::string loadAction() const;
 	StatusListLayout statusListLayout(sf::FloatRect panel) const;
 	StatusDetailLayout statusDetailLayout(sf::FloatRect panel) const;
+	void layoutStatusHelp(StatusDetailLayout& layout, const BattleUnit& unit, bool known) const;
+	void dragStatusHelp(sf::Vector2f point, bool begin);
 	BattleUnit statusUnit(const PartyMember& member) const;
 	bool statusTabIs(std::string_view id) const;
 	std::vector<std::string> statusEntries() const;
@@ -226,6 +240,7 @@ private:
 	void drawOverview(sf::RenderTarget& target, const PartyMember& member, const StatusDetailLayout& layout) const;
 	const PartyMember* statusMember() const;
 	bool statusSkillsTab() const;
+	void requestUpgrade();
 	int statCount() const;
 	void requestPoint(int index);
 	void openStatusDetail(int index);
@@ -315,7 +330,8 @@ private:
 	std::string saveMessage_;
 	bool loadButtonSelected_ = false;
 	bool loadOnly_ = false;
-	float loadNoticeSeconds_ = 0.f;
+	float noticeSeconds_ = 0.f;
+	std::string levelNotice_;
 	std::string cancelLabel_ = "Esc";
 	std::string armed_;
 	std::string hoverId_;
@@ -330,12 +346,15 @@ private:
 	std::vector<PartyMember> party_;
 	std::set<std::string> statusFlags_;
 	std::string pinnedHelp_, dismissedHelp_, keyHelp_;
+	int helpScroll_ = 0;
+	float helpGrab_ = 0.f;
 	float helpTime_ = 0.f;
 	int traitPage_ = 0;
 	bool statusDetail_ = false;
 	int statusTab_ = 0;
 	int statIndex_ = 0;
 	std::optional<Allocation> allocation_;
+	std::optional<std::pair<std::size_t, GrowthOption>> upgrade_;
 	std::optional<LoadoutChange> loadoutChange_;
 	std::string replacingWith_;
 	bool openingRequired_ = false;

@@ -21,7 +21,16 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 	if (doc.value("version", 0) != 1) throw std::runtime_error("battle UI version");
 	const Section root{ doc, *this, file.generic_string() };
 	BattleUiStyle style;
+	{
+		const auto s = root.child("backdrop");
+		s.read("visible", style.backdrop.visible);
+		s.read("center", style.backdrop.center);
+		s.read("edge", style.backdrop.edge);
+		s.read("star", style.backdrop.star);
+		s.read("stars", style.backdrop.stars, 0, 1024);
+	}
 	const auto tiles = root.child("tiles");
+	tiles.read("showPathDots", style.tiles.showPathDots);
 	const auto tile = [&](const char* key, BattleUiStyle::Tile& dest) {
 		const auto s = tiles.child(key);
 		s.read("fill", dest.fill);
@@ -45,17 +54,14 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 	{
 		const auto s = root.child("layout");
 		s.read("maxMarginRatio", style.layout.maxMarginRatio, 0.f, 0.25f);
-		s.read("maxCardWidthRatio", style.layout.maxCardWidthRatio, 0.1f, 0.45f);
+		s.read(s.data.contains("maxPanelWidthRatio") ? "maxPanelWidthRatio" : "maxCardWidthRatio", style.layout.maxPanelWidthRatio, 0.1f, 0.45f);
 		s.read("minRowPadding", style.layout.minRowPadding);
 		s.read("minHeaderPadding", style.layout.minHeaderPadding);
 		s.read("returnWidth", style.layout.returnWidth, 1.f, 4096.f);
-		s.read("commandBottomGaps", style.layout.commandBottomGaps);
-		s.read("contextGaps", style.layout.contextGaps);
 		s.read("phaseOffset", style.layout.phaseOffset);
 		s.read("actorOffset", style.layout.actorOffset);
 		s.read("targetOffset", style.layout.targetOffset);
 		s.read("commandOffset", style.layout.commandOffset);
-		s.read("contextOffset", style.layout.contextOffset);
 	}
 	{
 		const auto s = root.child("unitHp");
@@ -90,7 +96,7 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 	{
 		const auto s = root.child("frame");
 		uiStyle::readFrame(s, style.frame);
-		s.read("cardCut", style.frame.cardCut);
+		s.read(s.data.contains("panelCut") ? "panelCut" : "cardCut", style.frame.panelCut);
 		s.read("phaseCutRatio", style.frame.phaseCutRatio, 0.f, 0.49f);
 	}
 	{
@@ -108,23 +114,27 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("padding", style.phase.padding);
 	}
 	{
-		const auto s = root.child("card");
-		s.read("padding", style.card.padding);
-		s.read("maxPaddingRatio", style.card.maxPaddingRatio, 0.f, 0.25f);
-		s.read("portraitInset", style.card.portraitInset);
-		s.read("cornerInset", style.card.cornerInset);
-		s.read("cornerRadius", style.card.cornerRadius);
-		s.read("titleHeightRatio", style.card.titleHeightRatio, 0.f, 1.f);
-		s.read("titleGemOffset", style.card.titleGemOffset);
-		s.read("titleGemRadius", style.card.titleGemRadius);
-		s.read("nameInset", style.card.nameInset);
-		s.read("nameFontSize", style.card.nameFontSize, 1, 256);
-		s.read("ruleHeight", style.card.ruleHeight);
-		s.read("ruleEnd", style.card.ruleEnd);
+		const auto s = root.child(doc.contains("unitPanel") ? "unitPanel" : "card");
+		s.read("showStats", style.unitPanel.showStats);
+		s.read("showTraits", style.unitPanel.showTraits);
+		s.read("padding", style.unitPanel.padding);
+		s.read("maxPaddingRatio", style.unitPanel.maxPaddingRatio, 0.f, 0.25f);
+		s.read("portraitInset", style.unitPanel.portraitInset);
+		s.read("cornerInset", style.unitPanel.cornerInset);
+		s.read("cornerRadius", style.unitPanel.cornerRadius);
+		s.read("titleHeightRatio", style.unitPanel.titleHeightRatio, 0.f, 1.f);
+		s.read("titleGemOffset", style.unitPanel.titleGemOffset);
+		s.read("titleGemRadius", style.unitPanel.titleGemRadius);
+		s.read("nameInset", style.unitPanel.nameInset);
+		s.read("nameFontSize", style.unitPanel.nameFontSize, 1, 256);
+		s.read("ruleHeight", style.unitPanel.ruleHeight);
+		s.read("ruleEnd", style.unitPanel.ruleEnd);
 	}
 	{
 		auto& portrait = style.actor;
 		const auto s = root.child("actor");
+		s.read("useDialoguePortraits", portrait.useDialoguePortraits);
+		s.read("dialogueCrop", portrait.dialogueCrop);
 		s.read("widthRatio", portrait.widthRatio, 0.01f, 0.8f);
 		const auto defaultDirection = portrait.direction;
 		s.read("direction", portrait.direction);
@@ -140,6 +150,16 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 			Log::warning(s.path + ": invalid direction " + portrait.direction);
 			portrait.direction = defaultDirection;
 		}
+	}
+	{
+		const auto s = root.child("roster");
+		s.read("visible", style.roster.visible);
+		s.read("size", style.roster.size, 24.f, 256.f);
+		s.read("gap", style.roster.gap, 0.f, 64.f);
+		s.read("inset", style.roster.inset, 0.f, 64.f);
+		s.read("ally", style.roster.ally);
+		s.read("enemy", style.roster.enemy);
+		s.read("inactive", style.roster.inactive);
 	}
 	{
 		const auto s = root.child("status");
@@ -171,14 +191,6 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("mp", style.gauge.mp);
 	}
 	{
-		const auto s = root.child("context");
-		s.read("top", style.context.top);
-		s.read("bottom", style.context.bottom);
-		s.read("textPadding", style.context.textPadding);
-		s.read("gemGap", style.context.gemGap);
-		s.read("gemRadius", style.context.gemRadius);
-	}
-	{
 		const auto s = root.child("command");
 		s.read("fontSize", style.command.fontSize, 1, 256);
 		s.read("cut", style.command.cut);
@@ -193,7 +205,6 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("iconSize", style.command.iconSize);
 		s.read("iconHeightRatio", style.command.iconHeightRatio, 0.f, 1.f);
 		s.read("iconWidthRatio", style.command.iconWidthRatio, 0.f, 1.f);
-		s.read("iconGapRatio", style.command.iconGapRatio, 0.f, 5.f);
 		s.read("padding", style.command.padding);
 	}
 	{

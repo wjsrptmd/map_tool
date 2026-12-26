@@ -52,7 +52,7 @@ public:
 	std::vector<BattleUnitId> attackTargets(BattleUnitId id, std::optional<Cell> from = std::nullopt) const;
 	std::vector<BattleUnitId> skillTargets(BattleUnitId id, const std::string& skillId, std::optional<Cell> from = std::nullopt) const;
 
-	// The first unit is the direct target. Remaining units share its impact time.
+	// The direct target goes first if affected. Removal skips units with no eligible effects.
 	std::vector<BattleUnitId> recipients(const BattleUnit& caster, const BattleUnit& target, const SkillDefinition& skill) const;
 	CommandResult execute(const BattleCommand& command);
 

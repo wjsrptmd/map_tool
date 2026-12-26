@@ -280,6 +280,7 @@ private:
 	StoryColor screenColor_{};
 	std::optional<StoryCard> card_;
 	const StoryEvent* approaching_ = nullptr;
+	const StoryEvent* landingDoor_ = nullptr;
 	std::deque<StoryLine> storyLines_;
 	struct PlayingAction
 	{

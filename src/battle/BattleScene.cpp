@@ -1,4 +1,5 @@
 #include "BattleScene.hpp"
+#include "BattleSkills.hpp"
 #include "../field/FieldView.hpp"
 #include "../ui/UiResources.hpp"
 #include "../util/Log.hpp"
@@ -23,6 +24,73 @@ BattleScene::BattleScene(CharacterManager& characters, const MapManger& maps)
 	, controller_(assets_)
 	, renderer_(assets_, maps)
 {
+}
+
+void BattleScene::loadAudio(const UiResources& ui)
+{
+	controller_.setSoundPlayer({});
+	voices_.clear();
+	if (!ui.audio) return;
+	const auto load = [&](const std::optional<BattleSound>& cue) {
+		if (!cue || cue->volume <= 0.f) return;
+		try { voices_.try_emplace(cue->file, cue->file); }
+		catch (const std::exception& error)
+		{
+			Log::warning("battle sound unavailable " + cue->file.generic_string() + ": " + error.what());
+		}
+	};
+	const auto& bank = battleSounds();
+	for (const auto& [actor, cue] : bank.entries)
+	{
+		if (assets_.contains(actor)) load(cue);
+		else Log::warning("battle entry sound references unknown character " + actor);
+	}
+	for (const auto& [actor, clips] : bank.basicMelee)
+	{
+		if (!assets_.contains(actor))
+		{
+			Log::warning("battle melee sound references unknown character " + actor);
+			continue;
+		}
+		load(clips.swing);
+		load(clips.hit);
+	}
+	for (const auto& [id, clips] : bank.skills)
+	{
+		load(clips.cast);
+		load(clips.flight);
+		load(clips.impact);
+	}
+	load(bank.hit);
+	load(bank.critical);
+	load(bank.miss);
+	load(bank.immune);
+	load(bank.resisted);
+	load(bank.tick);
+	if (const auto* defeat = enemyDefeatEffect()) load(defeat->sound);
+	Log::info("loaded battle sounds " + std::to_string(voices_.size()));
+	effectsVolume_ = ui.effectsVolume();
+	controller_.setSoundPlayer([this](const BattleSound& cue) {
+		if (effectsVolume_ <= 0.f) return;
+		const auto it = voices_.find(cue.file);
+		if (it == voices_.end()) return;
+		auto& voice = it->second;
+		voice.gain = cue.volume / 100.f;
+		voice.sound.setVolume(effectsVolume_ * voice.gain);
+		voice.sound.play();
+	});
+}
+
+void BattleScene::setEffectsVolume(float volume)
+{
+	if (effectsVolume_ == volume) return;
+	effectsVolume_ = volume;
+	for (auto& [file, voice] : voices_)
+	{
+		if (voice.sound.getStatus() == sf::SoundSource::Status::Stopped) continue;
+		if (volume == 0.f) voice.sound.stop();
+		else voice.sound.setVolume(volume * voice.gain);
+	}
 }
 
 void BattleScene::setSpeed(float speed)
@@ -137,7 +205,10 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 	if (const auto* moved = event.getIf<sf::Event::MouseMoved>())
 	{
 		hudPointer_ = moved->position;
-		return hudPress_.has_value() || hitAt(moved->position).has_value();
+		const auto hit = hitAt(moved->position);
+		if (!hudPress_ && hit && hit->control == BattleHudControl::Skill)
+			controller_.moveSkillSelection(static_cast<int>(hit->skillIndex) - static_cast<int>(controller_.skillIndex()));
+		return hudPress_.has_value() || hit.has_value();
 	}
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>())
 	{
@@ -158,6 +229,18 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 		case BattleHudControl::SkillMenu: controller_.selectCommand(BattleMenuAction::Skill); break;
 		case BattleHudControl::Defend: controller_.selectCommand(BattleMenuAction::Defend); break;
 		case BattleHudControl::Skill: controller_.selectSkill(hit->skillIndex); break;
+		case BattleHudControl::Portrait:
+		{
+			const auto* unit = controller_.session().unit(hit->unitId);
+			if (!unit || unit->team != Team::Player) break;
+			// Reuse map selection, including the movement and opening locks.
+			if (unit->turnState == UnitTurnState::Ready || controller_.selected() == unit->id)
+			{
+				controller_.clickCell(unit->cell, true);
+				if (controller_.selected() == unit->id) cameraPan_ = {};
+			}
+			break;
+		}
 		case BattleHudControl::Return: controller_.clickCell(std::nullopt, true); break;
 		case BattleHudControl::Surface: break;
 		}
@@ -231,7 +314,7 @@ sf::Vector2f BattleScene::frameOrigin(sf::Vector2f viewCenter, const BattleViewM
 		const auto bounds = projection.boardBounds(map);
 		if (bounds.height * zoom <= 2.f * viewCenter.y)
 			return viewCenter + cameraPan_ - sf::Vector2f{ bounds.left + bounds.width * .5f,
-				bounds.top + (bounds.height + metrics.statusUiHeight) * .5f };
+				bounds.top + bounds.height * .5f };
 	}
 	const Cell cursor = controller_.cameraCell();
 	float elevation = 0.f;
@@ -246,7 +329,7 @@ void BattleScene::draw(sf::RenderTarget& target, sf::Vector2f origin, const Batt
 	const UiResources& ui, const ObjectShadows* shadows, const ShadowSettings& settings)
 {
 	BattleProjection projection(metrics);
-	renderer_.draw(target, controller_, projection, origin, ui, shadows, settings);
+	renderer_.draw(target, controller_, projection, origin, ui, hudView(target.getSize(), ui.canvas), shadows, settings);
 }
 
 void BattleScene::drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys)
@@ -276,6 +359,8 @@ void BattleScene::runAnimationSelfTests(const std::string& lead, const std::stri
 
 void BattleScene::leave()
 {
+	for (auto& [file, voice] : voices_)
+		if (voice.sound.getStatus() != sf::SoundSource::Status::Stopped) voice.sound.stop();
 	cancelPrimary();
 	cameraPan_ = {};
 	renderer_.setHintTop(0.f);

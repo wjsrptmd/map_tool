@@ -1,5 +1,6 @@
 #include "Game.hpp"
 #include "battle/BattleResolver.hpp"
+#include "battle/BattleRules.hpp"
 #include "battle/BattleSkills.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
@@ -22,13 +23,19 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 		{ "test_extra", PrimaryStat::Strength, 2, 1 },
 		{ "test_cover", PrimaryStat::None, 3, 1, SkillTarget::Ally, SkillEffect::Cover },
 		{ "test_spell", PrimaryStat::Intelligence, 3, 3, SkillTarget::Enemy, SkillEffect::Spell, 3, false },
+		{ "test_cleanse", PrimaryStat::None, 1, 3, SkillTarget::Friendly, SkillEffect::Cleanse },
+		{ "test_dispel", PrimaryStat::None, 1, 3, SkillTarget::Enemy, SkillEffect::Dispel },
+		{ "test_buff", PrimaryStat::None, 0, 2, SkillTarget::Friendly, SkillEffect::Buff, 0, true,
+			{ AttackMode::Instant, 0.f }, false, 0, "boost" },
+		{ "test_debuff", PrimaryStat::None, 0, 2, SkillTarget::Enemy, SkillEffect::Debuff, 0, true,
+			{ AttackMode::Instant, 0.f }, false, 0, "penalty" },
 		{ "test_status", PrimaryStat::None, 0, 2, SkillTarget::Enemy, SkillEffect::Status, 0, true,
 			{ AttackMode::Instant, 0.f }, false, 0, "fixture" },
 		{ "test_area", PrimaryStat::None, 3, 2, SkillTarget::Enemy, SkillEffect::Spell, 4, true,
 			{ AttackMode::Instant, 0.f }, false, 1 }
 	};
 	const auto levels = [](const nlohmann::json& level) {
-		return nlohmann::json{{"caster", {{"skillLevels", {{"test_spell", level}}}}}};
+		return nlohmann::json{{"caster", {{"skillLevels", {{"test_spell", level}}}, {"retiredSkills", {"test_area"}}}}};
 	};
 	for (const auto& invalid : nlohmann::json::array({0, 6, 1.5, "5"}))
 	{
@@ -41,6 +48,15 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 		fail("invalid skill level accepted");
 	}
 	withTestCombat(allies, enemies, skills, levels(5), [&] {
+		const std::vector<std::string> remaining{"test_spell", "test_bow"};
+		if (restoreEquippedSkills("caster", remaining, {"test_spell","test_area","test_bow"}) != remaining ||
+			!restoreEquippedSkills("caster", remaining, {"test_area"}).empty() ||
+			restoreEquippedSkills("caster", {"test_area"}, {"test_area"}).empty())
+			fail("retired skill migration changed the remaining loadout");
+		bool rejected = false;
+		try { restoreEquippedSkills("other", remaining, {"test_area"}); }
+		catch (const std::runtime_error&) { rejected = true; }
+		if (!rejected) fail("skill retirement must be actor specific");
 		const auto spell = skillLevelFor("caster", "test_spell");
 		if (spell.current != 5 || spell.maximum != 5 || skillLevelFor("caster", "test_area").current != 1
 			|| skillLevelFor("other", "test_spell").current != 1 || findSkillDefinition("test_spell")->power != 3)
@@ -50,6 +66,43 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 		Log::info("battle self-tests passed");
 		battle_.runAnimationSelfTests(lead, opponent);
 	});
+	GrowthRules sample;
+	sample.monsterExp = {{"foe",{2,85}}, {"boss",{2,85,true}}, {"none",{2,0}}};
+	sample.levelGap = {{2,{90}}, {3,{75}}, {4,{55}}, {5,{35}}, {6,{20}}, {7,{10}}, {10,{100,1}}};
+	const int expectedByLevel[] = {85,85,85,77,64,47,30,17,9,9,9,1,1};
+	int level = 1;
+	for (int expected : expectedByLevel)
+		if (sample.experienceForMonster("foe",level++) != expected) fail("incorrect level gap reward");
+	if (sample.experienceForMonster("foe",50) != 1 || sample.experienceForMonster("boss",50) != 85
+		|| sample.experienceForMonster("none",50) || sample.experienceForMonster("unknown",50))
+		fail("incorrect fixed EXP or exemption");
+	Log::info("monster level gap reward tests passed");
+	const auto& growth = growthRules();
+	if (const int first = growth.requiredExperience(1))
+	{
+		CharacterGrowth split;
+		split.gainExperience(first - 1);
+		if (split.level != 1 || split.sp || split.exp != first - 1) fail("premature level up");
+		split.gainExperience(1);
+		if (split.level != 2 || split.sp != growth.pointsPerLevel || split.earnedStatPoints != growth.statPointsPerLevel || split.exp) fail("exact EXP threshold");
+		if (const int second = growth.requiredExperience(2))
+		{
+			const int extra = std::max(0, growth.requiredExperience(3) - 1);
+			CharacterGrowth burst;
+			burst.gainExperience(std::int64_t(first) + second + extra);
+			split.gainExperience(std::int64_t(second) + extra);
+			if (split != burst || burst.level != 3 || burst.exp != extra || burst.sp != 2*growth.pointsPerLevel
+				|| burst.earnedStatPoints != 2*growth.statPointsPerLevel)
+				fail("multiple level ups or EXP carry");
+		}
+		split.gainExperience(INT64_MAX);
+		const auto capped = split;
+		split.gainExperience(INT64_MAX);
+		if (split != capped || split.level != growth.levelCap || split.exp || split.sp != (split.level-1)*growth.pointsPerLevel
+			|| split.earnedStatPoints != (split.level-1)*growth.statPointsPerLevel)
+			fail("EXP above level cap");
+		Log::info("EXP threshold, carry, multiple levels and level cap tests passed");
+	}
 }
 
 // Drive the real selection, movement, animation, AI, result and exit paths.
@@ -67,22 +120,60 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		if (controller_.inputState() == BattleInputState::Animating) fail("battle entry did not finish");
 	}
 	preview("opening");
+	// Capture one real defeat per encounter, including battles where the first spell is nonlethal.
+	bool capturedDissolve = false, capturedDefeat = false;
+	const auto finishAction = [&] {
+		if (!expectDefeat && !capturedDefeat && enemyDefeatEffect())
+		{
+			const float step = std::min(1.f / 60.f, enemyDefeatEffect()->duration / 20.f);
+			while (controller_.inputState() == BattleInputState::Animating && !capturedDefeat)
+			{
+				controller_.update(step, keys);
+				for (const auto& v : controller_.presentation().visuals())
+				{
+					if (!v.visible || v.defeatProgress < 0.f) continue;
+					if (session.unit(v.unitId)->team != Team::Enemy || v.hp != 0)
+						fail("dissolve applied to a living unit or ally");
+					if (!capturedDissolve && v.defeatProgress >= .16f)
+					{
+						preview("dissolve");
+						capturedDissolve = true;
+					}
+					if (v.defeatProgress >= .42f)
+					{
+						preview("defeat");
+						capturedDefeat = true;
+						break;
+					}
+				}
+			}
+		}
+		if (controller_.inputState() == BattleInputState::Animating) controller_.update(10.f, keys);
+	};
 	if (expectDefeat)
 		for (const auto& unit : session.units())
 			// This route tests defeat/retry. Keep the 1 HP fixture at 1 even after turn recovery.
 			if (unit.team == Team::Player) session.unit(unit.id)->hp = session.unit(unit.id)->base.maxHp = 1;
 	const auto opening = controller_.opening();
-	std::map<std::string, int> stats{ {"heals", 0}, {"preferredCasts", 0}, {"survivors", 0}, {"partyHp", 0} };
-	if (!opening.skill.empty())
+	const bool guided = !opening.skill.empty();
+	std::map<std::string, int> stats{ {"guidedOpening", guided}, {"heals", 0}, {"preferredCasts", 0},
+		{"survivors", 0}, {"partyHp", 0} };
+	// Cover the same spell animation and hit tests when the player chooses it freely.
+	const auto& firstSkill = guided ? opening.skill : preferSkill;
+	const auto* firstSpell = firstSkill.empty() ? nullptr : findSkillDefinition(firstSkill);
+	if (guided || (!expectDefeat && firstSpell && firstSpell->effect == SkillEffect::Spell
+		&& controller_.inputState() == BattleInputState::FreeCursor && !session.skillTargets(session.activeId(), firstSkill).empty()))
 	{
 		const auto id = session.activeId();
 		const auto actor = *session.unit(id);
-		const auto targets = session.skillTargets(id, opening.skill);
-		if (targets.empty() || !controller_.moveTiles().reachable.empty()
-			|| controller_.actionAvailable(BattleMenuAction::Defend) || controller_.actionAvailable(BattleMenuAction::Attack))
-			fail("invalid guided turn");
+		if (!guided) clickCell(actor.cell, true);
+		const auto targets = session.skillTargets(id, firstSkill);
+		if (targets.empty() || controller_.actionAvailable(BattleMenuAction::Defend) == guided
+			|| controller_.canCancelCommand() == guided || (guided && (!controller_.moveTiles().reachable.empty()
+				|| controller_.actionAvailable(BattleMenuAction::Attack))))
+			fail("wrong command restrictions on first turn");
 		const auto target = *session.unit(targets.front());
-		const auto slot = std::find(actor.skills.begin(), actor.skills.end(), opening.skill) - actor.skills.begin();
+		const auto slot = std::find(actor.skills.begin(), actor.skills.end(), firstSkill) - actor.skills.begin();
 		const auto choose = [&] {
 			controller_.selectCommand(BattleMenuAction::Skill);
 			preview("skills");
@@ -112,10 +203,11 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		if (!pixel || cellAt(*pixel, origin, metrics) != target.cell) fail("cannot click opening target sprite");
 		pressPrimary(*pixel, cellAt(*pixel, origin, metrics));
 		releasePrimary();
-		const auto& skill = *findSkillDefinition(opening.replacement.empty() ? opening.skill : opening.replacement);
-		if (takeOpeningCue() != OpeningCue::Cast || session.unit(id)->skills.at(slot) != skill.id)
+		const auto& skill = *findSkillDefinition(opening.replacement.empty() ? firstSkill : opening.replacement);
+		if (takeOpeningCue() != (guided ? OpeningCue::Cast : OpeningCue::None) || session.unit(id)->skills.at(slot) != skill.id)
 			fail("wrong opening skill at cast");
-		show(OpeningCue::Cast);
+		if (guided) show(OpeningCue::Cast);
+		else ++stats["preferredCasts"];
 		const auto& playback = controller_.presentation().effect();
 		const auto& motion = skill.motion;
 		const auto checkPhase = [&](EffectPhase phase, float delta, const char* name) {
@@ -123,6 +215,11 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 			if (!playback || playback->motion.visual != motion.visual || playback->source != id
 				|| playback->target != target.id || playback->phase != phase
 				|| playback->progress < 0.f || playback->progress > 1.f) fail("wrong opening effect phase");
+			const auto& caster = *controller_.presentation().visual(id);
+			if (phase == EffectPhase::Cast && skill.effect == SkillEffect::Spell &&
+				assets_.findAnimation(actor.actorDefinitionId, "battle_cast", caster.direction) &&
+				(caster.pose != "battle_cast" || caster.offsetX || caster.offsetY || caster.dashing))
+				fail("opening spell must cast in place");
 			preview(name);
 		};
 		if (motion.visual && motion.cast >= 0.f)
@@ -139,12 +236,12 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 			checkPhase(EffectPhase::Impact, toImpact + motion.visual->duration * .21f, "impact");
 			checkPhase(EffectPhase::Impact, motion.visual->duration * .45f, "aftermath");
 		}
-		controller_.update(10.f, keys);
+		finishAction();
 		if (playback) fail("effect remaining after attack");
-		if (takeOpeningCue() != OpeningCue::AfterCast || session.unit(id)->mp != actor.mp - skill.cost
+		if (takeOpeningCue() != (guided ? OpeningCue::AfterCast : OpeningCue::None) || session.unit(id)->mp != actor.mp - skill.cost
 			|| session.unit(target.id)->hp != std::max(0, target.hp - BattleResolver::forecast(session.board(), session.tactics(), actor, target, skill).damage))
 			fail("opening spell damage or cost mismatch");
-		show(OpeningCue::AfterCast);
+		if (guided) show(OpeningCue::AfterCast);
 		stats["openingTargets"] = static_cast<int>(targets.size());
 		stats["openingDamage"] = target.hp - session.unit(target.id)->hp;
 		stats["openingCost"] = actor.mp - session.unit(id)->mp;
@@ -159,12 +256,20 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		const auto state = controller_.inputState();
 		if (state == BattleInputState::BattleEnded)
 		{
+			if (!expectDefeat)
+			{
+				for (const auto& visual : controller_.presentation().visuals())
+					if (visual.visible && session.unit(visual.unitId)->team == Team::Enemy)
+						fail("enemy still visible on victory screen " + session.mapId());
+				preview("victory");
+			}
 			clickCell(std::nullopt, true);
 			break;
 		}
 		if (state == BattleInputState::Animating || state == BattleInputState::EnemyThinking)
 		{
-			controller_.update(10.f, keys);
+			if (state == BattleInputState::Animating) finishAction();
+			else controller_.update(10.f, keys);
 			continue;
 		}
 		const auto id = session.activeId();
@@ -245,6 +350,25 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 			controller_.selectCommand(BattleMenuAction::Skill);
 			controller_.selectSkill(static_cast<std::size_t>(heal - actor.skills.begin()));
 			clickCell(ally.cell, true);
+			const auto& motion = skill.motion;
+			if (motion.visual && motion.cast > 0.f)
+			{
+				controller_.update(motion.cast * .7f, keys);
+				const auto& view = controller_.presentation();
+				const auto& caster = *view.visual(id);
+				if (assets_.findAnimation(actor.actorDefinitionId, "battle_cast", caster.direction) &&
+					(caster.pose != "battle_cast" || caster.offsetX || caster.offsetY || caster.dashing))
+					fail("healing must cast in place");
+				if (view.visual(ally.id)->hp != ally.hp || view.visual(ally.id)->hitLabel == HitLabel::Heal)
+					fail("healing before impact");
+				preview("heal_charge");
+				controller_.update(motion.cast * .3f + motion.travel + motion.visual->duration * .38f, keys);
+				const auto& healed = *view.visual(ally.id);
+				if (!view.effect() || view.effect()->phase != EffectPhase::Impact || view.effect()->target != ally.id
+					|| healed.hitLabel != HitLabel::Heal || healed.popup != restored || healed.hp != ally.hp + restored)
+					fail("wrong healing target, effect or amount");
+				preview("heal");
+			}
 			controller_.update(10.f, keys);
 			if (session.unit(ally.id)->hp != ally.hp + restored || session.unit(id)->mp != previousMp - skill.cost)
 				fail("healing skill did not restore HP");
@@ -714,7 +838,7 @@ void Game::testStory(sf::RenderWindow& window)
 			if (!load || load->action != SaveAction::Load || load->slot != 1 || !handleSaveRequest(*load) || menu_.isOpen())
 				fail("could not resume story from the title");
 			saves_ = std::move(userSaves);
-			menu_.tickSaveNotice(3.f);
+			menu_.tickHudNotice(3.f);
 			testLoadMenu = false;
 			Log::info("title story resume passed");
 		}
@@ -726,6 +850,7 @@ void Game::testStory(sf::RenderWindow& window)
 			|| !std::equal(settings_.party.begin(), settings_.party.end(), previous.party.begin(), previous.party.end(),
 				[](const auto& actual, const auto& saved) {
 					return actual.id == saved.id && actual.hp == saved.hp && actual.mp == saved.mp
+						&& (!saved.growth || *saved.growth == actual.growth)
 						&& (!saved.equippedSkills || *saved.equippedSkills == actual.equippedSkills);
 				})) fail("story save did not round-trip");
 	};
@@ -887,7 +1012,7 @@ void Game::testStory(sf::RenderWindow& window)
 		roundTrip();
 		const auto& after = settings_.party.at(index);
 		const auto& wanted = expected.party.at(index);
-		if (after.id != wanted.id || after.points != wanted.points || after.heartUnlocked != wanted.heartUnlocked
+		if (after.id != wanted.id || after.availablePoints() != wanted.availablePoints() || after.heartUnlocked != wanted.heartUnlocked
 			|| after.heart != wanted.heart || after.strength != wanted.strength || after.agility != wanted.agility
 			|| after.endurance != wanted.endurance || after.vitality != wanted.vitality
 			|| after.intelligence != wanted.intelligence || after.willpower != wanted.willpower)
@@ -908,14 +1033,76 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 		Log::info("attribute allocation and reload passed " + stat);
 	};
+	// Play optional encounters on a branch of the current save. Keep their EXP and damage out of route checks.
+	const auto checkContacts = [&](const nlohmann::json& contacts) {
+		const auto checkpoint = captureSave();
+		for (const auto& test : contacts)
+		{
+			const auto name = test.at("instance").get<std::string>();
+			const auto* actor = characters_.findByInstanceId(name);
+			if (!actor || !CharacterService::isEnemy(*actor) || !actor->body.respawnOnMapReentry)
+				fail("missing respawning field enemy " + name);
+			const auto direction = CharacterService::directionStep(test.at("approach").get<std::string>());
+			const Cell target{ actor->x, actor->y };
+			const auto from = target - direction;
+			if (!service_.standable(from, service_.player()) || !maps_.canStep(from, target))
+				fail("blocked field encounter approach " + name);
+			service_.relocate(service_.player(), from);
+			maps_.follow(camera_.focus(maps_, from));
+			keys_.reset();
+			updateField(.3f);
+			window.clear();
+			field_.draw(window, menu_.uiResources().fieldStyle);
+			fieldPreview(name + "_field");
+			service_.advancePlayer(.05f, direction);
+			const auto contact = field_.pollBattleContact();
+			if (!contact || contact->enemyInstance != actor->instance) fail("missing contact " + name);
+			startContactBattle(*contact);
+			const auto& foes = battle_.session().units();
+			const int expected = test.at("enemies").get<int>();
+			if (mode_ != GameMode::Battle || !battle_.fieldOrigin() || !battle_.active()
+				|| std::count_if(foes.begin(), foes.end(), [](const auto& u) { return u.team == Team::Enemy; }) != expected
+				|| std::any_of(foes.begin(), foes.end(), [&](const auto& u) {
+					return u.team == Team::Enemy && u.actorDefinitionId != actor->body.id;
+				})) fail("unexpected field party " + name);
+			const auto previousView = window.getView();
+			auto view = previousView;
+			view.zoom(1.f / battleZoom());
+			window.setView(view);
+			battle_.playTestEncounter(false, {}, [](OpeningCue) { fail("unexpected opening dialogue"); },
+				[&](const std::string& phase) {
+					if (phase != "opening") return;
+					window.clear();
+					drawBattle(window);
+					battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
+					fieldPreview(name + "_battle");
+				});
+			window.setView(previousView);
+			returnFromBattle();
+			if (field_.dialogueOpen() || characters_.hasInstanceId(name) || !service_.defeatedOnMap().contains(name))
+				fail("field enemy still visible after victory " + name);
+			roundTrip();
+			if (characters_.hasInstanceId(name)) fail("premature field respawn " + name);
+			Log::info("field encounter and saved defeat passed " + name + " enemies " + std::to_string(expected));
+		}
+		service_.arrive(checkpoint.tile);
+		refreshStory();
+		for (const auto& test : contacts)
+			if (!characters_.hasInstanceId(test.at("instance").get<std::string>())) fail("missing respawn on map reentry");
+		restoreSave(checkpoint);
+		Log::info("field respawn on map reentry passed");
+	};
 	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
 		for (const auto& step : steps)
 		{
 			const auto id = step.at("id").get<std::string>();
+			const bool reminder = step.value("blockedDialogue", false);
 			const auto found = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) { return e.id == id; });
-			if (found == story_.events.end() || !state_.available(*found) || found->point.map != storyMap_)
+			if (found == story_.events.end() || (!reminder && !state_.available(*found)) || found->point.map != storyMap_)
 				fail("unavailable story event " + id);
+			if (reminder && (!found->boundary() || found->requiresFollower.empty() || found->lines.empty()))
+				fail("missing boundary reminder " + id);
 			const auto* it = &*found;
 			std::optional<StoryEvent> crossing;
 			if (step.contains("edgeOffset"))
@@ -969,7 +1156,7 @@ void Game::testStory(sf::RenderWindow& window)
 				fieldPreview("resident_walk");
 			}
 			const bool walkDoor = step.contains("walkDoor");
-			const bool hold = walkDoor && step.value("hold", false);
+			const bool hold = (walkDoor || reminder) && step.value("hold", false);
 			const auto approachMode = step.value("approach", "");
 			const bool walkAcross = approachMode == "walk";
 			const bool keyboard = walkAcross || walkDoor || step.contains("talkFrom") || step.value("keyboard", false);
@@ -1024,8 +1211,9 @@ void Game::testStory(sf::RenderWindow& window)
 				if (out == Cell{} || !service_.standable(inside, service_.player())) fail("blocked exit approach " + id);
 				if (step.value("fromLanding", false))
 				{
-					if (service_.playerCell() != inside || field_.storyInteraction(false))
-						fail("expected a safe landing one step from " + id);
+					const auto landing = it->stairs ? it->point.tile : inside;
+					if (service_.playerCell() != landing || field_.storyInteraction(false))
+						fail("expected a safe landing at " + id);
 				}
 				else service_.relocate(service_.player(), inside);
 				const auto singleStep = [&](Cell d, Cell goal) {
@@ -1050,7 +1238,12 @@ void Game::testStory(sf::RenderWindow& window)
 					const auto& map = maps_.current();
 					if (base.y <= inside.y || map.elevationAt(base.x, base.y) != 0)
 						fail("missing intermediate step " + id);
-					service_.relocate(service_.player(), base);
+					if (step.value("fromLanding", false))
+					{
+						for (Cell from = top; from != base; from = from - out)
+							singleStep({0, 1}, from - out);
+					}
+					else service_.relocate(service_.player(), base);
 					for (Cell from = base; from != top; from = from + out)
 					{
 						const Cell to = from + out;
@@ -1115,6 +1308,7 @@ void Game::testStory(sf::RenderWindow& window)
 			if (!arrival.empty() && (!it->boundary() || !expectedFlags.insert(arrival).second))
 				fail("invalid arrival event " + arrival);
 			bool lose = step.value("lose", false);
+			const auto partyBeforeBattle = state_.party;
 			bool ended = false;
 			bool entryCaptured = false;
 			int followFrames = 0;
@@ -1199,9 +1393,28 @@ void Game::testStory(sf::RenderWindow& window)
 					}
 					window.setView(previousView);
 					returnFromBattle();
+					const auto& encounter = story_.battles.at(it->battle);
+					if ((lose ? encounter.retry : encounter.victory).empty() && field_.dialogueOpen())
+						fail("unexpected battle dialogue " + id);
+					// Check the first frame back on the field, before closing any victory or retry dialogue.
+					if (firstStep && characters_.hasInstanceId(it->actorInstanceId()) != lose)
+						fail("wrong crossing guard visibility on battle return " + id);
+					if (!lose && step.value("preview", false))
+					{
+						window.clear();
+						field_.draw(window, menu_.uiResources().fieldStyle);
+						fieldPreview(id + "_victory_field");
+					}
 					if (lose)
 					{
-						field_.closeDialogue();
+						for (std::size_t i = 0; i < partyBeforeBattle.size(); ++i)
+							if (state_.party.at(i).growth != partyBeforeBattle[i].growth) fail("growth on defeat " + id);
+						if (field_.dialogueOpen()) field_.closeDialogue();
+						else
+						{
+							updateStory();
+							if (running_ || mode_ == GameMode::Battle) fail("automatic retry after defeat " + id);
+						}
 						if (state_.flags != expectedFlags || !field_.testApproachStory(*it)) fail("cannot retry " + id);
 						lose = false;
 						continue;
@@ -1262,6 +1475,26 @@ void Game::testStory(sf::RenderWindow& window)
 					updateStory();
 				}
 				checkFollowers();
+				if (reminder)
+				{
+					if (running_ || maps_.loading() || storyMap_ != it->point.map || state_.flags != expectedFlags
+						|| (field_.dialogueOpen() && service_.playerGliding()))
+						fail("blocked boundary started travel or interrupted a step " + id);
+					if (!dialogueNumber || field_.dialogueOpen()) continue;
+					if (service_.playerCell() != it->point.tile || dialogueNumber != it->lines.size())
+						fail("wrong boundary reminder or landing " + id);
+					Log::info("blocked boundary dialogue passed " + id + (keyboard ? " keyboard" : " click"));
+					ended = true;
+					break;
+				}
+				if (firstStep && !entryCaptured && service_.playerCell() == *firstStep
+					&& service_.playerGliding() && step.value("preview", false))
+				{
+					// Keep the last moving frame before landing triggers the encounter.
+					window.clear();
+					field_.draw(window, menu_.uiResources().fieldStyle);
+					fieldPreview(id + "_boarding");
+				}
 				if (firstStep && !entryCaptured && mode_ == GameMode::Battle)
 				{
 					Log::info("crossing battle started on landing " + id + " " + approachMode);
@@ -1335,6 +1568,39 @@ void Game::testStory(sf::RenderWindow& window)
 				}
 			}
 			if (!ended || lose || (it->repeat && expectedFlags != state_.flags)) fail("story step did not finish " + id);
+			if (!it->battle.empty())
+			{
+				const auto& opening = story_.battles.at(it->battle).opening;
+				if (!opening.replacement.empty() && !it->replay)
+				{
+					CharacterGrowth trial;
+					trial.skills[opening.skill] = 1;
+					const int paid = growthRules().upgradeCost(1);
+					trial.skillCosts[opening.skill] = {paid};
+					trial.replaceSkill(opening.actor, opening.skill, opening.replacement);
+					const bool inherits = skillGrowthLimit(opening.replacement) > skillLevelFor(opening.actor, opening.replacement).current;
+					if (trial.skills.contains(opening.skill) || trial.spentRanks(false,opening.replacement) != int(inherits)
+						|| trial.sp != (inherits ? 0 : paid)) fail("story rank inheritance " + id);
+				}
+				const auto& rules = growthRules();
+				std::int64_t cap = 0;
+				for (int level = 1; level < rules.levelCap; ++level) cap += rules.requiredExperience(level);
+				for (std::size_t i = 0; i < partyBeforeBattle.size(); ++i)
+				{
+					const auto& before = partyBeforeBattle[i];
+					const auto& after = settings_.party.at(i).growth;
+					std::int64_t reward = 0;
+					if (before.profile && !it->replay && !it->repeat)
+						for (const auto& monster : story_.battles.at(it->battle).enemies)
+							reward += rules.experienceForMonster(monster, before.growth.level);
+					const auto expected = std::min(cap, before.growth.totalExperience() + reward);
+					if (after.totalExperience() != expected) fail("wrong victory EXP " + id);
+					if (after.sp != before.growth.sp + (after.level-before.growth.level)*rules.pointsPerLevel)
+						fail("wrong victory SP " + id);
+					if (after.earnedStatPoints != before.growth.earnedStatPoints + (after.level-before.growth.level)*rules.statPointsPerLevel)
+						fail("wrong level stat points " + id);
+				}
+			}
 			checkRest();
 			if (it->boundary())
 			{
@@ -1353,8 +1619,9 @@ void Game::testStory(sf::RenderWindow& window)
 				keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
 				updateField(.05f);
 				updateStory();
-				if (running_ || service_.playerGliding() || service_.playerCell() != it->destination->tile)
-					fail("held direction moved after door " + id);
+				if (running_ || field_.dialogueOpen() || service_.playerGliding()
+					|| service_.playerCell() != (reminder ? it->point.tile : it->destination->tile))
+					fail("held direction repeated an exit " + id);
 				keys_.handle(sf::Event::KeyReleased{ keys_.binding(key) });
 				updateField(0.f);
 			}
@@ -1363,7 +1630,34 @@ void Game::testStory(sf::RenderWindow& window)
 			if (firstStep && (!entryCaptured || characters_.findByInstanceId(it->actorInstanceId())
 				|| !service_.standable(it->point.tile, service_.player())))
 				fail("crossing did not open after victory " + id);
+			if (firstStep && step.value("preview", false))
+			{
+				// Capture both lips mid-stride. At rest the actor and deck can tie in depth,
+				// hiding a draw-order regression that only affects the moving feet.
+				const Cell across = it->point.tile - *firstStep;
+				const auto stride = [&](Cell dir, const char* shot = nullptr) {
+					if (!service_.stepInStory(dir, .25f)) fail("blocked crossing after victory " + id);
+					if (shot)
+					{
+						service_.advancePlayer(.20f, {});
+						checkFollowers();
+						window.clear();
+						field_.draw(window, menu_.uiResources().fieldStyle);
+						fieldPreview(id + shot);
+					}
+					service_.advancePlayer(.25f, {});
+				};
+				const Cell back = *firstStep - it->point.tile;
+				stride(across, "_follower");
+				stride(across);
+				stride(back, "_return");
+				stride(back);
+				stride(back);
+				stride(across, "_approach");
+				if (service_.playerCell() != *firstStep) fail("crossing did not round-trip " + id);
+			}
 			if (step.value("save", false)) roundTrip();
+			if (step.contains("contacts")) checkContacts(step.at("contacts"));
 			for (const bool wanted : { true, false })
 			{
 				const auto field = wanted ? "available" : "unavailable";
@@ -1455,6 +1749,137 @@ void Game::testStory(sf::RenderWindow& window)
 		report["routes"].push_back({ {"name", route}, {"steps", test.at("steps").size()},
 			{"objective", state_.progress.objective}, {"items", state_.items}, {"events", state_.progress.history.size()} });
 	}
+	// Exercise the installed resources with a temporary high-level party, outside the balance checks.
+	const auto snapshot = captureSave();
+	const auto& tabs = menu_.uiResources().status.tabs;
+	const auto growthTab = std::find_if(tabs.begin(), tabs.end(), [](const auto& tab) { return tab.id == "growth"; });
+	if (!state_.party.empty() && growthTab != tabs.end())
+	{
+		auto& lead = state_.party.front();
+		for (int step = 0; step < 2; ++step)
+			lead.growth.gainExperience(growthRules().requiredExperience(lead.growth.level));
+		const auto options = growthOptions(lead,state_.flags);
+		const auto press = [&](KeyAction action) {
+			keys_.reset();
+			keys_.handle(sf::Event::KeyPressed{ keys_.binding(action) });
+			menu_.updateOpen(keys_, .05f);
+			keys_.reset();
+		};
+		const auto preview = [&](const std::string& name) {
+			window.clear();
+			field_.draw(window,menu_.uiResources().fieldStyle);
+			menu_.draw(window,maps_,characters_,settings_.characterId,keys_);
+			fieldPreview(name);
+		};
+		settings_.party = state_.party;
+		menu_.setParty(settings_.party);
+		if (!menu_.onShortcut(keys_.binding(KeyAction::Status),keys_)) fail("growth shortcut");
+		preview("growth_list");
+		press(KeyAction::Interact);
+		for (auto it = tabs.begin(); it != growthTab; ++it) press(KeyAction::MoveRight);
+		bool skill = false, trait = false;
+		for (const auto& item : options)
+		{
+			auto& tested = item.trait ? trait : skill;
+			if (!tested && item.canUpgrade(lead.growth))
+			{
+				preview(item.trait ? "growth_trait" : "growth_skill");
+				const int balance = lead.growth.sp;
+				press(KeyAction::Interact);
+				applyPartyEdits();
+				if (lead.growth.sp != balance - item.cost() ||
+					lead.growth.spentRanks(item.trait,item.id) != 1 || upgrade(lead,state_.flags,item))
+					fail("growth selection or duplicate purchase " + item.id);
+				tested = true;
+			}
+			press(KeyAction::MoveDown);
+		}
+		press(KeyAction::Cancel);
+		press(KeyAction::Cancel);
+		roundTrip();
+		// Spend level points on each companion and save at the raised HP and MP limits.
+		for (auto& m : state_.party)
+		{
+			if (!m.profile || m.availablePoints() < 2) continue;
+			if (!state_.allocate(m.id,"vit") || !state_.allocate(m.id,"wil")) fail("level allocation");
+			m.hp = m.maxHp;
+			m.mp = m.maxMp;
+		}
+		settings_.party = state_.party;
+		const auto allocated = settings_.party;
+		roundTrip();
+		for (std::size_t i = 0; i < allocated.size(); ++i)
+		{
+			const auto& a = allocated[i];
+			const auto& b = settings_.party[i];
+			if (a.availablePoints() != b.availablePoints() || a.vitality != b.vitality || a.willpower != b.willpower
+				|| a.maxHp != b.maxHp || a.maxMp != b.maxMp) fail("stat points or limits changed on reload");
+		}
+		for (auto member : state_.party)
+		{
+			member.growth.gainExperience(INT64_MAX);
+			const auto atCap = member.growth;
+			member.growth.gainExperience(1);
+			if (atCap != member.growth) fail("SP awarded above level cap");
+			member.equippedSkills.clear();
+			for (const auto& item : growthOptions(member,state_.flags))
+			{
+				auto next = item;
+				while (next.canUpgrade(member.growth))
+				{
+					auto shortByOne = member;
+					shortByOne.growth.sp = next.cost() - 1;
+					const auto unchanged = shortByOne.growth;
+					if (upgrade(shortByOne,state_.flags,next) || shortByOne.growth != unchanged)
+						fail("underfunded upgrade " + item.id);
+					const int before = member.growth.sp;
+					if (!upgrade(member,state_.flags,next) || member.growth.sp != before - growthRules().upgradeCost(next.level))
+						fail("growth upgrade " + item.id);
+					++next.level;
+				}
+				if (upgrade(member,state_.flags,next)) fail("growth limit " + item.id);
+				validateGrowth(member,state_.flags);
+				if (BattleSession::profileFrom(member).growth != member.growth) fail("battle growth copy");
+			}
+			// Re-equip upgraded reserve skills, then enter an actual session with a fresh opponent.
+			if (member.skills.empty()) continue;
+			member.equippedSkills = {member.skills.front()};
+			member.hp = member.maxHp;
+			member.mp = member.maxMp;
+			BattleMapDefinition arena;
+			arena.id = "growth";
+			arena.width = 2;
+			arena.height = 1;
+			arena.elevations = {{0,0}};
+			arena.playerSpawns = {{0,0}};
+			arena.enemySpawns = {{1,0}};
+			auto battle = BattleSession::makeEncounter({{member.id,{},BattleSession::profileFrom(member),state_.flags}},
+				{{member.id,{}}},arena,42);
+			battle.beginBattle();
+			const auto& caster = battle.units().front();
+			const auto& foe = battle.units().back();
+			if (caster.growth != member.growth || foe.growth != CharacterGrowth{}) fail("battle growth isolation");
+			for (const auto& slot : caster.traits)
+				if (slot.level != 1 + member.growth.spentRanks(true,slot.id)) fail("missing trait upgrade " + slot.id);
+			const auto& id = member.skills.front();
+			const auto* ranked = actorSkill(member.id,id,member.growth);
+			if (battle.activeId() == caster.id && caster.mp >= ranked->cost && battle.usableSkill(caster.id,id) != ranked)
+				fail("battle lost skill upgrade " + id);
+			if (const auto rules = battle.tactics().rules)
+			{
+				const auto base = rules->skill(*findSkillDefinition(id));
+				if (rules->skill(*ranked).power != base.power + ranked->powerBonus) fail("rank power mismatch " + id);
+			}
+		}
+		auto legacy = snapshot;
+		for (auto& saved : legacy.party) saved.growth.reset();
+		restoreSave(legacy);
+		for (std::size_t i=0; i<legacy.party.size(); ++i)
+			if (snapshot.party[i].growth && snapshot.party[i].growth != state_.party[i].growth)
+				fail("legacy growth reconstruction");
+		restoreSave(snapshot);
+		Log::info("growth menu, shared points, rank caps and save tests passed");
+	}
 	const auto reject = [&](const SaveRecord& bad) {
 		const auto before = state_.flags;
 		bool rejected = false;
@@ -1464,6 +1889,13 @@ void Game::testStory(sf::RenderWindow& window)
 			fail("accepted corrupt story save");
 	};
 	auto bad = captureSave();
+	bad.party.front().growth.emplace().exp = -1;
+	reject(bad);
+	bad = captureSave();
+	bad.party.front().growth = CharacterGrowth{};
+	bad.party.front().growth->traits["unowned"] = 1;
+	reject(bad);
+	bad = captureSave();
 	bad.party.front().hp = INT_MAX;
 	reject(bad);
 	bad = captureSave();

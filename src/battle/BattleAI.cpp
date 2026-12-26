@@ -18,13 +18,36 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 	for (const auto id : session.recipients(attacker, selected, skill))
 	{
 		const auto& target = *session.unit(id);
+		if (skill.removesEffects())
+		{
+			for (const auto& entry : BattleResolver::removals(target,skill))
+			{
+				const auto* status = entry.source == EffectRemoval::Source::Status ? &target.statuses.at(entry.tag) : nullptr;
+				const int urgency = status && status->skip ? 15 : status && status->silence ? 8 : 4;
+				score += 100000LL * (urgency * entry.stacks + (status ? status->damagePerTurn : 0));
+			}
+			continue;
+		}
 		const auto status = BattleResolver::status(session.tactics(), attacker, target, skill);
 		const auto& effect = status.effect;
 		const auto remaining = target.statuses.find(skill.statusTag);
 		const int additional = effect.turns - (remaining == target.statuses.end() ? 0 : remaining->second.turns);
-		const auto value = (effect.skip ? std::max(1,target.base.attack) : 0LL)
+		const auto value = (effect.skip ? std::max(1,target.stat(BattleStat::Attack)) : 0LL)
 			+ effect.damagePerTurn + effect.movePenalty + (effect.silence && !target.skills.empty() ? 4 : 0);
-		const auto benefit = value * std::max(0,additional) * status.percent;
+		auto benefit = value * std::max(0,additional) * status.percent;
+		// Only value the incremental change. Do not lock an AI into refreshing the same support spell.
+		if (!effect.modifiers.empty() && status.percent &&
+			(remaining == target.statuses.end() || remaining->second.stacks < effect.maxStacks))
+		{
+			auto changed = target;
+			changed.statuses[skill.statusTag] = effect;
+			for (const auto& [key, modifier] : effect.modifiers)
+			{
+				auto delta = std::abs(std::int64_t(changed.stat(key)) - target.stat(key));
+				if (key >= BattleStat::Accuracy) delta = (delta + 4) / 5;
+				benefit += delta * effect.turns * status.percent;
+			}
+		}
 		if (skill.effect != SkillEffect::Strike && skill.effect != SkillEffect::Spell)
 		{
 			score += benefit * 1000;
@@ -106,9 +129,11 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	}
 
 	std::vector<const SkillDefinition*> attacks;
+	std::vector<const SkillDefinition*> buffs;
 	const auto consider = [&](const std::string& id) {
 		const auto* skill = session.usableSkill(actor->id, id);
 		if (skill && skill->target == SkillTarget::Enemy) attacks.push_back(skill);
+		if (skill && (skill->effect == SkillEffect::Buff || skill->effect == SkillEffect::Cleanse)) buffs.push_back(skill);
 	};
 	consider(actor->base.basicAttack);
 	for (const auto& id : actor->skills)
@@ -123,6 +148,15 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	const SkillDefinition* bestSkill = nullptr;
 	Cell bestCell = actor->cell;
 	auto bestScore = std::numeric_limits<std::int64_t>::min();
+	for (const auto* skill : buffs)
+		for (auto id : session.skillTargets(actor->id,skill->id))
+		{
+			const auto score = scoreAttack(session, *actor, *session.unit(id), *skill);
+			if (score <= 0 || score <= bestScore) continue;
+			bestScore = score;
+			bestTarget = id;
+			bestSkill = skill;
+		}
 	BattleUnit candidate = *actor;
 	for (const Cell dest : reach.reachable)
 	{
@@ -155,6 +189,8 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 		return SkillCommand{ actor->id, *bestTarget, bestSkill->id };
 	}
 	if (moved) return WaitCommand{ actor->id };
+	// An enemy without buffs is not a destination for a dispel.
+	std::erase_if(attacks, [](const auto* skill) { return skill->removesEffects(); });
 	return approach(session, *actor, attacks);
 }
 }

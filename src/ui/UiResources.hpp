@@ -13,6 +13,9 @@
 
 namespace maptool
 {
+struct SkillDefinition;
+struct BattleRules;
+
 struct UiColor
 {
 	static UiColor parse(const std::string& text);
@@ -114,9 +117,8 @@ struct UiBattleHud
 	float margin = 24.f;
 	float gap = 14.f;
 	sf::Vector2f phase{ 468.f, 58.f };
-	sf::Vector2f actor{ 400.f, 184.f };
-	sf::Vector2f command{ 188.f, 60.f };
-	sf::Vector2f context{ 524.f, 48.f };
+	sf::Vector2f actor{ 288.f, 104.f };
+	sf::Vector2f command{ 78.f, 82.f };
 	BattleUiStyle style;
 };
 
@@ -124,6 +126,7 @@ struct UiResources
 {
 	bool load(const sf::Font& fallback);
 	void refreshText();
+	std::string skillEffectText(const SkillDefinition& skill, const BattleRules* rules, int willpower) const;
 	bool available() const noexcept { return ok_; }
 
 	sf::Vector2f canvas{ 1768.f, 1000.f };

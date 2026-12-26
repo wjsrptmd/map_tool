@@ -165,6 +165,7 @@ void appendFieldProps(BattleMapDefinition& definition, const FieldBattleLayout& 
 			const ObjectRenderPart& part = info.renderParts[static_cast<std::size_t>(partIndex)];
 			BattleProp prop;
 			prop.image = part.image;
+			prop.ground = part.ground;
 			prop.originX = part.visualAnchor.pixelX;
 			prop.originY = part.visualAnchor.pixelY;
 			prop.footX = footFieldX - static_cast<float>(layout.origin.x);

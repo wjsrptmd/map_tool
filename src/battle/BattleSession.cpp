@@ -55,6 +55,7 @@ void applyProfile(BattleUnit& unit, const BattleParticipant& participant)
 	unit.mp = profile.mp;
 	unit.mpRegen = profile.mpRegen;
 	unit.skills = profile.skills;
+	unit.growth = profile.growth;
 	std::string skillList;
 	for (const auto& skillId : profile.skills)
 	{
@@ -100,6 +101,7 @@ BattleCombatProfile BattleSession::profileFrom(const PartyMember& member)
 	profile.maxMp = member.maxMp;
 	validateEquippedSkills(member.skills, member.equippedSkills, member.id);
 	profile.skills = member.equippedSkills;
+	profile.growth = member.growth;
 	return profile;
 }
 
@@ -380,6 +382,12 @@ void BattleSession::startNextTurn(CommandResult& result)
 		}
 		if (u.skipsTurn())
 		{
+			// Keep the action pending while a teammate could still wake this unit.
+			if (tactics_.teamTurns)
+			{
+				u.turnState = UnitTurnState::Sleeping;
+				return;
+			}
 			u.turnState = UnitTurnState::Acted;
 			u.moveBonus = 0;
 			finishStatuses(u);
@@ -389,13 +397,16 @@ void BattleSession::startNextTurn(CommandResult& result)
 		BattleUnit* next = nullptr;
 		for (auto& u : units_)
 			if (u.turnState == UnitTurnState::Ready && (!team || u.team == *team)
-				&& (!next || u.attributes.agility > next->attributes.agility)) next = &u;
+				&& (!next || u.stat(BattleStat::Agility) > next->stat(BattleStat::Agility))) next = &u;
 		return next;
 	};
 	const auto nextRound = [&] {
 		++round_;
-		if (tactics_.rules)
-			for (auto& u : units_) tactics_.rules->traits.resetRound(u);
+		for (auto& u : units_)
+		{
+			u.countersUsed = 0;
+			if (tactics_.rules) tactics_.rules->traits.resetRound(u);
+		}
 	};
 	BattleUnit* next = nullptr;
 	if (tactics_.teamTurns)
@@ -407,6 +418,13 @@ void BattleSession::startNextTurn(CommandResult& result)
 		// A whole side may lose its next action. Refresh each side once per visit.
 		while (!next)
 		{
+			for (auto& u : units_)
+			{
+				if (u.turnState != UnitTurnState::Sleeping) continue;
+				u.turnState = UnitTurnState::Acted;
+				u.moveBonus = 0;
+				finishStatuses(u);
+			}
 			if (wrap) nextRound();
 			for (auto& u : units_)
 			{
@@ -477,10 +495,11 @@ const SkillDefinition* BattleSession::usableSkill(BattleUnitId id, const std::st
 		return nullptr;
 	if (skillId != caster->base.basicAttack && std::find(caster->skills.begin(), caster->skills.end(), skillId) == caster->skills.end())
 		return nullptr;
-	const auto* skill = findSkillDefinition(skillId);
+	const auto* skill = actorSkill(caster->actorDefinitionId, skillId, caster->growth);
 	if (!skill || caster->mp < skill->cost) return nullptr;
 	if (skillId != caster->base.basicAttack && caster->silenced()) return nullptr;
-	if (skill->effect == SkillEffect::Status && (!tactics_.rules || !tactics_.rules->statuses.contains(skill->statusTag)))
+	if ((skill->effect == SkillEffect::Status || skill->effect == SkillEffect::Buff || skill->effect == SkillEffect::Debuff)
+		&& (!tactics_.rules || !tactics_.rules->statuses.contains(skill->statusTag)))
 		return nullptr;
 	const bool moved = caster->turnState == UnitTurnState::Moved || (from && *from != caster->cell);
 	return moved && !skill->canAttackAfterMove ? nullptr : skill;
@@ -491,7 +510,10 @@ std::vector<BattleUnitId> BattleSession::skillTargets(BattleUnitId id, const std
 	const auto* skill = usableSkill(id, skillId, from);
 	if (!skill) return {};
 	const auto& caster = *unit(id);
-	return BattleTargeting::targetsInRange(board_, units_, caster, *skill, from.value_or(caster.cell));
+	auto targets = BattleTargeting::targetsInRange(board_, units_, caster, *skill, from.value_or(caster.cell));
+	if (skill->removesEffects())
+		std::erase_if(targets, [&](auto target) { return recipients(caster,*unit(target),*skill).empty(); });
+	return targets;
 }
 
 BattleUnit& BattleSession::requireLiving(BattleUnitId id, Team expected)
@@ -582,13 +604,18 @@ std::vector<BattleUnitId> BattleSession::recipients(const BattleUnit& caster, co
 		for (const auto& guard : units_)
 			if (guard.id != caster.id && coversAlly(guard, target)) return { guard.id };
 
-	std::vector<BattleUnitId> ids{ target.id };
+	std::vector<BattleUnitId> ids;
+	const auto add = [&](const BattleUnit& recipient) {
+		if (!skill.removesEffects() || !BattleResolver::removals(recipient,skill).empty()) ids.push_back(recipient.id);
+	};
+	add(target);
 	if (skill.radius == 0) return ids;
 	for (const auto& other : units_)
 	{
-		if (other.team != target.team || other.id == target.id || other.id == caster.id
+		if (other.team != target.team || other.id == target.id
+			|| (other.id == caster.id && skill.target != SkillTarget::Friendly)
 			|| other.turnState == UnitTurnState::Defeated) continue;
-		if (manhattan(target.cell, other.cell) <= skill.radius) ids.push_back(other.id);
+		if (manhattan(target.cell, other.cell) <= skill.radius) add(other);
 	}
 	return ids;
 }
@@ -631,7 +658,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		result.error = "skill unavailable for this unit, movement state or MP";
 		return result;
 	}
-	const auto targets = BattleTargeting::targetsInRange(board_, units_, *caster, *skill, caster->cell);
+	const auto targets = skillTargets(caster->id, skill->id);
 	if (std::find(targets.begin(), targets.end(), target->id) == targets.end())
 	{
 		result.error = "invalid target or out of skill range";
@@ -641,12 +668,16 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	// Spend once the command is accepted. A later miss still keeps the cost.
 	caster->mp -= skill->cost;
 	result.motion = skill->motion;
+	result.skillId = skill->id;
 	const auto affected = recipients(*caster, *target, *skill);
-	auto* primary = unit(affected.front());
+	// A clean unit may be the center of an area with eligible neighbors.
+	auto* primary = skill->removesEffects() ? target : unit(affected.front());
 	if (primary != target) primary->coverAlly.reset();
-	caster->direction = battleDirection(primary->cell - caster->cell);
+	if (caster != primary) caster->direction = battleDirection(primary->cell - caster->cell);
 	result.ok = true;
 	const bool offensive = skill->effect == SkillEffect::Strike || skill->effect == SkillEffect::Spell;
+	if (skill->removesEffects() && affected.front() != target->id)
+		result.events.push_back({BattleEventType::Applied,caster->id,target->id,0,target->cell});
 	int counter = 0;
 	std::string counterSave;
 	// Keep uses unchanged while resolving all recipients, including an area cast.
@@ -671,6 +702,30 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	for (const auto id : affected)
 	{
 		auto& recipient = *unit(id);
+		if (skill->removesEffects())
+		{
+			using Source = EffectRemoval::Source;
+			for (const auto& item : BattleResolver::removals(recipient,*skill))
+			{
+				switch (item.source)
+				{
+				case Source::Status:
+					if (item.remaining) recipient.statuses.at(item.tag).stacks = item.remaining;
+					else recipient.statuses.erase(item.tag);
+					break;
+				case Source::Empower: recipient.attackBonus = 0; break;
+				case Source::Expose: recipient.exposed = 0; break;
+				case Source::Haste:
+				case Source::Slow: recipient.moveBonus = 0; break;
+				}
+			}
+			if (recipient.turnState == UnitTurnState::Sleeping && !recipient.skipsTurn())
+				recipient.turnState = UnitTurnState::Ready;
+			const auto outcome = skill->effect == SkillEffect::Cleanse
+				? BattleEvent::StatusResult::Cleansed : BattleEvent::StatusResult::Dispelled;
+			result.events.push_back({BattleEventType::Applied,caster->id,id,0,recipient.cell,false,false,outcome});
+			continue;
+		}
 		const auto status = BattleResolver::status(tactics_, *caster, recipient, *skill);
 		const auto applyStatus = [&](BattleEvent& event) {
 			using Outcome = BattleEvent::StatusResult;
@@ -687,9 +742,14 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 				return false;
 			}
 			event.statusResult = Outcome::Applied;
-			// A repeated tag refreshes one timer. Different tags have independent timers.
-			if (status.effect.skip || status.effect.silence || status.effect.damagePerTurn || status.effect.movePenalty)
-				recipient.statuses[skill->statusTag] = status.effect;
+			// All stacks of a tag share one timer. The casting action never consumes a self buff.
+			if (!status.effect.modifiers.empty() || status.effect.skip || status.effect.silence ||
+				status.effect.damagePerTurn || status.effect.movePenalty)
+			{
+				auto& applied = recipient.statuses[skill->statusTag];
+				applied = status.effect;
+				if (id == caster->id) ++applied.turns;
+			}
 			return true;
 		};
 		if (offensive)
@@ -725,7 +785,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		{
 			result.events.push_back({ BattleEventType::Applied, caster->id, id, 0, recipient.cell });
 			if (!applyStatus(result.events.back())) continue;
-			if (skill->effect == SkillEffect::Skip || skill->effect == SkillEffect::Status) continue;
+			if (skill->effect != SkillEffect::Slow && skill->effect != SkillEffect::Expose) continue;
 		}
 		switch (skill->effect)
 		{
@@ -751,6 +811,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	if (offensive) caster->attackBonus = 0;
 	if (counter || !counterSave.empty())
 	{
+		++primary->countersUsed;
 		primary->direction = battleDirection(caster->cell - primary->cell);
 		damage(*primary, *caster, counter, false, counterSave);
 	}
@@ -909,18 +970,24 @@ void BattleSession::runSelfTests()
 		auto& actor = *battle.unit(1);
 		{
 			auto passive = BattleTraits::parse(nlohmann::json::parse(R"({
-				"version":1,"races":{"fox":"mana"},"characters":{"test_actor_1":{"race":"fox","selected":"regen"}},
+				"version":1,"races":{"fox":["mana","entry"],"legacy":"mana"},
+				"characters":{"test_actor_1":{"race":"fox","selected":"regen"},"other":{"race":"legacy"}},
 				"definitions":{"mana":{"trigger":"turnStart","effect":{"mpPercent":2}},
+				"entry":{"trigger":"battleStart","effect":{"animation":"draw_weapon"}},
 				"regen":{"trigger":"turnStart","effect":{"hpPercent":5,"mpBoost":50}}}
 			})"));
 			auto sample = actor;
 			passive.equip(sample, {});
+			expect(sample.traits.size() == 3 && sample.traits[1].source == "race" && sample.traits[1].origin == "fox"
+				&& sample.entryAnimation == "draw_weapon", "multiple racial traits and actor-specific entry");
 			sample.base.maxMp = 12;
 			sample.base.maxHp = 42;
 			expect(passive.recovery(sample,true).amount() == 1 && passive.recovery(sample,false).amount() == 3, "round only after regeneration boost");
 			sample.base.maxMp = 100;
 			expect(passive.recovery(sample,true).amount() == 3, "boost applies to race recovery");
-			sample.traits.resize(1);
+			sample.actorDefinitionId = "other";
+			passive.equip(sample, {});
+			expect(sample.traits.size() == 1 && sample.entryAnimation == "battle_enter", "legacy race and default entry");
 			expect(passive.recovery(sample,true).amount() == 2, "race recovery alone");
 			sample.base.maxMp = 0;
 			expect(passive.recovery(sample,true).amount() == 0, "no MP pool");
@@ -974,7 +1041,8 @@ void BattleSession::runSelfTests()
 		duel.beginBattle();
 		const auto result = duel.execute(AttackCommand{1,3});
 		expect(result.ok && foe.hp == 1 && hero.hp == 1 && hero.traits[0].used == 1 && foe.traits[0].used == 1
-			&& result.events.size() >= 2 && result.events[0].survived && result.events[1].survived, "save on lethal strike and lethal counter");
+			&& result.events.size() >= 2 && result.events[0].survived && result.events[1].survived
+			&& foe.countersUsed == 1, "a lethal counter still counts when survival prevents all damage");
 		expect(duel.execute(WaitCommand{2}).ok && duel.execute(WaitCommand{3}).ok && duel.execute(WaitCommand{4}).ok
 			&& duel.execute(AttackCommand{1,3}).ok && foe.hp == 0 && hero.hp == 1, "battle limit persists through rounds");
 		for (bool team : {false,true})
@@ -1038,6 +1106,164 @@ void BattleSession::runSelfTests()
 		expect(battle.execute(WaitCommand{1}).ok && battle.execute(WaitCommand{2}).ok
 			&& battle.phase() == BattlePhase::Finished && !battle.living(Team::Enemy)
 			&& !battle.board_.occupant(target.cell), "turn damage can end battle");
+	}
+	for (bool team : {false,true})
+	{
+		auto rules = std::make_shared<BattleRules>();
+		rules->hit = {70,0,0,0,100};
+		rules->critical = {5,0,0,0,100};
+		rules->agility = 0;
+		auto& boost = rules->statuses["boost"].effect;
+		boost.beneficial = true;
+		boost.turns = boost.maxStacks = 2;
+		boost.modifiers = {{BattleStat::Attack,{2,25}}, {BattleStat::Move,{1}},
+			{BattleStat::Accuracy,{7}}, {BattleStat::Critical,{5}}, {BattleStat::StatusResistance,{25}}};
+		auto& penalty = rules->statuses["penalty"].effect;
+		penalty.turns = 2;
+		penalty.modifiers = {{BattleStat::Attack,{0,-50}}, {BattleStat::Defense,{-4}},
+			{BattleStat::Magic,{-3}}, {BattleStat::Move,{-10}}};
+		auto battle = makeTestBattle();
+		battle.tactics_.teamTurns = team;
+		battle.tactics_.rules = rules;
+		auto& caster = *battle.unit(1);
+		auto& foe = *battle.unit(3);
+		foe.cell = {2,3};
+		foe.base.magic = 6;
+		caster.skills = {"test_buff","test_debuff"};
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		const auto finishRound = [&] {
+			expect(battle.execute(WaitCommand{2}).ok && battle.execute(WaitCommand{3}).ok
+				&& battle.execute(WaitCommand{4}).ok && battle.activeId() == 1, "advance modifier fixture");
+		};
+		const auto attack = [&] { return BattleResolver::forecast(battle.board_, battle.tactics_, caster, foe,
+			*findSkillDefinition("test_melee")); };
+		expect(!battle.execute(SkillCommand{1,3,"test_buff"}).ok && !battle.execute(SkillCommand{1,2,"test_debuff"}).ok,
+			"buff and debuff require the correct side");
+		for (int n : {1,2,2})
+		{
+			const auto forecast = BattleResolver::status(battle.tactics_,caster,caster,*findSkillDefinition("test_buff"));
+			expect(forecast.percent == 100 && forecast.effect.stacks == n, "predict guaranteed buff and stack cap");
+			expect(battle.execute(SkillCommand{1,1,"test_buff"}).ok && caster.statuses.at("boost").turns == 2
+				&& caster.statuses.at("boost").stacks == n && caster.movement() == 4+n && caster.base.attack == 8,
+				"self buff keeps full duration without editing original stats");
+			const auto hit = attack();
+			expect(hit.damage == 7+4*n && hit.hitPercent == 70+7*n && hit.criticalPercent == 5+5*n,
+				"base percentage and flat bonuses stack additively");
+			expect(BattleResolver::status(battle.tactics_,foe,caster,*findSkillDefinition("test_debuff")).percent == 100-25*n,
+				"temporary status resistance affects hostile attempts");
+			finishRound();
+		}
+		expect(battle.execute(MoveCommand{1,{1,2}}).ok && battle.undoMove()
+			&& caster.statuses.at("boost").turns == 2, "undo leaves stack timer untouched");
+		expect(battle.execute(SkillCommand{1,3,"test_debuff"}).ok && foe.stat(BattleStat::Attack) == 2
+			&& foe.stat(BattleStat::Defense) == 0 && foe.movement() == 0, "debuff floors and rounding");
+		expect(attack().damage >= foe.hp && attack().counter == 0, "lethal boosted attack prevents counter");
+		foe.hp = foe.base.maxHp = 40;
+		expect(attack().counter == 1, "weakened survivor counters with reduced attack");
+		const auto spell = BattleResolver::forecast(battle.board_,battle.tactics_,foe,caster,*findSkillDefinition("test_spell"));
+		expect(spell.damage == 6, "debuff affects magic");
+		finishRound();
+		expect(battle.execute(WaitCommand{1}).ok && caster.statuses.empty() && caster.movement() == 4,
+			"buff expires after two further actions");
+		finishRound();
+		expect(foe.statuses.empty() && foe.movement() == 3 && attack().damage == 7 && attack().counter == 3,
+			"debuff expires without changing permanent stats");
+		foe.skills = {"test_buff"};
+		expect(battle.execute(WaitCommand{1}).ok && battle.execute(WaitCommand{2}).ok, "reach AI support turn");
+		const auto plan = BattleAI::nextCommand(battle);
+		expect(plan && std::holds_alternative<SkillCommand>(*plan) && battle.execute(*plan).ok
+			&& foe.statuses.at("boost").turns == 2, "AI can strengthen itself");
+	}
+	// Recovery before a scheduled turn restores that opportunity, never an extra turn.
+	for (bool team : {false,true})
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_.teamTurns = team;
+		auto& actor = *battle.unit(1);
+		auto& ally = *battle.unit(2);
+		auto& enemy = *battle.unit(3);
+		actor.skills = {"test_cleanse","test_dispel"};
+		actor.mp = actor.base.maxMp = 3;
+		ally.statuses["rest"].skip = true;
+		ally.statuses["harm"].damagePerTurn = 2;
+		ally.statuses["blessing"].beneficial = true;
+		enemy.cell = {2,3};
+		enemy.statuses["fixed"].beneficial = true;
+		enemy.statuses["fixed"].removable = false;
+		enemy.statuses["penalty"].modifiers[BattleStat::Attack].flat = -1;
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		expect(!battle.execute(SkillCommand{1,1,"test_cleanse"}).ok && !battle.execute(SkillCommand{1,3,"test_dispel"}).ok
+			&& !battle.execute(SkillCommand{1,2,"test_dispel"}).ok && !battle.execute(SkillCommand{1,3,"test_cleanse"}).ok
+			&& actor.mp == 3 && battle.activeId() == 1, "empty, protected and wrong-side removals spend nothing");
+		auto untreated = battle;
+		expect(untreated.execute(WaitCommand{1}).ok && untreated.activeId() == 3
+			&& untreated.unit(2)->hp == 14 && untreated.unit(2)->statuses.empty(), "untreated sleep costs one action");
+		ally.exposed = 3;
+		ally.moveBonus = -2;
+		ally.attackBonus = 4;
+		expect(battle.execute(SkillCommand{1,2,"test_cleanse"}).ok && actor.mp == 2 && battle.activeId() == 2
+			&& ally.hp == (team ? 14 : 16) && ally.statuses.size() == 1 && ally.statuses.contains("blessing")
+			&& !ally.exposed && !ally.moveBonus && ally.attackBonus == 4, "cleanse preserves buffs and past damage");
+		ally.skills = {"test_dispel"};
+		ally.mp = ally.base.maxMp = 2;
+		enemy.attackBonus = enemy.moveBonus = enemy.exposed = 2;
+		enemy.statuses["temporary"].beneficial = true;
+		enemy.statuses["temporary"].stacks = 2;
+		expect(battle.execute(SkillCommand{2,3,"test_dispel"}).ok && ally.mp == 1
+			&& !enemy.attackBonus && !enemy.moveBonus && enemy.exposed == 2
+			&& enemy.statuses.size() == 2 && enemy.statuses.contains("fixed") && enemy.statuses.contains("penalty"),
+			"dispel leaves protected and harmful effects intact");
+	}
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		auto& helper = *battle.unit(3);
+		helper.skills = {"test_cleanse"};
+		helper.mp = helper.base.maxMp = 1;
+		battle.unit(4)->statuses["rest"].skip = true;
+		battle.beginBattle();
+		expect(battle.execute(WaitCommand{1}).ok && battle.execute(WaitCommand{2}).ok, "reach sleeping enemy phase");
+		const auto plan = BattleAI::nextCommand(battle);
+		expect(plan && std::holds_alternative<SkillCommand>(*plan) && battle.execute(*plan).ok && battle.activeId() == 4
+			&& !battle.unit(4)->skipsTurn(), "AI restores a sleeping ally before the side ends");
+	}
+	// Repeated attacks on one defender share a limit in either turn order.
+	for (bool team : {false, true})
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		battle.tactics_.teamTurns = team;
+		auto& hero = *battle.unit(1);
+		auto& ally = *battle.unit(2);
+		auto& foe = *battle.unit(3);
+		auto& other = *battle.unit(4);
+		ally.cell = {2, 4};
+		foe.cell = {2, 3};
+		other.cell = {1, 2};
+		foe.hp = foe.base.maxHp = 40;
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		const auto preview = [&](const BattleUnit& from) {
+			return BattleResolver::forecast(battle.board_, battle.tactics_, from, foe, *findSkillDefinition(from.base.basicAttack));
+		};
+		auto miss = battle;
+		miss.setTrainingRoll(TrainingRoll::Miss);
+		expect(miss.execute(AttackCommand{1, 3}).ok && !miss.unit(3)->countersUsed, "miss preserves counter");
+		miss.setTrainingRoll(TrainingRoll::Hit);
+		expect(miss.execute(AttackCommand{2, 3}).ok && miss.unit(2)->hp < ally.hp, "can counter after a miss");
+
+		expect(preview(hero).counterBp == 10000 && battle.execute(AttackCommand{1, 3}).ok
+			&& hero.hp < hero.base.maxHp && foe.countersUsed == 1, "first counter consumes one use");
+		const auto spent = preview(ally);
+		expect(!spent.counterBp && !spent.counter && !spent.criticalCounter
+			&& battle.execute(AttackCommand{2, 3}).ok && ally.hp == ally.base.maxHp, "second hit has no counter");
+		expect(battle.execute(AttackCommand{3, 1}).ok && hero.countersUsed == 1 && foe.countersUsed == 1,
+			"each defender has its own counter, independent of its action");
+		expect(battle.execute(AttackCommand{4, 1}).ok && other.hp == other.base.maxHp
+			&& battle.round() == 2 && !hero.countersUsed && !foe.countersUsed && preview(hero).counterBp == 10000,
+			"counter resets only on a new round");
 	}
 	// Keep rule fixtures independent of the current campaign pack.
 	{

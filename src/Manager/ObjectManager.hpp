@@ -32,6 +32,8 @@ struct ObjectRenderPart
     bool isOcclusion = false;
     // Row-major coverage mask. Each cell represents 2x2 world pixels.
     std::vector<std::uint8_t> opaque;
+    // Walking surfaces are drawn with the floor, before markers and moving actors.
+    bool ground = false;
 };
 
 // One object definition from resources/objects/<id>/info.json.

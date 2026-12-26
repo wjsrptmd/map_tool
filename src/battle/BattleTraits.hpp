@@ -7,12 +7,13 @@
 namespace maptool
 {
 struct SkillDefinition;
-enum class TraitTrigger { Attack, Heal, Lethal, Status, TurnStart, Movement, Element, StatusModifier };
+enum class TraitTrigger { Attack, Heal, Lethal, Status, TurnStart, Movement, Element, StatusModifier, BattleStart };
 
 struct TraitDefinition
 {
 	TraitTrigger trigger{};
 	std::string group, skill, status, kind;
+	std::string entryAnimation;
 	std::optional<bool> moved, rear, flank, highGround, dash, usesHeart;
 	int ownerHpMax = 100, targetHpMax = 100;
 	int priority = 0, uses = 0;
@@ -50,9 +51,12 @@ struct BattleTraits
 {
 	bool enabled = false;
 	std::map<std::string, TraitDefinition> definitions;
+	std::map<std::string, std::vector<TraitDefinition>> levels;
+	const TraitDefinition& atLevel(const std::string& id, int level) const;
+	const TraitDefinition& definitionFor(const EquippedTrait& slot) const { return atLevel(slot.id, slot.level); }
 	std::map<std::string, TraitSlots> characters;
 	std::map<std::string, std::string> classes;
-	std::map<std::string, std::string> races;
+	std::map<std::string, std::vector<std::string>> races;
 	const TraitSlots& slots(const std::string& actor) const;
 	TurnRecovery recovery(const BattleUnit& unit, bool mp) const;
 	int terrainDiscount(const BattleUnit& unit) const;

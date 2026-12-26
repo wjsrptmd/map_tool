@@ -8,6 +8,15 @@ namespace maptool
 // Loaded once from the game's UI resources. These defaults keep older resource packs usable.
 struct BattleUiStyle
 {
+	struct Backdrop
+	{
+		bool visible = false;
+		sf::Color center{ 40, 61, 81 };
+		sf::Color edge{ 9, 14, 29 };
+		sf::Color star{ 169, 207, 255, 125 };
+		int stars = 140;
+	} backdrop;
+
 	struct Tile
 	{
 		sf::Color fill;
@@ -16,6 +25,7 @@ struct BattleUiStyle
 	};
 	struct Tiles
 	{
+		bool showPathDots = true;
 		Tile grid{ { 0, 0, 0, 0 }, { 255, 246, 213, 38 }, -0.9f };
 		Tile move{ { 40, 149, 238, 104 }, { 103, 209, 255, 200 }, -1.4f };
 		Tile attackRange{ { 230, 64, 64, 82 }, { 230, 64, 64, 165 }, 2.f };
@@ -41,17 +51,14 @@ struct BattleUiStyle
 	struct Layout
 	{
 		float maxMarginRatio = 0.08f;
-		float maxCardWidthRatio = 0.31f;
-		float minRowPadding = 25.f;
-		float minHeaderPadding = 58.f;
+		float maxPanelWidthRatio = 0.31f;
+		float minRowPadding = 7.f;
+		float minHeaderPadding = 13.f;
 		float returnWidth = 240.f;
-		float commandBottomGaps = 2.f;
-		float contextGaps = 1.5f;
 		sf::Vector2f phaseOffset{ 0.f, 0.f };
 		sf::Vector2f actorOffset{ 0.f, 0.f };
 		sf::Vector2f targetOffset{ 0.f, 0.f };
 		sf::Vector2f commandOffset{ 0.f, 0.f };
-		sf::Vector2f contextOffset{ 0.f, 0.f };
 	} layout;
 
 	struct UnitHp
@@ -81,7 +88,7 @@ struct BattleUiStyle
 
 	struct Frame : UiFrameStyle
 	{
-		float cardCut = 19.f;
+		float panelCut = 19.f;
 		float phaseCutRatio = 0.46f;
 	} frame;
 
@@ -100,8 +107,10 @@ struct BattleUiStyle
 		float padding = 36.f;
 	} phase;
 
-	struct Card
+	struct UnitPanel
 	{
+		bool showStats = true;
+		bool showTraits = true;
 		float padding = 20.f;
 		float maxPaddingRatio = 0.05f;
 		sf::Vector2f portraitInset{ 7.f, 5.f };
@@ -114,21 +123,34 @@ struct BattleUiStyle
 		int nameFontSize = 28;
 		float ruleHeight = 2.f;
 		sf::Color ruleEnd{ 141, 100, 57, 108 };
-	} card;
+	} unitPanel;
 
 	struct Portrait
 	{
+		bool useDialoguePortraits = true;
+		sf::FloatRect dialogueCrop{ { .12f, .06f }, { .76f, .76f } };
 		float widthRatio = 0.30f;
 		std::string direction = "right";
 		std::string animation = "battle_idle";
 		int frameIndex = 0;
 		sf::FloatRect crop{ { 0.1875f, 0.f }, { 0.625f, 0.75f } };
-		bool titleAbovePortrait = true;
+		bool titleAbovePortrait = false;
 		sf::Vector2f titleOffset{ 0.f, 0.f };
-		float headerPadding = 26.f;
-		float barBottomGap = 5.f;
+		float headerPadding = 8.f;
+		float barBottomGap = 2.f;
 	};
 	Portrait actor;
+
+	struct Roster
+	{
+		bool visible = true;
+		float size = 68.f;
+		float gap = 12.f;
+		float inset = 9.f;
+		sf::Color ally{ 131, 208, 255 };
+		sf::Color enemy{ 255, 139, 124 };
+		sf::Color inactive{ 133, 139, 163 };
+	} roster;
 
 	struct Status
 	{
@@ -144,8 +166,8 @@ struct BattleUiStyle
 
 	struct Gauge
 	{
-		float bottomPadding = 12.f;
-		float maxHeight = 14.f;
+		float bottomPadding = 7.f;
+		float maxHeight = 7.f;
 		float heightRatio = 0.24f;
 		float numberGap = 12.f;
 		std::string groupSeparator = ",";
@@ -161,18 +183,9 @@ struct BattleUiStyle
 		sf::Color mp{ 86, 169, 243 };
 	} gauge;
 
-	struct Context
-	{
-		sf::Color top{ 25, 21, 17, 150 };
-		sf::Color bottom{ 16, 13, 11, 207 };
-		float textPadding = 42.f;
-		float gemGap = 25.f;
-		float gemRadius = 0.f;
-	} context;
-
 	struct Command
 	{
-		int fontSize = 28;
+		int fontSize = 21;
 		float cut = 6.f;
 		float stroke = 1.5f;
 		float selectedStroke = 2.5f;
@@ -184,8 +197,7 @@ struct BattleUiStyle
 		float hoverInset = 4.f;
 		float iconSize = 32.f;
 		float iconHeightRatio = 0.56f;
-		float iconWidthRatio = 0.24f;
-		float iconGapRatio = 0.52f;
+		float iconWidthRatio = 0.52f;
 		float padding = 12.f;
 	} command;
 

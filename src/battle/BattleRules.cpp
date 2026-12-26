@@ -76,6 +76,34 @@ BattleRules::Profile parseProfile(const Json& row, const std::string& path)
 }
 }
 
+int BattleUnit::stat(BattleStat key) const noexcept
+{
+	// Always derive from the original value so opposite effects and expiry are reversible.
+	std::int64_t initial = 0;
+	switch (key)
+	{
+	case BattleStat::Attack: initial = base.attack; break;
+	case BattleStat::Defense: initial = base.defense; break;
+	case BattleStat::Magic: initial = base.magic; break;
+	case BattleStat::Resistance: initial = base.resistance; break;
+	case BattleStat::Agility: initial = attributes.agility; break;
+	case BattleStat::Move: initial = base.move; break;
+	default: break;
+	}
+	std::int64_t flat = key == BattleStat::Move ? moveBonus : 0, percent = 0;
+	for (const auto& [id, effect] : statuses)
+	{
+		if (key == BattleStat::Move) flat -= effect.movePenalty;
+		const auto it = effect.modifiers.find(key);
+		if (it == effect.modifiers.end()) continue;
+		flat += it->second.flat * effect.stacks;
+		percent += it->second.percent * effect.stacks;
+	}
+	const auto scaled = initial * percent;
+	const auto total = initial + flat + (scaled + (scaled < 0 ? -50 : 50)) / 100;
+	return static_cast<int>(std::clamp<std::int64_t>(total, key < BattleStat::Accuracy ? 0 : INT32_MIN, INT32_MAX));
+}
+
 void BattleRules::readStatusModifiers(StatusModifiers& out, const Json& row, const std::string& path) const
 {
 	fields(row, {"accuracy","resistance"}, path);
@@ -107,7 +135,8 @@ void BattleRules::loadStatuses(const std::filesystem::path& file, bool training)
 		for (const auto& [id, row] : definitions.items())
 		{
 			if (id.empty() || id == "*") fail("invalid status ID");
-			fields(row, {"chance","turns","skip","silence","damagePerTurn","movePenalty"}, id);
+			fields(row, {"chance","turns","skip","silence","damagePerTurn","movePenalty","flat","percent","maxStacks",
+				"removable","removalPriority"}, id);
 			auto& status = statuses[id];
 			status.chance = read(row,"chance",0,100,100);
 			auto& effect = status.effect;
@@ -116,8 +145,36 @@ void BattleRules::loadStatuses(const std::filesystem::path& file, bool training)
 			effect.movePenalty = read(row,"movePenalty",0,100);
 			effect.skip = row.value("skip",false);
 			effect.silence = row.value("silence",false);
-			if (!effect.damagePerTurn && !effect.movePenalty && !effect.skip && !effect.silence)
-				fail("empty status " + id);
+			effect.maxStacks = read(row,"maxStacks",1,9,1);
+			effect.removable = row.value("removable",true);
+			effect.removalPriority = read(row,"removalPriority",0,100);
+			bool hostile = effect.damagePerTurn || effect.movePenalty || effect.skip || effect.silence;
+			const auto loadModifiers = [&](const char* field, bool relative) {
+				if (!row.contains(field)) return;
+				const auto& stats = row.at(field);
+				const auto path = id + "." + field;
+				if (!stats.is_object() || stats.empty()) fail(path + " must contain stat modifiers");
+				for (const auto& [name, value] : stats.items())
+				{
+					const auto it = std::find(battleStatKeys.begin(),battleStatKeys.end(),name);
+					if (it == battleStatKeys.end()) fail(path + " unknown stat " + name);
+					const auto key = static_cast<BattleStat>(it - battleStatKeys.begin());
+					if (relative && key >= BattleStat::Accuracy) fail(path + "." + name + " requires flat points");
+					const int limit = relative || key >= BattleStat::Accuracy ? 100 : 10000;
+					const int amount = read(stats,name.c_str(),-limit,limit);
+					if (!amount) fail(path + "." + name + " cannot be zero");
+					auto& change = effect.modifiers[key];
+					(relative ? change.percent : change.flat) = amount;
+					if (amount > 0) effect.beneficial = true;
+					else hostile = true;
+				}
+			};
+			loadModifiers("flat",false);
+			loadModifiers("percent",true);
+			if (hostile && effect.beneficial) fail(id + " cannot mix buffs and hostile effects");
+			if (effect.beneficial && status.chance != 100) fail(id + " buffs always succeed");
+			if (!hostile && !effect.beneficial) fail("empty status " + id);
+			if (effect.maxStacks > 1 && effect.modifiers.empty()) fail(id + " stacking requires stat modifiers");
 		}
 		if (root.contains("characters"))
 		{
@@ -216,7 +273,13 @@ const BattleRules::Profile& BattleRules::profile(const std::string& actor) const
 
 BattleRules::Skill BattleRules::skill(const SkillDefinition& def) const
 {
-	if (const auto it = skills.find(def.id); it != skills.end()) return it->second;
+	if (const auto it = skills.find(def.id); it != skills.end())
+	{
+		// The rules may override base power, especially for healing.
+		auto result = it->second;
+		result.power += std::min(INT32_MAX - result.power, def.powerBonus);
+		return result;
+	}
 	const bool physical = def.effect == SkillEffect::Strike;
 	return { !physical, physical, 0, 0, def.power, def.usesHeart ? 1 : 0, 0 };
 }

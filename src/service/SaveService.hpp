@@ -15,6 +15,7 @@ struct SavedMember
 	int hp = 0;
 	int mp = 0;
 	std::optional<std::vector<std::string>> equippedSkills;
+	std::optional<CharacterGrowth> growth;
 };
 
 struct SaveSummary
@@ -33,6 +34,7 @@ struct SaveRecord
 	std::string direction;
 	std::vector<SavedMember> party;
 	std::optional<StoryProgress> story;
+	std::vector<std::pair<std::string, std::string>> fieldAllocations; // Games without a story.
 	std::unordered_set<std::string> defeated;
 	std::unordered_set<std::string> defeatedOnMap;
 };

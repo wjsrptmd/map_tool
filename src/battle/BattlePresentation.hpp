@@ -18,7 +18,7 @@ struct AttackPlayback
 	float progress; // 0..1 within this phase.
 };
 
-enum class HitLabel { None, Critical, Miss, Immune, Survived, Status, Resisted };
+enum class HitLabel { None, Critical, Miss, Immune, Survived, Status, Resisted, Heal };
 
 struct BattleUnitVisualState
 {
@@ -33,6 +33,7 @@ struct BattleUnitVisualState
 	float offsetY = 0.f;
 	float squash = 0.f;
 	float alpha = 255.f;
+	float defeatProgress = -1.f; // 0..1 during the enemy's configured effect.
 	int hp = 0;
 	bool infiniteHp = false;
 	bool visible = true;
@@ -55,7 +56,8 @@ public:
 	// Returns seconds remaining until every visible unit is ready.
 	float showEntry(const BattleSession& session, float elapsed);
 	void showMovement(const BattleSession& session, BattleUnitId unit, const std::vector<Cell>& path, float progress, float elapsed);
-	float prepareAction(const BattleSession& session, const CommandResult& action);
+	float prepareAction(const BattleSession& session, const CommandResult& action, const BattleSounds& sounds = battleSounds());
+	void playSounds(float previous, float elapsed, const std::function<void(const BattleSound&)>& play) const;
 	void showAction(float elapsed);
 	void clear();
 
@@ -70,9 +72,10 @@ private:
 		BattleUnitId target;
 		int damage;
 		Cell direction;
-		bool attackSprite;
+		const char* attackPose;
 		bool hurtSprite;
-		bool defeated;
+		float defeatDuration;
+		bool dissolve;
 		float start;
 		float impact;
 		float attackEnd;
@@ -84,6 +87,9 @@ private:
 		HitLabel label;
 		std::string statusTag;
 		BattleEvent::StatusResult statusResult;
+		float hitStop = 0.f;
+		bool basicMelee = false;
+		float castRelease = -1.f; // Middle of the optional casting clip, in clip seconds.
 	};
 
 	void syncFromSession(const BattleSession& session);
@@ -93,6 +99,10 @@ private:
 	BattleCharacterAssets& assets_;
 	std::vector<BattleUnitVisualState> visuals_;
 	std::vector<HitCue> hits_;
+	struct TimedSound { float time; BattleSound sound; };
+	std::vector<TimedSound> sounds_;
+	void queueSound(const std::optional<BattleSound>& sound, float start, float duration);
+	void scheduleSounds(const BattleSession& session, const CommandResult& action, const BattleSounds& sounds);
 	std::optional<AttackPlayback> effect_;
 	float idleElapsed_ = 0.f;
 };

@@ -20,6 +20,7 @@ struct StatOverrides
 	std::vector<std::pair<Stat, int>> values;
 	std::optional<std::string> basicAttack;
 	std::vector<std::string> skills;
+	std::vector<std::string> retiredSkills;
 	std::unordered_map<std::string, int> skillLevels;
 };
 
@@ -37,13 +38,19 @@ const std::unordered_map<std::string, SkillEffect> skillEffects{
 	{ "strike", SkillEffect::Strike }, { "spell", SkillEffect::Spell }, { "cover", SkillEffect::Cover },
 	{ "heal", SkillEffect::Heal }, { "empower", SkillEffect::Empower }, { "expose", SkillEffect::Expose },
 	{ "skip", SkillEffect::Skip }, { "slow", SkillEffect::Slow }, { "haste", SkillEffect::Haste },
-	{ "status", SkillEffect::Status }
+	{ "status", SkillEffect::Status }, { "buff", SkillEffect::Buff }, { "debuff", SkillEffect::Debuff },
+	{ "cleanse", SkillEffect::Cleanse }, { "dispel", SkillEffect::Dispel }
 };
 
 struct CombatConfig
 {
 	BattleTactics tactics;
+	std::unordered_map<std::string, std::shared_ptr<const AttackVisual>> basicMeleeVisuals;
+	std::optional<DefeatVisual> enemyDefeat;
+	BattleSounds sounds;
 	SkillLevel defaultSkillLevel;
+	GrowthRules growth;
+	std::map<std::string, std::vector<SkillDefinition>> skillRanks;
 	int maxEquipped = 5;
 	BattleStats ally;
 	BattleStats enemy;
@@ -83,15 +90,46 @@ SkillLevel readSkillLevels(const json& row)
 {
 	requireKeys(row, { "initial", "max" }, "skillLevels");
 	SkillLevel result;
-	if (row.contains("max")) result.maximum = integer(row.at("max"), 1, "skillLevels.max");
+	if (row.contains("max")) result.maximum = readLevel(row.at("max"), 5, "skillLevels.max");
 	if (row.contains("initial")) result.current = readLevel(row.at("initial"), result.maximum, "skillLevels.initial");
 	return result;
+}
+
+GrowthRules readGrowth(const json& row)
+{
+	requireKeys(row, {"levelCap","experience","statPointsPerLevel","pointsPerLevel","upgradeCost","upgradeCosts","maxTraitLevel"}, "growth");
+	const auto read = [&](const char* key, int minimum, int maximum) {
+		const auto value = integer(row.at(key), minimum, std::string("growth.") + key);
+		if (value > maximum) throw std::runtime_error(std::string("growth.") + key + " out of range");
+		return value;
+	};
+	GrowthRules rules;
+	rules.levelCap = read("levelCap", 1, 10000);
+	if (row.contains("statPointsPerLevel")) rules.statPointsPerLevel = read("statPointsPerLevel", 0, 10000);
+	rules.pointsPerLevel = read("pointsPerLevel", 0, 10000);
+	if (row.contains("upgradeCost") == row.contains("upgradeCosts"))
+		throw std::runtime_error("growth requires either upgradeCosts or legacy upgradeCost");
+	if (row.contains("upgradeCost")) rules.upgradeCosts.fill(read("upgradeCost", 1, 10000));
+	else
+	{
+		const auto& costs = row.at("upgradeCosts");
+		if (!costs.is_array() || costs.size() != rules.upgradeCosts.size())
+			throw std::runtime_error("growth.upgradeCosts requires four prices for ranks 2 through 5");
+		for (std::size_t i = 0; i < costs.size(); ++i)
+		{
+			const auto field = "growth.upgradeCosts[" + std::to_string(i) + "]";
+			rules.upgradeCosts[i] = integer(costs.at(i), 1, field);
+			if (rules.upgradeCosts[i] > 10000) throw std::runtime_error(field + " out of range");
+		}
+	}
+	rules.maxTraitLevel = read("maxTraitLevel", 1, 5);
+	return rules;
 }
 
 BattleTactics readTactics(const json& row)
 {
 	requireKeys(row, { "turnOrder", "sideBonus", "rearBonus", "highGroundBonus", "dashSteps",
-		"dashBonus", "counterFromRear" }, "tactics");
+		"dashBonus", "counterFromRear", "countersPerRound" }, "tactics");
 	BattleTactics rules;
 	const auto order = row.value("turnOrder", json("agility"));
 	if (order != "agility" && order != "team")
@@ -111,6 +149,7 @@ BattleTactics readTactics(const json& row)
 	if (row.contains("counterFromRear") && !row.at("counterFromRear").is_boolean())
 		throw std::runtime_error("tactics.counterFromRear must be a boolean");
 	rules.counterFromRear = row.value("counterFromRear", true);
+	if (row.contains("countersPerRound")) rules.countersPerRound = amount("countersPerRound");
 	return rules;
 }
 
@@ -167,6 +206,13 @@ StatOverrides readStats(const json& object, const std::string& field, const Comb
 	{
 		const auto stat = combatStats.find(entry.key());
 		const auto name = field + "." + entry.key();
+		if (character && entry.key() == "retiredSkills")
+		{
+			result.retiredSkills = entry.value().get<std::vector<std::string>>();
+			for (const auto& id : result.retiredSkills)
+				if (id.empty()) throw std::runtime_error(name + " requires non-empty skill IDs");
+			continue;
+		}
 		if (entry.key() == "skillLevels" && field.starts_with("characters."))
 		{
 			if (!entry.value().is_object()) throw std::runtime_error(name + " must be an object");
@@ -229,6 +275,67 @@ std::string fileName(const json& value, const std::string& field)
 	return name;
 }
 
+void readExperience(const std::filesystem::path& file, GrowthRules& rules)
+{
+	std::ifstream input(file);
+	const auto field = file.generic_string();
+	if (!input) throw std::runtime_error("cannot open " + field);
+	const auto data = json::parse(input);
+	requireKeys(data, {"version","monsterExp","levelGap","expToNextLevel"}, field);
+	if (integer(data.at("version"),1,field+".version") != 1) throw std::runtime_error(field + " unsupported version");
+	const auto& rewards = data.at("monsterExp");
+	if (!rewards.is_object()) throw std::runtime_error(field + ".monsterExp must map actor IDs to EXP");
+	for (const auto& [id, value] : rewards.items())
+	{
+		if (id.empty()) throw std::runtime_error(field + ".monsterExp has an empty ID");
+		const auto path = field + ".monsterExp." + id;
+		GrowthRules::MonsterReward monster;
+		if (value.is_object())
+		{
+			requireKeys(value, {"level","exp","ignoreLevelGap"}, path);
+			monster.level = integer(value.at("level"),1,path+".level");
+			monster.exp = integer(value.at("exp"),0,path+".exp");
+			monster.ignoreLevelGap = value.value("ignoreLevelGap",false);
+		}
+		else monster.exp = integer(value,0,path); // Original numeric entries default to level 1.
+		rules.monsterExp.emplace(id, monster);
+	}
+	if (data.contains("levelGap"))
+	{
+		const auto& bands = data.at("levelGap");
+		if (!bands.is_array()) throw std::runtime_error(field + ".levelGap must be an array");
+		for (const auto& [index, row] : bands.items())
+		{
+			const auto path = field + ".levelGap[" + index + "]";
+			requireKeys(row, {"minGap","percent","fixedExp"}, path);
+			const int minimum = integer(row.at("minGap"),1,path+".minGap");
+			if (row.contains("percent") == row.contains("fixedExp"))
+				throw std::runtime_error(path + " requires either percent or fixedExp");
+			GrowthRules::GapReward band;
+			if (row.contains("fixedExp")) band.fixedExp = integer(row.at("fixedExp"),0,path+".fixedExp");
+			else
+			{
+				band.percent = integer(row.at("percent"),0,path+".percent");
+				if (band.percent > 100) throw std::runtime_error(path + ".percent exceeds 100");
+			}
+			if (!rules.levelGap.emplace(minimum,band).second) throw std::runtime_error(path + " duplicate minGap");
+		}
+	}
+	const auto& costs = data.at("expToNextLevel");
+	if (!costs.is_object() || costs.size() > 9999) throw std::runtime_error(field + ".expToNextLevel expects levels 1..9999");
+	rules.expToNextLevel.resize(rules.levelCap);
+	// Permit a lower cap without deleting later levels from a shared table.
+	const int last = std::max(rules.levelCap - 1, static_cast<int>(costs.size()));
+	for (int level = 1; level <= last; ++level)
+	{
+		const auto key = std::to_string(level);
+		const auto path = field + ".expToNextLevel." + key;
+		if (!costs.contains(key)) throw std::runtime_error(path + " is required");
+		const int cost = integer(costs.at(key),1,path);
+		if (level < rules.levelCap) rules.expToNextLevel[level] = cost;
+	}
+}
+
 std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& directory)
 {
 	const auto path = directory / "effect.json";
@@ -236,12 +343,13 @@ std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& dire
 	if (!input) throw std::runtime_error("missing effect " + path.generic_string());
 	const auto root = json::parse(input);
 	const auto field = path.generic_string();
-	requireKeys(root, { "aboveBars", "duration", "lean", "bounce", "sourceHeight", "targetHeight", "layers" }, field);
+	requireKeys(root, { "aboveBars", "duration", "lean", "bounce", "hitStop", "sourceHeight", "targetHeight", "layers" }, field);
 	auto result = std::make_shared<AttackVisual>();
 	result->aboveBars = root.value("aboveBars", false);
 	result->duration = number(root, "duration", .38f, 60.f, field);
 	result->lean = number(root, "lean", 0.f, 1.f, field);
 	result->bounce = number(root, "bounce", 0.f, 1.f, field);
+	result->hitStop = number(root, "hitStop", 0.f, .15f, field);
 	result->sourceHeight = number(root, "sourceHeight", 44.f, 4096.f, field);
 	result->targetHeight = number(root, "targetHeight", 36.f, 4096.f, field);
 	const auto& layers = root.at("layers");
@@ -282,6 +390,130 @@ std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& dire
 	return result;
 }
 
+BattleSound readSoundCue(const json& sound, const std::filesystem::path& directory, const std::string& key)
+{
+	requireKeys(sound, { "file", "volume", "at" }, key);
+	if (!sound.contains("file")) throw std::runtime_error(key + ".file required");
+	const auto file = directory / fileName(sound.at("file"), key + ".file");
+	const float at = number(sound, "at", 0.f, 1.f, key);
+	if (at >= 1.f) throw std::runtime_error(key + ".at must be less than 1");
+	return BattleSound{file, number(sound, "volume", 100.f, 100.f, key), at};
+}
+
+std::optional<BattleSound> readSound(const json& row, const char* name, const std::filesystem::path& directory,
+	const std::string& field)
+{
+	if (!row.contains(name)) return {};
+	return readSoundCue(row.at(name), directory, field + "." + name);
+}
+
+void readBattleSounds(const std::filesystem::path& file, CombatConfig& combat)
+{
+	const auto field = file.generic_string();
+	const auto directory = file.parent_path();
+	std::ifstream input(file);
+	if (!input) throw std::runtime_error("missing battle sounds " + field);
+	const auto root = json::parse(input);
+	requireKeys(root, {"entries", "basicMelee", "reactions", "skills"}, field);
+	auto& sounds = combat.sounds;
+	if (root.contains("entries"))
+	{
+		const auto& entries = root.at("entries");
+		if (!entries.is_object()) throw std::runtime_error(field + ".entries must be an object");
+		for (const auto& [actor, cue] : entries.items())
+		{
+			if (actor.empty()) throw std::runtime_error(field + ".entries requires a character ID");
+			sounds.entries.emplace(actor, readSoundCue(cue, directory, field + ".entries." + actor));
+		}
+	}
+	if (root.contains("basicMelee"))
+	{
+		const auto& rows = root.at("basicMelee");
+		if (!rows.is_object()) throw std::runtime_error(field + ".basicMelee must be an object");
+		for (const auto& [actor, row] : rows.items())
+		{
+			if (actor.empty()) throw std::runtime_error(field + ".basicMelee requires a character ID");
+			const auto key = field + ".basicMelee." + actor;
+			requireKeys(row, {"swing", "hit"}, key);
+			sounds.basicMelee.emplace(actor, BasicMeleeSounds{
+				readSound(row, "swing", directory, key), readSound(row, "hit", directory, key)});
+		}
+	}
+	if (root.contains("reactions"))
+	{
+		const auto& row = root.at("reactions");
+		const auto key = field + ".reactions";
+		requireKeys(row, {"hit", "critical", "miss", "immune", "resisted", "tick"}, key);
+		sounds.hit = readSound(row, "hit", directory, key);
+		sounds.critical = readSound(row, "critical", directory, key);
+		sounds.miss = readSound(row, "miss", directory, key);
+		sounds.immune = readSound(row, "immune", directory, key);
+		sounds.resisted = readSound(row, "resisted", directory, key);
+		sounds.tick = readSound(row, "tick", directory, key);
+	}
+	if (!root.contains("skills")) return;
+	if (!root.at("skills").is_object()) throw std::runtime_error(field + ".skills must be an object");
+	for (const auto& [id, row] : root.at("skills").items())
+	{
+		const auto key = field + ".skills." + id;
+		const auto it = combat.skills.find(id);
+		if (it == combat.skills.end()) throw std::runtime_error(key + " unknown skill");
+		requireKeys(row, {"cast", "flight", "impact"}, key);
+		if (row.contains("flight") && it->second.motion.mode != AttackMode::Projectile)
+			throw std::runtime_error(key + ".flight requires a projectile");
+		sounds.skills.emplace(id, SkillSounds{readSound(row, "cast", directory, key),
+			readSound(row, "flight", directory, key), readSound(row, "impact", directory, key)});
+	}
+}
+
+DefeatVisual readDefeatVisual(const std::filesystem::path& directory)
+{
+	const auto path = directory / "effect.json";
+	const auto field = path.generic_string();
+	std::ifstream input(path);
+	if (!input) throw std::runtime_error("missing effect " + field);
+	const auto root = json::parse(input);
+	requireKeys(root, { "duration", "color", "highlight", "particleCount", "rise", "spread", "ringRadius",
+		"glow", "glints", "sound" }, field);
+	const auto color = [&](const char* key) {
+		const auto& rgb = root.at(key);
+		const auto name = field + "." + key;
+		if (!rgb.is_array() || rgb.size() != 3) throw std::runtime_error(name + " expects [r,g,b]");
+		DefeatVisual::Color result;
+		for (int i = 0; i < 3; ++i)
+		{
+			const int value = integer(rgb.at(i), 0, name);
+			if (value > 255) throw std::runtime_error(name + " exceeds 255");
+			result[i] = static_cast<std::uint8_t>(value);
+		}
+		return result;
+	};
+	DefeatVisual result;
+	result.sound = readSound(root, "sound", directory, field);
+	result.duration = number(root, "duration", 0.f, 5.f, field);
+	if (result.duration < .05f) throw std::runtime_error(field + ".duration must be 0.05..5");
+	result.color = color("color");
+	result.highlight = color("highlight");
+	result.particleCount = integer(root.at("particleCount"), 0, field + ".particleCount");
+	if (result.particleCount > 512) throw std::runtime_error(field + ".particleCount exceeds 512");
+	result.rise = number(root, "rise", 0.f, 512.f, field);
+	result.spread = number(root, "spread", 0.f, 512.f, field);
+	result.ringRadius = number(root, "ringRadius", 0.f, 256.f, field);
+	result.glow = number(root, "glow", 0.f, 2.f, field);
+	const auto& glints = root.at("glints");
+	if (!glints.is_array() || glints.size() > 64) throw std::runtime_error(field + " expects up to 64 glints");
+	for (const auto& row : glints)
+	{
+		if (!row.is_array() || row.size() != 4 || !std::all_of(row.begin(), row.end(), [](const json& n) { return n.is_number(); }))
+			throw std::runtime_error(field + ".glints expects [x,y,start,radius]");
+		DefeatVisual::Glint star{row[0], row[1], row[2], row[3]};
+		if (std::abs(star.x) > 512 || std::abs(star.y) > 512 || star.start < 0 || star.start >= 1
+			|| star.radius < 1 || star.radius > 64) throw std::runtime_error(field + ".glints out of range");
+		result.glints.push_back(star);
+	}
+	return result;
+}
+
 using VisualCache = std::unordered_map<std::string, std::shared_ptr<const AttackVisual>>;
 
 AttackMotion readMotion(const json& value, const std::string& field, const std::filesystem::path& dir, VisualCache& cache)
@@ -310,12 +542,40 @@ AttackMotion readMotion(const json& value, const std::string& field, const std::
 	return motion;
 }
 
+RemovalRule readRemoval(const json& row, bool cleanse, const std::string& field)
+{
+	requireKeys(row, {"types","tags","limit","stacks"}, field);
+	RemovalRule rule;
+	const auto names = [&](const std::string& key) {
+		const auto& list = row.at(key);
+		if (!list.is_array() || list.empty()) throw std::runtime_error(field + "." + key + " must be a nonempty array");
+		std::set<std::string> result;
+		for (const auto& item : list)
+			if (!item.is_string() || item == "" || !result.insert(item.get<std::string>()).second)
+				throw std::runtime_error(field + "." + key + " invalid or duplicate entry");
+		return result;
+	};
+	if (row.contains("types"))
+	{
+		if (!cleanse) throw std::runtime_error(field + ".types is only used by cleanse");
+		const auto types = names("types");
+		for (const auto& type : types)
+			if (type != "ailment" && type != "debuff") throw std::runtime_error(field + ".types unknown type " + type);
+		rule.ailments = types.contains("ailment");
+		rule.debuffs = types.contains("debuff");
+	}
+	if (row.contains("tags")) rule.tags = names("tags");
+	if (row.contains("limit")) rule.limit = integer(row.at("limit"), 0, field + ".limit");
+	if (row.contains("stacks")) rule.stacks = integer(row.at("stacks"), 0, field + ".stacks");
+	return rule;
+}
+
 SkillDefinition readSkill(const std::string& id, const json& value, const std::filesystem::path& dir, VisualCache& cache)
 {
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
 	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "usesHeart",
-		"mode", "radius", "cast", "travel", "arcHeight", "acceleration", "visual", "statusTag" }, field);
+		"mode", "radius", "cast", "travel", "arcHeight", "acceleration", "visual", "statusTag", "target", "remove" }, field);
 	for (const auto* required : { "effect", "cost", "range", "mode" })
 		if (!value.contains(required)) throw std::runtime_error(field + "." + required + " is required");
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
@@ -326,13 +586,21 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	const int range = integer(value.at("range"), 1, field + ".range");
 	const int power = value.contains("power") ? integer(value.at("power"), 0, field + ".power") : 0;
 	const auto tag = value.value("statusTag", "");
-	if ((effect->second == SkillEffect::Skip || effect->second == SkillEffect::Status)
+	const bool buff = effect->second == SkillEffect::Buff;
+	const bool cleanse = effect->second == SkillEffect::Cleanse;
+	const bool removal = cleanse || effect->second == SkillEffect::Dispel;
+	if (removal && (power || primary->second != PrimaryStat::None || value.contains("statusTag") || value.value("usesHeart",false)))
+		throw std::runtime_error(field + " removal skills cannot deal damage or inflict a status");
+	if (!removal && value.contains("remove")) throw std::runtime_error(field + ".remove requires cleanse or dispel");
+	const bool standalone = buff || effect->second == SkillEffect::Debuff ||
+		effect->second == SkillEffect::Skip || effect->second == SkillEffect::Status;
+	if (standalone
 		&& (tag.empty() || power || primary->second != PrimaryStat::None))
 		throw std::runtime_error(field + " requires a statusTag and no power or primary");
-	if (!tag.empty() && effect->second != SkillEffect::Skip && effect->second != SkillEffect::Status
+	if (!tag.empty() && !standalone
 		&& effect->second != SkillEffect::Strike && effect->second != SkillEffect::Spell
 		&& effect->second != SkillEffect::Slow && effect->second != SkillEffect::Expose)
-		throw std::runtime_error(field + ".statusTag needs a hostile status effect");
+		throw std::runtime_error(field + ".statusTag not supported for this effect");
 	const bool cover = effect->second == SkillEffect::Cover;
 	if (cover && (primary->second != PrimaryStat::None || power != 0))
 		throw std::runtime_error(field + " cover cannot use a damage stat or power");
@@ -340,13 +608,25 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 		throw std::runtime_error(field + ".canAttackAfterMove must be a boolean");
 	const bool ally = cover || effect->second == SkillEffect::Heal || effect->second == SkillEffect::Empower
 		|| effect->second == SkillEffect::Haste;
+	SkillTarget target = ally ? SkillTarget::Ally : SkillTarget::Enemy;
+	if (buff || cleanse)
+	{
+		const auto scope = value.value("target", "ally");
+		if (scope == "ally") target = SkillTarget::Friendly;
+		else if (scope == "self") target = SkillTarget::Self;
+		else if (scope == "otherAlly") target = SkillTarget::Ally;
+		else throw std::runtime_error(field + ".target expected ally, otherAlly or self");
+	}
+	else if (value.contains("target")) throw std::runtime_error(field + ".target requires buff or cleanse");
 	const int radius = integer(value.value("radius", json(0)), 0, field + ".radius");
 	if (cover && radius) throw std::runtime_error(field + " cover requires one ally");
 	if (value.contains("usesHeart") && !value.at("usesHeart").is_boolean())
 		throw std::runtime_error(field + ".usesHeart must be a boolean");
-	return { id, primary->second, cost, range, ally ? SkillTarget::Ally : SkillTarget::Enemy,
+	SkillDefinition skill{ id, primary->second, cost, range, target,
 		effect->second, power, value.value("canAttackAfterMove", true), readMotion(value, field, dir, cache),
 		value.value("usesHeart", false), radius, tag };
+	if (value.contains("remove")) skill.removal = readRemoval(value.at("remove"),cleanse,field + ".remove");
+	return skill;
 }
 }
 
@@ -357,7 +637,8 @@ void loadCombatConfig(const std::filesystem::path& file)
 		std::ifstream input(file);
 		if (!input) throw std::runtime_error("cannot open file");
 		const auto root = json::parse(input);
-		requireKeys(root, { "version", "defaults", "characters", "skills", "skillLevels", "maxEquippedSkills", "tactics" }, "combat");
+		requireKeys(root, { "version", "defaults", "characters", "skills", "skillLevels", "maxEquippedSkills", "tactics",
+			"enemyDefeatEffect", "battleSounds", "basicMeleeVisuals", "growth" }, "combat");
 		if (integer(root.at("version"), 1, "version") != 1) throw std::runtime_error("unsupported version");
 		CombatConfig next;
 		if (root.contains("maxEquippedSkills"))
@@ -366,13 +647,60 @@ void loadCombatConfig(const std::filesystem::path& file)
 			if (next.maxEquipped > 5) throw std::runtime_error("maxEquippedSkills must be 1..5");
 		}
 		if (root.contains("skillLevels")) next.defaultSkillLevel = readSkillLevels(root.at("skillLevels"));
+		if (root.contains("growth"))
+		{
+			const auto& growth = root.at("growth");
+			next.growth = readGrowth(growth);
+			readExperience(file.parent_path() / fileName(growth.at("experience"), "growth.experience"), next.growth);
+		}
 		if (root.contains("tactics")) next.tactics = readTactics(root.at("tactics"));
 		const auto& definitions = root.at("skills");
 		if (!definitions.is_object()) throw std::runtime_error("skills must be an object");
 		const auto effects = file.parent_path().parent_path() / "battles" / "effects";
+		if (root.contains("enemyDefeatEffect"))
+			next.enemyDefeat = readDefeatVisual(effects / fileName(root.at("enemyDefeatEffect"), "enemyDefeatEffect"));
 		VisualCache cache;
-		for (const auto& entry : definitions.items())
-			next.skills.emplace(entry.key(), readSkill(entry.key(), entry.value(), effects, cache));
+		for (const auto& [id, row] : definitions.items())
+		{
+			auto base = row;
+			if (row.contains("levels")) base.erase("levels");
+			next.skills.emplace(id, readSkill(id, base, effects, cache));
+			if (!row.contains("levels")) continue;
+			const auto& levels = row.at("levels");
+			const auto field = "skills." + id + ".levels";
+			if (!levels.is_array() || levels.empty() || levels.size() > 4)
+				throw std::runtime_error(field + " requires one to four upgrades");
+			for (const auto& patch : levels)
+			{
+				requireKeys(patch, {"powerBonus","range","radius","cost"}, field);
+				if (patch.empty()) throw std::runtime_error(field + " empty upgrade");
+				auto ranked = base;
+				for (const auto& [key, value] : patch.items())
+					if (key != "powerBonus") ranked[key] = value;
+				const int bonus = integer(patch.value("powerBonus", json(0)), 0, field + ".powerBonus");
+				const int power = next.skills.at(id).power;
+				if (bonus > INT32_MAX - power) throw std::runtime_error(field + " power overflow");
+				if (bonus) ranked["power"] = power + bonus;
+				auto def = readSkill(id, ranked, effects, cache);
+				def.powerBonus = bonus;
+				next.skillRanks[id].push_back(std::move(def));
+			}
+		}
+		if (root.contains("basicMeleeVisuals"))
+		{
+			const auto& rows = root.at("basicMeleeVisuals");
+			if (!rows.is_object()) throw std::runtime_error("basicMeleeVisuals must be an object");
+			for (const auto& [actor, name] : rows.items())
+			{
+				if (actor.empty()) throw std::runtime_error("basicMeleeVisuals requires a character ID");
+				const auto id = fileName(name, "basicMeleeVisuals." + actor);
+				auto& visual = cache[id];
+				if (!visual) visual = readVisual(effects / id);
+				next.basicMeleeVisuals.emplace(actor, visual);
+			}
+		}
+		if (root.contains("battleSounds"))
+			readBattleSounds(effects.parent_path() / "sounds" / fileName(root.at("battleSounds"), "battleSounds"), next);
 		const auto& defaults = root.at("defaults");
 		requireKeys(defaults, { "ally", "enemy" }, "defaults");
 		const auto readDefaults = [&](const std::string& team, BattleStats& stats) {
@@ -402,6 +730,9 @@ void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<S
 	const nlohmann::json& characters, const std::function<void()>& tests)
 {
 	CombatConfig fixture;
+	fixture.enemyDefeat = config.enemyDefeat;
+	fixture.basicMeleeVisuals = config.basicMeleeVisuals;
+	fixture.sounds.entries = config.sounds.entries;
 	fixture.ally = std::move(allies);
 	fixture.enemy = std::move(enemies);
 	for (const auto& skill : skills) fixture.skills.emplace(skill.id, skill);
@@ -414,6 +745,19 @@ void withTestCombat(BattleStats allies, BattleStats enemies, const std::vector<S
 
 int maxEquippedSkills() { return config.maxEquipped; }
 
+const BattleSounds& battleSounds() { return config.sounds; }
+
+std::shared_ptr<const AttackVisual> basicMeleeVisualFor(const std::string& actorId)
+{
+	const auto it = config.basicMeleeVisuals.find(actorId);
+	return it == config.basicMeleeVisuals.end() ? nullptr : it->second;
+}
+
+const DefeatVisual* enemyDefeatEffect()
+{
+	return config.enemyDefeat ? &*config.enemyDefeat : nullptr;
+}
+
 SkillLoadout readSkillLoadout(const json& row, const std::string& field)
 {
 	return parseLoadout(row, field, config);
@@ -423,6 +767,22 @@ void validateEquippedSkills(const std::vector<std::string>& learned, const std::
 	const std::string& field)
 {
 	validateSlots(learned, equipped, field, maxEquippedSkills());
+}
+
+std::vector<std::string> restoreEquippedSkills(const std::string& actor, const std::vector<std::string>& learned,
+	std::vector<std::string> equipped)
+{
+	// Only migrate explicitly retired skills. Still reject unknown, duplicate or unearned slots.
+	if (const auto it = config.characters.find(actor); it != config.characters.end())
+	{
+		const auto& retired = it->second.retiredSkills;
+		std::erase_if(equipped, [&](const auto& id) {
+			return std::find(retired.begin(), retired.end(), id) != retired.end() &&
+				std::find(learned.begin(), learned.end(), id) == learned.end();
+		});
+	}
+	validateEquippedSkills(learned, equipped, "save " + actor);
+	return equipped;
 }
 
 BattleTactics battleTactics()
@@ -450,7 +810,16 @@ std::vector<std::string> combatSkillsFor(const std::string& actorId)
 	return it->second.skills;
 }
 
-SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId)
+const GrowthRules& growthRules() { return config.growth; }
+
+int skillGrowthLimit(const std::string& id)
+{
+	const auto it = config.skillRanks.find(id);
+	return it == config.skillRanks.end() ? 1 :
+		std::min(config.defaultSkillLevel.maximum, 1 + static_cast<int>(it->second.size()));
+}
+
+SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId, const CharacterGrowth& growth)
 {
 	auto level = config.defaultSkillLevel;
 	if (const auto actor = config.characters.find(actorId); actor != config.characters.end())
@@ -458,7 +827,21 @@ SkillLevel skillLevelFor(const std::string& actorId, const std::string& skillId)
 		const auto& levels = actor->second.skillLevels;
 		if (const auto it = levels.find(skillId); it != levels.end()) level.current = it->second;
 	}
+	if (config.skillRanks.contains(skillId)) level.maximum = skillGrowthLimit(skillId);
+	level.current = std::min(level.maximum, level.current + growth.spentRanks(false, skillId));
 	return level;
+}
+
+const SkillDefinition* skillAtLevel(const std::string& id, int level)
+{
+	const auto it = config.skillRanks.find(id);
+	if (level <= 1 || it == config.skillRanks.end()) return findSkillDefinition(id);
+	return &it->second.at(level - 2);
+}
+
+const SkillDefinition* actorSkill(const std::string& actor, const std::string& id, const CharacterGrowth& growth)
+{
+	return skillAtLevel(id, skillLevelFor(actor, id, growth).current);
 }
 
 std::string skillEffectKey(SkillEffect effect)
@@ -472,10 +855,23 @@ void validateStatusSkills(const BattleRules& rules)
 {
 	for (const auto& [id, skill] : config.skills)
 	{
+		for (const auto& tag : skill.removal.tags)
+		{
+			const auto it = rules.statuses.find(tag);
+			if (it == rules.statuses.end()) fail("skills." + id + ".remove.tags unknown status " + tag);
+			const auto& effect = it->second.effect;
+			if ((skill.effect == SkillEffect::Dispel) != effect.beneficial ||
+				(!effect.beneficial && !(effect.modifiers.empty() ? skill.removal.ailments : skill.removal.debuffs)))
+				fail("skills." + id + ".remove.tags incompatible status " + tag);
+		}
 		if (skill.statusTag.empty()) continue;
 		const auto it = rules.statuses.find(skill.statusTag);
 		if (it == rules.statuses.end())
 			fail("skills." + id + " unknown statusTag " + skill.statusTag);
+		if ((skill.effect == SkillEffect::Buff) != it->second.effect.beneficial)
+			fail("skills." + id + " buff and hostile status types do not match");
+		if (skill.effect == SkillEffect::Debuff && it->second.effect.modifiers.empty())
+			fail("skills." + id + " requires a stat penalty");
 		if (skill.effect == SkillEffect::Skip && !it->second.effect.skip)
 			fail("skills." + id + " requires a skipping status");
 	}

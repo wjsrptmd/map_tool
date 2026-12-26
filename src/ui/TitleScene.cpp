@@ -1,4 +1,5 @@
 #include "TitleScene.hpp"
+#include "../render/ArtPalette.hpp"
 #include "UiStyleReader.hpp"
 #include "../model/Localization.hpp"
 #include "../util/Log.hpp"
@@ -93,7 +94,7 @@ void glint(sf::RenderTarget& out, sf::Vector2f p, float radius, sf::Color color)
 
 void load(sf::Texture& texture, const std::filesystem::path& file)
 {
-	if (!texture.loadFromFile(file)) fail("cannot load " + file.generic_string());
+	if (!loadArtTexture(texture,file)) fail("cannot load " + file.generic_string());
 	texture.setSmooth(true);
 }
 }
@@ -174,7 +175,7 @@ TitleScene::TitleScene(const std::filesystem::path& ui, sf::Vector2f canvas, con
 			blinks_.push_back(relative ? t * periodSeconds_ : t);
 		}
 		// The cels share eye coordinates, but the rest of the illustration must stay still.
-		const sf::Image half(ui / "title_blink_half.png"), closed(ui / "title_blink_closed.png");
+		const auto half = artImage(ui / "title_blink_half.png"), closed = artImage(ui / "title_blink_closed.png");
 		for (const auto& rect : blink.at("eyes"))
 		{
 			const auto box = rect.get<std::array<int, 4>>();

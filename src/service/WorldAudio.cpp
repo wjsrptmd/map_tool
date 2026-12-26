@@ -139,6 +139,7 @@ void WorldAudio::load(const std::filesystem::path& resources, const MapManger& m
 			check(battle.cast);
 			check(battle.afterCast);
 			check(battle.victory);
+			check(battle.retry);
 		}
 	}
 	catch (const std::exception& e) { fail(file.generic_string() + " " + context + ": " + e.what()); }

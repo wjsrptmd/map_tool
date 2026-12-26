@@ -102,6 +102,7 @@ public:
     std::optional<AggroDefinition> aggro;
     bool isEnemy = false;
     bool respawnOnMapReentry = true;
+    std::optional<int> battleRadius;
     std::string state;
     std::string direction;
     float elapsed = 0.f;

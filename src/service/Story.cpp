@@ -213,7 +213,7 @@ bool StoryState::visible(const StoryLine& line) const
 bool StoryState::allocate(const std::string& member, const std::string& stat)
 {
 	const auto it = std::find_if(party.begin(), party.end(), [&](const auto& m) { return m.id == member; });
-	if (it == party.end() || !it->profile || it->points <= 0) return false;
+	if (it == party.end() || !it->profile || it->availablePoints() <= 0) return false;
 	int* value = nullptr;
 	if (stat == "str") value = &it->strength;
 	else if (stat == "agi") value = &it->agility;
@@ -225,7 +225,7 @@ bool StoryState::allocate(const std::string& member, const std::string& stat)
 	if (!value || *value == (std::numeric_limits<int>::max)()) return false;
 	progress.allocations.emplace_back(member, stat);
 	++*value;
-	--it->points;
+	++it->allocatedPoints;
 	refreshPartyLimits(*it);
 	return true;
 }
@@ -299,6 +299,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					b.afterCast = lines(opening.value("afterCast", json::array()), context, context + ".opening.afterCast", true);
 				}
 				b.victory = lines(row.value("victory", json::array()), context, context + ".victory");
+				if (row.contains("retry")) b.retry = lines(row.at("retry"), context, context + ".retry");
 			}
 		}
 		std::set<std::string> flags;
@@ -314,6 +315,12 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			const auto trigger = row.value("trigger", "interact");
 			e.wholeEdge = row.value("wholeEdge", false);
 			if (e.wholeEdge && trigger != "boundary") fail("wholeEdge requires a boundary");
+			if (row.contains("requiresFollower"))
+			{
+				e.requiresFollower = row.at("requiresFollower").get<std::string>();
+				if (trigger != "boundary" || !partyFollows || !profiles_.contains(e.requiresFollower))
+					fail("requiresFollower needs a boundary and a known party member with partyFollows enabled");
+			}
 			e.stepOn = row.value("stepOn", false);
 			if (e.stepOn && trigger != "door") fail("stepOn requires a door");
 			e.automatic = trigger == "auto";
@@ -455,8 +462,10 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			if (trigger == "boundary")
 			{
 				if (!explicitExits || !e.repeat || !e.destination || e.hit || !e.actor.empty()
-					|| !e.lines.empty() || !e.battle.empty() || !e.sound.empty() || e.rest)
-					fail("a boundary requires explicit exits and repeatable travel without interaction");
+					|| !e.battle.empty() || !e.sound.empty() || e.rest)
+					fail("a boundary requires explicit exits and repeatable travel");
+				if (!e.lines.empty() && e.requiresFollower.empty())
+					fail("boundary dialogue requires a follower condition");
 				e.boundaryStep = maps.boundaryStep(e.point.map, e.point.tile, e.destination->map, e.destination->tile);
 			}
 			if (e.repeat && (e.automatic || e.onEnter || !e.join.empty() || !e.invite.empty() || e.depart
@@ -490,6 +499,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			validateLines(path + ".opening.cast", battle.cast);
 			validateLines(path + ".opening.afterCast", battle.afterCast);
 			validateLines(path + ".victory", battle.victory);
+			validateLines(path + ".retry", battle.retry);
 		}
 		for (auto& e : events)
 		{
@@ -516,7 +526,12 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				}
 			};
 			checkFieldActions(e.lines);
-			if (!e.battle.empty()) checkFieldActions(battles.at(e.battle).victory);
+			if (!e.battle.empty())
+			{
+				const auto& battle = battles.at(e.battle);
+				checkFieldActions(battle.victory);
+				checkFieldActions(battle.retry);
+			}
 			if (e.hasChoice() && std::none_of(e.lines.begin(), e.lines.end(), [](const auto& line) { return !line.action; }))
 				fail("choice requires a dialogue line");
 		}
@@ -665,7 +680,7 @@ void Story::loadVisuals(const std::filesystem::path& path, const MapManger& maps
 					}
 			};
 			for (auto& e : events) bind(e.lines);
-			for (auto& [id, b] : battles) { bind(b.cast); bind(b.afterCast); bind(b.victory); }
+			for (auto& [id, b] : battles) { bind(b.cast); bind(b.afterCast); bind(b.victory); bind(b.retry); }
 			if (!found) fail("unknown dialogue key");
 		}
 	}
@@ -695,19 +710,22 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 			if (slot == skills.end() || std::find(skills.begin(), skills.end(), opening.replacement) != skills.end())
 				fail("invalid story skill change for " + e.id);
 			*slot = opening.replacement;
+			owner.growth.replaceSkill(owner.id, opening.skill, opening.replacement);
 			auto& equipped = owner.equippedSkills;
 			const auto active = std::find(equipped.begin(), equipped.end(), opening.skill);
 			if (active != equipped.end()) *active = opening.replacement;
 			else if (equipped.size() < maxEquippedSkills()) equipped.push_back(opening.replacement);
 		}
+		// Victory requires eliminating the whole encounter. Keep duplicate monster IDs for each spawn.
+		awardVictoryExperience(party, battles.at(e.battle).enemies);
 	}
 	if (!e.growthMember.empty())
 	{
 		auto it = std::find_if(party.begin(), party.end(), [&](const auto& m) { return m.id == e.growthMember; });
-		if (it == party.end() || it->points > (std::numeric_limits<int>::max)() - e.points)
+		if (it == party.end() || it->storyPoints > (std::numeric_limits<int>::max)() - e.points)
 			fail("invalid growth recipient for " + e.id);
 		it->heartUnlocked |= e.unlockHeart;
-		it->points += e.points;
+		it->storyPoints += e.points;
 	}
 	state.progress.history.push_back({ e.id, option });
 	state.flags.insert(e.id);
@@ -729,13 +747,17 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 			return std::find(state.temporary.begin(), state.temporary.end(), m.id) != state.temporary.end()
 				&& std::find(state.invited.begin(), state.invited.end(), m.id) == state.invited.end();
 		});
+		// An uninvited temporary member can now spend points before departing.
+		std::erase_if(state.progress.allocations, [&](const auto& entry) {
+			return std::none_of(party.begin(), party.end(), [&](const auto& m) { return m.id == entry.first; });
+		});
 		state.temporary.clear();
 	}
 	if (e.rest)
 		for (auto& m : party) { m.hp = m.maxHp; m.mp = m.maxMp; }
 }
 
-StoryState Story::restore(const StoryProgress& progress, Cell savedMap) const
+StoryState Story::restoreHistory(const StoryProgress& progress, Cell savedMap) const
 {
 	auto result = initial;
 	Cell current = startMap_;
@@ -762,8 +784,6 @@ StoryState Story::restore(const StoryProgress& progress, Cell savedMap) const
 		current = it->destination ? it->destination->map : it->point.map;
 	}
 	checkRoute(savedMap);
-	for (const auto& [member, stat] : progress.allocations)
-		if (!result.allocate(member, stat)) fail("invalid saved attribute allocation");
 	if (result.progress.objective != progress.objective) fail("inconsistent saved story objective");
 	return result;
 }

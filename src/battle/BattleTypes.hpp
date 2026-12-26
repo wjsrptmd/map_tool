@@ -1,5 +1,7 @@
 #pragma once
+#include "../model/Growth.hpp"
 #include "../manager/MapManger.hpp"
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -57,6 +59,7 @@ struct BattleTactics
 	int dashSteps = 0;
 	int dashBonus = 0;
 	bool counterFromRear = true;
+	int countersPerRound = 1;
 	std::shared_ptr<const BattleRules> rules;
 	std::optional<TrainingRoll> training;
 	int trainingCriticalPercent = 150;
@@ -67,6 +70,7 @@ enum class UnitTurnState
 {
 	Ready,
 	Moved,
+	Sleeping, // A teammate can still restore this action before the side ends.
 	Acted,
 	Defeated
 };
@@ -164,6 +168,7 @@ struct BattleCombatProfile
 	int mpRegen = 0;
 	int maxMp = 0;
 	std::vector<std::string> skills;
+	CharacterGrowth growth;
 };
 
 // One ally or enemy entering a battle. Field enemies keep instanceId for return handling.
@@ -181,6 +186,25 @@ struct EquippedTrait
 	std::string source;
 	int used = 0;
 	std::string origin;
+	int level = 1;
+};
+
+// Chance modifiers are percentage points. The preceding stats also accept percentages.
+enum class BattleStat
+{
+	Attack, Defense, Magic, Resistance, Agility, Move,
+	Accuracy, Evasion, Critical, CriticalResistance, StatusAccuracy, StatusResistance, Count
+};
+
+inline constexpr std::array<const char*, static_cast<std::size_t>(BattleStat::Count)> battleStatKeys{
+	"attack", "defense", "magic", "resistance", "agility", "move",
+	"accuracy", "evasion", "critical", "criticalResistance", "statusAccuracy", "statusResistance"
+};
+
+struct StatModifier
+{
+	int flat = 0;
+	int percent = 0;
 };
 
 struct StatusEffect
@@ -190,6 +214,19 @@ struct StatusEffect
 	int movePenalty = 0;
 	bool skip = false;
 	bool silence = false;
+	std::map<BattleStat, StatModifier> modifiers;
+	int stacks = 1, maxStacks = 1;
+	bool beneficial = false;
+	bool removable = true;
+	int removalPriority = 0;
+};
+
+struct EffectRemoval
+{
+	enum class Source { Status, Empower, Expose, Haste, Slow };
+	std::string tag;
+	int stacks = 1, remaining = 0;
+	Source source = Source::Status;
 };
 
 struct StatusModifiers
@@ -216,9 +253,11 @@ struct BattleUnit
 	int mpRegen = 0;
 	std::vector<std::string> skills;
 	std::vector<EquippedTrait> traits;
+	std::string entryAnimation = "battle_enter";
 	// Ally protected until this unit's next phase. One incoming attack, no extra MP.
 	std::optional<BattleUnitId> coverAlly;
 	bool defending = false;
+	int countersUsed = 0;
 	StatusModifiers statusModifiers;
 	std::map<std::string, StatusEffect> statuses;
 	bool skipsTurn() const noexcept
@@ -236,12 +275,9 @@ struct BattleUnit
 	int attackBonus = 0; // Next offensive action.
 	int exposed = 0;     // Next incoming hit.
 	int moveBonus = 0;   // Until the unit finishes its next action.
-	int movement() const noexcept
-	{
-		std::int64_t value = static_cast<std::int64_t>(base.move) + moveBonus;
-		for (const auto& [id, effect] : statuses) value -= effect.movePenalty;
-		return value < 0 ? 0 : value > INT32_MAX ? INT32_MAX : static_cast<int>(value);
-	}
+	CharacterGrowth growth;
+	int stat(BattleStat key) const noexcept;
+	int movement() const noexcept { return stat(BattleStat::Move); }
 	// Straight displacement of the completed move, zero for a bent path.
 	Cell dashVector{};
 	UnitTurnState turnState = UnitTurnState::Ready;
@@ -268,7 +304,7 @@ struct BattleEvent
 	Cell cell;
 	bool critical = false;
 	bool survived = false;
-	enum class StatusResult { None, Applied, Resisted, Blocked, Tick } statusResult = StatusResult::None;
+	enum class StatusResult { None, Applied, Resisted, Blocked, Tick, Cleansed, Dispelled } statusResult = StatusResult::None;
 	std::string statusTag;
 };
 
@@ -312,6 +348,7 @@ struct CommandResult
 	std::vector<BattleEvent> events;
 	AttackMotion motion;
 	bool dash = false;
+	std::string skillId; // Resolved skill, including basic attacks and story replacements.
 };
 
 inline int manhattan(Cell a, Cell b) noexcept

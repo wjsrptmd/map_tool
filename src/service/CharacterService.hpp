@@ -125,7 +125,7 @@ private:
     };
 
     void validate(const std::map<int, PlacedChapter>& chapters, int chapter, std::optional<Cell> startMap, const std::string& characterId);
-    void spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn);
+    int spawnNpc(const std::string& id, Cell origin, Cell position, const ActorSpawn& spawn);
     float standing(const MovementDefinition& definition);
     bool occupied(Cell cell, int ignoredInstance) const;
     bool beginPlayerStep(Cell step, BoundaryMove boundary, float duration = 0.f);
