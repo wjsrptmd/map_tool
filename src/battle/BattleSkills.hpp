@@ -81,7 +81,7 @@ struct BattleSounds
 	std::map<std::string, BattleSound> entries;
 	std::map<std::string, BasicMeleeSounds> basicMelee;
 	std::map<std::string, SkillSounds> skills;
-	std::optional<BattleSound> hit, critical, miss, immune, resisted, tick;
+	std::optional<BattleSound> hit, critical, miss, immune, resisted, tick, castLead;
 };
 
 const BattleSounds& battleSounds();
@@ -125,6 +125,8 @@ struct SkillDefinition
 	std::string statusTag;
 	RemovalRule removal;
 	int powerBonus = 0;
+	bool launchFromNextCell = false;
+	int minimumRange() const noexcept { return launchFromNextCell ? 2 : 1; }
 	bool removesEffects() const { return effect == SkillEffect::Cleanse || effect == SkillEffect::Dispel; }
 };
 

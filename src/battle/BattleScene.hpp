@@ -74,6 +74,12 @@ public:
 	BattleController::Outcome outcome() const noexcept;
 	const std::vector<std::string>& encounterEnemyInstanceIds() const noexcept;
 	const BattleSession& session() const noexcept;
+	void usePartyResources(const ItemCatalog& catalog, const Inventory& bag, const std::string& keyItem = {})
+	{
+		controller_.usePartyResources(catalog, bag, keyItem);
+	}
+	const VictoryLoot& victoryLoot() const { return controller_.victoryLoot(); }
+	void commitVictoryLoot(Inventory& bag) const { controller_.commitVictoryLoot(bag); }
 	const BattleMapDefinition& mapDefinition() const;
 	BattleViewRect viewBounds(const BattleViewMetrics& metrics = {}) const;
 

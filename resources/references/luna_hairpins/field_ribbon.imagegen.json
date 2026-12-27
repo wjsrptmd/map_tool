@@ -3,7 +3,7 @@
   "mode": "built-in",
   "design": "필드와 동일하게 금색 네 갈래 별핀과 파란 리본을 귀 옆 머리에 직접 고정한다. 머리띠는 그리지 않는다.",
   "reference": "resources/characters/00000001/sprites/idle/front.png",
-  "previousRecord": "prompts/luna_hairpins/ribbon_b.imagegen.json",
+  "previousRecord": "resources/references/luna_hairpins/ribbon_b.imagegen.json",
   "previousResources": "resources/backup/chapter1-20261225-114506",
   "assets": {
     "portrait": {

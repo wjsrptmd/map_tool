@@ -16,7 +16,7 @@ constexpr int configVersion = 1;
 
 constexpr const char* actionNames[] = {
     "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel", "objectDebug", "battleCommandNext",
-    "inventory", "status", "equipment", "journal" };
+    "inventory", "status", "journal" };
 static_assert(sizeof(actionNames) / sizeof(actionNames[0]) == static_cast<std::size_t>(KeyAction::Count),
     "every KeyAction needs a name in key.config");
 
@@ -53,7 +53,6 @@ KeyManager::KeyManager()
     bind(KeyAction::BattleCommandNext, sf::Keyboard::Key::Tab);
     bind(KeyAction::Inventory, sf::Keyboard::Key::I);
     bind(KeyAction::Status, sf::Keyboard::Key::C);
-    bind(KeyAction::Equipment, sf::Keyboard::Key::E);
     bind(KeyAction::Journal, sf::Keyboard::Key::J);
 }
 
@@ -122,6 +121,8 @@ void KeyManager::load(const std::filesystem::path& file, bool createIfMissing)
         if (!root.contains("keys") || !root["keys"].is_object()) maptool::fail("keys needs an object");
         for (const auto& item : root["keys"].items())
         {
+            // Older key files include the retired equipment page.
+            if (item.key() == "equipment") continue;
             std::size_t found = states_.size();
             for (std::size_t i = 0; i < states_.size(); ++i)
                 if (item.key() == actionNames[i]) found = i;

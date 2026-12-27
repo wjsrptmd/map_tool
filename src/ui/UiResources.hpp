@@ -4,6 +4,7 @@
 #include "../model/UserSettings.hpp"
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -50,11 +51,15 @@ struct UiMenuItem
 struct UiInventory
 {
 	sf::Vector2f window{ 1344.f, 748.f };
-	struct Tab { std::string id; std::string label; };
+	struct Tab { std::string id; std::string label; float minWidth = 0.f; };
 	std::vector<Tab> tabs;
+	std::array<float, 3> columnWidths{ 574.f, 536.f, 402.f };
+	int columns = 5, gridRows = 5;
+	int pageSize() const { return columns * gridRows; }
 	float listWidth = 628.f;
 	int rowsPerPage = 4;
 	float detailIconSize = 76.f;
+	std::unordered_map<std::string, sf::Texture> portraits;
 	std::unordered_map<std::string, std::string> labels;
 };
 
@@ -132,7 +137,8 @@ struct UiResources
 	sf::Vector2f canvas{ 1768.f, 1000.f };
 	std::unordered_map<std::string, UiColor> colors;
 	std::unordered_map<std::string, UiPanel> panels;
-	std::unordered_map<std::string, sf::IntRect> icons;
+	std::unordered_map<std::string, sf::IntRect> icons, itemIcons;
+	std::optional<sf::Texture> itemSheet;
 	std::vector<std::string> tintable;
 	int fontTitle = 38;
 	int fontHeading = 34;
@@ -194,6 +200,7 @@ struct UiResources
 	void setLanguageFont(const sf::Font* font) { languageFont_ = font; }
 	UiColor color(const std::string& name) const;
 	const sf::Texture* panelTexture(const std::string& id) const;
+	const sf::Texture* inventoryPortrait(const std::string& characterId) const;
 	const sf::Texture* iconTexture() const { return iconSheet_ ? &*iconSheet_ : nullptr; }
 	const sf::Texture* grain() const { return grain_ ? &*grain_ : nullptr; }
 	void setAudioSettings(const AudioSettings& settings);

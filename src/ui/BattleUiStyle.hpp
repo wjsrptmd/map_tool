@@ -250,7 +250,7 @@ struct BattleUiStyle
 	using Icon = UiIconStyle;
 	struct Icons
 	{
-		Icon move, attack, skill, defend, rollback, wait, cover;
+		Icon move, attack, skill, item, defend, rollback, wait, cover;
 	} icons;
 };
 }

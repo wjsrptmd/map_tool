@@ -414,8 +414,9 @@ void readBattleSounds(const std::filesystem::path& file, CombatConfig& combat)
 	std::ifstream input(file);
 	if (!input) throw std::runtime_error("missing battle sounds " + field);
 	const auto root = json::parse(input);
-	requireKeys(root, {"entries", "basicMelee", "reactions", "skills"}, field);
+	requireKeys(root, {"entries", "basicMelee", "reactions", "skills", "castLead"}, field);
 	auto& sounds = combat.sounds;
+	sounds.castLead = readSound(root, "castLead", directory, field);
 	if (root.contains("entries"))
 	{
 		const auto& entries = root.at("entries");
@@ -575,7 +576,7 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
 	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "usesHeart",
-		"mode", "radius", "cast", "travel", "arcHeight", "acceleration", "visual", "statusTag", "target", "remove" }, field);
+		"mode", "radius", "cast", "travel", "launchFromNextCell", "arcHeight", "acceleration", "visual", "statusTag", "target", "remove" }, field);
 	for (const auto* required : { "effect", "cost", "range", "mode" })
 		if (!value.contains(required)) throw std::runtime_error(field + "." + required + " is required");
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
@@ -625,6 +626,15 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	SkillDefinition skill{ id, primary->second, cost, range, target,
 		effect->second, power, value.value("canAttackAfterMove", true), readMotion(value, field, dir, cache),
 		value.value("usesHeart", false), radius, tag };
+	if (value.contains("launchFromNextCell"))
+	{
+		if (!value.at("launchFromNextCell").is_boolean())
+			throw std::runtime_error(field + ".launchFromNextCell must be a boolean");
+		skill.launchFromNextCell = value.at("launchFromNextCell").get<bool>();
+		if (skill.launchFromNextCell && (skill.motion.mode != AttackMode::Projectile
+			|| skill.range < skill.minimumRange() || target == SkillTarget::Self || target == SkillTarget::Friendly))
+			throw std::runtime_error(field + ".launchFromNextCell requires a non-self projectile with range >= 2");
+	}
 	if (value.contains("remove")) skill.removal = readRemoval(value.at("remove"),cleanse,field + ".remove");
 	return skill;
 }

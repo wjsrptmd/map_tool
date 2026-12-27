@@ -34,6 +34,7 @@ struct SaveRecord
 	std::string direction;
 	std::vector<SavedMember> party;
 	std::optional<StoryProgress> story;
+	std::optional<Inventory> inventory;
 	std::vector<std::pair<std::string, std::string>> fieldAllocations; // Games without a story.
 	std::unordered_set<std::string> defeated;
 	std::unordered_set<std::string> defeatedOnMap;

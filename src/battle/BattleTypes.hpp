@@ -1,5 +1,6 @@
 #pragma once
 #include "../model/Growth.hpp"
+#include "../model/Inventory.hpp"
 #include "../manager/MapManger.hpp"
 #include <array>
 #include <cstdint>
@@ -28,6 +29,7 @@ struct AttackMotion
 	float arcHeight = 0.f;
 	float acceleration = 0.f;
 	std::shared_ptr<const AttackVisual> visual;
+	std::optional<Cell> launchDelta; // Full tile delta to the selected target before cover. Empty uses the hand.
 };
 
 // An optional first-turn instruction from the encounter definition.
@@ -92,6 +94,7 @@ enum class BattleInputState
 	UnitCommand,
 	ChoosingMove,
 	ChoosingSkill,
+	ChoosingItem,
 	ChoosingTarget,
 	ChoosingFacing,
 	Animating,
@@ -104,6 +107,7 @@ enum class BattleMenuAction
 	Move,
 	Attack,
 	Skill,
+	Item,
 	Defend
 };
 
@@ -113,6 +117,8 @@ enum class BattleEventType
 	Damaged,
 	Missed,
 	Healed,
+	ItemHp,
+	ItemMp,
 	Applied,
 	Defeated,
 	Waited,
@@ -171,6 +177,7 @@ struct BattleCombatProfile
 	int maxMp = 0;
 	std::vector<std::string> skills;
 	CharacterGrowth growth;
+	EquipmentBonuses gear;
 };
 
 // One ally or enemy entering a battle. Field enemies keep instanceId for return handling.
@@ -322,6 +329,13 @@ struct AttackCommand
 	BattleUnitId target = 0;
 };
 
+struct ItemCommand
+{
+	BattleUnitId unit = 0;
+	std::string itemId;
+	BattleUnitId target = 0;
+};
+
 struct WaitCommand
 {
 	BattleUnitId unit = 0;
@@ -341,7 +355,7 @@ struct SkillCommand
 	std::string skillId;
 };
 
-using BattleCommand = std::variant<MoveCommand, AttackCommand, WaitCommand, SkillCommand, DefendCommand>;
+using BattleCommand = std::variant<MoveCommand, AttackCommand, WaitCommand, SkillCommand, ItemCommand, DefendCommand>;
 
 struct CommandResult
 {

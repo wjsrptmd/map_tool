@@ -119,8 +119,8 @@
   ],
   "packer": "resources/characters/00000001/sources/gold_pins/Pack.ps1",
   "portraits": [
-    "prompts/dialogue_portraits.imagegen.json",
-    "prompts/dialogue_expressions.imagegen.json"
+    "resources/references/portraits/dialogue_portraits.imagegen.json",
+    "resources/references/portraits/dialogue_expressions.imagegen.json"
   ],
   "tailLayer": "resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png",
   "activeSources": {

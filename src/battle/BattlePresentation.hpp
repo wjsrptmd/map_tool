@@ -18,7 +18,7 @@ struct AttackPlayback
 	float progress; // 0..1 within this phase.
 };
 
-enum class HitLabel { None, Critical, Miss, Immune, Survived, Status, Resisted, Heal };
+enum class HitLabel { None, Critical, Miss, Immune, Survived, Status, Resisted, Heal, ItemHp, ItemMp };
 
 struct BattleUnitVisualState
 {
@@ -35,6 +35,7 @@ struct BattleUnitVisualState
 	float alpha = 255.f;
 	float defeatProgress = -1.f; // 0..1 during the enemy's configured effect.
 	int hp = 0;
+	int mp = 0;
 	bool infiniteHp = false;
 	bool visible = true;
 	bool dashing = false;
@@ -61,6 +62,7 @@ public:
 	void showAction(float elapsed);
 	void clear();
 
+	float castLead() const noexcept { return hits_.empty() ? 0.f : hits_.front().castLead; }
 	const std::optional<AttackPlayback>& effect() const noexcept { return effect_; }
 	const BattleUnitVisualState* visual(BattleUnitId unitId) const noexcept;
 	const std::vector<BattleUnitVisualState>& visuals() const noexcept { return visuals_; }
@@ -89,7 +91,8 @@ private:
 		BattleEvent::StatusResult statusResult;
 		float hitStop = 0.f;
 		bool basicMelee = false;
-		float castRelease = -1.f; // Middle of the optional casting clip, in clip seconds.
+		float castRelease = -1.f; // Contact in clip seconds.
+		float castLead = 0.f; // Posing before the skill's cast effect starts.
 	};
 
 	void syncFromSession(const BattleSession& session);

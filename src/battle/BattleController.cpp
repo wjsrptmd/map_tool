@@ -30,6 +30,10 @@ void BattleController::beginSession(BattleSession session)
 	openingCue_ = OpeningCue::None;
 	castingOpening_ = false;
 	lastAction_.reset();
+	campaign_.reset();
+	loot_ = {};
+	rewards_.clear();
+	rewardTime_ = rewardEnd_ = 0.f;
 	session_ = std::move(session);
 	session_.beginBattle();
 	active_ = true;
@@ -243,10 +247,17 @@ const BattleUnit* BattleController::selectedUnit() const
 	return selected_ ? session_.unit(*selected_) : nullptr;
 }
 
+const BattleSession::Supply* BattleController::targetingItem() const
+{
+	const auto& stock = session_.supplies();
+	return inputState_ == BattleInputState::ChoosingTarget && menuAction_ == BattleMenuAction::Item
+		&& choiceIndex_ < stock.size() ? &stock[choiceIndex_] : nullptr;
+}
+
 const SkillDefinition* BattleController::targetingSkill() const
 {
 	const auto* actor = selectedUnit();
-	if (!actor || inputState_ != BattleInputState::ChoosingTarget) return nullptr;
+	if (!actor || inputState_ != BattleInputState::ChoosingTarget || targetingItem()) return nullptr;
 	return session_.usableSkill(actor->id, commandSkill_.empty() ? actor->base.basicAttack : commandSkill_);
 }
 
@@ -265,6 +276,13 @@ bool BattleController::actionAvailable(BattleMenuAction action) const
 	const auto* unit = selectedUnit();
 	if (!unit) return false;
 	if (!opening_.skill.empty()) return action == BattleMenuAction::Skill;
+	if (action == BattleMenuAction::Item)
+	{
+		const auto& stock = session_.supplies();
+		return unit->team == Team::Player && session_.phase() == BattlePhase::PlayerPhase
+			&& unit->id == session_.activeId() && (unit->turnState == UnitTurnState::Ready || unit->turnState == UnitTurnState::Moved)
+			&& std::any_of(stock.begin(),stock.end(),[](const auto& supply){ return supply.count>0; });
+	}
 	if (action == BattleMenuAction::Move) return unit->turnState == UnitTurnState::Ready && moveTiles_.reachable.size() > 1;
 	if (action == BattleMenuAction::Attack) return session_.usableSkill(unit->id, unit->base.basicAttack) != nullptr;
 	return action != BattleMenuAction::Skill || (!unit->skills.empty() && !unit->silenced());
@@ -387,6 +405,7 @@ std::string BattleController::contextText() const
 			: localizedText("battle.hud.chooseAction");
 	case BattleInputState::ChoosingMove: return localizedText("battle.chooseMove");
 	case BattleInputState::ChoosingSkill: return localizedText("battle.hud.chooseSkill");
+	case BattleInputState::ChoosingItem: return localizedText("battle.hud.useItem");
 	case BattleInputState::ChoosingFacing: return localizedText("battle.hud.face");
 	case BattleInputState::ChoosingTarget:
 	{
@@ -440,7 +459,7 @@ void BattleController::clearSelection()
 	moveTiles_ = {};
 	attackTargetIds_.clear();
 	menuAction_ = BattleMenuAction::Attack;
-	skillIndex_ = 0;
+	choiceIndex_ = 0;
 	commandSkill_.clear();
 	inputState_ = BattleInputState::FreeCursor;
 }
@@ -474,9 +493,9 @@ void BattleController::moveCursor(Cell step)
 		return;
 	}
 
-	if (inputState_ == BattleInputState::ChoosingSkill)
+	if (choosingList())
 	{
-		moveSkillSelection(step.x > 0 || step.y > 0 ? 1 : -1);
+		moveChoice(step.x > 0 || step.y > 0 ? 1 : -1);
 		return;
 	}
 
@@ -524,7 +543,11 @@ void BattleController::finishAnimating()
 		cursor_ = focus_ = actor->cell;
 	if (session_.phase() == BattlePhase::Finished)
 	{
-		if (!session_.living(Team::Enemy)) outcome_ = Outcome::Victory;
+		if (!session_.living(Team::Enemy))
+		{
+			outcome_ = Outcome::Victory;
+			if (campaign_) prepareRewards();
+		}
 		else if (!session_.living(Team::Player)) outcome_ = Outcome::Defeat;
 		inputState_ = BattleInputState::BattleEnded;
 		return;
@@ -534,6 +557,79 @@ void BattleController::finishAnimating()
 		inputState_ = BattleInputState::EnemyThinking;
 		enemyThinkTimer_ = kEnemyThinkSeconds;
 	}
+}
+
+void BattleController::usePartyResources(const ItemCatalog& catalog, const Inventory& bag, const std::string& keyItem)
+{
+	session_.setSupplies(catalog, bag);
+	campaign_.emplace(catalog, bag, keyItem);
+}
+
+void BattleController::commitVictoryLoot(Inventory& bag) const
+{
+	if (!campaign_ || outcome_ != Outcome::Victory) return;
+	// Assign the displayed balance and stacks. Never roll again during confirmation.
+	if (loot_.gold > 0) bag.gold = campaign_->bag.gold;
+	for (const auto& item : loot_.items)
+		if (!item.key) bag.counts[item.id] = campaign_->bag.count(item.id);
+}
+
+void BattleController::prepareRewards()
+{
+	const auto foes = session_.defeatedEnemies();
+	auto& campaign = *campaign_;
+	session_.updateInventory(campaign.bag);
+	loot_ = campaign.catalog.awardDrops(campaign.bag, foes, lootRng_);
+	if (!campaign.keyItem.empty())
+		loot_.items.push_back({campaign.keyItem, campaign.keyItem, 1, true});
+
+	const auto& rules = growthRules();
+	for (const auto& unit : session_.units())
+	{
+		if (unit.team != Team::Player) continue;
+		const auto& before = unit.growth;
+		auto after = before;
+		after.gainExperience(rules.victoryExperience(foes,before.level));
+		auto& reward = rewards_.emplace_back();
+		reward.unit = unit.id;
+		reward.total = after.totalExperience()-before.totalExperience();
+		for (int level=before.level; level<=after.level; ++level)
+		{
+			const int limit = rules.requiredExperience(level);
+			reward.bars.push_back({level,level==before.level ? before.exp : 0,level==after.level ? after.exp : limit,limit});
+		}
+		reward.duration = reward.total>0 ? 1.55f + std::min(2.5f,(after.level-before.level)*.75f) : 0.f;
+		rewardEnd_ = std::max(rewardEnd_, reward.duration);
+	}
+}
+
+BattleController::Reward::Progress BattleController::Reward::at(float seconds) const
+{
+	// Each crossed level gets a visible full bar, including an exact threshold gain.
+	const float segment = duration/static_cast<float>(bars.size());
+	std::int64_t credited = 0;
+	for (std::size_t i=0; i<bars.size(); ++i)
+	{
+		const auto& bar = bars[i];
+		const float t = seconds - segment*i;
+		if (i+1<bars.size() && t>=segment)
+		{
+			credited += bar.to-bar.from;
+			continue;
+		}
+		const float part = segment>0.f ? std::clamp((t/segment-.12f)/.78f,0.f,1.f) : 1.f;
+		const double smooth = double(part)*part*(3.-2.*part);
+		const int gain = static_cast<int>(std::llround((bar.to-bar.from)*smooth));
+		const float flash = i ? std::max(0.f,1.f-t/.6f) : 0.f;
+		return {bar.level,bar.from+gain,bar.threshold,credited+gain,flash};
+	}
+	return {};
+}
+
+void BattleController::finishResults()
+{
+	if (countingRewards()) rewardTime_ = rewardEnd_;
+	else leave();
 }
 
 void BattleController::moveTo(Cell cell)
@@ -613,7 +709,8 @@ void BattleController::actOnTarget(Cell cell)
 	const auto target = session_.board().occupant(cell);
 	if (!target || std::find(attackTargetIds_.begin(), attackTargetIds_.end(), *target) == attackTargetIds_.end()) return;
 	cursor_ = focus_ = cell;
-	if (commandSkill_.empty()) executeAction(AttackCommand{ *selected_, *target });
+	if (const auto* row = targetingItem()) executeAction(ItemCommand{*selected_,row->item.id,*target});
+	else if (commandSkill_.empty()) executeAction(AttackCommand{ *selected_, *target });
 	else executeAction(SkillCommand{ *selected_, *target, commandSkill_ });
 }
 
@@ -629,17 +726,31 @@ void BattleController::chooseTarget(std::string skillId)
 	}
 }
 
+bool BattleController::focusCommand(BattleMenuAction action)
+{
+	if (inputState_ != BattleInputState::UnitCommand || !actionAvailable(action)) return false;
+	menuAction_ = action;
+	return true;
+}
+
 void BattleController::selectCommand(BattleMenuAction action)
 {
-	if (inputState_ != BattleInputState::UnitCommand || !actionAvailable(action)) return;
+	if (!focusCommand(action)) return;
 	cursor_ = focus_ = selectedUnit()->cell;
-	menuAction_ = action;
 	switch (action)
 	{
 	case BattleMenuAction::Move: inputState_ = BattleInputState::ChoosingMove; break;
 	case BattleMenuAction::Attack: chooseTarget({}); break;
+	case BattleMenuAction::Item:
+	{
+		const auto& stock = session_.supplies();
+		const auto it = std::find_if(stock.begin(),stock.end(),[&](const auto& row){ return !session_.itemTargets(*selectedUnit(),row).empty(); });
+		choiceIndex_ = it==stock.end() ? 0 : static_cast<std::size_t>(it-stock.begin());
+		inputState_ = BattleInputState::ChoosingItem;
+		break;
+	}
 	case BattleMenuAction::Skill:
-		skillIndex_ = 0;
+		choiceIndex_ = 0;
 		inputState_ = BattleInputState::ChoosingSkill;
 		break;
 	case BattleMenuAction::Defend:
@@ -657,16 +768,36 @@ void BattleController::selectSkill(std::size_t index)
 {
 	const auto* unit = selectedUnit();
 	if (inputState_ != BattleInputState::ChoosingSkill || !unit || index >= unit->skills.size()) return;
-	skillIndex_ = index;
+	choiceIndex_ = index;
 	if (skillAvailable(unit->skills[index])) chooseTarget(unit->skills[index]);
 }
 
-void BattleController::moveSkillSelection(int delta)
+std::size_t BattleController::choiceCount() const
 {
 	const auto* unit = selectedUnit();
-	if (inputState_ != BattleInputState::ChoosingSkill || !unit || unit->skills.empty()) return;
-	const auto last = static_cast<int>(unit->skills.size() - 1);
-	skillIndex_ = static_cast<std::size_t>(std::clamp(static_cast<int>(skillIndex_) + delta, 0, last));
+	if (!unit || !choosingList()) return 0;
+	return inputState_ == BattleInputState::ChoosingItem ? session_.supplies().size() : unit->skills.size();
+}
+
+void BattleController::selectChoice(std::size_t index)
+{
+	if (inputState_ == BattleInputState::ChoosingSkill) return selectSkill(index);
+	if (inputState_ != BattleInputState::ChoosingItem || index >= choiceCount()) return;
+	choiceIndex_ = index;
+	const auto& supply = session_.supplies()[index];
+	auto targets = session_.itemTargets(*selectedUnit(), supply);
+	if (targets.empty()) return;
+	commandSkill_.clear();
+	attackTargetIds_ = std::move(targets);
+	cursor_ = focus_ = session_.unit(attackTargetIds_.front())->cell;
+	inputState_ = BattleInputState::ChoosingTarget;
+}
+
+void BattleController::moveChoice(int delta)
+{
+	const auto count = choiceCount();
+	if (!count) return;
+	choiceIndex_ = static_cast<std::size_t>(std::clamp(static_cast<int>(choiceIndex_) + delta, 0, static_cast<int>(count)-1));
 }
 
 void BattleController::tickEnemy()
@@ -708,12 +839,12 @@ void BattleController::onCancel()
 {
 	if (inputState_ == BattleInputState::BattleEnded)
 	{
-		leave();
+		finishResults();
 		return;
 	}
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
 		return;
-	if (inputState_ == BattleInputState::ChoosingMove || inputState_ == BattleInputState::ChoosingSkill
+	if (inputState_ == BattleInputState::ChoosingMove || choosingList()
 		|| inputState_ == BattleInputState::ChoosingFacing)
 	{
 		cursor_ = focus_ = selectedUnit()->cell;
@@ -724,7 +855,7 @@ void BattleController::onCancel()
 	if (inputState_ == BattleInputState::ChoosingTarget)
 	{
 		cursor_ = focus_ = selectedUnit()->cell;
-		inputState_ = BattleInputState::UnitCommand;
+		inputState_ = targetingItem() ? BattleInputState::ChoosingItem : BattleInputState::UnitCommand;
 		attackTargetIds_.clear();
 		commandSkill_.clear();
 		return;
@@ -769,7 +900,7 @@ void BattleController::onInteract()
 {
 	if (inputState_ == BattleInputState::BattleEnded)
 	{
-		leave();
+		finishResults();
 		return;
 	}
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
@@ -811,9 +942,9 @@ void BattleController::onInteract()
 		return;
 	}
 
-	if (inputState_ == BattleInputState::ChoosingSkill)
+	if (choosingList())
 	{
-		selectSkill(skillIndex_);
+		selectChoice(choiceIndex_);
 		return;
 	}
 	if (inputState_ == BattleInputState::ChoosingTarget) actOnTarget(cursor_);
@@ -824,7 +955,7 @@ void BattleController::hoverCell(std::optional<Cell> cell)
 	if (!active_ || !cell) return;
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking
 		|| inputState_ == BattleInputState::BattleEnded
-		|| inputState_ == BattleInputState::ChoosingSkill)
+		|| choosingList())
 		return;
 	if (!session_.board().inBounds(*cell)) return;
 	if (inputState_ == BattleInputState::ChoosingFacing)
@@ -859,7 +990,7 @@ void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 	}
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
 		return;
-	if (inputState_ == BattleInputState::ChoosingSkill) return;
+	if (choosingList()) return;
 	if (!cell || !session_.board().inBounds(*cell)) return;
 
 	if (inputState_ == BattleInputState::ChoosingTarget)
@@ -1213,16 +1344,29 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		spell.events = {{BattleEventType::Damaged,1,2,1}};
 		auto& view = probe.presentation_;
 		view.prepareAction(battle, spell);
+		const float delay = view.castLead();
+		if (clip->releaseFrame >= 0)
+		{
+			expect(std::abs(delay - std::max(0.f, clip->releaseFrame / clip->fps - spell.motion.cast)) < .0001f,
+				"clip and skill agree on release");
+			if (delay > 0.f)
+			{
+				view.update(0.f, battle);
+				view.showAction(delay * .5f);
+				expect(view.visual(1)->pose == "battle_cast" && !view.effect(), "hold staff before cast effect");
+			}
+		}
 		for (const float t : {.05f, .15f, .2f, .4f})
 		{
 			view.update(0.f, battle);
-			view.showAction(t);
+			view.showAction(delay + t);
 			const auto& caster = *view.visual(1);
 			expect(!caster.offsetX && !caster.offsetY && !caster.dashing && caster.direction == battleDirection(delta),
 				"spell does not step toward target");
 			if (t <= .2f) expect(caster.pose == "battle_cast", "caster raises staff");
 			if (t == .2f && clip->frames > 1 && clip->fps > 0.f)
-				expect(animationFrame(*clip, caster.elapsed) == clip->frames / 2, "staff reaches the release pose");
+				expect(animationFrame(*clip, caster.elapsed) == (clip->releaseFrame >= 0 ? clip->releaseFrame : clip->frames / 2),
+					"staff reaches the release pose");
 			if (t >= .2f)
 				expect(view.effect() && view.effect()->phase == EffectPhase::Flight, "projectile flies during recovery");
 		}
@@ -1232,7 +1376,7 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		spell.motion.travel = 0.f;
 		view.prepareAction(battle, spell);
 		view.update(0.f, battle);
-		view.showAction(.2f);
+		view.showAction(view.castLead() + .2f);
 		expect(view.visual(1)->pose == "battle_cast" && view.effect() && view.effect()->phase == EffectPhase::Impact,
 			"same casting pose for a spell without a projectile");
 		view.update(0.f, probe.session_);
@@ -1346,6 +1490,12 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 void BattleController::update(float deltaSeconds, KeyManager& keys)
 {
 	if (!active_) return;
+	if (inputState_ == BattleInputState::BattleEnded)
+	{
+		if (keys.pressed(KeyAction::Interact) || keys.pressed(KeyAction::Cancel)) finishResults();
+		else rewardTime_ = std::min(rewardEnd_,rewardTime_+std::max(0.f,deltaSeconds));
+		return;
+	}
 
 	if (entryRemaining_ > 0.f)
 	{
@@ -1386,6 +1536,13 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 	if (keys.pressed(KeyAction::Cancel))
 	{
 		onCancel();
+		return;
+	}
+	if (keys.pressed(KeyAction::Inventory) &&
+		(inputState_ == BattleInputState::UnitCommand || inputState_ == BattleInputState::ChoosingItem))
+	{
+		if (inputState_ == BattleInputState::ChoosingItem) onCancel();
+		else selectCommand(BattleMenuAction::Item);
 		return;
 	}
 	if (inputState_ == BattleInputState::FreeCursor && session_.tactics().teamTurns && keys.pressed(KeyAction::BattleCommandNext))

@@ -100,6 +100,7 @@ void BattlePresentation::syncFromSession(const BattleSession& session)
 		visual.defeatProgress = -1.f;
 		visual.alpha = 255.f;
 		visual.hp = unit->hp;
+		visual.mp = unit->mp;
 		visual.infiniteHp = unit->infiniteHp;
 		visual.dashing = false;
 		visual.popup = 0;
@@ -181,6 +182,15 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 	for (std::size_t i = 0; i < action.events.size(); ++i)
 	{
 		const auto& event = action.events[i];
+		if (event.type == BattleEventType::ItemHp || event.type == BattleEventType::ItemMp)
+		{
+			// A short floating recovery amount. No attack, spell or hit reaction.
+			const auto label = event.type == BattleEventType::ItemHp ? HitLabel::ItemHp : HitLabel::ItemMp;
+			hits_.push_back({event.source,event.target.value(),event.value,{},nullptr,false,0.f,false,
+				duration,duration,duration,duration+.65f,{},true,true,false,label,{},BattleEvent::StatusResult::None});
+			duration += .65f;
+			continue;
+		}
 		const bool healing = event.type == BattleEventType::Healed || event.type == BattleEventType::Applied;
 		const bool miss = event.type == BattleEventType::Missed;
 		if ((!healing && !miss && event.type != BattleEventType::Damaged) || !event.target) continue;
@@ -209,12 +219,13 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 			continue;
 		}
 		const Cell direction = target->cell - source->cell;
-		const auto facing = resolveLogicalFacing(source == target ? source->direction : battleDirection(direction));
 		const auto reactionFacing = resolveLogicalFacing(battleDirection(source->cell - target->cell));
 		// One cast can affect several units at once. A counter starts only after the whole group.
 		const bool primary = hits_.empty() || hits_.front().source == event.source;
 		const bool secondary = primary && !hits_.empty();
 		auto motion = primary ? action.motion : AttackMotion{};
+		const auto facing = resolveLogicalFacing(source == target ? source->direction :
+			battleDirection(motion.launchDelta.value_or(direction)));
 		// Only the initiating spell can use the staff clip. A counter is always a basic strike.
 		const bool basicMelee = motion.mode == AttackMode::Melee && (!primary || action.skillId == source->base.basicAttack);
 		if (basicMelee)
@@ -231,22 +242,27 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		const auto* hurt = assets_.findAnimation(target->actorDefinitionId, "battle_hurt", reactionFacing.key);
 		const float attackSeconds = clipSeconds(attack, kFallbackAttackSeconds);
 		const float start = primary ? 0.f : duration;
+		const bool authored = casting && attack->releaseFrame >= 0;
+		const int contactFrame = authored ? attack->releaseFrame : (attack ? attack->frames / 2 : 0);
 		const float contact = attack && attack->frames > 1 && attack->fps > 0.f
-			? static_cast<float>(attack->frames / 2) / attack->fps : attackSeconds * 0.5f;
+			? static_cast<float>(contactFrame) / attack->fps : attackSeconds * 0.5f;
 		const float cast = motion.cast >= 0.f ? motion.cast : contact;
-		const float impact = secondary ? hits_.front().impact : start + cast + motion.travel;
+		// Keep the cast effect and its sound at the end of the preparation.
+		const float lead = authored ? std::max(0.f, contact - cast) : 0.f;
+		const float impact = secondary ? hits_.front().impact : start + lead + cast + motion.travel;
 		// Keep the local time exact even when a counter starts late in the action.
 		motion.cast = cast;
 		const float hitStop = basicMelee && motion.visual && !miss ? motion.visual->hitStop : 0.f;
 		// Fit only the wind-up to the spell. Recovery plays at the authored rate.
-		const float attackEnd = start + (casting ? cast + attackSeconds - contact : std::max(attackSeconds, cast)) + hitStop;
+		const float attackEnd = start + hitStop + (casting
+			? lead + cast + (attackSeconds - contact) : std::max(attackSeconds, cast));
 		const float recovery = motion.visual ? motion.visual->duration : .38f;
 		const float hurtEnd = impact + std::max(recovery, clipSeconds(hurt, kFallbackHurtSeconds));
 		const float end = std::max(attackEnd, hurtEnd + defeatDuration);
 
 		hits_.push_back({ source->id, target->id, event.value, direction, attack ? pose : nullptr, hurt != nullptr,
 			defeatDuration, defeat != nullptr, start, impact, attackEnd, hurtEnd, motion, secondary, healing, i == 0 && action.dash, label,
-			event.statusTag, event.statusResult, hitStop, basicMelee, casting ? contact : -1.f });
+			event.statusTag, event.statusResult, hitStop, basicMelee, casting ? contact : -1.f, lead });
 		duration = std::max(duration, end);
 	}
 	scheduleSounds(session, action, sounds);
@@ -281,6 +297,7 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 	for (std::size_t i = 0; i < hits_.size();)
 	{
 		const auto& hit = hits_[i];
+		if (hit.label == HitLabel::ItemHp || hit.label == HitLabel::ItemMp) { ++i; continue; }
 		const float recovery = hit.hurtEnd - hit.impact;
 		const bool tick = hit.statusResult == Outcome::Tick;
 		// Group a cast's recipients. Counters and damage ticks have their own timing.
@@ -305,6 +322,7 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 		const auto* normalHit = &bank.hit;
 		if (!tick)
 		{
+			if (hit.castLead > 0.f) queueSound(bank.castLead, hit.start, hit.castLead);
 			const auto& attacker = *session.unit(hit.source);
 			const auto& id = i == 0 ? action.skillId : attacker.base.basicAttack;
 			const auto melee = hit.basicMelee ? bank.basicMelee.find(attacker.actorDefinitionId) : bank.basicMelee.end();
@@ -316,7 +334,7 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 			else if (const auto it = bank.skills.find(id); it != bank.skills.end())
 			{
 				const float launch = hit.impact - hit.motion.travel;
-				queueSound(it->second.cast, hit.start, launch - hit.start);
+				queueSound(it->second.cast, hit.start + hit.castLead, hit.motion.cast);
 				if (hit.motion.travel > 0.f) queueSound(it->second.flight, launch, hit.motion.travel);
 				if (landed) queueSound(it->second.impact, hit.impact, recovery);
 			}
@@ -346,7 +364,8 @@ void BattlePresentation::showAction(float elapsed)
 		auto* target = mutableVisual(hit.target);
 		if (!source || !target) continue;
 
-		if (!hit.secondary && source != target) source->direction = battleDirection(hit.direction);
+		if (!hit.secondary && source != target)
+			source->direction = battleDirection(hit.motion.launchDelta.value_or(hit.direction));
 		const float distance = static_cast<float>(std::max(1, manhattan({}, hit.direction)));
 		const float dx = static_cast<float>(hit.direction.x) / distance;
 		const float dy = static_cast<float>(hit.direction.y) / distance;
@@ -358,15 +377,15 @@ void BattlePresentation::showAction(float elapsed)
 		const float held = std::clamp(elapsed - hit.impact, 0.f, hit.hitStop);
 		const bool whiff = hit.basicMelee && missed && elapsed >= hit.impact;
 		const bool casting = hit.castRelease >= 0.f;
-		if (!hit.secondary && visual && !whiff && elapsed < hit.impact + visual->duration)
+		if (!hit.secondary && visual && !whiff && age >= hit.castLead && elapsed < hit.impact + visual->duration)
 		{
-			const float cast = motion.cast;
+			const float cast = hit.castLead + motion.cast;
 			EffectPhase phase = EffectPhase::Impact;
 			float progress = (elapsed - hit.impact) / visual->duration;
 			if (age < cast)
 			{
 				phase = EffectPhase::Cast;
-				progress = age / cast;
+				progress = (age - hit.castLead) / motion.cast;
 			}
 			else if (elapsed < hit.impact && motion.travel > 0.f)
 			{
@@ -381,8 +400,12 @@ void BattlePresentation::showAction(float elapsed)
 			if (hit.attackPose)
 			{
 				source->pose = hit.attackPose;
-				if (casting) source->elapsed = age < motion.cast ? hit.castRelease * (age / motion.cast)
-					: hit.castRelease + (age - motion.cast);
+				if (casting)
+				{
+					const float release = hit.castLead + motion.cast;
+					source->elapsed = age < release ? hit.castRelease * (age / release)
+						: hit.castRelease + (age - release);
+				}
 				else source->elapsed = hit.hitStop > 0.f && elapsed >= hit.impact
 					? motion.cast + motion.travel + std::max(0.f, elapsed - hit.impact - hit.hitStop) : age;
 			}
@@ -418,7 +441,8 @@ void BattlePresentation::showAction(float elapsed)
 		if (elapsed < hit.impact) continue;
 		const float hurtElapsed = elapsed - hit.impact;
 		const int change = hit.healing ? hit.damage : -hit.damage;
-		if (!missed && (hit.healing || !target->infiniteHp)) target->hp = std::max(0, target->hp + change);
+		if (hit.label == HitLabel::ItemMp) target->mp += change;
+		else if (!missed && (hit.healing || !target->infiniteHp)) target->hp = std::max(0, target->hp + change);
 		if (elapsed < hit.hurtEnd)
 		{
 			target->hitLabel = hit.label;

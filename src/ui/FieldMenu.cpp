@@ -163,7 +163,7 @@ sf::FloatRect FieldMenu::pageRect(UiScreen screen) const
 {
 	sf::Vector2f size = resources_.inventory.window;
 	if (screen == UiScreen::Status) size = resources_.status.window;
-	else if (screen == UiScreen::Equipment) size = resources_.equipment.window;
+	else if (screen == UiScreen::Equipment && !bagPage()) size = resources_.equipment.window;
 	else if (screen == UiScreen::Journal) size = resources_.journal.window;
 	else if (screen == UiScreen::SaveLoad) size = resources_.saveLoad.window;
 	else if (screen == UiScreen::Settings) return settingsLayout().panel;
@@ -280,36 +280,133 @@ void FieldMenu::setStory(const StoryState& state, const std::string& journal)
 		story_.records.push_back({ item.id, item.name, item.description, item.id });
 }
 
-void FieldMenu::setParty(std::vector<PartyMember> party, bool showRewards)
+void FieldMenu::setInventory(const ItemCatalog& catalog, const Inventory& bag)
 {
-	if (showRewards)
+	gearClickTarget_.clear();
+	catalog_ = &catalog;
+	bag_ = bag;
+	std::erase_if(story_.items, [](const UiItem& item) { return !item.key; });
+	for (const auto& def : catalog.items())
 	{
-		std::string message;
-		for (std::size_t i = 0; i < party.size() && i < party_.size(); ++i)
+		if (!bag.count(def.id)) continue;
+		auto& row = story_.items.emplace_back();
+		row.id = def.id;
+		row.icon = def.icon;
+		row.tab = row.category = def.equipment() ? "equipment" : "consumable";
+		row.count = bag.count(def.id);
+		row.name = "item." + def.id + ".name";
+		row.description = "item." + def.id + ".description";
+	}
+	if (bagPage()) refreshSelection();
+}
+
+bool FieldMenu::bagPage() const
+{
+	return !previewLoaded_ && catalog_ && !catalog_->items().empty()
+		&& (screen_ == UiScreen::Inventory || screen_ == UiScreen::Equipment);
+}
+
+void FieldMenu::cycleBagMember(int direction)
+{
+	if (party_.size() < 2) return;
+	resetStatusHelp();
+	gearClickTarget_.clear();
+	showAppliedGear_ = false;
+	bagMember_ = (bagMember_ + (direction<0 ? party_.size()-1 : 1)) % party_.size();
+	if (screen_ == UiScreen::Equipment) listIndex_ = listScroll_ = 0;
+	refreshSelection();
+	resources_.play("confirm");
+}
+
+FieldMenu::BagLayout FieldMenu::bagLayout() const
+{
+	BagLayout result;
+	const auto panel = pageRect(screen_);
+	const auto& ui = resources_;
+	const auto& page = ui.inventory;
+	const float left = panel.position.x+ui.padding, top = panel.position.y+ui.padding+ui.titleHeight+12.f;
+	const float bottom = panel.position.y+panel.size.y-ui.padding, h = bottom-top;
+	const float gap = ui.sectionGap*.75f;
+	const auto [portrait, items, details] = page.columnWidths;
+	const float scale = (panel.size.x-2*ui.padding-2*gap)/(portrait+items+details);
+	const float stageWidth = portrait*scale, bagWidth = items*scale;
+	const float x = left+stageWidth+gap, center = left+stageWidth*.5f;
+	const float stageHeight = h*.60f;
+	result.stage = {{left,top},{stageWidth,stageHeight}};
+	result.stats = {{left,top+stageHeight+14.f},{stageWidth,h-stageHeight-14.f}};
+	const float switchY = top+stageHeight-78.f;
+	result.member = {{center-126.f,switchY},{252.f,54.f}};
+	result.memberPrev = {{center-194.f,switchY},{54.f,54.f}};
+	result.memberNext = {{center+140.f,switchY},{54.f,54.f}};
+
+	// Slot order follows the equipment definitions. Empty slots remain visible.
+	std::vector<std::string> slots;
+	for (const auto& def : catalog_->items())
+		if (def.equipment() && std::find(slots.begin(),slots.end(),def.slot)==slots.end()) slots.push_back(def.slot);
+	const auto columns = (slots.size()+1)/2;
+	const float band = stageHeight-116.f;
+	const float side = std::min({stageWidth*.174f,138.f,band/std::max<std::size_t>(1,columns)-12.f});
+	for (std::size_t i=0; i<slots.size(); ++i)
+	{
+		const bool right = (i%2==1);
+		const int n = static_cast<int>(right ? slots.size()/2 : columns);
+		const float cy = top+22.f+band*(.5f+(static_cast<float>(i/2)-(n-1)*.5f)*.84f/n);
+		const float sx = right ? left+stageWidth-side-22.f : left+22.f;
+		result.slots.push_back({slots[i],{{sx,cy-side*.5f},{side,side}}});
+	}
+
+	const float tabHeight = 54.f;
+	if (screen_==UiScreen::Inventory && !page.tabs.empty())
+	{
+		const float contentWidth = bagWidth-4.f*(page.tabs.size()-1);
+		const float equal = contentWidth/page.tabs.size();
+		float minimum = 0.f, longest = 0.f;
+		for (const auto& tab : page.tabs)
 		{
-			const auto& member = party[i];
-			const auto& prior = party_[i];
-			if (prior.id != member.id) continue;
-			const auto experience = member.growth.totalExperience() - prior.growth.totalExperience();
-			if (experience <= 0) continue;
-			const int gain = member.growth.level - prior.growth.level;
-			if (!message.empty()) message += "      ·      ";
-			message += fill(localizedText(gain ? "ui.status.growth.gain" : "ui.status.growth.expGain"), {
-				{"name",localizedText("character."+member.id+".name", member.id)},
-				{"exp",std::to_string(experience)},
-				{"level",std::to_string(member.growth.level)},
-				{"points",std::to_string(gain * growthRules().pointsPerLevel)},
-				{"stats",std::to_string(member.growth.earnedStatPoints - prior.growth.earnedStatPoints)}});
+			minimum += tab.minWidth;
+			longest = std::max(longest,tab.minWidth);
 		}
-		if (!message.empty())
+		float tabX = x;
+		for (const auto& tab : page.tabs)
 		{
-			levelNotice_ = std::move(message);
-			noticeSeconds_ = 3.f;
+			const float width = longest<=equal ? equal : tab.minWidth*contentWidth/minimum;
+			result.tabs.push_back({{tabX,top},{width,tabHeight}});
+			tabX += width+4.f;
 		}
 	}
+	const float detailX = x+bagWidth+gap, detailWidth = details*scale;
+	result.details = {{detailX,top},{detailWidth,h}};
+	result.action = {{detailX+25.f,bottom-92.f},{detailWidth-50.f,66.f}};
+	result.grid = {{x,top+tabHeight+10.f},{bagWidth,h-tabHeight-10.f}};
+	const float mid = result.grid.getCenter().x;
+	result.previous = {{mid-132.f,bottom-70.f},{54.f,54.f}};
+	result.next = {{mid+78.f,bottom-70.f},{54.f,54.f}};
+	const float dx = (bagWidth-24.f)/page.columns;
+	const float dy = (result.grid.size.y-102.f)/page.gridRows;
+	for (int i=0; i<page.pageSize(); ++i)
+		result.rows.push_back({{x+16.f+(i%page.columns)*dx,result.grid.position.y+16.f+(i/page.columns)*dy},{dx-8.f,dy-8.f}});
+
+	// Gauges and stat labels use the same rectangles for painting and pointer input.
+	const auto& stats = ui.status.combatStats;
+	const float half = (stageWidth-2*19.f-40.f)*.5f;
+	const float rowY = result.stats.position.y+53.f;
+	const float step = (result.stats.size.y-124.f)/((stats.size()+3)/2);
+	for (int i=0; i<2; ++i)
+		result.statRows.push_back({i==0 ? "hp" : "mp",{{left+19.f+i*(half+40.f),rowY},{half,50.f}}});
+	for (std::size_t i=0; i<stats.size()+2; ++i)
+	{
+		const auto id = i<stats.size() ? stats[i] : i==stats.size() ? "move" : "speed";
+		result.statRows.push_back({id,{{left+19.f+(i%2)*(half+40.f),rowY+58.f+(i/2)*step},{half,step}}});
+	}
+	return result;
+}
+
+void FieldMenu::setParty(std::vector<PartyMember> party)
+{
 	resetStatusHelp();
 	traitPage_ = 0;
 	party_ = std::move(party);
+	if (bagMember_ >= party_.size()) bagMember_ = 0;
 }
 
 std::optional<SaveRequest> FieldMenu::takeSaveRequest()
@@ -400,7 +497,6 @@ void FieldMenu::finishSaveRequest(const SaveRequest& request, bool succeeded)
 		hoverId_.clear();
 		stopRepeat();
 		loadOnly_ = false;
-		levelNotice_.clear();
 		noticeSeconds_ = 3.f;
 		return;
 	}
@@ -500,6 +596,7 @@ BattleUnit FieldMenu::statusUnit(const PartyMember& member) const
 		rules->traits.equip(unit,statusFlags_);
 		std::erase_if(unit.traits,[&](const auto& slot){ return rules->traits.definitionFor(slot).hidden; });
 	}
+	applyEquipment(unit.base, member.gear);
 	return unit;
 }
 
@@ -542,6 +639,13 @@ std::vector<std::string> FieldMenu::statusEntries() const
 			for (const auto& id : member->skills)
 				if (std::find(member->equippedSkills.begin(), member->equippedSkills.end(), id) == member->equippedSkills.end())
 					entries.push_back(id);
+		return entries;
+	}
+	if (catalog_ && !catalog_->items().empty() && !previewLoaded_ && statusTabIs("gear"))
+	{
+		std::vector<std::string> entries;
+		for (const auto& item : catalog_->items())
+			if (item.equipment() && bag_.equipped(member->id, item.slot) == item.id) entries.push_back(item.id);
 		return entries;
 	}
 	const auto& gear = resources_.status.equipment;
@@ -940,16 +1044,31 @@ std::vector<const UiItem*> FieldMenu::tabItems() const
 	if (resources_.inventory.tabs.empty()) return rows;
 	const auto& tab = resources_.inventory.tabs[static_cast<std::size_t>(std::clamp(tabIndex_, 0, static_cast<int>(resources_.inventory.tabs.size()) - 1))].id;
 	for (const auto& item : menuData().items)
-		if (item.tab == tab && item.count > 0) rows.push_back(&item);
+	{
+		if (item.count<=0) continue;
+		if (tab=="all" || tab==item.tab || (bagPage() && item.category=="equipment" && catalog_->get(item.id).slot==tab))
+			rows.push_back(&item);
+	}
+	if (bagPage() && tab=="all")
+		std::stable_partition(rows.begin(),rows.end(),[](const auto* item){return !item->key;});
 	return rows;
 }
 
 std::vector<const UiItem*> FieldMenu::equipmentItems() const
 {
 	std::vector<const UiItem*> rows;
-	if (!previewLoaded_) return rows;
-	for (const auto& item : preview_.items)
-		if (item.category == "equipment" && item.count > 0) rows.push_back(&item);
+	for (const auto& item : menuData().items)
+	{
+		if (item.category != "equipment" || item.count <= 0) continue;
+		if (bagPage() && bagMember_ < party_.size())
+		{
+			const auto action = catalog_->action(bag_,party_[bagMember_],catalog_->get(item.id));
+			if (action != ItemAction::Remove && action != ItemAction::Equip) continue;
+		}
+		rows.push_back(&item);
+	}
+	if (bagPage())
+		std::stable_partition(rows.begin(),rows.end(),[&](const UiItem* item){return !catalog_->get(item->id).owner.empty();});
 	return rows;
 }
 
@@ -982,6 +1101,12 @@ void FieldMenu::refreshSelection()
 	}
 	if (count <= 0) { listIndex_ = 0; listScroll_ = 0; return; }
 	listIndex_ = std::clamp(listIndex_, 0, count - 1);
+	if (bagPage())
+	{
+		const int size = resources_.inventory.pageSize();
+		listScroll_ = listIndex_/size*size;
+		return;
+	}
 	const int page = screen_ == UiScreen::Inventory ? resources_.inventory.rowsPerPage
 		: screen_ == UiScreen::Equipment ? resources_.equipment.rowsPerPage
 		: screen_ == UiScreen::Journal ? resources_.journal.rowsPerPage
@@ -1113,7 +1238,8 @@ void FieldMenu::focusPointer(const std::string& id)
 	}
 	if (id.rfind("list:", 0) == 0)
 	{
-		if (screen_ == UiScreen::SaveLoad) return;
+		// Crossing other grid cells on the way to the action button must not change the selection.
+		if (screen_ == UiScreen::SaveLoad || bagPage()) return;
 		int index = -1;
 		try
 		{
@@ -1215,6 +1341,9 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 	statusTab_ = 0;
 	skillIndex_ = 0;
 	skillScroll_ = 0;
+	gearClickTarget_.clear();
+	showAppliedGear_ = false;
+	resetStatusHelp();
 	screen_ = next;
 	if (screen_ == UiScreen::SaveLoad)
 	{
@@ -1357,6 +1486,8 @@ void FieldMenu::confirmCurrent()
 
 void FieldMenu::moveSelection(int delta)
 {
+	gearClickTarget_.clear();
+	showAppliedGear_ = false;
 	if (screen_ == UiScreen::KeySettings)
 	{
 		const int reset = static_cast<int>(KeyAction::Count);
@@ -1469,8 +1600,41 @@ void FieldMenu::changeTab(int delta)
 	playMove(resources_.inventory.tabs[static_cast<std::size_t>(tabIndex_)].id);
 }
 
+// A single click selects. Only two completed clicks on the same gear control can toggle it.
+void FieldMenu::clickGear(const std::string& target)
+{
+	const auto rows = screen_ == UiScreen::Inventory ? tabItems() : equipmentItems();
+	if (bagMember_ >= party_.size() || listIndex_ < 0 || listIndex_ >= static_cast<int>(rows.size())) return;
+	const auto& row = *rows[listIndex_];
+	if (row.category != "equipment") return;
+	if (target.starts_with("slot:") && bag_.equipped(party_[bagMember_].id,target.substr(5)) != row.id) return;
+	if (gearClickTarget_ == target && gearClickClock_.getElapsedTime() <= sf::milliseconds(450))
+	{
+		useSelected();
+		return;
+	}
+	gearClickTarget_ = target;
+	gearClickClock_.restart();
+}
+
 void FieldMenu::useSelected()
 {
+	gearClickTarget_.clear();
+	if (bagPage())
+	{
+		const auto rows = screen_ == UiScreen::Inventory ? tabItems() : equipmentItems();
+		if (bagMember_ >= party_.size() || listIndex_ < 0 || listIndex_ >= static_cast<int>(rows.size())) return;
+		const auto& selected = *rows[listIndex_];
+		if (selected.key) return;
+		const auto action = catalog_->action(bag_, party_[bagMember_], catalog_->get(selected.id));
+		if (action == ItemAction::Use || action == ItemAction::Equip || action == ItemAction::Remove)
+		{
+			itemRequest_.emplace(bagMember_, selected.id);
+			// Show actual stats after committing until the next selection.
+			showAppliedGear_ = action != ItemAction::Use;
+		}
+		return;
+	}
 	if (!previewLoaded_) return;
 	if (screen_ == UiScreen::Inventory)
 	{
@@ -1514,6 +1678,42 @@ void FieldMenu::useSelected()
 
 void FieldMenu::activate(const std::string& id)
 {
+	if (id.starts_with("bagStat:")) return;
+	if (bagPage())
+	{
+		showAppliedGear_ = false;
+		if (id != gearClickTarget_) gearClickTarget_.clear();
+	}
+	if (id=="bagMember" || id=="bagForward" || id=="bagBack") { cycleBagMember(id=="bagBack" ? -1 : 1); return; }
+	if (id.starts_with("slot:") && bagPage() && bagMember_<party_.size())
+	{
+		const auto slot = id.substr(5);
+		const auto worn = bag_.equipped(party_[bagMember_].id,slot);
+		if (screen_==UiScreen::Inventory)
+		{
+			const auto& tabs = resources_.inventory.tabs;
+			const auto it = std::find_if(tabs.begin(),tabs.end(),[&](const auto& tab){return tab.id==slot;});
+			tabIndex_ = it==tabs.end() ? 0 : static_cast<int>(it-tabs.begin());
+		}
+		const auto rows = screen_==UiScreen::Inventory ? tabItems() : equipmentItems();
+		const auto match = std::find_if(rows.begin(),rows.end(),[&](const auto* item){
+			return !item->key && (worn.empty() ? catalog_->get(item->id).slot==slot : item->id==worn);
+		});
+		listIndex_ = match==rows.end() ? 0 : static_cast<int>(match-rows.begin());
+		refreshSelection();
+		playMove(id);
+		return;
+	}
+	if (id == "bagPrev" || id == "bagNext")
+	{
+		const int page = static_cast<int>(bagLayout().rows.size());
+		const int offset = id == "bagPrev" ? -page : page;
+		listScroll_ = std::max(0,listScroll_+offset);
+		listIndex_ += offset;
+		refreshSelection();
+		playMove(id);
+		return;
+	}
 	if (id == "upgrade") { requestUpgrade(); return; }
 	if (id == "equip") { editSkills(); return; }
 	if (id == "earlier" || id == "later") { editSkills(id == "earlier" ? -1 : 1); return; }
@@ -1780,6 +1980,12 @@ bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
 	if (!replacingWith_.empty()) return false;
 	if (!available() || confirmation_ != Confirmation::None || screen_ == UiScreen::KeySettings) return false;
+	if (bagPage() && party_.size()>1 && key == KeyManager::keyFromName(resources_.status.switchKey)
+		&& !shortcutBlocked(key,keys,std::nullopt))
+	{
+		cycleBagMember();
+		return true;
+	}
 	if (screen_ == UiScreen::Status && statusDetail_ && party_.size()>1
 		&& key == KeyManager::keyFromName(resources_.status.switchKey) && !shortcutBlocked(key,keys,std::nullopt))
 	{
@@ -1856,7 +2062,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		return;
 	}
 	if (!isOpen() || capturingKey_) return;
-	if (screen_ == UiScreen::Status && statusDetail_) helpTime_ += seconds;
+	if ((screen_ == UiScreen::Status && statusDetail_) || bagPage()) helpTime_ += seconds;
 	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
 	if (screen_ == UiScreen::Status && statusDetail_ && statusSkillsTab() && keys.pressed(KeyAction::BattleCommandNext))
 	{
@@ -1886,6 +2092,18 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		if (keys.pressed(KeyAction::Interact)) confirmCurrent();
 		return;
 	}
+	if (bagPage())
+	{
+		const int cols = resources_.inventory.columns;
+		if (screen_==UiScreen::Inventory && keys.pressed(KeyAction::BattleCommandNext) && !resources_.inventory.tabs.empty())
+			activate("tab:"+std::to_string((tabIndex_+1)%resources_.inventory.tabs.size()));
+		if (stepped(keys,KeyAction::MoveLeft,seconds)) moveSelection(-1);
+		if (stepped(keys,KeyAction::MoveRight,seconds)) moveSelection(1);
+		if (stepped(keys,KeyAction::MoveUp,seconds) && listIndex_>=cols) moveSelection(-cols);
+		if (stepped(keys,KeyAction::MoveDown,seconds) && (listIndex_/cols+1)*cols<listCount()) moveSelection(cols);
+		if (keys.pressed(KeyAction::Interact)) confirmCurrent();
+		return;
+	}
 	if (stepped(keys, KeyAction::MoveUp, seconds)) moveSelection(-1);
 	if (stepped(keys, KeyAction::MoveDown, seconds)) moveSelection(1);
 	if (stepped(keys, KeyAction::MoveLeft, seconds)) changeTab(-1);
@@ -1896,6 +2114,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 
 void FieldMenu::onFocusLost()
 {
+	gearClickTarget_.clear();
 	capturedKey_.reset();
 	stopRepeat();
 	armed_.clear();
@@ -2295,8 +2514,11 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 					break;
 				}
 			}
-			activate(armed_);
+			const bool gearControl = bagPage() && (id.starts_with("list:") || id.starts_with("slot:"));
+			activate(id);
+			if (gearControl) clickGear(id);
 		}
+		else gearClickTarget_.clear();
 		armed_.clear();
 		return true;
 	}
@@ -2372,7 +2594,29 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 	const auto panel = pageRect(screen_);
 	add("back", headingBackRect(panel, headingBackLabel()));
 	const float body = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
-	if (screen_ == UiScreen::Inventory)
+	if (bagPage())
+	{
+		const auto layout = bagLayout();
+		const auto rows = screen_ == UiScreen::Inventory ? tabItems() : equipmentItems();
+		for (std::size_t i=0; i<layout.tabs.size(); ++i) add("tab:" + std::to_string(i), layout.tabs[i]);
+		if (party_.size()>1)
+		{
+			add("bagMember",layout.member);
+			add("bagBack",layout.memberPrev);
+			add("bagForward",layout.memberNext);
+		}
+		for (const auto& [slot,box] : layout.slots) add("slot:"+slot,box);
+		if (bagMember_ < party_.size())
+			for (const auto& [id,rect] : layout.statRows) add("bagStat:"+id,rect);
+		const int count = static_cast<int>(rows.size());
+		for (int i=0; i<static_cast<int>(layout.rows.size()) && listScroll_+i<count; ++i)
+			add("list:" + std::to_string(listScroll_+i), layout.rows[i]);
+		if (listScroll_ > 0) add("bagPrev",layout.previous);
+		if (listScroll_ + static_cast<int>(layout.rows.size()) < count) add("bagNext",layout.next);
+		if (listIndex_ >= 0 && listIndex_ < count && !rows[listIndex_]->key && bagMember_ < party_.size())
+			add("action",layout.action);
+	}
+	else if (screen_ == UiScreen::Inventory)
 	{
 		float x = panel.position.x + resources_.padding;
 		for (int i = 0; i < static_cast<int>(resources_.inventory.tabs.size()); ++i)

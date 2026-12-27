@@ -155,6 +155,49 @@ sf::IntRect rect4(const json& value)
 	return { { value[0].get<int>(), value[1].get<int>() }, { value[2].get<int>(), value[3].get<int>() } };
 }
 
+bool fitsSheet(const sf::IntRect& rect, sf::Vector2u size)
+{
+	return rect.position.x >= 0 && rect.position.y >= 0 && rect.size.x > 0 && rect.size.y > 0
+		&& rect.position.x <= int(size.x) - rect.size.x && rect.position.y <= int(size.y) - rect.size.y;
+}
+
+void loadInventoryPortraits(UiInventory& inventory, const std::filesystem::path& root, const json& sheet)
+{
+	const std::string context = "inventory.portraits";
+	try
+	{
+		const auto file = sheet.at("file").get<std::string>();
+		const auto path = childPath(root, file);
+		sf::Image image;
+		if (!path || !std::filesystem::is_regular_file(*path) || !image.loadFromFile(*path))
+			throw std::runtime_error("cannot load " + file);
+		const auto& regions = sheet.at("regions");
+		if (!regions.is_object()) throw std::runtime_error("expected regions by character ID");
+		for (const auto& [id, bounds] : regions.items())
+		{
+			try
+			{
+				const auto rect = rect4(bounds);
+				if (id.empty() || !fitsSheet(rect, image.getSize())) throw std::runtime_error("invalid portrait region");
+				// Separate textures keep the neighbouring figure out of lower mip levels.
+				sf::Texture portrait;
+				if (!portrait.loadFromImage(image, false, rect)) throw std::runtime_error("cannot load portrait");
+				portrait.setSmooth(true);
+				if (!portrait.generateMipmap()) Log::warning(context + "." + id + ": mipmaps unavailable");
+				inventory.portraits.emplace(id, std::move(portrait));
+			}
+			catch (const std::exception& error)
+			{
+				Log::warning(context + ".regions." + id + " (" + file + "): " + error.what());
+			}
+		}
+	}
+	catch (const std::exception& error)
+	{
+		Log::warning(context + ": " + error.what());
+	}
+}
+
 std::unordered_map<std::string, std::string> stringMap(const json& object)
 {
 	std::unordered_map<std::string, std::string> out;
@@ -182,6 +225,15 @@ const sf::Texture* UiResources::panelTexture(const std::string& id) const
 {
 	const auto found = frames_.find(id);
 	return found == frames_.end() ? nullptr : &found->second;
+}
+
+const sf::Texture* UiResources::inventoryPortrait(const std::string& characterId) const
+{
+	if (const auto it = inventory.portraits.find(characterId); it != inventory.portraits.end())
+		return &it->second;
+	const auto& portraits = fieldStyle.dialogue.portraits;
+	const auto it = portraits.find("character." + characterId + ".name");
+	return it == portraits.end() ? nullptr : &it->second;
 }
 
 // The resource pack sets the overall level. Player percentages scale that mix.
@@ -258,6 +310,11 @@ void UiResources::refreshText()
 	translate("ui.menu.title", menuTitle);
 	translateRows("ui.menu.", menuItems);
 	translateRows("ui.inventory.tabs.", inventory.tabs);
+	for (auto& tab : inventory.tabs)
+	{
+		const sf::Text caption(font(),sf::String::fromUtf8(tab.label.begin(),tab.label.end()),16);
+		tab.minWidth = caption.getLocalBounds().size.x+15.f;
+	}
 	translateMap("ui.inventory.labels.", inventory.labels);
 	translate("ui.status.title", status.title);
 	translateRows("ui.status.gauges.", status.gauges);
@@ -440,6 +497,18 @@ bool UiResources::load(const sf::Font& fallback)
 		};
 		const json inventoryJson = loadPage("inventory");
 		inventory.window = size2(inventoryJson.at("window"), "inventory.window");
+		if (inventoryJson.contains("columnWidths"))
+		{
+			const auto& widths = inventoryJson.at("columnWidths");
+			if (!widths.is_array() || widths.size() != inventory.columnWidths.size())
+				throw std::runtime_error("inventory.columnWidths");
+			for (std::size_t i=0; i<widths.size(); ++i)
+			{
+				const float width = widths[i].get<float>();
+				if (!(width > 0.f && width <= canvas.x)) throw std::runtime_error("inventory.columnWidths");
+				inventory.columnWidths[i] = width;
+			}
+		}
 		for (const auto& tab : inventoryJson.at("tabs"))
 		{
 			const auto id = tab.at("id").get<std::string>();
@@ -447,10 +516,34 @@ bool UiResources::load(const sf::Font& fallback)
 				throw std::runtime_error("duplicate inventory tab " + id);
 			inventory.tabs.push_back({ id, tab.at("label").get<std::string>() });
 		}
+		if (inventoryJson.contains("grid"))
+		{
+			const auto& dims = inventoryJson.at("grid");
+			if (!dims.is_array() || dims.size()!=2 || !dims[0].is_number_integer() || !dims[1].is_number_integer()
+				|| dims[0]<1 || dims[0]>8 || dims[1]<1 || dims[1]>8) throw std::runtime_error("inventory.grid");
+			inventory.columns = dims[0].get<int>();
+			inventory.gridRows = dims[1].get<int>();
+		}
 		inventory.listWidth = inventoryJson.at("listWidth").get<float>();
 		inventory.rowsPerPage = inventoryJson.at("rowsPerPage").get<int>();
 		inventory.detailIconSize = inventoryJson.at("detailIconSize").get<float>();
 		inventory.labels = stringMap(inventoryJson.at("labels"));
+		if (inventoryJson.contains("portraits"))
+			loadInventoryPortraits(inventory, root, inventoryJson.at("portraits"));
+		if (inventoryJson.contains("icons"))
+		{
+			const auto& sheet = inventoryJson.at("icons");
+			const auto path = childPath(root, sheet.at("file").get<std::string>());
+			if (!path || !loadTexture(itemSheet.emplace(), *path, false))
+				throw std::runtime_error("inventory icon sheet");
+			const auto size = itemSheet->getSize();
+			for (const auto& [id, bounds] : sheet.at("regions").items())
+			{
+				const auto rect = rect4(bounds);
+				if (!fitsSheet(rect, size) || icons.contains(id)) throw std::runtime_error("invalid inventory icon " + id);
+				itemIcons.emplace(id, rect);
+			}
+		}
 		const json statusJson = loadPage("status");
 		status.window = size2(statusJson.at("window"), "status.window");
 		status.title = statusJson.at("title").get<std::string>();
@@ -559,7 +652,7 @@ bool UiResources::load(const sf::Font& fallback)
 			if (page.contains("labels")) out.labels = stringMap(page.at("labels"));
 			return page;
 		};
-		simple("equipment", equipment);
+		if (seen.contains("equipment")) simple("equipment", equipment);
 		simple("journal", journal);
 		simple("saveLoad", saveLoad);
 		for (const auto* id : { "summary", "damaged", "loadBackup", "restorePrompt", "loadBackupPrompt",

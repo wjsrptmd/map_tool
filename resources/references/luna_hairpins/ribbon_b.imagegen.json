@@ -3,7 +3,7 @@
   "mode": "built-in",
   "design": "초기 루나의 짧고 가볍게 뻗친 은백색 머리, 파란 리본과 금색 네 갈래 별핀. 대화 기본 표정은 차분하고 또렷한 시선의 B안.",
   "selectedExpression": "resources/references/luna_hairpins/calm_options.png",
-  "expressionRecord": "prompts/luna_hairpins/calm_options.imagegen.json",
+  "expressionRecord": "resources/references/luna_hairpins/calm_options.imagegen.json",
   "previousResources": "resources/backup/chapter1-20261225-112344",
   "assets": {
     "10": {

@@ -527,12 +527,19 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             for (const auto& direction : state.value().items())
             {
                 if (direction.key().empty()) maptool::fail("animation direction is empty");
-                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors", "blink"});
+                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors", "blink", "releaseFrame"});
                 Animation animation;
                 animation.image = fileInside(charactersDir_, folder, requireText(direction.value(), "image"));
                 animation.frames = requireInt(direction.value(), "frames", 1);
                 animation.fps = requireNumber(direction.value(), "fps", 0.f);
                 animation.loop = requireBool(direction.value(), "loop");
+                if (direction.value().contains("releaseFrame"))
+                {
+                    animation.releaseFrame = requireInt(direction.value(), "releaseFrame", 1);
+                    if (state.key() != "battle_cast" || animation.loop || animation.fps <= 0.f
+                        || animation.releaseFrame >= animation.frames)
+                        maptool::fail(state.key() + "/" + direction.key() + ".releaseFrame requires a frame inside a non-looping battle_cast with positive fps");
+                }
                 if (const auto anchors = direction.value().find("frameAnchors"); anchors != direction.value().end())
                 {
                     const std::string where = state.key() + "/" + direction.key() + ".frameAnchors";

@@ -86,8 +86,10 @@ class FieldMenu
 public:
 	explicit FieldMenu(FieldController& field) : field_(field) { stopRepeat(); }
 	bool load(const sf::Font& fallback, bool useLanguageFont);
-	void setParty(std::vector<PartyMember> party, bool showRewards = false);
+	void setParty(std::vector<PartyMember> party);
 	void setStory(const StoryState& state, const std::string& journal);
+	void setInventory(const ItemCatalog& catalog, const Inventory& bag);
+	auto takeItemRequest() { return std::exchange(itemRequest_, std::nullopt); }
 	using Allocation = std::pair<std::string, std::string>;
 	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
 	auto takeUpgrade() { return std::exchange(upgrade_, std::nullopt); }
@@ -131,6 +133,8 @@ public:
 	void runStatusSelfTest();
 	void runSettingsSelfTest(sf::RenderWindow& window, const std::filesystem::path& resources);
 	void runLanguageSelfTest();
+	void testBagClick(sf::RenderWindow& window, const std::string& id);
+	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testJournal(const std::string& expected, const std::function<void()>& draw);
 
 private:
@@ -238,6 +242,8 @@ private:
 	void resetStatusHelp();
 	void cycleMember();
 	void drawOverview(sf::RenderTarget& target, const PartyMember& member, const StatusDetailLayout& layout) const;
+	void drawStatusHelp(sf::RenderTarget& target, const StatusDetailLayout& layout, const std::string& statTitle,
+		sf::Color accent, sf::Vector2f anchor, const EquippedTrait* focused = nullptr) const;
 	const PartyMember* statusMember() const;
 	bool statusSkillsTab() const;
 	void requestUpgrade();
@@ -331,7 +337,6 @@ private:
 	bool loadButtonSelected_ = false;
 	bool loadOnly_ = false;
 	float noticeSeconds_ = 0.f;
-	std::string levelNotice_;
 	std::string cancelLabel_ = "Esc";
 	std::string armed_;
 	std::string hoverId_;
@@ -341,6 +346,26 @@ private:
 	std::unordered_map<std::string, int> pageScroll_;
 	Live preview_;
 	Live story_;
+	const ItemCatalog* catalog_ = nullptr;
+	Inventory bag_;
+	std::size_t bagMember_ = 0;
+	std::string gearClickTarget_;
+	sf::Clock gearClickClock_;
+	bool showAppliedGear_ = false;
+	void clickGear(const std::string& target);
+	std::optional<std::pair<std::size_t, std::string>> itemRequest_;
+	bool bagPage() const;
+	void cycleBagMember(int direction = 1);
+	struct BagLayout
+	{
+		sf::FloatRect stage, stats, grid, member, memberPrev, memberNext, details, action, previous, next;
+		std::vector<sf::FloatRect> tabs, rows;
+		std::vector<std::pair<std::string,sf::FloatRect>> slots, statRows;
+	};
+	BagLayout bagLayout() const;
+	void drawBag(sf::RenderTarget& target, CharacterManager& characters) const;
+	bool drawMemberPortrait(sf::RenderTarget& target, CharacterManager& characters,
+		const std::string& id, sf::FloatRect rect) const;
 	const Live& menuData() const { return previewLoaded_ ? preview_ : story_; }
 	bool previewLoaded_ = false;
 	std::vector<PartyMember> party_;

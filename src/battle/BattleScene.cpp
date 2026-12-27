@@ -134,6 +134,9 @@ void BattleScene::startEncounterWithSeed(
 void BattleScene::update(float deltaSeconds, KeyManager& keys)
 {
 	const Cell cameraBefore = controller_.cameraCell();
+	// Keyboard cycling takes over until the mouse moves again.
+	if (controller_.inputState() == BattleInputState::UnitCommand && keys.pressed(KeyAction::BattleCommandNext))
+		hudPointer_.reset();
 	// Global speed scales idle frames, action holds, enemy think, and future move/attack tweens.
 	controller_.update(deltaSeconds * speed_, keys);
 	if (!pressing_ && controller_.cameraCell() != cameraBefore)
@@ -206,8 +209,12 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 	{
 		hudPointer_ = moved->position;
 		const auto hit = hitAt(moved->position);
-		if (!hudPress_ && hit && hit->control == BattleHudControl::Skill)
-			controller_.moveSkillSelection(static_cast<int>(hit->skillIndex) - static_cast<int>(controller_.skillIndex()));
+		if (!hudPress_ && hit && hit->commandFocus)
+			controller_.focusCommand(*hit->commandFocus);
+		if (!hudPress_ && hit && hit->control == BattleHudControl::Portrait && controller_.targetingItem())
+			controller_.hoverCell(controller_.session().unit(hit->unitId)->cell);
+		if (!hudPress_ && hit && hit->control == BattleHudControl::Entry)
+			controller_.moveChoice(static_cast<int>(hit->choiceIndex) - static_cast<int>(controller_.choiceIndex()));
 		return hudPress_.has_value() || hit.has_value();
 	}
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>())
@@ -225,17 +232,14 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 		if (hit != armed) return true;
 		switch (hit->control)
 		{
-		case BattleHudControl::Move: controller_.selectCommand(BattleMenuAction::Move); break;
-		case BattleHudControl::Attack: controller_.selectCommand(BattleMenuAction::Attack); break;
-		case BattleHudControl::SkillMenu: controller_.selectCommand(BattleMenuAction::Skill); break;
-		case BattleHudControl::Defend: controller_.selectCommand(BattleMenuAction::Defend); break;
-		case BattleHudControl::Skill: controller_.selectSkill(hit->skillIndex); break;
+		case BattleHudControl::Command: controller_.selectCommand(*hit->commandFocus); break;
+		case BattleHudControl::Entry: controller_.selectChoice(hit->choiceIndex); break;
 		case BattleHudControl::Portrait:
 		{
 			const auto* unit = controller_.session().unit(hit->unitId);
 			if (!unit || unit->team != Team::Player) break;
 			// Reuse map selection, including the movement and opening locks.
-			if (unit->turnState == UnitTurnState::Ready || controller_.selected() == unit->id)
+			if (controller_.targetingItem() || unit->turnState == UnitTurnState::Ready || controller_.selected() == unit->id)
 			{
 				controller_.clickCell(unit->cell, true);
 				if (controller_.selected() == unit->id) cameraPan_ = {};
@@ -252,8 +256,8 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
 		const auto hit = hitAt(wheel->position);
-		if (hit && controller_.inputState() == BattleInputState::ChoosingSkill && wheel->wheel == sf::Mouse::Wheel::Vertical)
-			controller_.moveSkillSelection(wheel->delta > 0.f ? -1 : 1);
+		if (hit && controller_.choosingList() && wheel->wheel == sf::Mouse::Wheel::Vertical)
+			controller_.moveChoice(wheel->delta > 0.f ? -1 : 1);
 		return hit.has_value();
 	}
 	return false;

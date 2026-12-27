@@ -127,6 +127,10 @@ void Game::openChapter(const GameSettings& settings)
 	audio_.load(projectDirectory(), maps_, story_);
 	field_.delivery().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps_.currentChapter())), story_);
 	state_ = story_.initial;
+	catalog_.load(projectDirectory() / "config" / "inventory.json");
+	bag_ = {};
+	catalog_.sync(bag_, state_.party);
+	settings_.party = state_.party;
 	refreshStory();
 }
 
@@ -142,6 +146,7 @@ SaveRecord Game::captureSave() const
 	record.direction = player.body.direction;
 	record.defeated = service_.defeatedHostiles();
 	record.defeatedOnMap = service_.defeatedOnMap();
+	if (!catalog_.items().empty() || bag_.gold > 0) record.inventory = bag_;
 	if (story_.enabled()) record.story = state_.progress;
 	else record.fieldAllocations = state_.progress.allocations;
 	for (const auto& member : settings_.party)
@@ -226,6 +231,8 @@ void Game::restoreSave(const SaveRecord& record)
 		restoredAudio.emplace().load(projectDirectory(), maps, story_);
 		restoredDialogue.emplace().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps.currentChapter())), story_);
 	}
+	auto bag = record.inventory.value_or(Inventory{});
+	catalog_.sync(bag, state.party);
 	auto menuParty = state.party;
 	auto party = state.party;
 
@@ -240,6 +247,7 @@ void Game::restoreSave(const SaveRecord& record)
 	dialogues_ = std::move(dialogues);
 	settings_.party = std::move(party);
 	menu_.setParty(std::move(menuParty));
+	bag_ = std::move(bag);
 	state_ = std::move(state);
 	running_ = retry_ = nullptr;
 	refreshStory();
@@ -251,6 +259,18 @@ void Game::restoreSave(const SaveRecord& record)
 
 void Game::applyPartyEdits()
 {
+	if (const auto change = menu_.takeItemRequest())
+	{
+		const auto& [index, id] = *change;
+		if (index < state_.party.size() && catalog_.apply(bag_, state_.party[index], id))
+		{
+			settings_.party = state_.party;
+			menu_.setParty(settings_.party);
+			menu_.setInventory(catalog_, bag_);
+			menu_.playSound("confirm");
+		}
+		return;
+	}
 	if (auto change = menu_.takeLoadout())
 	{
 		const auto index = change->first;
@@ -373,6 +393,7 @@ void Game::startContactBattle(const CharacterService::FieldBattleContact& contac
 	}
 	auto definition = bakeFieldBattle(*layout, maps_, objects_, enterable);
 	battle_.startFieldEncounter(allies, enemies, std::move(definition), layout->origin, contact.ally, contact.enemy);
+	battle_.usePartyResources(catalog_,bag_);
 	mode_ = GameMode::Battle;
 	Log::info("contact battle radius " + std::to_string(layout->radius)
 		+ " allies " + std::to_string(allies.size())
@@ -448,6 +469,7 @@ void Game::refreshStory()
 	field_.setMapVisuals(atmosphere, story_.worldFallback);
 	field_.setStoryMarkers(std::move(markers), std::move(floorFeatures));
 	menu_.setStory(state_, journal);
+	menu_.setInventory(catalog_, bag_);
 }
 
 float Game::battleZoom() const
@@ -516,6 +538,9 @@ void Game::startStoryBattle()
 	for (const auto& id : battle.enemies) enemies.push_back({ id, {} });
 	battle_.startEncounterWithSeed(allies, enemies, state_.progress.history.size() + 1, battle.arena);
 	arenaShadows_.reset();
+	// Cast and victory dialogue replace the field choice before the event commits.
+	battleOption_ = running_->hasChoice() ? field_.selectedOption() : -1;
+	if (!running_->replay) battle_.usePartyResources(catalog_, bag_, running_->grantedItem(battleOption_));
 	battle_.setOpening(battle.opening);
 	keys_.reset();
 	mode_ = GameMode::Battle;
@@ -549,6 +574,7 @@ void Game::finishStoryBattle(bool won)
 		if (!running_->replay)
 		{
 			battle_.session().updatePartyResources(state_.party);
+			battle_.session().updateInventory(bag_);
 			// Remove only the defeated event actor before the first victory line. Story rewards still commit afterwards.
 			if (!actor.empty() && std::find(battle.enemies.begin(), battle.enemies.end(), running_->actor) != battle.enemies.end())
 			{
@@ -642,9 +668,13 @@ void Game::updateStory()
 		startStoryBattle();
 		return;
 	}
-	story_.commit(state_, *running_, running_->hasChoice() ? field_.selectedOption() : -1);
+	const bool encounter = !running_->battle.empty();
+	const int option = running_->hasChoice() ? (encounter ? battleOption_ : field_.selectedOption()) : -1;
+	story_.commit(state_, *running_, option);
+	if (encounter && !running_->replay) battle_.commitVictoryLoot(bag_);
+	catalog_.sync(bag_, state_.party);
 	settings_.party = state_.party;
-	menu_.setParty(settings_.party, !running_->battle.empty() && !running_->replay);
+	menu_.setParty(settings_.party);
 	if (const auto& to = running_->destination)
 	{
 		maps_.setCurrentMap(to->map.x, to->map.y);
@@ -688,16 +718,15 @@ void Game::returnFromBattle()
 		return;
 	}
 	battle_.session().updatePartyResources(settings_.party);
+	battle_.session().updateInventory(bag_);
 	if (battle_.outcome() == BattleController::Outcome::Victory)
 	{
-		std::vector<std::string> defeated;
-		for (const auto& unit : battle_.session().units())
-			if (unit.team == Team::Enemy && unit.turnState == UnitTurnState::Defeated)
-				defeated.push_back(unit.actorDefinitionId);
-		awardVictoryExperience(settings_.party, defeated);
+		awardVictoryExperience(settings_.party,battle_.session().defeatedEnemies());
+		battle_.commitVictoryLoot(bag_);
 	}
+	menu_.setInventory(catalog_,bag_);
 	state_.party = settings_.party;
-	menu_.setParty(settings_.party, battle_.outcome() == BattleController::Outcome::Victory);
+	menu_.setParty(settings_.party);
 	applyFieldBattlePositions();
 	const auto& enemyIds = battle_.encounterEnemyInstanceIds();
 	if (battle_.outcome() == BattleController::Outcome::Victory)

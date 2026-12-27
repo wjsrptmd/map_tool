@@ -21,7 +21,6 @@ enum class KeyAction
     BattleCommandNext,
     Inventory,
     Status,
-    Equipment,
     Journal,
     Count
 };

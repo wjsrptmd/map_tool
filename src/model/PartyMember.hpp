@@ -1,5 +1,6 @@
 #pragma once
 #include "Growth.hpp"
+#include "Inventory.hpp"
 #include <set>
 #include <nlohmann/json.hpp>
 #include <filesystem>
@@ -33,6 +34,7 @@ struct PartyMember
 	int heart = 0;
 	bool heartUnlocked = false;
 	CharacterGrowth growth;
+	EquipmentBonuses gear; // Derived from the bag, never persisted as character stats.
 };
 
 void awardVictoryExperience(std::vector<PartyMember>& party, const std::vector<std::string>& defeatedActors);

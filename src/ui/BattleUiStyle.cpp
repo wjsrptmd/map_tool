@@ -254,6 +254,7 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 	loadIcon(shapes.child("move"), style.icons.move);
 	loadIcon(shapes.child("attack"), style.icons.attack);
 	loadIcon(shapes.child("skill"), style.icons.skill);
+	loadIcon(shapes.child("item"), style.icons.item);
 	loadIcon(shapes.child("defend"), style.icons.defend);
 	loadIcon(shapes.child("rollback"), style.icons.rollback);
 	loadIcon(shapes.child("wait"), style.icons.wait);

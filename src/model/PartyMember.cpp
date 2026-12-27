@@ -218,17 +218,21 @@ int GrowthRules::experienceForMonster(const std::string& id, int characterLevel)
 	return std::max(1, static_cast<int>(scaled));
 }
 
+std::int64_t GrowthRules::victoryExperience(const std::vector<std::string>& foes, int level) const
+{
+	// Price every spawn at the level before this battle's reward.
+	std::int64_t total = 0;
+	for (const auto& id : foes) total += experienceForMonster(id,level);
+	return total;
+}
+
 void awardVictoryExperience(std::vector<PartyMember>& party, const std::vector<std::string>& defeatedActors)
 {
 	const auto& rules = growthRules();
 	for (auto& member : party)
 	{
 		if (!member.profile) continue;
-		// Round per monster, then level up once the entire encounter has been priced.
-		std::int64_t total = 0;
-		for (const auto& id : defeatedActors)
-			total += rules.experienceForMonster(id, member.growth.level);
-		member.growth.gainExperience(total);
+		member.growth.gainExperience(rules.victoryExperience(defeatedActors,member.growth.level));
 	}
 }
 

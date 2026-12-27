@@ -351,6 +351,7 @@ SaveRecord SaveService::read(const fs::path& file) const
 					growth.skillCosts[id].assign(steps, growthRules().upgradeCost(1));
 		}
 	}
+	if (data.contains("inventory")) record.inventory = data.at("inventory").get<Inventory>();
 	if (record.party.front().id != record.characterId) throw std::runtime_error("invalid save party leader");
 	const auto& enemies = data.at("defeatedEnemies");
 	record.defeated = ids(enemies.at("permanent"));
@@ -430,6 +431,7 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 		{ "defeatedEnemies", { { "permanent", record.defeated }, { "currentMap", record.defeatedOnMap } } },
 		{ "display", { { "chapter", record.summary.chapter }, { "mapName", record.summary.mapName }, { "savedAt", timestamp } } }
 	};
+	if (record.inventory) data["inventory"] = *record.inventory;
 	if (record.story)
 	{
 		auto history = json::array();

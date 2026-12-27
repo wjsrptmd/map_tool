@@ -49,6 +49,7 @@ struct Animation
     std::vector<CharacterAnchor> frameAnchors;
     std::optional<IdlePlayback> idlePlayback;
     std::optional<IdleBlink> blink;
+    int releaseFrame = -1; // Optional authored spell release, counted from zero.
 
     CharacterAnchor anchorForFrame(int frame, CharacterAnchor fallback) const
     {

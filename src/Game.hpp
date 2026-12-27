@@ -97,9 +97,12 @@ private:
 	Story story_;
 	WorldAudio audio_;
 	StoryState state_;
+	ItemCatalog catalog_;
+	Inventory bag_;
 	const StoryEvent* running_ = nullptr;
 	const StoryEvent* retry_ = nullptr;
 	bool victory_ = false;
+	int battleOption_ = -1;
 	Cell storyMap_;
 	std::optional<SaveService> saves_;
 };

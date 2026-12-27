@@ -28,6 +28,24 @@ public:
 		Defeat
 	};
 
+	// Read-only preview. Game/Story commit the reward once, after returning from the battle.
+	struct Reward
+	{
+		struct Bar { int level, from, to, threshold; };
+		struct Progress { int level, exp, threshold; std::int64_t earned; float flash; };
+		BattleUnitId unit;
+		std::vector<Bar> bars;
+		std::int64_t total = 0;
+		float duration = 0.f;
+		Progress at(float seconds) const;
+	};
+	const std::vector<Reward>& rewards() const { return rewards_; }
+	float rewardTime() const { return rewardTime_; }
+	bool countingRewards() const { return rewardTime_ < rewardEnd_; }
+	const VictoryLoot& victoryLoot() const { return loot_; }
+	void usePartyResources(const ItemCatalog& catalog, const Inventory& bag, const std::string& keyItem);
+	void commitVictoryLoot(Inventory& bag) const;
+
 	explicit BattleController(BattleCharacterAssets& assets);
 
 	void startTraining(std::shared_ptr<const BattleMapDefinition> map, BattleSession session);
@@ -65,9 +83,16 @@ public:
 	void setSoundPlayer(std::function<void(const BattleSound&)> play) { playSound_ = std::move(play); }
 	void hoverCell(std::optional<Cell> cell);
 	void clickCell(std::optional<Cell> cell, bool primary);
+	bool focusCommand(BattleMenuAction action);
 	void selectCommand(BattleMenuAction action);
 	void selectSkill(std::size_t index);
-	void moveSkillSelection(int delta);
+	bool choosingList() const noexcept
+	{
+		return inputState_ == BattleInputState::ChoosingSkill || inputState_ == BattleInputState::ChoosingItem;
+	}
+	std::size_t choiceCount() const;
+	void selectChoice(std::size_t index);
+	void moveChoice(int delta);
 	float entryRemaining() const noexcept { return entryRemaining_; }
 	BattleInputState inputState() const noexcept { return inputState_; }
 	BattleSession& session() noexcept { return session_; }
@@ -81,10 +106,11 @@ public:
 	const MoveReach& moveTiles() const noexcept { return moveTiles_; }
 	const std::vector<BattleUnitId>& attackTargetIds() const noexcept { return attackTargetIds_; }
 	BattleMenuAction menuAction() const noexcept { return menuAction_; }
-	std::size_t skillIndex() const noexcept { return skillIndex_; }
+	std::size_t choiceIndex() const noexcept { return choiceIndex_; }
 	const BattleUnit* selectedUnit() const;
 	bool canCancelCommand() const { return opening_.skill.empty(); }
 	const SkillDefinition* targetingSkill() const;
+	const BattleSession::Supply* targetingItem() const;
 	Cell facing() const noexcept { return facing_; }
 	const BattleUnit* targetUnit() const;
 	bool actionAvailable(BattleMenuAction action) const;
@@ -105,6 +131,21 @@ private:
 	void cycleAlly();
 	void onCancel();
 	void clearSelection();
+	void prepareRewards();
+	void finishResults();
+	// Keep a battle-local snapshot for the result screen. Training and replays have none.
+	struct Campaign
+	{
+		ItemCatalog catalog;
+		Inventory bag;
+		std::string keyItem;
+	};
+	std::optional<Campaign> campaign_;
+	VictoryLoot loot_;
+	// Story battles use fixed combat seeds. Loot varies without consuming combat or map rolls.
+	std::mt19937_64 lootRng_{ std::random_device{}() };
+	std::vector<Reward> rewards_;
+	float rewardTime_ = 0.f, rewardEnd_ = 0.f;
 	void actOnTarget(Cell cell);
 	void moveTo(Cell cell);
 	void chooseTarget(std::string skillId);
@@ -150,7 +191,7 @@ private:
 	MoveReach moveTiles_;
 	std::vector<BattleUnitId> attackTargetIds_;
 	BattleMenuAction menuAction_ = BattleMenuAction::Attack;
-	std::size_t skillIndex_ = 0;
+	std::size_t choiceIndex_ = 0;
 	std::string commandSkill_;
 	bool showingDefend_ = false;
 	float enemyThinkTimer_ = 0.f;

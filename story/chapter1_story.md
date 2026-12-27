@@ -17,9 +17,9 @@
 
 | 번호 | 장면 · 사건 | 그림에 담을 순간 | 제작 |
 |---|---|---|---|
-| [00](#art-00) | 새로시작 · 별이 떨어진 밤 | 지붕 위 나루와 금빛으로 물드는 마을 | 필수 · [제작본](../resources/sources/chapter1/illustrations/00.png) · [생성 기록](../prompts/scene_rooftop/rooftop.imagegen.json) · [연출 영상](../resources/references/scene_rooftop/opening.mp4) |
-| [01](#art-01) | 01 식어 가는 차 · `wish` | 지팡이 끝의 작은 불꽃과 빈 맞은편 자리 | 필수 · [제작본](../resources/sources/chapter1/illustrations/01.png) · [생성 기록](../prompts/scene_wish/wish.imagegen.json) |
-| [02](#art-02) | 02 한 뼘짜리 산길 · `pack` | 두 손 사이에서 지도 위 산길을 따라 휘는 낚싯줄 | 권장 · [제작본](../resources/sources/chapter1/illustrations/02.png) · [생성 기록](../prompts/scene_pack/pack.imagegen.json) |
+| [00](#art-00) | 새로시작 · 별이 떨어진 밤 | 지붕 위 나루와 금빛으로 물드는 마을 | 필수 · [제작본](../resources/sources/chapter1/illustrations/00.png) · [생성 기록](../resources/references/scene_rooftop/rooftop.imagegen.json) · [연출 영상](../resources/references/scene_rooftop/opening.mp4) |
+| [01](#art-01) | 01 식어 가는 차 · `wish` | 지팡이 끝의 작은 불꽃과 빈 맞은편 자리 | 필수 · [제작본](../resources/sources/chapter1/illustrations/01.png) · [생성 기록](../resources/references/scene_wish/wish.imagegen.json) |
+| [02](#art-02) | 02 한 뼘짜리 산길 · `pack` | 두 손 사이에서 지도 위 산길을 따라 휘는 낚싯줄 | 권장 · [제작본](../resources/sources/chapter1/illustrations/02.png) · [생성 기록](../resources/references/scene_pack/pack.imagegen.json) |
 | [03](#art-03) | 04 그을린 소나무 · `pine` | 같은 줄을 팽팽히 당겨 부러진 나무 끝을 잇는 두 사람 | 권장 · 신규 |
 | [04](#art-04) | 06 황금빛 돌 · `stone` | 돌에서 한 뼘 떨어진 손바닥으로 뻗어 오는 금빛 실 | 필수 · 신규 |
 | [05](#art-05) | 06 눈을 뜨다 · `wake` | 루나의 시야를 가득 채운 나루의 귀와 두 손의 치유 빛 | 필수 · 신규 |
@@ -68,7 +68,7 @@
 
 **루나**　내 잔이랑 나루 잔이랑…… 됐다. 데리러 가 볼까?
 
-> **일러스트 01 종료**　루나의 마지막 혼잣말을 넘기면 루나의 집 필드로 돌아온다. 루나가 잔을 둘 다 챙겨서 [찻상](../resources/sources/chapter1/objects/00000142/prop.png)에는 주전자만 남았다. [벽난로 선반](../resources/sources/chapter1/objects/00000133/prop.png)에도 찻잔은 없다. 여기서부터 루나를 조작한다. [소품 제작 기록](../prompts/scene_wish/tea-packed.imagegen.json)
+> **일러스트 01 종료**　루나의 마지막 혼잣말을 넘기면 루나의 집 필드로 돌아온다. 루나가 잔을 둘 다 챙겨서 [찻상](../resources/sources/chapter1/objects/00000142/prop.png)에는 주전자만 남았다. [벽난로 선반](../resources/sources/chapter1/objects/00000133/prop.png)에도 찻잔은 없다. 여기서부터 루나를 조작한다. [소품 제작 기록](../resources/references/scene_wish/tea-packed.imagegen.json)
 
 **수첩**　집을 나서서 나루를 찾자. 꽃창 골목이나 빵집 광장을 지나 강가 나루터로 가자.
 

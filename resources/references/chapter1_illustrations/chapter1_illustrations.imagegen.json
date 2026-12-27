@@ -112,7 +112,7 @@
     }
   ],
   "finalDesign": {
-    "record": "prompts/luna_hairpins/chapter1.imagegen.json",
+    "record": "resources/references/luna_hairpins/chapter1.imagegen.json",
     "unchanged": [
       "00.png",
       "09.png"

@@ -1,10 +1,12 @@
 #include "Game.hpp"
+#include "field/FieldView.hpp"
 #include "battle/BattleResolver.hpp"
 #include "battle/BattleRules.hpp"
 #include "battle/BattleSkills.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <fstream>
 #include <process.h>
@@ -16,7 +18,11 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 {
 	const BattleStats allies{ 20, 0, 8, 2, 0, 0, 5, 4, 0, "test_melee" };
 	const BattleStats enemies{ 14, 0, 5, 1, 0, 0, 3, 3, 0, "test_melee" };
+	SkillDefinition forwardSpell{ "test_forward", PrimaryStat::Intelligence, 3, 4,
+		SkillTarget::Enemy, SkillEffect::Spell, 3, true, {AttackMode::Projectile, .3f, .53f} };
+	forwardSpell.launchFromNextCell = true;
 	const std::vector<SkillDefinition> skills{
+		forwardSpell,
 		{ "test_melee", PrimaryStat::None, 0, 1 },
 		{ "test_bow", PrimaryStat::None, 0, 3, SkillTarget::Enemy, SkillEffect::Strike, 0, false },
 		{ "test_strike", PrimaryStat::Strength, 4, 1 },
@@ -158,6 +164,54 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 	const bool guided = !opening.skill.empty();
 	std::map<std::string, int> stats{ {"guidedOpening", guided}, {"heals", 0}, {"preferredCasts", 0},
 		{"survivors", 0}, {"partyHp", 0} };
+	// The optional field encounters run on a disposable save branch. Exercise stationary use by keyboard.
+	if (fieldOrigin() && !expectDefeat && !guided && controller_.inputState()==BattleInputState::FreeCursor)
+	{
+		const auto& items = session.supplies();
+		const auto hp = std::find_if(items.begin(),items.end(),[](const auto& row){ return row.item.stat=="hp"; });
+		const auto id = session.activeId();
+		auto* actor = session.unit(id);
+		if (hp!=items.end() && actor && actor->base.maxHp>1)
+		{
+			const auto index = static_cast<std::size_t>(hp-items.begin());
+			const int remaining = hp->count-1;
+			actor->hp = std::max(1,actor->base.maxHp-7);
+			controller_.update(0.f,keys); // Sync the HUD with the injected damage before taking input.
+			const int amount = hp->recovery(*actor,*actor);
+			const int after = actor->hp+amount;
+			const auto origin = actor->cell;
+			clickCell(origin,true);
+			const auto press = [&](KeyAction key) {
+				keys.reset();
+				keys.handle(sf::Event::KeyPressed{keys.binding(key)});
+				controller_.update(.01f,keys);
+				keys.reset();
+			};
+			press(KeyAction::Inventory);
+			if (controller_.inputState()!=BattleInputState::ChoosingItem) fail("missing field battle supplies");
+			for (std::size_t n=0; n<items.size() && controller_.choiceIndex()!=index; ++n)
+				press(controller_.choiceIndex()>index ? KeyAction::MoveUp : KeyAction::MoveDown);
+			if (controller_.choiceIndex()!=index) fail("cannot navigate battle item list");
+			const auto* before = controller_.presentation().visual(id);
+			if (!before || before->hp!=actor->hp) fail("item preview and HP gauge disagree");
+			preview("items");
+			press(KeyAction::Interact);
+			if (!controller_.targetingItem() || controller_.targetUnit()!=actor) fail("missing self item target");
+			preview("item_self");
+			press(KeyAction::Interact);
+			controller_.update(.2f,keys);
+			const auto* visual = controller_.presentation().visual(id);
+			if (!visual || visual->hitLabel!=HitLabel::ItemHp || visual->hp!=after || visual->popup!=amount)
+				fail("wrong field battle HP recovery preview");
+			preview("item_hp");
+			finishAction();
+			actor = session.unit(id);
+			if (actor->hp!=after || actor->cell!=origin || actor->turnState!=UnitTurnState::Acted
+				|| session.supplies()[index].count!=remaining || actor->defending || session.undoMove())
+				fail("stationary item did not spend one action and one supply");
+			stats["itemUses"] = 1;
+		}
+	}
 	// Cover the same spell animation and hit tests when the player chooses it freely.
 	const auto& firstSkill = guided ? opening.skill : preferSkill;
 	const auto* firstSpell = firstSkill.empty() ? nullptr : findSkillDefinition(firstSkill);
@@ -168,6 +222,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		const auto actor = *session.unit(id);
 		if (!guided) clickCell(actor.cell, true);
 		const auto targets = session.skillTargets(id, firstSkill);
+		if (guided && controller_.actionAvailable(BattleMenuAction::Item)) fail("item bypassed required opening cast");
 		if (targets.empty() || controller_.actionAvailable(BattleMenuAction::Defend) == guided
 			|| controller_.canCancelCommand() == guided || (guided && (!controller_.moveTiles().reachable.empty()
 				|| controller_.actionAvailable(BattleMenuAction::Attack))))
@@ -224,6 +279,13 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		};
 		if (motion.visual && motion.cast >= 0.f)
 		{
+			if (const float delay = controller_.presentation().castLead(); delay > 0.f)
+			{
+				controller_.update(delay * .5f, keys);
+				if (playback || controller_.presentation().visual(id)->pose != "battle_cast") fail("opening cast preparation");
+				preview("prepare");
+				controller_.update(delay * .5f, keys);
+			}
 			if (motion.cast > 0.f) checkPhase(EffectPhase::Cast, motion.cast * .7f, "charge");
 			const float toLaunch = motion.cast * .3f;
 			if (motion.mode == AttackMode::Projectile)
@@ -261,6 +323,55 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 				for (const auto& visual : controller_.presentation().visuals())
 					if (visual.visible && session.unit(visual.unitId)->team == Team::Enemy)
 						fail("enemy still visible on victory screen " + session.mapId());
+				if (!controller_.rewards().empty())
+				{
+					const auto initialLoot = controller_.victoryLoot();
+					float duration = 0.f;
+					for (const auto& reward : controller_.rewards())
+					{
+						const auto& member = *session.unit(reward.unit);
+						auto expected = member.growth;
+						expected.gainExperience(growthRules().victoryExperience(session.defeatedEnemies(),expected.level));
+						const auto start = reward.at(0.f), last = reward.at(60.f);
+						if (start.earned || start.exp!=member.growth.exp || last.level!=expected.level || last.exp!=expected.exp
+							|| last.earned!=expected.totalExperience()-member.growth.totalExperience()) fail("incorrect EXP result");
+						std::int64_t prior = 0;
+						for (int frame=1;frame<=120;++frame)
+						{
+							const auto now = reward.at(reward.duration*frame/120.f);
+							if (now.earned<prior || now.earned>last.earned) fail("EXP counter went backwards");
+							prior = now.earned;
+						}
+						duration = std::max(duration,reward.duration);
+					}
+					if (controller_.countingRewards())
+					{
+						std::size_t capture = 0;
+						getenv_s(&capture,nullptr,0,"MAP_TOOL_CAPTURE_REWARDS");
+						if (capture && !fieldOrigin())
+						{
+							// Optional deterministic animation frames without changing the real-time clock.
+							for (int frame=0; frame<=48; ++frame)
+							{
+								if (frame>0) controller_.update(duration/48.f,keys);
+								preview("reward_"+std::to_string(100+frame));
+								if (frame==15) preview("victory_count");
+								if (frame==26) preview("victory_level");
+							}
+						}
+						else
+						{
+							controller_.update(duration*.32f,keys);
+							preview("victory_count");
+							controller_.update(duration*.23f,keys);
+							preview("victory_level");
+						}
+						if (fieldOrigin()) clickCell(std::nullopt,true);
+						else controller_.update(8.f,keys);
+						if (!active() || controller_.countingRewards()) fail("victory confirmation skipped results");
+					}
+					if (controller_.victoryLoot()!=initialLoot) fail("loot changed while counting EXP");
+				}
 				preview("victory");
 			}
 			clickCell(std::nullopt, true);
@@ -353,7 +464,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 			const auto& motion = skill.motion;
 			if (motion.visual && motion.cast > 0.f)
 			{
-				controller_.update(motion.cast * .7f, keys);
+				controller_.update(controller_.presentation().castLead() + motion.cast * .7f, keys);
 				const auto& view = controller_.presentation();
 				const auto& caster = *view.visual(id);
 				if (assets_.findAnimation(actor.actorDefinitionId, "battle_cast", caster.direction) &&
@@ -751,6 +862,43 @@ void FieldController::testStorySequence(KeyManager& keys)
 	Log::info("story action order, input, timing and completion passed");
 }
 
+void FieldMenu::testBagClick(sf::RenderWindow& window, const std::string& id)
+{
+	sf::View view(resources_.canvas * .5f, resources_.canvas);
+	view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
+	for (const auto& hit : hits(menuData()))
+	{
+		if (hit.id != id) continue;
+		const auto point = window.mapCoordsToPixel(hit.rect.getCenter(), view);
+		handleMouse(sf::Event::MouseButtonPressed{ sf::Mouse::Button::Left, point }, window.getSize());
+		handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, point }, window.getSize());
+		return;
+	}
+	fail("missing inventory action " + id);
+}
+
+void FieldMenu::testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw)
+{
+	const auto layout = bagLayout();
+	const auto before = listIndex_;
+	const auto member = bagMember_;
+	if (layout.statRows.size()!=resources_.status.combatStats.size()+4) fail("missing inventory stats");
+	sf::View view(resources_.canvas*.5f,resources_.canvas);
+	view.setViewport(FieldViewTransform::fitViewport(window.getSize(),resources_.canvas));
+	keys.reset();
+	for (const auto& [id,rect] : layout.statRows)
+	{
+		const auto pixel = window.mapCoordsToPixel(rect.getCenter(),view);
+		trackPointer(pixel,window.getSize());
+		if (hoverId_!="bagStat:"+id || helpTime_>0.f) fail("inventory stat hover "+id);
+		updateOpen(keys,resources_.status.hoverDelay+.01f);
+		if (id==resources_.status.combatStats.front()) draw();
+		if (listIndex_!=before || bagMember_!=member || itemRequest_) fail("stat hover changed inventory selection");
+	}
+	trackPointer({-1,-1},window.getSize());
+	if (!hoverId_.empty() || helpTime_>0.f) fail("inventory stat hover persisted");
+}
+
 void FieldMenu::testJournal(const std::string& expected, const std::function<void()>& draw)
 {
 	if (story_.records.empty() || story_.records.front().id != "objective" || story_.records.front().body != expected)
@@ -763,6 +911,68 @@ void FieldMenu::testJournal(const std::string& expected, const std::function<voi
 	screen_ = oldScreen;
 	listIndex_ = oldIndex;
 	listScroll_ = oldScroll;
+}
+
+static void testVictoryLoot(const std::filesystem::path& folder)
+{
+	// Isolate the drop rules from the campaign's current balance and from combat RNG.
+	const auto file = folder / "loot-test.json";
+	auto data = nlohmann::json::parse(R"({
+		"version":1, "starting":{},
+		"items":[{"id":"a","icon":"a","stat":"hp","amount":1},{"id":"b","icon":"b","stat":"mp","amount":1}],
+		"victoryDrops":{
+			"fixed":{"gold":7,"items":{"a":{"count":2,"chancePercent":100},"b":{"count":1,"chancePercent":0}}},
+			"money":{"gold":3}, "legacy":{"a":1},
+			"roll":{"gold":5,"items":{"b":{"count":1,"chancePercent":37.5}}}
+		}
+	})");
+	const auto load = [&](ItemCatalog& items) {
+		std::ofstream(file) << data;
+		items.load(file);
+	};
+	ItemCatalog catalog;
+	load(catalog);
+	std::mt19937_64 rng(42);
+	const auto start = rng;
+	Inventory bag;
+	bag.gold = 12;
+	const auto fixed = catalog.awardDrops(bag,{"fixed","fixed","money","legacy","none"},rng);
+	if (rng!=start || fixed.gold!=17 || bag.gold!=29 || fixed.items.size()!=1 || fixed.items[0].id!="a"
+		|| fixed.items[0].count!=5 || bag.count("a")!=5 || bag.count("b")) fail("fixed or legacy loot");
+	bag.counts["a"] = 9998;
+	bag.gold = INT_MAX-2;
+	const auto capped = catalog.awardDrops(bag,{"fixed","fixed"},rng);
+	if (capped.gold!=2 || bag.gold!=INT_MAX || capped.items.size()!=1 || capped.items.front().count!=1
+		|| bag.count("a")!=9999 || catalog.awardDrops(bag,{"fixed"},rng)!=VictoryLoot{}) fail("loot caps");
+	bool seen[3]{};
+	for (int i=0;i<128;++i)
+	{
+		Inventory trial;
+		const auto result = catalog.awardDrops(trial,{"roll","roll"},rng);
+		const int copies = trial.count("b");
+		if (result.gold!=10 || trial.gold!=10 || copies<0 || copies>2 || result.items.size()!=(copies ? 1 : 0)
+			|| (copies && result.items.front().count!=copies)) fail("rolled loot totals");
+		seen[copies] = true;
+	}
+	if (!seen[0] || !seen[1] || !seen[2]) fail("no independent per-spawn rolls");
+	const auto reject = [&](nlohmann::json& field, nlohmann::json invalid) {
+		const auto good = field;
+		field = invalid;
+		bool failed = false;
+		try { SuppressFailLog suppress; load(catalog); }
+		catch (const std::exception&) { failed = true; }
+		field = good;
+		if (!failed) fail("invalid loot setting accepted");
+	};
+	auto& row = data["victoryDrops"]["roll"];
+	reject(row["gold"],-1);
+	reject(row["gold"],1.5);
+	reject(row["gold"],2147483648LL);
+	reject(row["items"]["b"]["chancePercent"],-0.1);
+	reject(row["items"]["b"]["chancePercent"],101);
+	reject(row["items"]["b"]["chancePercent"],"50%");
+	reject(row["items"]["b"]["count"],0);
+	Log::info("victory loot odds, individual rolls, gold, limits and legacy settings passed");
 }
 
 void Game::testStory(sf::RenderWindow& window)
@@ -778,6 +988,7 @@ void Game::testStory(sf::RenderWindow& window)
 		+ "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	if (!fs::create_directory(folder)) fail("cannot isolate story saves");
 	struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{ folder };
+	testVictoryLoot(folder);
 	menu_.runSettingsSelfTest(window, folder / "resources");
 	field_.testStorySequence(keys_);
 	fs::create_directories(folder / "resources" / "config");
@@ -844,7 +1055,7 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 		else restoreSave(SaveService(folder / "resources").load(1, false));
 		checkFollowers();
-		if (before != state_.flags || state_.progress.objective != previous.story->objective
+		if (captureSave().inventory != previous.inventory || before != state_.flags || state_.progress.objective != previous.story->objective
 			|| state_.progress.allocations != previous.story->allocations
 			|| storyMap_ != previous.worldMap || service_.playerCell() != previous.tile
 			|| !std::equal(settings_.party.begin(), settings_.party.end(), previous.party.begin(), previous.party.end(),
@@ -1033,6 +1244,245 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 		Log::info("attribute allocation and reload passed " + stat);
 	};
+	const auto checkInventory = [&](const nlohmann::json& test) {
+		const auto snapshot = captureSave();
+		const auto gear = test.at("equipped").get<std::vector<std::vector<std::string>>>();
+		const auto heal = test.at("heal").get<std::string>();
+		const auto mana = test.at("mana").get<std::string>();
+		const auto spare = test.at("spare").get<std::string>();
+		if (!snapshot.inventory || gear.size() != state_.party.size() || gear.size() < 2) fail("missing starting kits");
+		const auto hero = state_.party[0].id, ally = state_.party[1].id;
+		// This check can run after a victory. Only a fresh bag should match the starting kit.
+		Inventory starting;
+		auto initialParty = state_.party;
+		catalog_.sync(starting,initialParty);
+		// Exhaust a stack, clear all slots and rejoin. Neither the supplies nor the gear should reset.
+		auto trial = bag_;
+		auto checkGold = nlohmann::json(trial);
+		checkGold.erase("gold");
+		if (checkGold.get<Inventory>().gold!=0) fail("pre-gold save");
+		checkGold["gold"] = -1;
+		bool invalidGold = false;
+		try { (void)checkGold.get<Inventory>(); } catch (const std::runtime_error&) { invalidGold=true; }
+		if (!invalidGold) fail("negative gold accepted");
+		auto roster = state_.party;
+		trial.counts.at(heal) = 1;
+		roster.front().hp = 1;
+		if (!catalog_.apply(trial,roster.front(),heal) || trial.counts.contains(heal)
+			|| catalog_.apply(trial,roster.front(),heal)) fail("last copy of item not consumed");
+		for (const auto& id : gear[1])
+			if (!catalog_.apply(trial,roster[1],id)) fail("unequip before rejoining");
+		if (!roster[1].gear.empty()) fail("unequipped bonuses still applied");
+		// A spare item for a different slot must not replace the same-slot swap check.
+		for (const auto& id : gear[1])
+		{
+			const auto& def = catalog_.get(id);
+			const auto old = trial.equipped(hero,def.slot);
+			if (!def.owner.empty() || old.empty() || id == old) continue;
+			auto swapBag = trial;
+			auto owner = roster[0];
+			if (!catalog_.apply(swapBag,owner,id) || swapBag.equipped(hero,def.slot)!=id
+				|| !catalog_.apply(swapBag,owner,old) || swapBag!=trial || owner.gear!=roster[0].gear)
+				fail("equipment swap or bonus restoration failed");
+		}
+		const auto detached = trial;
+		roster.resize(1);
+		catalog_.sync(trial,roster);
+		roster.push_back(state_.party[1]);
+		catalog_.sync(trial,roster);
+		if (trial!=detached || !roster[1].gear.empty()) fail("rejoined companion received duplicate kit");
+		for (std::size_t i=0; i<gear.size(); ++i)
+			for (const auto& id : gear[i])
+				if (starting.equipped(state_.party[i].id,catalog_.get(id).slot)!=id || starting.count(id)!=1)
+					fail("incorrect starting equipment " + id);
+		for (const auto& [id, count] : test.at("supplies").items())
+			if (starting.count(id)!=count) fail("incorrect starting supplies " + id);
+		const auto draw = [&](const std::string& name) {
+			window.clear();
+			field_.draw(window, menu_.uiResources().fieldStyle);
+			menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
+			fieldPreview(name);
+		};
+		const auto press = [&](KeyAction key) {
+			keys_.reset();
+			keys_.handle(sf::Event::KeyPressed{keys_.binding(key)});
+			menu_.updateOpen(keys_,.05f);
+			applyPartyEdits();
+			keys_.reset();
+		};
+		const auto open = [&](KeyAction key) {
+			keys_.reset();
+			if (!menu_.onShortcut(keys_.binding(key), keys_)) fail("missing inventory shortcut");
+		};
+		const auto cycle = [&] {
+			const auto key = KeyManager::keyFromName(menu_.uiResources().status.switchKey);
+			if (!key || !menu_.onShortcut(*key,keys_)) fail("inventory member change");
+		};
+		const auto click = [&](const std::string& id) { menu_.testBagClick(window,id); applyPartyEdits(); };
+		auto legacy = snapshot;
+		legacy.inventory.reset();
+		restoreSave(legacy);
+		if (bag_ != starting) fail("legacy save missing kit or reapplied drops");
+		restoreSave(snapshot);
+		if (bag_ != *snapshot.inventory) fail("saved inventory changed after victory");
+		auto& first = state_.party.front();
+		first.hp = first.maxHp-7;
+		first.mp = first.maxMp-2;
+		state_.party[1].hp = state_.party[1].maxHp;
+		settings_.party = state_.party;
+		menu_.setParty(settings_.party);
+		keys_.reset();
+		keys_.handle(sf::Event::KeyPressed{keys_.binding(KeyAction::Cancel)});
+		if (!menu_.tryOpenFromKeys(keys_)) fail("cannot open field menu");
+		keys_.reset();
+		menu_.updateOpen(keys_,.5f);
+		draw("menu");
+		press(KeyAction::Cancel);
+		open(KeyAction::Inventory);
+		draw("inventory_items");
+		const auto beforeDouble = bag_;
+		click("list:0");
+		click("list:0");
+		if (beforeDouble!=bag_ || first.hp==first.maxHp) fail("double click consumed a supply");
+		click("bagMember");
+		press(KeyAction::Interact);
+		if (bag_ != *snapshot.inventory) fail("wasted full HP item");
+		cycle();
+		click("action");
+		if (settings_.party.front().hp != first.maxHp || bag_.count(heal)!=snapshot.inventory->count(heal)-1)
+			fail("incorrect inventory healing");
+		press(KeyAction::MoveRight);
+		press(KeyAction::Interact);
+		if (settings_.party.front().mp!=first.maxMp || bag_.count(mana)!=snapshot.inventory->count(mana)-1)
+			fail("incorrect inventory mana");
+		const auto& tabs = menu_.uiResources().inventory.tabs;
+		const auto tab = [&](const std::string& key) {
+			const auto found = std::find_if(tabs.begin(),tabs.end(),[&](const auto& t){return t.id==key;});
+			if (found==tabs.end()) fail("missing inventory tab "+key);
+			click("tab:"+std::to_string(found-tabs.begin()));
+		};
+		press(KeyAction::BattleCommandNext);
+		click("bagForward");
+		const auto supplies = bag_;
+		tab(catalog_.get(gear.front().front()).slot);
+		click("list:0");
+		click("list:0");
+		press(KeyAction::Interact);
+		if (supplies!=bag_) fail("wrong owner equipped restricted item");
+		tab("all");
+		click("slot:"+catalog_.get(gear[1].front()).slot);
+		draw("inventory_slot");
+		tab("keyItem");
+		draw("inventory_story");
+		const auto important = state_.items;
+		press(KeyAction::Interact);
+		if (important!=state_.items || supplies!=bag_) fail("key item consumed");
+		click("bagBack");
+		tab("all");
+		press(KeyAction::Cancel);
+		open(KeyAction::Inventory);
+		draw("inventory_luna");
+		const auto staff = gear.front().front();
+		const auto weapon = catalog_.get(staff).slot;
+		click("slot:"+weapon);
+		if (bag_!=supplies) fail("selecting gear changed the loadout");
+		draw("inventory_worn");
+		menu_.testBagHover(window,keys_,[&]{ draw("inventory_help"); });
+		press(KeyAction::Interact);
+		if (!bag_.equipped(hero,weapon).empty() || bag_.count(staff)!=1) fail("unequip lost item");
+		press(KeyAction::Interact);
+		if (bag_!=supplies) fail("re-equip changed stack");
+		cycle();
+		tab("all");
+		draw("inventory_naru");
+		const auto& shoes = catalog_.get(spare);
+		const auto& slot = shoes.slot;
+		if (shoes.previousSlot.empty() || !supplies.equipped(ally,slot).empty())
+			fail("expected a distinct empty slot for the spare gear");
+		const auto oldItem = supplies.equipped(ally,shoes.previousSlot);
+		if (oldItem.empty()) fail("expected occupied former slot");
+		const auto actualGear = state_.party[1].gear;
+		auto expectedGear = actualGear;
+		expectedGear[shoes.stat] += shoes.amount;
+		tab(slot);
+		draw("inventory_compare");
+		if (state_.party[1].gear!=actualGear) fail("preview mutated actual gear bonuses");
+		click("list:0");
+		if (bag_!=supplies) fail("single click equipped gear");
+		click("list:0");
+		if (state_.party[1].gear!=expectedGear || bag_.equipped(ally,slot)!=spare
+			|| bag_.equipped(ally,shoes.previousSlot)!=oldItem
+			|| bag_.counts!=supplies.counts || catalog_.apply(bag_,first,spare))
+			fail("double click, independent slots or single copy ownership");
+		const auto wearing = bag_;
+		draw("inventory_equipped");
+		click("slot:"+slot);
+		if (bag_!=wearing) fail("single slot click removed gear");
+		click("slot:"+slot);
+		if (bag_!=supplies || state_.party[1].gear!=actualGear) fail("double click did not clear equipped slot");
+		click("action");
+		click("list:0");
+		draw("inventory_remove");
+		tab(slot);
+		click("list:0");
+		click("list:0");
+		if (bag_!=supplies) fail("double click did not remove gear in grid");
+		click("action");
+		if (bag_!=wearing) fail("re-equip from button changed loadout");
+
+		auto oldBag = wearing;
+		oldBag.loadouts.at(ally).erase(slot);
+		oldBag.loadouts.at(ally).at(shoes.previousSlot) = spare;
+		auto copy = state_.party;
+		catalog_.sync(oldBag,copy);
+		catalog_.sync(oldBag,copy);
+		if (oldBag.equipped(ally,slot)!=spare || !oldBag.equipped(ally,shoes.previousSlot).empty()
+			|| oldBag.counts!=wearing.counts) fail("former equipment slot was not migrated exactly once");
+		auto collision = wearing;
+		collision.loadouts.at(ally).at(shoes.previousSlot)=spare;
+		++collision.counts.at(spare);
+		bool duplicateAccepted = true;
+		try { SuppressFailLog suppress; catalog_.sync(collision,copy); }
+		catch (const std::exception&) { duplicateAccepted = false; }
+		if (duplicateAccepted) fail("ambiguous legacy loadout accepted");
+		press(KeyAction::Cancel);
+		bag_.gold = 1503;
+		roundTrip();
+		if (bag_.gold!=1503 || bag_.equipped(ally,slot)!=spare || bag_.counts!=supplies.counts)
+			fail("lost saved gold, gear or regained supplies");
+		auto malformed = captureSave();
+		malformed.inventory->counts.erase(spare);
+		bool rejected = false;
+		try { SuppressFailLog suppress; restoreSave(malformed); }
+		catch (const std::exception&) { rejected = true; }
+		if (!rejected || bag_.equipped(ally,slot)!=spare) fail("invalid bag replaced current party");
+		restoreSave(snapshot);
+		Log::info("inventory kits, keyboard, double click, recovery, independent slots and legacy save tests passed");
+	};
+
+	const auto checkRewards = [&](Inventory remaining, const std::string& keyItem) {
+		// Derive the expected balance from the displayed result, without rolling a second time.
+		const auto& loot = battle_.victoryLoot();
+		if (loot.gold < 0 || loot.gold > INT_MAX-remaining.gold) fail("invalid gold shown");
+		remaining.gold += loot.gold;
+		std::set<std::string> seen;
+		bool keyShown = false;
+		for (const auto& item : loot.items)
+		{
+			if (item.key)
+			{
+				if (keyShown || item.id!=keyItem || item.count!=1) fail("incorrect story item shown");
+				keyShown = true;
+				continue;
+			}
+			if (!seen.insert(item.id).second || item.icon!=catalog_.get(item.id).icon
+				|| item.count<=0 || item.count>9999-remaining.count(item.id)) fail("incorrect loot stack shown");
+			remaining.counts[item.id] += item.count;
+		}
+		if (keyShown!=!keyItem.empty()) fail("missing story item on victory screen");
+		return remaining;
+	};
+
 	// Play optional encounters on a branch of the current save. Keep their EXP and damage out of route checks.
 	const auto checkContacts = [&](const nlohmann::json& contacts) {
 		const auto checkpoint = captureSave();
@@ -1059,6 +1509,24 @@ void Game::testStory(sf::RenderWindow& window)
 			if (!contact || contact->enemyInstance != actor->instance) fail("missing contact " + name);
 			startContactBattle(*contact);
 			const auto& foes = battle_.session().units();
+			for (const auto& member : state_.party)
+			{
+				if (member.gear.empty()) continue;
+				const auto actual = std::find_if(foes.begin(),foes.end(),[&](const auto& unit) {
+					return unit.team == Team::Player && unit.actorDefinitionId == member.id;
+				});
+				auto base = battleStatsFor(Team::Player,member.id);
+				if (const auto rules = battleTactics().rules)
+					if (const auto& profile = rules->profile(member.id); profile.base)
+					{
+						const int move = base.move;
+						base = rules->derive(*profile.base,BattleSession::profileFrom(member).attributes);
+						base.move = move;
+					}
+				for (const auto& [stat, amount] : member.gear)
+					if (actual == foes.end() || equipmentStat(actual->base,stat)!=equipmentStat(base,stat)+amount)
+						fail("missing battle equipment bonus " + member.id + " " + stat);
+			}
 			const int expected = test.at("enemies").get<int>();
 			if (mode_ != GameMode::Battle || !battle_.fieldOrigin() || !battle_.active()
 				|| std::count_if(foes.begin(), foes.end(), [](const auto& u) { return u.team == Team::Enemy; }) != expected
@@ -1069,19 +1537,28 @@ void Game::testStory(sf::RenderWindow& window)
 			auto view = previousView;
 			view.zoom(1.f / battleZoom());
 			window.setView(view);
-			battle_.playTestEncounter(false, {}, [](OpeningCue) { fail("unexpected opening dialogue"); },
+			const auto originalBag = bag_;
+			const auto stats = battle_.playTestEncounter(false, {}, [](OpeningCue) { fail("unexpected opening dialogue"); },
 				[&](const std::string& phase) {
-					if (phase != "opening") return;
+					if (phase != "opening" && !phase.starts_with("item") && !phase.starts_with("victory")) return;
 					window.clear();
 					drawBattle(window);
 					battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
-					fieldPreview(name + "_battle");
+					fieldPreview(name + "_" + (phase=="opening" ? "battle" : phase));
 				});
 			window.setView(previousView);
+			auto remaining = originalBag;
+			battle_.session().updateInventory(remaining);
+			if (bag_!=originalBag || (stats.contains("itemUses") && remaining==bag_))
+				fail("field battle supplies not isolated");
+			remaining = checkRewards(remaining,{});
 			returnFromBattle();
+			if (bag_!=remaining) fail("field items do not match victory screen " + name);
 			if (field_.dialogueOpen() || characters_.hasInstanceId(name) || !service_.defeatedOnMap().contains(name))
 				fail("field enemy still visible after victory " + name);
 			roundTrip();
+			if (bag_!=remaining) fail("field battle supplies lost across save and load");
+			if (stats.contains("itemUses")) Log::info("field HP item and saved inventory passed " + name);
 			if (characters_.hasInstanceId(name)) fail("premature field respawn " + name);
 			Log::info("field encounter and saved defeat passed " + name + " enemies " + std::to_string(expected));
 		}
@@ -1309,6 +1786,7 @@ void Game::testStory(sf::RenderWindow& window)
 				fail("invalid arrival event " + arrival);
 			bool lose = step.value("lose", false);
 			const auto partyBeforeBattle = state_.party;
+			std::optional<Inventory> expectedBag;
 			bool ended = false;
 			bool entryCaptured = false;
 			int followFrames = 0;
@@ -1349,6 +1827,7 @@ void Game::testStory(sf::RenderWindow& window)
 					snapshot(id + "_battle_start");
 					window.display();
 					const auto preferred = step.value("preferSkill", "");
+					const auto beforeItems = bag_;
 					const auto stats = battle_.playTestEncounter(lose, preferred, [&](OpeningCue cue) {
 						showBattleCue(cue);
 						do
@@ -1392,7 +1871,19 @@ void Game::testStory(sf::RenderWindow& window)
 						}
 					}
 					window.setView(previousView);
+					if (bag_!=beforeItems) fail("item granted before battle confirmation " + id);
+					if (lose || it->replay)
+					{
+						if (battle_.victoryLoot()!=VictoryLoot{}) fail("loot on loss or replay " + id);
+					}
+					else
+					{
+						auto remaining = beforeItems;
+						battle_.session().updateInventory(remaining);
+						expectedBag = checkRewards(remaining,it->grantedItem(step.value("option",0)));
+					}
 					returnFromBattle();
+					if ((lose || it->replay) && bag_!=beforeItems) fail("bag changed on loss or replay " + id);
 					const auto& encounter = story_.battles.at(it->battle);
 					if ((lose ? encounter.retry : encounter.victory).empty() && field_.dialogueOpen())
 						fail("unexpected battle dialogue " + id);
@@ -1570,6 +2061,12 @@ void Game::testStory(sf::RenderWindow& window)
 			if (!ended || lose || (it->repeat && expectedFlags != state_.flags)) fail("story step did not finish " + id);
 			if (!it->battle.empty())
 			{
+				if (expectedBag)
+				{
+					auto roster = state_.party;
+					catalog_.sync(*expectedBag,roster);
+					if (bag_!=*expectedBag) fail("story items do not match victory screen " + id);
+				}
 				const auto& opening = story_.battles.at(it->battle).opening;
 				if (!opening.replacement.empty() && !it->replay)
 				{
@@ -1657,6 +2154,7 @@ void Game::testStory(sf::RenderWindow& window)
 				if (service_.playerCell() != *firstStep) fail("crossing did not round-trip " + id);
 			}
 			if (step.value("save", false)) roundTrip();
+			if (step.contains("inventory")) checkInventory(step.at("inventory"));
 			if (step.contains("contacts")) checkContacts(step.at("contacts"));
 			for (const bool wanted : { true, false })
 			{

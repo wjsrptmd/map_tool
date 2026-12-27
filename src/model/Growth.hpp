@@ -25,6 +25,7 @@ struct GrowthRules
 	std::map<std::string, MonsterReward> monsterExp;
 	std::map<int, GapReward> levelGap;
 	int experienceForMonster(const std::string& id, int characterLevel) const;
+	std::int64_t victoryExperience(const std::vector<std::string>& foes, int level) const;
 	std::vector<int> expToNextLevel; // Indexed by current level. The cap needs no further EXP.
 	int requiredExperience(int level) const;
 	int statPointsPerLevel = 0;

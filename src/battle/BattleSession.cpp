@@ -102,6 +102,7 @@ BattleCombatProfile BattleSession::profileFrom(const PartyMember& member)
 	validateEquippedSkills(member.skills, member.equippedSkills, member.id);
 	profile.skills = member.equippedSkills;
 	profile.growth = member.growth;
+	profile.gear = member.gear;
 	return profile;
 }
 
@@ -126,6 +127,47 @@ void BattleSession::updatePartyResources(std::vector<PartyMember>& party) const
 		member.mp = unit.mp;
 	}
 	if (slot != party.size()) maptool::fail("battle party size mismatch");
+}
+
+bool BattleSession::Supply::inRange(Cell origin, Cell destination) const
+{
+	return std::max(std::abs(origin.x-destination.x), std::abs(origin.y-destination.y)) <= range;
+}
+
+int BattleSession::Supply::recovery(const BattleUnit& actor, const BattleUnit& target) const
+{
+	if (count <= 0 || actor.team != Team::Player || actor.hp <= 0
+		|| (actor.turnState != UnitTurnState::Ready && actor.turnState != UnitTurnState::Moved)
+		|| target.team != actor.team || target.hp <= 0 || target.turnState == UnitTurnState::Defeated
+		|| !inRange(actor.cell, target.cell)) return 0;
+	return item.stat == "hp" ? item.recoverable(target.hp, target.base.maxHp)
+		: item.recoverable(target.mp, target.base.maxMp);
+}
+
+std::vector<BattleUnitId> BattleSession::itemTargets(const BattleUnit& actor, const Supply& row) const
+{
+	std::vector<BattleUnitId> targets;
+	if (row.recovery(actor, actor)) targets.push_back(actor.id);
+	for (const auto& ally : units_)
+		if (ally.id != actor.id && row.recovery(actor, ally)) targets.push_back(ally.id);
+	return targets;
+}
+
+void BattleSession::setSupplies(const ItemCatalog& catalog, const Inventory& bag)
+{
+	supplies_.clear();
+	for (const auto& item : catalog.items())
+		if (!item.equipment() && bag.count(item.id) > 0)
+			supplies_.push_back({item,bag.count(item.id),catalog.battleRange()});
+}
+
+void BattleSession::updateInventory(Inventory& bag) const
+{
+	for (const auto& supply : supplies_)
+	{
+		if (supply.count > 0) bag.counts[supply.item.id] = supply.count;
+		else bag.counts.erase(supply.item.id);
+	}
 }
 
 BattleSession BattleSession::makeTestBattle()
@@ -220,6 +262,7 @@ BattleSession BattleSession::makeEncounter(
 				unit.mp = unit.base.maxMp;
 			}
 		}
+		if (participant.profile) applyEquipment(unit.base, participant.profile->gear);
 	};
 	for (std::size_t i = 0; i < allies.size(); ++i)
 	{
@@ -461,6 +504,15 @@ void BattleSession::startNextTurn(CommandResult& result)
 	if (phase_ != phase) setPhase(phase, result);
 }
 
+std::vector<std::string> BattleSession::defeatedEnemies() const
+{
+	std::vector<std::string> result;
+	for (const auto& u : units_)
+		if (u.team == Team::Enemy && u.turnState == UnitTurnState::Defeated)
+			result.push_back(u.actorDefinitionId);
+	return result;
+}
+
 bool BattleSession::living(Team team) const
 {
 	for (const auto& unit : units_)
@@ -540,10 +592,35 @@ CommandResult BattleSession::execute(const BattleCommand& command)
 		else if constexpr (std::is_same_v<T, AttackCommand>)
 			return executeSkill({ cmd.attacker, cmd.target, unit(cmd.attacker)->base.basicAttack });
 		else if constexpr (std::is_same_v<T, SkillCommand>) return executeSkill(cmd);
+		else if constexpr (std::is_same_v<T, ItemCommand>) return executeItem(cmd);
 		else if constexpr (std::is_same_v<T, DefendCommand>) return endUnitTurn(cmd.unit, true, cmd.facing);
 		else return endUnitTurn(cmd.unit, false);
 	}, command);
 	if (result.ok) afterCommand(result);
+	return result;
+}
+
+CommandResult BattleSession::executeItem(const ItemCommand& command)
+{
+	auto* actor = unit(command.unit);
+	if (phase_ != BattlePhase::PlayerPhase || !actor) return {false, "cannot use an item in this phase"};
+	const auto it = std::find_if(supplies_.begin(),supplies_.end(),[&](const auto& supply) {
+		return supply.item.id == command.itemId;
+	});
+	if (it == supplies_.end()) return {false, "unknown battle item"};
+	auto* recipient = unit(command.target);
+	if (!recipient) return {false, "unknown item target"};
+	const int amount = it->recovery(*actor, *recipient);
+	if (amount <= 0) return {false, "item unavailable or pool full"};
+
+	// A successful use spends the user's action, without the protection of Defend.
+	auto result = endUnitTurn(actor->id,false);
+	if (!result.ok) return result;
+	const bool hp = it->item.stat == "hp";
+	(hp ? recipient->hp : recipient->mp) += amount;
+	--it->count;
+	result.events.front() = {hp ? BattleEventType::ItemHp : BattleEventType::ItemMp,
+		actor->id,recipient->id,amount,recipient->cell};
 	return result;
 }
 
@@ -668,12 +745,15 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	// Spend once the command is accepted. A later miss still keeps the cost.
 	caster->mp -= skill->cost;
 	result.motion = skill->motion;
+	// Aim at the selected cell even if a guard intercepts the hit.
+	if (skill->launchFromNextCell)
+		result.motion.launchDelta = target->cell - caster->cell;
 	result.skillId = skill->id;
 	const auto affected = recipients(*caster, *target, *skill);
 	// A clean unit may be the center of an area with eligible neighbors.
 	auto* primary = skill->removesEffects() ? target : unit(affected.front());
 	if (primary != target) primary->coverAlly.reset();
-	if (caster != primary) caster->direction = battleDirection(primary->cell - caster->cell);
+	if (caster != primary) caster->direction = battleDirection(result.motion.launchDelta.value_or(primary->cell - caster->cell));
 	result.ok = true;
 	const bool offensive = skill->effect == SkillEffect::Strike || skill->effect == SkillEffect::Spell;
 	if (skill->removesEffects() && affected.front() != target->id)
@@ -899,6 +979,146 @@ void BattleSession::afterCommand(CommandResult& result)
 
 void BattleSession::runSelfTests()
 {
+	// With the ally at (+4,+3), moving one tile brings the caster into diagonal range.
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_.teamTurns = true;
+		battle.supplies_ = {{{"hp","potion","hp",{},{},8},1}};
+		auto& target = *battle.unit(2);
+		target.cell = {5,6};
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		target.hp = 1;
+		const auto& actor = *battle.unit(1);
+		const int original = actor.hp;
+		const auto use = ItemCommand{1,"hp",2};
+		expect(!battle.execute(use).ok && battle.execute(MoveCommand{1,{2,3}}).ok, "range uses the moved cell");
+		target.hp = 0;
+		expect(!battle.execute(use).ok && !battle.execute(ItemCommand{1,"hp",3}).ok
+			&& !battle.execute(ItemCommand{1,"hp",99}).ok, "dead, hostile and missing item recipients");
+		target.hp = 1;
+		expect(battle.itemTargets(actor,battle.supplies_.front()) == std::vector<BattleUnitId>{2}, "diagonal item target");
+		const auto result = battle.execute(use);
+		expect(result.ok && result.events.front().target==2 && result.events.front().source==1
+			&& target.hp==9 && actor.hp==original && actor.turnState==UnitTurnState::Acted
+			&& target.turnState==UnitTurnState::Ready && battle.activeId()==2 && !battle.undoMove()
+			&& !battle.execute(ItemCommand{2,"hp",2}).ok, "only the giver spends an action and the stack depletes");
+		target.hp = 3;
+		battle.supplies_[0].count = 1;
+		battle.unit(1)->hp = 2;
+		expect(battle.execute(ItemCommand{2,"hp",1}).ok && actor.hp==10 && actor.turnState==UnitTurnState::Acted,
+			"acted allies can receive items without gaining another turn");
+	}
+	// Supplies are private to a fight until commit. Invalid actions preserve the move and the stack.
+	{
+		auto battle = makeTestBattle();
+		battle.tactics_.teamTurns = true;
+		battle.supplies_ = {
+			{{"test_hp","herb","hp",{},{},20},1},
+			{{"test_mp","water","mp",{},{},5},2}
+		};
+		battle.beginBattle();
+		auto& first = *battle.unit(1);
+		first.base.maxMp = 8;
+		first.mp = 5;
+		first.hp = first.base.maxHp;
+		expect(!battle.execute(ItemCommand{2,"test_mp",2}).ok && !battle.execute(ItemCommand{1,"unknown",1}).ok
+			&& !battle.execute(ItemCommand{1,"test_hp",1}).ok && first.turnState == UnitTurnState::Ready,
+			"inactive, invalid and full supplies blocked");
+		expect(battle.execute(MoveCommand{1,{2,3}}).ok && !battle.execute(ItemCommand{1,"test_hp",1}).ok
+			&& battle.undoMove() && battle.execute(MoveCommand{1,{2,3}}).ok,"blocked supply keeps move undo");
+		const auto restored = battle.execute(ItemCommand{1,"test_mp",1});
+		expect(restored.ok && restored.events.front().type == BattleEventType::ItemMp && restored.events.front().value == 3
+			&& first.mp == 8 && first.hp == first.base.maxHp && first.cell == Cell{2,3}
+			&& !first.defending && first.turnState == UnitTurnState::Acted && !battle.undoMove()
+			&& battle.activeId()==2 && !battle.selectAlly(1) && !battle.execute(ItemCommand{1,"test_mp",1}).ok,
+			"post-move item commits position and consumes only the user's action");
+		auto& second = *battle.unit(2);
+		second.hp = second.base.maxHp-4;
+		const auto healed = battle.execute(ItemCommand{2,"test_hp",2});
+		expect(healed.ok && healed.events.front().type==BattleEventType::ItemHp && healed.events.front().value==4
+			&& second.hp == second.base.maxHp && battle.phase()==BattlePhase::EnemyPhase
+			&& !battle.execute(ItemCommand{battle.activeId(),"test_mp",1}).ok,"last ally item passes turn to enemies");
+		Inventory bag;
+		bag.counts = {{"test_hp",1},{"test_mp",2},{"gear",1}};
+		battle.updateInventory(bag);
+		expect(!bag.counts.contains("test_hp") && bag.count("test_mp")==1 && bag.count("gear")==1,
+			"item commit preserves equipment and clears depleted stacks");
+	}
+
+	// Exercise the actual command boundary as well as cursor/AI target enumeration.
+	struct ShotCase { Cell delta; std::optional<Cell> facing; };
+	for (const auto& shot : std::vector<ShotCase>{
+		{{1,0}, {}}, {{-1,0}, {}}, {{0,1}, {}}, {{0,-1}, {}},
+		{{1,1}, {}}, {{1,-1}, {}}, {{-1,1}, {}}, {{-1,-1}, {}}, {{3,2}, {}},
+		{{2,0}, Cell{1,0}}, {{-2,0}, Cell{-1,0}}, {{0,4}, Cell{0,1}}, {{0,-2}, Cell{0,-1}},
+		{{-1,2}, Cell{0,1}}, {{-2,-2}, Cell{-1,0}}, {{2,-1}, Cell{1,0}} })
+	{
+		auto session = makeTestBattle();
+		session.board_ = BattleBoard(8, 8, 1);
+		auto& caster = *session.unit(1);
+		caster.cell = {3,3};
+		caster.skills = {"test_forward", "test_bow"};
+		caster.mp = 6;
+		session.unit(2)->cell = {0,0};
+		session.unit(3)->cell = caster.cell + shot.delta;
+		session.unit(4)->cell = {7,7};
+		session.rebuildOccupancy();
+		session.beginBattle();
+		const auto before = caster.mp;
+		const auto hp = session.unit(3)->hp;
+		if (manhattan({}, shot.delta) <= 2)
+			expect(!session.skillTargets(1, "test_bow").empty(), "ordinary bow keeps short and diagonal targets");
+		expect(!session.skillTargets(1, "test_forward").empty() == shot.facing.has_value(), "offset projectile range");
+		const auto result = session.execute(SkillCommand{1, 3, "test_forward"});
+		expect(result.ok == shot.facing.has_value(), "projectile command matches range");
+		if (!shot.facing)
+			expect(!result.motion.launchDelta && caster.mp == before && session.unit(3)->hp == hp
+				&& caster.turnState == UnitTurnState::Ready, "invalid projectile target preserves MP, HP and turn");
+		else
+		{
+			expect(result.motion.launchDelta == shot.delta && facingStep(caster.direction) == *shot.facing,
+				"projectile retains both aim axes independently of sprite facing");
+			expect(caster.mp == before - 3, "valid projectile spends MP once");
+		}
+	}
+	{
+		auto session = makeTestBattle();
+		auto& caster = *session.unit(1);
+		caster.skills = { "test_forward" };
+		caster.mp = 6;
+		session.unit(3)->cell = { 3, 2 };
+		session.unit(4)->cell = { 4, 3 };
+		session.board_ = BattleBoard(8, 8, 1);
+		session.rebuildOccupancy();
+		session.beginBattle();
+		const Cell destination{ 2, 3 };
+		const std::vector<BattleUnitId> legal{ 4 };
+		expect(session.skillTargets(1, "test_forward").size() == 2
+			&& session.skillTargets(1, "test_forward", destination) == legal, "plan range from destination");
+		expect(session.execute(MoveCommand{ 1, destination }).ok
+			&& session.skillTargets(1, "test_forward") == legal, "range updates after moving");
+		expect(!session.execute(SkillCommand{ 1, 3, "test_forward" }).ok && caster.mp == 6
+			&& caster.turnState == UnitTurnState::Moved, "adjacent diagonal preserves the moved unit's action");
+		const auto shot = session.execute(SkillCommand{ 1, 4, "test_forward" });
+		expect(shot.ok && shot.motion.launchDelta == Cell{ 2, 0 } && caster.mp == 3, "cast two tiles away after moving");
+	}
+	{
+		auto session = makeTestBattle();
+		session.board_ = BattleBoard(8, 8, 1);
+		auto& caster = *session.unit(1);
+		caster.skills = { "test_forward" };
+		caster.mp = 6;
+		session.unit(3)->cell = { 4, 4 };
+		session.unit(4)->cell = { 3, 4 };
+		session.rebuildOccupancy();
+		session.beginBattle();
+		expect(session.execute(MoveCommand{ 1, { 2, 2 } }).ok, "move before a diagonal cast");
+		session.unit(4)->coverAlly = 3;
+		const auto shot = session.execute(SkillCommand{ 1, 3, "test_forward" });
+		expect(shot.ok && shot.motion.launchDelta == Cell{ 2, 2 } && caster.direction == "right"
+			&& !shot.events.empty() && shot.events.front().target == 4, "cover changes the hit but not the selected aim");
+	}
 	const BattleTactics teams{ true, 20, 40, 15, 3, 50, false };
 	{
 		auto rules = std::make_shared<BattleRules>();

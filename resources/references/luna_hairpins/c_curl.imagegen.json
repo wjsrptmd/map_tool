@@ -2,7 +2,7 @@
   "tool": "image_gen",
   "design": "A · C컬 중단발과 03번 금색 실핀",
   "selectedReference": "resources/references/luna_bobs/compare.png",
-  "sourceRecord": "prompts/luna_hairpins/untied_hair.imagegen.json",
+  "sourceRecord": "resources/references/luna_hairpins/untied_hair.imagegen.json",
   "previousResources": "resources/backup/chapter1-20261225-032301",
   "assets": {
     "AT": {

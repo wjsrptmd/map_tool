@@ -19,13 +19,15 @@ struct BattleUnit;
 struct AttackPlayback;
 struct UiResources;
 
-enum class BattleHudControl { Surface, Move, Attack, SkillMenu, Defend, Skill, Portrait, Rollback, Return };
+enum class BattleHudControl { Surface, Command, Entry, Portrait, Rollback, Return };
 
 struct BattleHudHit
 {
 	BattleHudControl control = BattleHudControl::Surface;
-	std::size_t skillIndex = 0;
+	std::size_t choiceIndex = 0;
 	BattleUnitId unitId = 0;
+	// A gap can focus a command while remaining a non-clickable surface.
+	std::optional<BattleMenuAction> commandFocus;
 	bool operator==(const BattleHudHit&) const = default;
 };
 
@@ -53,17 +55,19 @@ private:
 		const BattleUnit* unit = nullptr;
 		sf::FloatRect panel, portrait, details;
 		std::size_t detailCount = 0;
-		std::optional<int> hpChange;
+		std::optional<int> hpChange, mpChange;
+		bool itemTarget = false;
 	};
 	struct HudLayout
 	{
 		std::vector<HudUnit> allies;
 		HudUnit target;
-		sf::FloatRect phase, phaseDetail, returnButton, skills;
+		sf::FloatRect phase, phaseDetail, returnButton, skills, itemHeading, result;
+		float rewardRowHeight = 0.f;
+		sf::FloatRect rewardHeading;
+		std::vector<sf::FloatRect> rewardCells;
 		sf::FloatRect commandHint, selectHint, cancelHint, rollback;
-		static constexpr std::array controls{ BattleHudControl::Move, BattleHudControl::Attack,
-			BattleHudControl::SkillMenu, BattleHudControl::Defend };
-		std::array<sf::FloatRect, controls.size()> commands{};
+		std::array<sf::FloatRect, static_cast<std::size_t>(BattleMenuAction::Defend) + 1> commands{};
 		std::vector<sf::FloatRect> skillRows;
 		std::size_t firstSkill = 0;
 		std::optional<BattleHudHit> hit(sf::Vector2f point, BattleInputState state) const;

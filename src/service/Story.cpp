@@ -292,6 +292,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					{
 						const auto* next = findSkillDefinition(o.replacement);
 						if (!next || next->target != skill->target || next->range < skill->range
+							|| next->minimumRange() > skill->minimumRange()
 							|| next->cost > skill->cost || next->id == skill->id)
 							fail("incompatible opening replacement");
 					}
@@ -730,7 +731,7 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 	state.progress.history.push_back({ e.id, option });
 	state.flags.insert(e.id);
 	if (!e.objective.empty()) state.progress.objective = e.objective;
-	if (!e.item.empty() && (e.itemOption < 0 || e.itemOption == option)) state.items.push_back(e.item);
+	if (const auto item = e.grantedItem(option); !item.empty()) state.items.push_back(item);
 	if (!e.join.empty() && std::none_of(party.begin(), party.end(), [&](const auto& m) { return m.id == e.join; }))
 	{
 		party.push_back(profile(e.join));

@@ -5,6 +5,7 @@
 #include "../field/FieldView.hpp"
 #include "../model/Localization.hpp"
 #include "../model/MapFile.hpp"
+#include "../model/PartyMember.hpp"
 #include "../util/Log.hpp"
 #include "../ui/UiResources.hpp"
 #include <nlohmann/json.hpp>
@@ -150,6 +151,8 @@ BattleTraining::BattleTraining(const CharacterManager& characters, const UiResou
 void BattleTraining::load(const CharacterManager& characters, const std::string& preset)
 {
 	const auto root = trainingFile("training.json");
+	ItemCatalog catalog;
+	catalog.load(projectDirectory() / "config" / "inventory.json");
 	keys(root, {"version", "default", "seed", "criticalPercent", "hud", "units", "presets", "useElements"}, "training");
 	if (number(root, "version", 0) != 1) fail("training version must be 1");
 	criticalPercent_ = number(root, "criticalPercent", 150, 101, 1000);
@@ -237,6 +240,12 @@ void BattleTraining::load(const CharacterManager& characters, const std::string&
 		const auto allies = participants("allies", map->playerSpawns);
 		const auto enemies = participants("enemies", map->enemySpawns);
 		auto initial = BattleSession::makeEncounter(allies, enemies, *map, number(row, "seed", seed, 1), true);
+		// Every reset restores the preset's initial supplies independently of the campaign.
+		Inventory practiceBag;
+		std::vector<PartyMember> roster;
+		for (const auto& ally : allies) roster.emplace_back().id = ally.actorDefinitionId;
+		catalog.sync(practiceBag,roster);
+		initial.setSupplies(catalog,practiceBag);
 		initial.setTrainingRules(row.value("useRules", true) ? rules : nullptr, criticalPercent_,
 			row.value("useElements", root.value("useElements", false)));
 		for (std::size_t i = 0; i < profiles.size(); ++i)
@@ -450,8 +459,8 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		};
 		const auto verifyCommands = [&] {
 			const auto layout = hud();
-			constexpr std::array expected{BattleHudControl::Move, BattleHudControl::Attack,
-				BattleHudControl::SkillMenu, BattleHudControl::Defend};
+			constexpr std::array expected{BattleMenuAction::Move, BattleMenuAction::Attack,
+				BattleMenuAction::Skill, BattleMenuAction::Item, BattleMenuAction::Defend};
 			if (layout.commands.size() != expected.size()) fail("unexpected action menu size");
 			const std::size_t firstRow = battle.actionAvailable(BattleMenuAction::Move) ? 0 : 1;
 			if (firstRow && layout.commands.front().size.x) fail("unavailable move button blocks input");
@@ -459,7 +468,8 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			{
 				const auto& rect = layout.commands[j];
 				const auto hit = layout.hit(rect.getCenter(), battle.inputState());
-				if (!hit || hit->control != expected[j]) fail("unexpected action button");
+				if (!hit || hit->control != BattleHudControl::Command || hit->commandFocus != expected[j])
+					fail("unexpected action button");
 				if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.x > ui_->canvas.x
 					|| rect.position.y + rect.size.y > ui_->canvas.y) fail("command outside viewport");
 				if (j == firstRow) continue;
@@ -467,6 +477,14 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 				const float spacing = rect.position.y - prev.position.y - prev.size.y;
 				if (rect.position.x != prev.position.x || rect.size != prev.size
 					|| std::abs(spacing - ui_->battleHud.gap * .5f) > .01f) fail("action buttons not in a fixed column");
+				if (spacing <= .01f) continue;
+				for (float part : {.25f, .75f})
+				{
+					const sf::Vector2f p{rect.getCenter().x, rect.position.y - spacing*part};
+					const auto hitGap = layout.hit(p, battle.inputState());
+					if (!hitGap || hitGap->control != BattleHudControl::Surface
+						|| hitGap->commandFocus != expected[part < .5f ? j : j-1]) fail("command gap hit test");
+				}
 			}
 			const auto& sprites = scene.renderer_.unitSprites_;
 			const auto actor = std::find_if(sprites.begin(), sprites.end(), [&](const auto& entry) {
@@ -482,8 +500,16 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 				fail("command column shifted away from the selected actor");
 			return middle.getCenter() - actor->hudBounds.getCenter();
 		};
+		const auto active = std::find_if(initial.allies.begin(), initial.allies.end(), [&](const auto& entry) {
+			return entry.unit->id == scene.session().activeId();
+		});
+		if (active == initial.allies.end()) fail("active ally missing from roster");
+		click(active->panel);
+		send(sf::Event::MouseMoved{pixel(hud().commands[static_cast<std::size_t>(BattleMenuAction::Defend)])});
+		if (battle.menuAction() != BattleMenuAction::Defend) fail("defend did not receive focus");
 		click(ally->panel);
 		verifySelection();
+		if (battle.menuAction() != BattleMenuAction::Attack) fail("command focus carried over to another ally");
 		capture("commands");
 		const auto beforeMove = verifyCommands();
 		const auto id = ally->unit->id;
@@ -518,9 +544,9 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			fail("nearby units displaced the skill list");
 		const auto p = pixel(skills.skillRows.back());
 		send(sf::Event::MouseMoved{p});
-		if (battle.skillIndex() != skills.skillRows.size() - 1) fail("skill hover did not focus its row");
+		if (battle.choiceIndex() != skills.skillRows.size() - 1) fail("skill hover did not focus its row");
 		send(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical, 1.f, p});
-		if (battle.skillIndex() != (skills.skillRows.size() > 1 ? skills.skillRows.size() - 2 : 0)) fail("skill wheel focus");
+		if (battle.choiceIndex() != (skills.skillRows.size() > 1 ? skills.skillRows.size() - 2 : 0)) fail("skill wheel focus");
 		capture("skills");
 		click(skills.allies.front().panel);
 		if (battle.inputState() != BattleInputState::ChoosingSkill) fail("roster click cast a skill");
@@ -610,6 +636,158 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			capture("uncovered");
 			break;
 		}
+	}
+
+	// Use a fresh preset. Check disabled rows, cancellation after moving, a real HUD click and MP feedback.
+	for (std::size_t i=0; i<presets_.size(); ++i)
+	{
+		current_ = i;
+		start(scene);
+		settle();
+		auto& session = battle.session();
+		const auto& stock = session.supplies();
+		const auto water = std::find_if(stock.begin(),stock.end(),[](const auto& s) { return s.item.stat=="mp"; });
+		const auto hpItem = std::find_if(stock.begin(),stock.end(),[](const auto& s) { return s.item.stat=="hp"; });
+		if (water==stock.end() || hpItem==stock.end() || !session.tactics().teamTurns
+			|| battle.inputState()!=BattleInputState::FreeCursor || std::count_if(session.units().begin(),session.units().end(),
+				[](const auto& u){return u.team==Team::Player && u.turnState==UnitTurnState::Ready;}) < 2) continue;
+		const auto id = session.activeId();
+		auto* actor = session.unit(id);
+		if (!actor || actor->team!=Team::Player || !actor->base.maxMp) continue;
+		scene.clickCell(actor->cell,true);
+		const auto& reach = battle.moveTiles().reachable;
+		const auto dest = std::find_if(reach.begin(),reach.end(),[&](Cell at){return !session.board().occupant(at);});
+		if (dest==reach.end()) continue;
+		const auto cell = *dest;
+		const auto partner = std::find_if(session.units().begin(),session.units().end(),[&](const auto& u){
+			return u.id!=id && u.team==Team::Player && u.base.maxMp>0 && u.turnState==UnitTurnState::Ready
+				&& water->inRange(cell,u.cell);
+		});
+		if (partner==session.units().end()) continue;
+		const auto allyId = partner->id;
+		const auto mpRow = static_cast<std::size_t>(water-stock.begin());
+		const auto hpRow = static_cast<std::size_t>(hpItem-stock.begin());
+		const auto qty = water->count;
+		scene.clickCell(cell,true);
+		settle();
+		actor = session.unit(id);
+		actor->hp = actor->base.maxHp;
+		actor->mp = actor->base.maxMp;
+		auto* receiver = session.unit(allyId);
+		receiver->hp = receiver->base.maxHp;
+		receiver->mp = 0;
+		scene.update(.01f,input);
+		const int gain = session.supplies()[mpRow].recovery(*actor,*receiver);
+		const auto useKey = [&](KeyAction key) {
+			input.reset();
+			input.handle(sf::Event::KeyPressed{input.binding(key)});
+			scene.update(.01f,input);
+			input.reset();
+		};
+		capture("items_moved");
+		// Sweep every screen pixel in both directions. The gap must never restore Attack or reach the map.
+		{
+			const auto layout = hud();
+			const auto& skill = layout.commands[static_cast<std::size_t>(BattleMenuAction::Skill)];
+			const auto& item = layout.commands[static_cast<std::size_t>(BattleMenuAction::Item)];
+			const auto a = pixel(skill), b = pixel(item);
+			if (a.y >= b.y) fail("skill and item buttons not visible");
+			const auto cursor = battle.cursor();
+			const auto view = controlView(window.getSize(), ui_->canvas);
+			const float middle = (skill.getCenter().y + item.getCenter().y) * .5f;
+			for (int dir : {1, -1})
+			{
+				const int start = dir > 0 ? a.y : b.y, finish = dir > 0 ? b.y : a.y;
+				for (int y = start; y != finish + dir; y += dir)
+				{
+					const sf::Vector2i p{a.x, y};
+					send(sf::Event::MouseMoved{p});
+					const auto pos = window.mapPixelToCoords(p, view);
+					const auto expected = pos.y < middle ? BattleMenuAction::Skill : BattleMenuAction::Item;
+					if (battle.menuAction() != expected) fail("command focus lost between skill and item");
+					if (dir > 0 && (y == a.y || y == b.y || y == (a.y+b.y)/2))
+						capture(y == a.y ? "hover_skill" : y == b.y ? "hover_item" : "hover_gap");
+				}
+			}
+			const auto previous = battle.menuAction();
+			const sf::Vector2i mid{a.x, (a.y+b.y)/2};
+			const auto pos = window.mapPixelToCoords(mid, view);
+			if (!skill.contains(pos) && !item.contains(pos))
+			{
+				send(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, mid});
+				send(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, mid});
+			}
+			if (battle.inputState() != BattleInputState::UnitCommand || battle.menuAction() != previous
+				|| battle.cursor() != cursor) fail("command hover or gap click changed battle state");
+			for (const auto action : {BattleMenuAction::Skill, BattleMenuAction::Item})
+			{
+				const auto& rect = layout.commands[static_cast<std::size_t>(action)];
+				send(sf::Event::MouseMoved{pixel(rect)});
+				const auto outside = window.mapCoordsToPixel({rect.position.x - 12.f, rect.getCenter().y}, view);
+				if (scene.handleHudEvent(sf::Event::MouseMoved{outside}, window, *ui_))
+					fail("command focus blocked the battlefield");
+				scene.hoverCell(receiver->cell);
+				scene.update(.01f, input);
+				if (battle.inputState() != BattleInputState::UnitCommand || battle.menuAction() != action
+					|| battle.cursor() != receiver->cell) fail("command focus lost outside menu");
+				capture(action == BattleMenuAction::Skill ? "focus_skill_outside" : "focus_item_outside");
+			}
+			useKey(KeyAction::BattleCommandNext);
+			if (scene.hudPointer_ || battle.menuAction() != BattleMenuAction::Defend)
+				fail("keyboard did not continue from item focus");
+			Log::info("command hover, focus retention and keyboard passed: " + std::to_string(2*(b.y-a.y+1)) + " pointer positions");
+		}
+		useKey(KeyAction::Inventory);
+		if (battle.inputState()!=BattleInputState::ChoosingItem || battle.choiceIndex()!=mpRow)
+			fail("inventory shortcut after moving");
+		const auto selectRow = [&](std::size_t index) {
+			const auto layout = hud();
+			if (index<layout.firstSkill || index>=layout.firstSkill+layout.skillRows.size())
+				fail("item not on expected page");
+			click(layout.skillRows.at(index-layout.firstSkill));
+		};
+		selectRow(hpRow);
+		if (battle.inputState()!=BattleInputState::ChoosingItem || actor->turnState!=UnitTurnState::Moved)
+			fail("full item consumed turn");
+		click(hud().rollback);
+		if (battle.inputState()!=BattleInputState::UnitCommand || actor->cell!=cell
+			|| session.supplies()[mpRow].count!=qty) fail("item cancel changed move or stock");
+		click(hud().commands[static_cast<std::size_t>(BattleMenuAction::Item)]);
+		capture("items");
+		selectRow(mpRow);
+		if (!battle.targetingItem() || battle.targetingSkill() || battle.targetUnit()!=receiver)
+			fail("expected another ally when user MP full");
+		scene.clickCell(actor->cell,true);
+		if (!battle.targetingItem()) fail("full actor received item");
+		click(hud().rollback);
+		if (!battle.choosingList() || session.supplies()[mpRow].count!=qty || actor->cell!=cell)
+			fail("item targeting rollback changed quantity or movement");
+		selectRow(mpRow);
+		capture("item_target");
+		const auto targetHud = hud();
+		const auto panel = std::find_if(targetHud.allies.begin(),targetHud.allies.end(),[&](const auto& u){return u.unit==receiver;});
+		if (panel==targetHud.allies.end() || panel->mpChange!=gain) fail("missing MP prediction");
+		click(panel->portrait);
+		if (battle.inputState()!=BattleInputState::Animating) fail("item click did not begin recovery");
+		scene.update(.2f,input);
+		const auto* shown = battle.presentation().visual(allyId);
+		if (!shown || shown->hitLabel!=HitLabel::ItemMp || shown->mp!=gain || shown->popup!=gain
+			|| shown->hp!=receiver->hp || receiver->mp!=0 || session.supplies()[mpRow].count!=qty)
+			fail("MP item visual or premature inventory commit");
+		capture("item_recovery");
+		settle();
+		if (session.unit(allyId)->mp!=gain || session.unit(allyId)->turnState!=UnitTurnState::Ready
+			|| session.unit(id)->mp!=session.unit(id)->base.maxMp || session.unit(id)->cell!=cell || session.unit(id)->turnState!=UnitTurnState::Acted
+			|| session.supplies()[mpRow].count!=qty-1 || battle.selected() || session.activeId()==id
+			|| session.phase()!=BattlePhase::PlayerPhase || session.undoMove()) fail("post-move item did not end just one action");
+		capture("item_next");
+		if (!scene.replayTrainingAction()) fail("cannot replay training item");
+		settle();
+		if (session.supplies()[mpRow].count!=qty-1 || session.unit(allyId)->mp!=gain
+			|| session.unit(id)->cell!=cell || session.unit(id)->turnState!=UnitTurnState::Acted)
+			fail("item replay accumulated usage or lost position");
+		Log::info("training item targeting, post-move ally recovery, action end and replay passed");
+		break;
 	}
 
 	// Reference cases run through the same controls and animation commits as interactive play.
@@ -739,7 +917,18 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			if (skill->effect == SkillEffect::Heal && skill->motion.visual && skill->motion.cast >= 0.f)
 			{
 				const auto& motion = skill->motion;
-				battle.update(motion.cast + motion.travel + motion.visual->duration * .4f, input);
+				const float lead = battle.presentation().castLead();
+				if (lead > 0.f)
+				{
+					battle.update(lead * .5f, input);
+					const auto& view = battle.presentation();
+					const auto& caster = *view.visual(actor);
+					if (caster.pose != "battle_cast" || caster.dashing || caster.offsetX || caster.offsetY ||
+						view.effect() || view.visual(target)->hp != priorHp)
+						fail(at + " healing preparation must stay in place before impact");
+					if (!pass) capture("heal-prepare-" + std::to_string(index));
+				}
+				battle.update(lead * .5f + motion.cast + motion.travel + motion.visual->duration * .4f, input);
 				const auto& shown = *battle.presentation().visual(target);
 				const auto& effect = battle.presentation().effect();
 				if (!effect || effect->phase != EffectPhase::Impact || effect->target != target ||

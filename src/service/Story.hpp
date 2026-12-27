@@ -137,6 +137,7 @@ struct StoryEvent
 	std::string objective;
 	std::string item;
 	int itemOption = -1;
+	std::string grantedItem(int option) const { return itemOption < 0 || itemOption == option ? item : std::string{}; }
 	bool hasChoice() const { return !options[0].empty(); }
 	std::string growthMember;
 	int points = 0;

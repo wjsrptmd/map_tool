@@ -20,6 +20,20 @@ public:
 	static BattleSession makeTestBattle();
 	static BattleCombatProfile profileFrom(const PartyMember& member);
 	void updatePartyResources(std::vector<PartyMember>& party) const;
+
+	// Session copies are used for animation, replay and rollback. Never mutate the field bag here.
+	struct Supply
+	{
+		ItemDefinition item;
+		int count = 0;
+		int range = 3;
+		bool inRange(Cell origin, Cell destination) const;
+		int recovery(const BattleUnit& actor, const BattleUnit& target) const;
+	};
+	std::vector<BattleUnitId> itemTargets(const BattleUnit& actor, const Supply& row) const;
+	void setSupplies(const ItemCatalog& catalog, const Inventory& bag);
+	const std::vector<Supply>& supplies() const { return supplies_; }
+	void updateInventory(Inventory& bag) const;
 	// Allies N and enemies M on a board built from a verified battle map definition.
 	static BattleSession makeEncounter(
 		const std::vector<BattleParticipant>& allies,
@@ -44,6 +58,7 @@ public:
 	bool undoMove();
 	BattleUnitId activeId() const noexcept { return activeId_; }
 	bool living(Team team) const;
+	std::vector<std::string> defeatedEnemies() const;
 
 	// AI may plan farther ahead. Commands always use the current movement allowance.
 	MoveReach moveReach(BattleUnitId id, std::optional<int> searchBudget = std::nullopt) const;
@@ -60,6 +75,8 @@ public:
 	static void runSelfTests();
 
 private:
+	std::vector<Supply> supplies_;
+	CommandResult executeItem(const ItemCommand& command);
 	CommandResult executeMove(const MoveCommand& command);
 	CommandResult endUnitTurn(BattleUnitId id, bool defend, Cell facing = {});
 	CommandResult executeSkill(const SkillCommand& command);

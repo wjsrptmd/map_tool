@@ -531,6 +531,13 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 	}
 	const auto* attackerUnit = targeting ? battle.selectedUnit() : nullptr;
+	if (const auto* row = battle.targetingItem(); attackerUnit && row)
+	{
+		const Cell origin = attackerUnit->cell;
+		for (int y = std::max(0,origin.y-row->range); y <= std::min(board.height()-1,origin.y+row->range); ++y)
+		for (int x = std::max(0,origin.x-row->range); x <= std::min(board.width()-1,origin.x+row->range); ++x)
+			markCell({x,y}, BattleDrawLayer::GroundOverlay, 200000+y*board.width()+x, tiles.skillAlly);
+	}
 	if (const auto* skill = battle.targetingSkill(); attackerUnit && skill)
 	{
 		const Cell origin = attackerUnit->cell;
@@ -540,7 +547,7 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		{
 			const Cell cell{ x, y };
 			if (cell == origin ? (skill->target != SkillTarget::Self && skill->target != SkillTarget::Friendly)
-				: !BattleTargeting::inAttackRange(origin, cell, range)) continue;
+				: !BattleTargeting::inAttackRange(origin, cell, *skill)) continue;
 			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x,
 				skill->target != SkillTarget::Enemy ? tiles.skillAlly : tiles.attackRange);
 		}
@@ -756,7 +763,16 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		// The effect's anchors are independent of the caster's animation.
 		auto source = point(shot->source, shot->motion.visual->sourceHeight);
 		const auto aim = point(shot->target, shot->motion.visual->targetHeight);
-		source.x += aim.x < source.x ? -20.f : 20.f;
+		if (const auto delta = shot->motion.launchDelta)
+		{
+			// Measure one tile along the selected line, even when a guard takes the hit.
+			const Cell cell = session.unit(shot->source)->cell + *delta;
+			const auto foot = projection.project(static_cast<float>(cell.x), static_cast<float>(cell.y),
+				static_cast<float>(board.at(cell).elevation));
+			const auto selected = origin + sf::Vector2f(foot.x, foot.y - shot->motion.visual->targetHeight);
+			source += (selected - source) / std::hypot(static_cast<float>(delta->x), static_cast<float>(delta->y));
+		}
+		else source.x += aim.x < source.x ? -20.f : 20.f;
 		drawAttackEffect(out, source, aim, *shot);
 	};
 	if (shot && !foreground) renderShot();
@@ -834,6 +850,8 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			const bool critical = visual.hitLabel == HitLabel::Critical;
 			std::string text = (visual.popup > 0 ? "+" : "") + std::to_string(visual.popup);
 			if (critical) text = localizedText("battle.roll.critical") + " " + text;
+			if (visual.hitLabel == HitLabel::ItemHp) text = localizedText("ui.status.gauges.hp") + " " + text;
+			if (visual.hitLabel == HitLabel::ItemMp) text = localizedText("ui.status.gauges.mp") + " " + text;
 			if (visual.hitLabel == HitLabel::Survived)
 				text = localizedText("battle.trait.survived") + (visual.popup ? " " + text : "");
 			if (visual.hitLabel == HitLabel::Miss) text = localizedText("battle.roll.evade");
@@ -875,7 +893,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 			}), area);
 			origin.y = area.getCenter().y;
 			value.setPosition(origin);
-			value.setFillColor(critical ? style.command.selected : visual.hitLabel == HitLabel::Heal ? style.unitHp.ally : sf::Color::White);
+			const bool healed = visual.hitLabel == HitLabel::Heal || visual.hitLabel == HitLabel::ItemHp;
+			value.setFillColor(critical ? style.command.selected : healed ? style.unitHp.ally :
+				visual.hitLabel == HitLabel::ItemMp ? style.gauge.mp : sf::Color::White);
 			value.setOutlineColor(style.unitHp.track);
 			value.setOutlineThickness(2.f);
 			out.draw(value);
@@ -905,6 +925,34 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	HudLayout layout;
 	const auto& session = battle.session();
 	const bool ended = state == BattleInputState::BattleEnded;
+	if (ended && !battle.rewards().empty())
+	{
+		const float width = std::min(canvas.x-2.f*margin,904.f);
+		const auto& loot = battle.victoryLoot();
+		const std::size_t count = loot.items.size() + (loot.gold > 0 ? 1 : 0);
+		const std::size_t columns = (count == 3 || count > 4) ? 3 : 2;
+		const auto rows = (count+columns-1)/columns;
+		const float content = 156.f*battle.rewards().size() + (count ? 48.f+86.f*rows : 0.f);
+		const float height = std::min(canvas.y-2.f*margin,242.f+content);
+		layout.result = centered({width,height},(canvas.y-height)*.5f);
+		const float scale = std::clamp((height-242.f)/content,0.f,1.f);
+		layout.rewardRowHeight = 156.f*scale;
+		if (count)
+		{
+			const float y = layout.result.position.y+139.f+layout.rewardRowHeight*battle.rewards().size();
+			layout.rewardHeading = centered({width-64.f,42.f*scale},y);
+			const float pitch = (width-64.f+12.f)/columns;
+			for (std::size_t i=0; i<count; ++i)
+			{
+				const auto row = i/columns;
+				const auto cells = std::min(columns,count-row*columns);
+				const float x = canvas.x*.5f - (pitch*cells-12.f)*.5f + pitch*(i%columns);
+				layout.rewardCells.push_back({{x,y+(48.f+86.f*row)*scale},{pitch-12.f,74.f*scale}});
+			}
+		}
+		layout.returnButton = centered({std::min(316.f,width*.65f),58.f},layout.result.position.y+height-88.f);
+		return layout;
+	}
 	const float sideWidth = std::min(config.actor.x, canvas.x * placement.maxPanelWidthRatio);
 	const float centerLimit = std::max(60.f, canvas.x - 2.f * (gap + margin + sideWidth + std::abs(placement.phaseOffset.x)));
 	layout.phase = centered({ std::min(config.phase.x, centerLimit), config.phase.y }, margin);
@@ -926,7 +974,7 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	const float sideTop = std::max(margin, hintTop_);
 	float rightTop = sideTop;
 	const bool canRollback = (state == BattleInputState::UnitCommand && battle.canCancelCommand())
-		|| state == BattleInputState::ChoosingSkill || state == BattleInputState::ChoosingTarget
+		|| battle.choosingList() || state == BattleInputState::ChoosingTarget
 		|| state == BattleInputState::ChoosingMove || state == BattleInputState::ChoosingFacing;
 	if ((hints.visible || canRollback) && state != BattleInputState::Animating && state != BattleInputState::EnemyThinking)
 	{
@@ -1016,6 +1064,16 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	// An opening spell can be replaced on commit, so never expose its result early.
 	const auto* skill = battle.targetingSkill();
 	const auto& legal = battle.attackTargetIds();
+	if (const auto* row = battle.targetingItem(); actor && row)
+	{
+		for (auto& entry : layout.allies)
+		{
+			const int gain = row->recovery(*actor,*entry.unit);
+			entry.itemTarget = gain > 0;
+			if (gain && entry.unit == target)
+				(row->item.stat=="hp" ? entry.hpChange : entry.mpChange) = gain;
+		}
+	}
 	if (actor && skill && target && battle.opening().replacement.empty()
 		&& std::find(legal.begin(), legal.end(), target->id) != legal.end())
 	{
@@ -1035,7 +1093,7 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 	}
 	if (state == BattleInputState::EnemyThinking || state == BattleInputState::Animating)
 		target = session.unit(session.activeId());
-	if (target && target->team == Team::Enemy && state != BattleInputState::ChoosingSkill)
+	if (target && target->team == Team::Enemy && !battle.choosingList())
 	{
 		layout.target.unit = target;
 		layout.target.detailCount = detailsCount(*target);
@@ -1044,7 +1102,7 @@ BattleRenderer::HudLayout BattleRenderer::hudLayout(const BattleController& batt
 		placeUnit(layout.target, rightTop, height, step, true);
 	}
 
-	if (actor && (state == BattleInputState::UnitCommand || state == BattleInputState::ChoosingSkill))
+	if (actor && (state == BattleInputState::UnitCommand || battle.choosingList()))
 	{
 		const auto it = std::find_if(unitSprites_.begin(), unitSprites_.end(), [&](const auto& sprite) { return sprite.id == actor->id; });
 		if (it != unitSprites_.end()) placeMenu(layout, battle, ui, it->hudBounds);
@@ -1063,7 +1121,7 @@ void BattleRenderer::placeMenu(HudLayout& layout, const BattleController& battle
 	const float gap = config.gap;
 	// Both menus use the same anchor, regardless of who occupies the surrounding cells.
 	const auto anchor = sf::Vector2f{body.position.x + body.size.x + gap, body.getCenter().y} + style.layout.commandOffset;
-	const auto placeRight = [&](sf::Vector2f size, float lift = 0.f) {
+	const auto placeRight = [&](sf::Vector2f size) {
 		const float x = std::clamp(anchor.x, margin, std::max(margin, canvas.x - size.x - margin));
 		float minY = top;
 		// Keep the fixed rollback control clickable in the upper right corner.
@@ -1071,25 +1129,28 @@ void BattleRenderer::placeMenu(HudLayout& layout, const BattleController& battle
 		if (rollback.size.x > 0.f && x + size.x > rollback.position.x && x < rollback.position.x + rollback.size.x)
 			minY = std::max(minY, rollback.position.y + rollback.size.y + gap);
 		const float bottom = std::max(top, canvas.y - size.y - margin);
-		const float y = std::clamp(anchor.y - size.y * .5f - lift, std::min(minY, bottom), bottom);
+		const float y = std::clamp(anchor.y - size.y * .5f, std::min(minY, bottom), bottom);
 		return sf::FloatRect{{x, y}, size};
 	};
 
-	if (battle.inputState() == BattleInputState::ChoosingSkill)
+	if (battle.choosingList())
 	{
 		const auto& list = style.skills;
-		const auto count = battle.selectedUnit()->skills.size();
-		if (battle.skillIndex() >= count) return;
+		const auto count = battle.choiceCount();
+		if (battle.choiceIndex() >= count) return;
 		const auto page = static_cast<std::size_t>(list.maxRows);
-		layout.firstSkill = battle.skillIndex() / page * page;
+		layout.firstSkill = battle.choiceIndex() / page * page;
 		const auto rows = std::min(page, count - layout.firstSkill);
-		const float width = std::min(list.width, canvas.x * style.layout.maxPanelWidthRatio);
+		const bool items = battle.inputState() == BattleInputState::ChoosingItem;
+		const float width = std::min(list.width * (items ? 1.2f : 1.f), canvas.x * style.layout.maxPanelWidthRatio);
 		const float padding = std::min(list.padding, width * .45f);
-		const float rowHeight = std::min(list.rowHeight, std::max(1.f, canvas.y - top - margin - padding * 2.f) / rows);
-		const sf::Vector2f size{width, rowHeight * rows + 2.f * padding};
+		const auto lines = rows + (items ? 1 : 0);
+		const float rowHeight = std::min(list.rowHeight, std::max(1.f, canvas.y - top - margin - padding * 2.f) / lines);
+		const sf::Vector2f size{width, rowHeight * lines + 2.f * padding};
 		layout.skills = placeRight(size);
+		if (items) layout.itemHeading = {layout.skills.position + sf::Vector2f{padding,padding},{width-2.f*padding,rowHeight}};
 		for (std::size_t i = 0; i < rows; ++i)
-			layout.skillRows.emplace_back(layout.skills.position + sf::Vector2f{ padding, padding + i * rowHeight },
+			layout.skillRows.emplace_back(layout.skills.position + sf::Vector2f{ padding, padding + layout.itemHeading.size.y + i * rowHeight },
 				sf::Vector2f{ width - 2.f * padding, rowHeight });
 		return;
 	}
@@ -1101,7 +1162,7 @@ void BattleRenderer::placeMenu(HudLayout& layout, const BattleController& battle
 	const sf::Vector2f button{std::min(config.command.x, canvas.x - 2.f * margin), std::min(config.command.y, available)};
 	const sf::Vector2f size{button.x, count * button.y + (count - 1.f) * spacing};
 	// Reserve the top row for Move. Keep Skill aligned with the skill list even when Move disappears.
-	const auto column = placeRight(size, (button.y + spacing) * .5f);
+	const auto column = placeRight(size);
 	const std::size_t first = battle.actionAvailable(BattleMenuAction::Move) ? 0 : 1;
 	for (std::size_t i = first; i < layout.commands.size(); ++i)
 		layout.commands[i] = {column.position + sf::Vector2f{0.f, i * (button.y + spacing)}, button};
@@ -1111,9 +1172,22 @@ std::optional<BattleHudHit> BattleRenderer::HudLayout::hit(sf::Vector2f point, B
 {
 	if (rollback.contains(point)) return BattleHudHit{ BattleHudControl::Rollback };
 	for (std::size_t i = 0; i < skillRows.size(); ++i)
-		if (skillRows[i].contains(point)) return BattleHudHit{ BattleHudControl::Skill, firstSkill + i };
-	for (std::size_t i = 0; i < controls.size(); ++i)
-		if (commands[i].contains(point)) return BattleHudHit{controls[i]};
+		if (skillRows[i].contains(point)) return BattleHudHit{ BattleHudControl::Entry, firstSkill + i };
+	for (std::size_t i = 0; i < commands.size(); ++i)
+	{
+		const auto& button = commands[i];
+		if (button.contains(point))
+			return BattleHudHit{.control = BattleHudControl::Command, .commandFocus = static_cast<BattleMenuAction>(i)};
+		if (!i || button.size.x <= 0.f || commands[i-1].size.x <= 0.f) continue;
+
+		// Bridge only adjacent visible buttons. The gap owns the pointer but cannot trigger a command.
+		const auto& above = commands[i-1];
+		const float top = above.position.y + above.size.y;
+		const sf::FloatRect gap{{button.position.x, top}, {button.size.x, button.position.y - top}};
+		if (!gap.contains(point)) continue;
+		const auto nearest = point.y < gap.getCenter().y ? i-1 : i;
+		return BattleHudHit{.commandFocus = static_cast<BattleMenuAction>(nearest)};
+	}
 	if (returnButton.contains(point)) return BattleHudHit{ BattleHudControl::Return };
 	if (phase.contains(point) || phaseDetail.contains(point)
 		|| commandHint.contains(point) || selectHint.contains(point) || cancelHint.contains(point)
@@ -1123,7 +1197,7 @@ std::optional<BattleHudHit> BattleRenderer::HudLayout::hit(sf::Vector2f point, B
 	for (const auto& ally : allies)
 	{
 		if (ally.panel.contains(point))
-			return select ? BattleHudHit{ BattleHudControl::Portrait, 0, ally.unit->id } : BattleHudHit{};
+			return (select || ally.itemTarget) ? BattleHudHit{ BattleHudControl::Portrait, 0, ally.unit->id } : BattleHudHit{};
 		if (ally.details.contains(point)) return BattleHudHit{};
 	}
 	return std::nullopt;

@@ -187,8 +187,10 @@
     <ClCompile Include="src\model\MapFile.cpp" />
     <ClInclude Include="src\model\MapFile.hpp" />
     <ClCompile Include="src\model\PartyMember.cpp" />
+    <ClCompile Include="src\model\Inventory.cpp" />
     <ClInclude Include="src\model\Growth.hpp" />
     <ClInclude Include="src\model\PartyMember.hpp" />
+    <ClInclude Include="src\model\Inventory.hpp" />
     <ClCompile Include="src\manager\MapManger.cpp" />
     <ClInclude Include="src\manager\MapManger.hpp" />
     <ClCompile Include="src\manager\ObjectManager.cpp" />
