@@ -6,12 +6,18 @@
 
 namespace maptool
 {
-bool BattleTargeting::inAttackRange(Cell origin, Cell target, const SkillDefinition& skill) noexcept
+int BattleTargeting::range(const BattleUnit& caster, const SkillDefinition& skill) noexcept
+{
+	const int extra = skill.id == caster.base.basicAttack ? caster.rangeBonus : 0;
+	return skill.range + std::min(extra, INT32_MAX - skill.range);
+}
+
+bool BattleTargeting::inAttackRange(Cell origin, Cell target, const SkillDefinition& skill, const BattleUnit& caster) noexcept
 {
 	// The inner boundary includes diagonals. The outer limit stays a Manhattan radius.
 	const Cell delta = target - origin;
 	return std::max(std::abs(delta.x), std::abs(delta.y)) >= skill.minimumRange()
-		&& manhattan(origin, target) <= skill.range;
+		&& manhattan(origin, target) <= range(caster, skill);
 }
 
 bool BattleTargeting::canCounter(Cell origin, const BattleUnit& recipient, int remainingHp) noexcept
@@ -34,7 +40,7 @@ std::vector<BattleUnitId> BattleTargeting::targetsInRange(const BattleBoard& boa
 			continue;
 		}
 		if (skill.target == SkillTarget::Self || (other.team == caster.team) != (skill.target != SkillTarget::Enemy)) continue;
-		if (inAttackRange(origin, other.cell, skill) && board.occupant(other.cell) == other.id)
+		if (inAttackRange(origin, other.cell, skill, caster) && board.occupant(other.cell) == other.id)
 			targets.push_back(other.id);
 	}
 	return targets;

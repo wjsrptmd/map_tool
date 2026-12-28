@@ -16,6 +16,7 @@ namespace maptool
 {
 struct SkillDefinition;
 struct BattleRules;
+struct BattleUnit;
 
 struct UiColor
 {
@@ -131,7 +132,7 @@ struct UiResources
 {
 	bool load(const sf::Font& fallback);
 	void refreshText();
-	std::string skillEffectText(const SkillDefinition& skill, const BattleRules* rules, int willpower) const;
+	std::string skillEffectText(const SkillDefinition& skill, const BattleRules* rules, const BattleUnit& caster) const;
 	bool available() const noexcept { return ok_; }
 
 	sf::Vector2f canvas{ 1768.f, 1000.f };

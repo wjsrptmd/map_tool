@@ -34,11 +34,18 @@ MapData readFieldMap(const std::filesystem::path& path)
     MapData map{std::move(ground.name), ground.width, ground.height, std::move(ground.tiles)};
     auto heights = path.parent_path() / "elevation" / path.filename();
     heights.replace_extension(".elevation");
-    if (!std::filesystem::exists(heights)) return map;
+    auto slopes = heights;
+    slopes.replace_extension(".slope");
+    if (!std::filesystem::exists(heights))
+    {
+        if (std::filesystem::exists(slopes)) maptool::fail(slopes.generic_string() + " needs an elevation layer");
+        return map;
+    }
 
     const auto layer = loadMapFile(heights, "elevation");
     if (layer.width != map.width || layer.height != map.height)
         maptool::fail(heights.generic_string() + " must match the ground dimensions");
+    map.minElevation = 255;
     for (const auto& row : layer.tiles)
     {
         auto& levels = map.elevations.emplace_back();
@@ -51,7 +58,24 @@ MapData readFieldMap(const std::filesystem::path& path)
             if (result.ec != std::errc{} || level > 255)
                 maptool::fail(heights.generic_string() + " elevation must be 0 to 255");
             levels.push_back(static_cast<std::uint8_t>(level));
+            map.minElevation = std::min(map.minElevation, level);
             map.maxElevation = std::max(map.maxElevation, level);
+        }
+    }
+    if (std::filesystem::exists(slopes))
+    {
+        const auto axes = loadMapFile(slopes, "slope");
+        if (axes.width != map.width || axes.height != map.height)
+            maptool::fail(slopes.generic_string() + " must match the ground dimensions");
+        for (const auto& row : axes.tiles)
+        {
+            auto& values = map.slopes.emplace_back();
+            for (const auto& token : row)
+            {
+                if (token != "0" && token != "1" && token != "2")
+                    maptool::fail(slopes.generic_string() + " expected 0 (flat), 1 (north-south) or 2 (west-east)");
+                values.push_back(static_cast<std::uint8_t>(token[0] - '0'));
+            }
         }
     }
     return map;
@@ -552,6 +576,24 @@ int MapData::elevationAt(int x, int y) const noexcept
     return elevations[y][x];
 }
 
+std::optional<TileSlope> MapData::slopeAt(Cell cell) const noexcept
+{
+    if (slopes.empty() || cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) return {};
+    const auto code = slopes[cell.y][cell.x];
+    if (!code) return {};
+    const Cell axis = code == 1 ? Cell{0, 1} : Cell{1, 0};
+    // Only connect a shared edge, and only across a step the actor can actually take.
+    const auto rise = [&](Cell neighbor) {
+        if (neighbor.x < 0 || neighbor.y < 0 || neighbor.x >= width || neighbor.y >= height
+            || slopes[neighbor.y][neighbor.x] != code) return 0;
+        const int delta = elevationAt(neighbor.x, neighbor.y) - elevationAt(cell.x, cell.y);
+        return std::abs(delta) == 1 ? delta : 0;
+    };
+    const TileSlope slope{axis, rise(cell - axis), rise(cell + axis)};
+    if (!slope.back && !slope.front) return {};
+    return slope;
+}
+
 float MapData::surfaceHeight(float x, float y) const noexcept
 {
     if (elevations.empty()) return 0.f;
@@ -904,6 +946,18 @@ void MapManger::runSlopeTests() const
     block({3, 0}, {3, 1});
     if (terraced.surfaceHeight(1.5f, 0.f) != 1.5f)
         maptool::fail("terrace step did not interpolate between the two foot positions");
+
+    if (terraced.slopeAt({0, 0})) maptool::fail("unmarked terrace became a ramp");
+    terraced.slopes = {{2, 2, 1, 1}, {0, 1, 1, 1}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
+    const auto low = terraced.slopeAt({0, 0});
+    const auto high = terraced.slopeAt({1, 0});
+    if (!low || !high || low->front != 1 || high->back != -1 || high->front || terraced.slopeAt({1, 1})
+        || terraced.slopeAt({2, 0}) || terraced.slopeAt({3, 0}))
+        maptool::fail("slope joined mismatched axes or a cliff");
+    terraced.slopes[0][1] = 1;
+    const auto north = terraced.slopeAt({1, 1});
+    if (!north || north->back != 1 || north->front || terraced.slopeAt({0, 0}))
+        maptool::fail("north-south slope or isolated endpoint");
 
     allow({1, 4}, {2, 4});
     terraced.tiles[4][2] = "wall";

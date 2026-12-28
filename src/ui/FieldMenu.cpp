@@ -954,7 +954,7 @@ std::string FieldMenu::skillCostText(const SkillDefinition& skill) const
 std::string FieldMenu::skillEffectText(const SkillDefinition& skill) const
 {
 	const auto* member = statusMember();
-	return resources_.skillEffectText(skill, battleTactics().rules.get(), member ? member->willpower : 0);
+	return resources_.skillEffectText(skill, battleTactics().rules.get(), member ? statusUnit(*member) : BattleUnit{});
 }
 
 std::string FieldMenu::primaryLabel(PrimaryStat stat) const

@@ -16,6 +16,7 @@ namespace
 {
 constexpr float kEnemyThinkSeconds = 0.25f;
 constexpr float kMoveTilesPerSecond = 7.f;
+constexpr float kExpCountSpeed = 0.8f;
 }
 
 BattleController::BattleController(BattleCharacterAssets& assets)
@@ -348,15 +349,16 @@ std::set<std::pair<BattleUnitId, std::string>> BattleController::previewTraits()
 			const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill);
 			for (const auto& trait : hit.attackTraits) add(actor.id, trait);
 			for (const auto& trait : hit.defenseTraits) add(id, trait);
+			if (hit.counterBp && hit.hitBp < 10000) add(actor.id, hit.evadeCounterSurvival);
 			if (hit.normalBp())
 			{
 				add(id, hit.survival);
-				if (id == ids.front()) add(actor.id, hit.counterSurvival);
+				if (hit.counterBp && (id == ids.front() || hit.canReply)) add(actor.id, hit.counterSurvival);
 			}
 			if (hit.criticalBp())
 			{
 				add(id, hit.criticalSurvival);
-				if (id == ids.front()) add(actor.id, hit.criticalCounterSurvival);
+				if (hit.counterBp && (id == ids.front() || hit.canReply)) add(actor.id, hit.criticalCounterSurvival);
 			}
 		}
 	}
@@ -383,8 +385,8 @@ std::string BattleController::oddsText() const
 	const auto field = [&](const char* key, int bp) {
 		return localizedText(std::string("battle.roll.") + key) + " " + percent(bp);
 	};
-	return field("hit", hit.hitPercent * 100) + "   " + field("evade", (100 - hit.hitPercent) * 100)
-		+ "   " + field("onHit", hit.criticalPercent * 100) + "   " + field("kill", hit.killBp)
+	return field("hit", hit.hitBp) + "   " + field("evade", 10000 - hit.hitBp)
+		+ "   " + field("onHit", hit.criticalRateBp) + "   " + field("kill", hit.killBp)
 		+ "   " + field("counter", hit.counterBp);
 }
 
@@ -419,6 +421,9 @@ std::string BattleController::contextText() const
 		// A scripted replacement is revealed only when the player commits.
 		if (!opening_.replacement.empty())
 			return skillDisplayName(skill->id) + " · " + cost + "  |  " + localizedText("battle.hud.chooseTarget");
+		if (skill->effect == SkillEffect::Shield)
+			return localizedText("battle.hud.shield") + " " + std::to_string(std::max(target->shield,
+				BattleResolver::shield(session_.tactics(), actor, *skill))) + "  |  " + cost;
 		if (skill->effect == SkillEffect::Heal)
 			return localizedText("battle.hud.heal") + " +" + std::to_string(BattleResolver::healing(session_.tactics(), actor, *target, *skill)) + "  |  " + cost;
 		if (skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Spell)
@@ -433,9 +438,9 @@ std::string BattleController::contextText() const
 		if (hit.rear) text += localizedText("battle.hud.rear") + " · ";
 		if (hit.highGround) text += localizedText("battle.hud.high") + " · ";
 		text += localizedText("battle.hud.damage") + " " + std::to_string(hit.shownDamage());
-		if (hit.criticalPercent > 0 && hit.criticalPercent < 100 && hit.hitPercent)
+		if (hit.criticalRateBp > 0 && hit.criticalRateBp < 10000 && hit.hitBp)
 			text += " · " + localizedText("battle.roll.critical") + " " + std::to_string(hit.criticalDamage);
-		if (skill->id == actor.base.basicAttack)
+		if (skill->id == actor.base.basicAttack || hit.counterBp)
 			text += "  |  " + localizedText("battle.hud.counter") + " " + (hit.shownCounter() ? std::to_string(hit.shownCounter()) : "–");
 		if (skill->cost) text += "  |  " + cost;
 		return text;
@@ -598,7 +603,8 @@ void BattleController::prepareRewards()
 			const int limit = rules.requiredExperience(level);
 			reward.bars.push_back({level,level==before.level ? before.exp : 0,level==after.level ? after.exp : limit,limit});
 		}
-		reward.duration = reward.total>0 ? 1.55f + std::min(2.5f,(after.level-before.level)*.75f) : 0.f;
+		const float normalDuration = 1.55f + std::min(2.5f,(after.level-before.level)*.75f);
+		reward.duration = reward.total > 0 ? normalDuration / kExpCountSpeed : 0.f;
 		rewardEnd_ = std::max(rewardEnd_, reward.duration);
 	}
 }
@@ -628,6 +634,7 @@ BattleController::Reward::Progress BattleController::Reward::at(float seconds) c
 
 void BattleController::finishResults()
 {
+	if (!active_ || inputState_ != BattleInputState::BattleEnded) return;
 	if (countingRewards()) rewardTime_ = rewardEnd_;
 	else leave();
 }
@@ -837,12 +844,8 @@ void BattleController::tickEnemy()
 
 void BattleController::onCancel()
 {
-	if (inputState_ == BattleInputState::BattleEnded)
-	{
-		finishResults();
-		return;
-	}
-	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
+	if (inputState_ == BattleInputState::BattleEnded
+		|| inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
 		return;
 	if (inputState_ == BattleInputState::ChoosingMove || choosingList()
 		|| inputState_ == BattleInputState::ChoosingFacing)
@@ -898,12 +901,8 @@ void BattleController::cycleAlly()
 
 void BattleController::onInteract()
 {
-	if (inputState_ == BattleInputState::BattleEnded)
-	{
-		finishResults();
-		return;
-	}
-	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
+	if (inputState_ == BattleInputState::BattleEnded
+		|| inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
 		return;
 	if (!isPlayerTurn() && session_.phase() != BattlePhase::Finished) return;
 
@@ -977,15 +976,10 @@ void BattleController::hoverCell(std::optional<Cell> cell)
 
 void BattleController::clickCell(std::optional<Cell> cell, bool primary)
 {
-	if (!active_) return;
+	if (!active_ || inputState_ == BattleInputState::BattleEnded) return;
 	if (!primary)
 	{
 		onCancel();
-		return;
-	}
-	if (inputState_ == BattleInputState::BattleEnded)
-	{
-		onInteract();
 		return;
 	}
 	if (inputState_ == BattleInputState::Animating || inputState_ == BattleInputState::EnemyThinking)
@@ -1160,6 +1154,23 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 			bank.skills["guard"].impact = BattleSound{"guard"};
 			check("guard ");
 			bank.skills["guard"].impact->volume = 0.f;
+			check("");
+			shot = {};
+			bank.items["food"] = BattleSound{"bite"};
+			bank.items["drink"] = BattleSound{"gulp", 70.f, .5f};
+			shot.itemId = "food";
+			shot.events = {{Event::ItemHp,1,1,2}};
+			check("bite ");
+			shot.itemId = "drink";
+			shot.events = {{Event::ItemMp,1,2,3}};
+			heard.clear();
+			const auto itemTime = view.prepareAction(battle, shot, bank);
+			listen(0.f, itemTime * .25f);
+			expect(heard.empty(), "item sound waits for its cue");
+			listen(itemTime * .25f, itemTime * .75f);
+			listen(itemTime * .75f, itemTime);
+			expect(heard == "gulp ", "one item cue without attack sounds");
+			shot.itemId.clear();
 			check("");
 			// An actor-specific melee strike replaces the generic swing and ordinary hit only.
 			bank.basicMelee[lead] = {BattleSound{"staff-swing", 80.f, .4f}, BattleSound{"staff-hit"}};
@@ -1492,7 +1503,7 @@ void BattleController::update(float deltaSeconds, KeyManager& keys)
 	if (!active_) return;
 	if (inputState_ == BattleInputState::BattleEnded)
 	{
-		if (keys.pressed(KeyAction::Interact) || keys.pressed(KeyAction::Cancel)) finishResults();
+		if (keys.pressed(KeyAction::Interact)) finishResults();
 		else rewardTime_ = std::min(rewardEnd_,rewardTime_+std::max(0.f,deltaSeconds));
 		return;
 	}

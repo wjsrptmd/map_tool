@@ -140,6 +140,7 @@ struct BattleStats
 	int move = 3;
 	int jump = 0;
 	std::string basicAttack;
+	int evasion = 0, critical = 0, statusResistance = 0; // Equipment, in percentage points.
 };
 
 // Legacy skills use a primary stat. Derived combat stats already include it.
@@ -163,6 +164,8 @@ struct CombatAttributes
 	int intelligence = 0;
 	int willpower = 0;
 	int heart = 0;
+	int ward = 0;
+	int investedAgility = 0;
 };
 
 // Optional overrides to the encounter defaults for an ally.
@@ -266,7 +269,9 @@ struct BattleUnit
 	// Ally protected until this unit's next phase. One incoming attack, no extra MP.
 	std::optional<BattleUnitId> coverAlly;
 	bool defending = false;
-	int countersUsed = 0;
+	int shield = 0; // Battle-local absorption; only the stronger shield is kept.
+	int countersUsed = 0; // Legacy packs only.
+	int rangeBonus = 0, magicBonus = 0, evasionBonus = 0, criticalDamageBonus = 0;
 	StatusModifiers statusModifiers;
 	std::map<std::string, StatusEffect> statuses;
 	bool skipsTurn() const noexcept
@@ -365,6 +370,7 @@ struct CommandResult
 	AttackMotion motion;
 	bool dash = false;
 	std::string skillId; // Resolved skill, including basic attacks and story replacements.
+	std::string itemId; // Set only after a successful item use.
 };
 
 inline int manhattan(Cell a, Cell b) noexcept

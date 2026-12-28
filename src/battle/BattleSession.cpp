@@ -94,6 +94,8 @@ BattleCombatProfile BattleSession::profileFrom(const PartyMember& member)
 	profile.attributes.intelligence = member.intelligence;
 	profile.attributes.willpower = member.willpower;
 	profile.attributes.heart = member.heart;
+	profile.attributes.ward = member.ward;
+	profile.attributes.investedAgility = member.investedAgility;
 	profile.hp = member.hp;
 	profile.maxHp = member.maxHp;
 	profile.mp = member.mp;
@@ -327,11 +329,13 @@ void BattleSession::setTrainingRules(std::shared_ptr<const BattleRules> rules, i
 	tactics_.trainingCriticalPercent = criticalPercent;
 }
 
-bool BattleSession::roll(int percent)
+bool BattleSession::roll(int basisPoints)
 {
-	if (percent <= 0) return false;
-	if (percent >= 100) return true;
-	return std::uniform_int_distribution<int>(1, 100)(random_) <= percent;
+	if (basisPoints <= 0) return false;
+	if (basisPoints >= 10000) return true;
+	if (basisPoints % 100 == 0) // Preserve seeded replays for whole percentages.
+		return std::uniform_int_distribution<int>(1, 100)(random_) <= basisPoints / 100;
+	return std::uniform_int_distribution<int>(1, 10000)(random_) <= basisPoints;
 }
 
 void BattleSession::beginBattle()
@@ -619,6 +623,7 @@ CommandResult BattleSession::executeItem(const ItemCommand& command)
 	const bool hp = it->item.stat == "hp";
 	(hp ? recipient->hp : recipient->mp) += amount;
 	--it->count;
+	result.itemId = command.itemId;
 	result.events.front() = {hp ? BattleEventType::ItemHp : BattleEventType::ItemMp,
 		actor->id,recipient->id,amount,recipient->cell};
 	return result;
@@ -758,6 +763,8 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 	const bool offensive = skill->effect == SkillEffect::Strike || skill->effect == SkillEffect::Spell;
 	if (skill->removesEffects() && affected.front() != target->id)
 		result.events.push_back({BattleEventType::Applied,caster->id,target->id,0,target->cell});
+	const bool revised = tactics_.rules && tactics_.rules->revised;
+	std::vector<BattleUnitId> replies;
 	int counter = 0;
 	std::string counterSave;
 	// Keep uses unchanged while resolving all recipients, including an area cast.
@@ -816,7 +823,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 				event.statusResult = Outcome::Blocked;
 				return false;
 			}
-			if (!roll(status.percent))
+			if (!roll(status.chanceBp))
 			{
 				event.statusResult = Outcome::Resisted;
 				return false;
@@ -837,28 +844,35 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 			const auto hit = BattleResolver::forecast(board_, tactics_, *caster, recipient, *skill);
 			record(*caster, hit.attackTraits);
 			if (id == primary->id) result.dash = hit.dash;
-			if (!roll(hit.hitPercent))
+			const bool guarded = recipient.defending;
+			const bool landed = roll(hit.hitBp);
+			if (!landed)
 			{
-				// Preserve the cast and cost. A miss never consumes defense or exposure.
 				result.events.push_back({ BattleEventType::Missed, caster->id, recipient.id,
 					hit.immune ? 1 : 0, recipient.cell });
-				continue;
 			}
-			const bool critical = roll(hit.criticalPercent);
-			if (id == primary->id)
+			else
 			{
-				counter = critical ? hit.criticalCounter : hit.counter;
-				counterSave = critical ? hit.criticalCounterSurvival : hit.counterSurvival;
+				const bool critical = roll(hit.criticalRateBp);
+				if (!revised && id == primary->id)
+				{
+					counter = critical ? hit.criticalCounter : hit.counter;
+					counterSave = critical ? hit.criticalCounterSurvival : hit.counterSurvival;
+				}
+				recipient.exposed = 0;
+				recipient.shield -= critical ? hit.criticalAbsorbed : hit.absorbed;
+				damage(*caster, recipient, critical ? hit.criticalDamage : hit.damage, critical,
+					critical ? hit.criticalSurvival : hit.survival);
 			}
-			recipient.exposed = 0;
-			damage(*caster, recipient, critical ? hit.criticalDamage : hit.damage, critical,
-				critical ? hit.criticalSurvival : hit.survival);
-			if (status.enabled && recipient.hp > 0 && applyStatus(result.events.back())
+			// A harmful status has its own roll, including on an evasion.
+			if ((landed || revised) && status.enabled && recipient.hp > 0 && applyStatus(result.events.back())
 				&& id == primary->id && status.effect.skip)
 			{
 				counter = 0;
 				counterSave.clear();
 			}
+			if (hit.canReply && (!landed || guarded) && recipient.hp > 0 && !recipient.skipsTurn())
+				replies.push_back(id);
 			continue;
 		}
 		if (status.enabled)
@@ -869,6 +883,10 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		}
 		switch (skill->effect)
 		{
+		case SkillEffect::Shield:
+			recipient.shield = std::max(recipient.shield, BattleResolver::shield(tactics_,*caster,*skill));
+			result.events.push_back({BattleEventType::Applied,caster->id,id,0,recipient.cell});
+			continue;
 		case SkillEffect::Cover: caster->coverAlly = recipient.id; break;
 		case SkillEffect::Heal:
 		{
@@ -889,6 +907,27 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 			result.events.push_back({ BattleEventType::Applied, caster->id, recipient.id, 0, recipient.cell });
 	}
 	if (offensive) caster->attackBonus = 0;
+	// Resolve the whole area before replies. Recheck the attacker's remaining HP
+	// and limited survival effects after each reply. A reply never opens another one.
+	for (auto id : replies)
+	{
+		if (caster->hp <= 0) break;
+		auto& responder = *unit(id);
+		const auto* basic = actorSkill(responder.actorDefinitionId,responder.base.basicAttack,responder.growth);
+		if (!basic) continue;
+		const auto reply = BattleResolver::forecast(board_,tactics_,responder,*caster,*basic,true);
+		if (reply.immune) continue;
+		responder.direction = battleDirection(caster->cell - responder.cell);
+		responder.attackBonus = caster->exposed = 0;
+		caster->shield -= reply.absorbed;
+		damage(responder,*caster,reply.damage,false,reply.survival);
+		record(responder,reply.attackTraits);
+		if (!reply.survival.empty())
+		{
+			tactics_.rules->traits.commit(*caster,{reply.survival});
+			activated[caster->id].erase(reply.survival);
+		}
+	}
 	if (counter || !counterSave.empty())
 	{
 		++primary->countersUsed;
@@ -1028,7 +1067,7 @@ void BattleSession::runSelfTests()
 		expect(battle.execute(MoveCommand{1,{2,3}}).ok && !battle.execute(ItemCommand{1,"test_hp",1}).ok
 			&& battle.undoMove() && battle.execute(MoveCommand{1,{2,3}}).ok,"blocked supply keeps move undo");
 		const auto restored = battle.execute(ItemCommand{1,"test_mp",1});
-		expect(restored.ok && restored.events.front().type == BattleEventType::ItemMp && restored.events.front().value == 3
+		expect(restored.ok && restored.itemId == "test_mp" && restored.events.front().type == BattleEventType::ItemMp && restored.events.front().value == 3
 			&& first.mp == 8 && first.hp == first.base.maxHp && first.cell == Cell{2,3}
 			&& !first.defending && first.turnState == UnitTurnState::Acted && !battle.undoMove()
 			&& battle.activeId()==2 && !battle.selectAlly(1) && !battle.execute(ItemCommand{1,"test_mp",1}).ok,
@@ -1036,7 +1075,7 @@ void BattleSession::runSelfTests()
 		auto& second = *battle.unit(2);
 		second.hp = second.base.maxHp-4;
 		const auto healed = battle.execute(ItemCommand{2,"test_hp",2});
-		expect(healed.ok && healed.events.front().type==BattleEventType::ItemHp && healed.events.front().value==4
+		expect(healed.ok && healed.itemId == "test_hp" && healed.events.front().type==BattleEventType::ItemHp && healed.events.front().value==4
 			&& second.hp == second.base.maxHp && battle.phase()==BattlePhase::EnemyPhase
 			&& !battle.execute(ItemCommand{battle.activeId(),"test_mp",1}).ok,"last ally item passes turn to enemies");
 		Inventory bag;
@@ -1165,6 +1204,52 @@ void BattleSession::runSelfTests()
 		battle.tactics_.useElements = false;
 		expect(predict("test_spell").damage == 10, "disabled map skips element and trait factors");
 	}
+	{
+		auto rules = std::make_shared<BattleRules>(true);
+		rules->traits = BattleTraits::parse(nlohmann::json::parse(R"({
+			"version":1, "characters":{"test_actor_1":{"personal":"percent"}},
+			"definitions":{"percent":{"trigger":"attack",
+				"when":{"kind":"magic","usesHeart":false,"moved":false},"effect":{"damagePercent":3},
+				"levels":[{"effect":{"damagePercent":6}},{"effect":{"damagePercent":10}},
+					{"effect":{"damagePercent":15}},{"effect":{"damagePercent":20},"when":{"moved":null}}]}}
+		})"));
+		const auto& spell = *findSkillDefinition("test_area");
+		auto star = spell;
+		star.usesHeart = true;
+		int rank = 0;
+		for (int percent : {3,6,10,15,20})
+		{
+			++rank;
+			for (bool moved : {false,true})
+			{
+				auto battle = makeTestBattle();
+				battle.tactics_ = teams;
+				battle.tactics_.rules = rules;
+				auto& actor = *battle.unit(1);
+				auto& target = *battle.unit(3);
+				actor.skills = {spell.id};
+				actor.base.magic = 100 - spell.power;
+				actor.mp = actor.base.maxMp = 10;
+				if (rank > 1) actor.growth.traits["percent"] = rank - 1;
+				rules->traits.equip(actor,{});
+				target.cell = {2,3};
+				target.hp = target.base.maxHp = 200;
+				target.base.resistance = 0;
+				battle.rebuildOccupancy();
+				battle.beginBattle();
+				if (moved) expect(battle.execute(MoveCommand{1,{1,2}}).ok, "move before ranked spell");
+				const auto predict = [&](const SkillDefinition& s) {
+					return BattleResolver::forecast(battle.board_,battle.tactics_,actor,target,s);
+				};
+				const int bonus = moved && rank < 5 ? 0 : percent;
+				expect(predict(spell).damage == 100 + bonus && predict(star).damage == 100
+					&& predict(*findSkillDefinition("test_melee")).traitDamagePercent == 0,
+					"ranked damage and movement retain magic and heart filters");
+				expect(battle.execute(SkillCommand{1,3,spell.id}).ok && target.hp == 100 - bonus,
+					"predicted percent matches a stationary or moved cast");
+			}
+		}
+	}
 	// Same triggers as a real pack, independent of its actor IDs and balance.
 	{
 		auto rules = std::make_shared<BattleRules>();
@@ -1181,7 +1266,8 @@ void BattleSession::runSelfTests()
 				"ward":{"trigger":"status","when":{"status":"fixture"},"effect":{"block":true},"hidden":true}
 			},
 			"classes":{"job":"alpha","next":"gamma"},
-			"characters":{"test_actor_1":{"personal":"beta","selected":"alpha",
+			"races":{"fixture":"alpha"},
+			"characters":{"test_actor_1":{"personal":"beta","race":"fixture",
 				"story":{"obtained":"extra","second":"gamma","unlock":"ward"}}}
 		})"));
 		auto battle = makeTestBattle();
@@ -1191,7 +1277,7 @@ void BattleSession::runSelfTests()
 		{
 			auto passive = BattleTraits::parse(nlohmann::json::parse(R"({
 				"version":1,"races":{"fox":["mana","entry"],"legacy":"mana"},
-				"characters":{"test_actor_1":{"race":"fox","selected":"regen"},"other":{"race":"legacy"}},
+				"characters":{"test_actor_1":{"race":"fox","personal":"regen"},"other":{"race":"legacy"}},
 				"definitions":{"mana":{"trigger":"turnStart","effect":{"mpPercent":2}},
 				"entry":{"trigger":"battleStart","effect":{"animation":"draw_weapon"}},
 				"regen":{"trigger":"turnStart","effect":{"hpPercent":5,"mpBoost":50}}}
@@ -1237,7 +1323,7 @@ void BattleSession::runSelfTests()
 		const auto predict = [&] { return BattleResolver::forecast(battle.board_,battle.tactics_,actor,first,area); };
 		const auto& melee = *findSkillDefinition(actor.base.basicAttack);
 		const auto strike = BattleResolver::forecast(battle.board_,battle.tactics_,actor,first,melee);
-		expect(strike.criticalPercent == 40 && strike.hitPercent == 100, "cap additive traits last");
+		expect(strike.criticalRateBp == 4000 && strike.hitBp == 10000, "cap additive traits last");
 		expect(predict().damage == 7 && predict().damage == 7, "trait group priority and stable ID tie");
 		expect(battle.execute(MoveCommand{1,{1,2}}).ok && predict().damage == 8
 			&& battle.undoMove() && predict().damage == 7, "movement cancels focus and undo restores it");
@@ -1255,7 +1341,7 @@ void BattleSession::runSelfTests()
 		auto& foe = *duel.unit(3);
 		foe.cell = {2,3};
 		hero.hp = foe.hp = 1;
-		hero.traits.push_back({"save","selected"});
+		hero.traits.push_back({"save","personal"});
 		foe.traits.push_back({"save","personal"});
 		duel.rebuildOccupancy();
 		duel.beginBattle();
@@ -1301,7 +1387,7 @@ void BattleSession::runSelfTests()
 		battle.rebuildOccupancy();
 		battle.beginBattle();
 		const auto preview = BattleResolver::status(battle.tactics_,caster,target,*findSkillDefinition("test_status"));
-		expect(preview.percent == 100 && preview.accuracy == 20 && preview.resistance == 10,
+		expect(preview.chanceBp == 10000 && preview.accuracy == 20 && preview.resistanceBp == 1000,
 			"stack global and specific modifiers before clamping");
 		for (int cycle = 0; cycle < 3; ++cycle)
 		{
@@ -1363,14 +1449,14 @@ void BattleSession::runSelfTests()
 		for (int n : {1,2,2})
 		{
 			const auto forecast = BattleResolver::status(battle.tactics_,caster,caster,*findSkillDefinition("test_buff"));
-			expect(forecast.percent == 100 && forecast.effect.stacks == n, "predict guaranteed buff and stack cap");
+			expect(forecast.chanceBp == 10000 && forecast.effect.stacks == n, "predict guaranteed buff and stack cap");
 			expect(battle.execute(SkillCommand{1,1,"test_buff"}).ok && caster.statuses.at("boost").turns == 2
 				&& caster.statuses.at("boost").stacks == n && caster.movement() == 4+n && caster.base.attack == 8,
 				"self buff keeps full duration without editing original stats");
 			const auto hit = attack();
-			expect(hit.damage == 7+4*n && hit.hitPercent == 70+7*n && hit.criticalPercent == 5+5*n,
+			expect(hit.damage == 7+4*n && hit.hitBp == 7000+700*n && hit.criticalRateBp == 500+500*n,
 				"base percentage and flat bonuses stack additively");
-			expect(BattleResolver::status(battle.tactics_,foe,caster,*findSkillDefinition("test_debuff")).percent == 100-25*n,
+			expect(BattleResolver::status(battle.tactics_,foe,caster,*findSkillDefinition("test_debuff")).chanceBp == 10000-2500*n,
 				"temporary status resistance affects hostile attempts");
 			finishRound();
 		}
@@ -1485,6 +1571,151 @@ void BattleSession::runSelfTests()
 			&& battle.round() == 2 && !hero.countersUsed && !foe.countersUsed && preview(hero).counterBp == 10000,
 			"counter resets only on a new round");
 	}
+	// Version 2 must agree across allocation, preview, actual actions and replays.
+	{
+		auto rules = std::make_shared<BattleRules>(true);
+		auto battle = makeTestBattle();
+		battle.tactics_ = teams;
+		battle.tactics_.rules = rules;
+		auto& actor = *battle.unit(1);
+		auto& ally = *battle.unit(2);
+		auto& enemy = *battle.unit(3);
+		ally.cell = {2,4};
+		enemy.cell = {2,3};
+		enemy.hp = enemy.base.maxHp = 50;
+		actor.skills = {"test_spell","test_tagged","test_shield","test_area"};
+		actor.mp = actor.base.maxMp = 12;
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		const auto& basic = *findSkillDefinition("test_melee");
+		const auto forecast = [&] {
+			return BattleResolver::forecast(battle.board_,battle.tactics_,actor,enemy,basic);
+		};
+		const auto initial = actor.base;
+		auto& profile = rules->characters[actor.actorDefinitionId];
+		profile.base = initial;
+		profile.attributes = actor.attributes;
+		auto raised = actor;
+		raised.attributes.strength++;
+		raised.attributes.vitality++;
+		raised.attributes.endurance++;
+		raised.attributes.intelligence++;
+		raised.attributes.ward++;
+		raised.attributes.willpower++;
+		raised.attributes.agility += 9;
+		raised.attributes.investedAgility = 9;
+		rules->apply(raised);
+		expect(raised.hp == actor.hp && raised.mp == actor.mp && raised.base.maxHp == initial.maxHp+10
+			&& raised.base.maxMp == initial.maxMp+10 && raised.base.magic == initial.magic+1
+			&& raised.base.attack == initial.attack+1 && raised.base.defense == initial.defense+1
+			&& raised.base.resistance == initial.resistance+1 && raised.movement() == actor.movement(),
+			"starting totals and per-point gains, without free refills or movement from initial agility");
+		expect(rules->movementBonus(10)==1 && rules->movementBonus(49)==4
+			&& rules->movementBonus(50)==5 && rules->movementBonus(500)==5, "direct AGI thresholds");
+		const auto hit = forecast();
+		expect(hit.hitBp == 9600 && hit.criticalRateBp == 750 && hit.counterBp == 400
+			&& hit.counter == 0 && hit.evadeCounter == 3, "half-point rates, counter only on evade");
+		expect(rules->evasionRate.basisPoints(1000,0)==4000 && rules->criticalRate.basisPoints(1000,0)==5000
+			&& rules->statusRate.basisPoints(1000,0)==5000 && rules->evasionRate.basisPoints(1000,50)==6000
+			&& rules->criticalRate.basisPoints(1000,50)==7000 && rules->statusRate.basisPoints(1000,50)==7000,
+			"cap attributes before bonuses and cap the resulting rates again");
+		auto direct = battle;
+		direct.tactics_.training = TrainingRoll::Hit;
+		expect(direct.execute(AttackCommand{1,3}).ok && direct.unit(1)->hp==20 && direct.unit(3)->hp==43,
+			"ordinary hits do not provoke a counter");
+		auto evade = battle;
+		evade.tactics_.training = TrainingRoll::Miss;
+		expect(evade.execute(AttackCommand{1,3}).ok && evade.unit(1)->hp==17 && evade.unit(3)->hp==50
+			&& evade.execute(AttackCommand{2,3}).ok && evade.unit(2)->hp==12 && evade.unit(3)->hp==50,
+			"two evasions in one round cause two non-recursive responses");
+		auto guard = battle;
+		guard.unit(3)->defending = true;
+		guard.unit(3)->base.critical = 100;
+		guard.tactics_.training = TrainingRoll::Critical;
+		const auto cast = guard.execute(SkillCommand{1,3,"test_spell"});
+		expect(cast.ok && guard.unit(1)->hp==17 && !guard.unit(3)->defending
+			&& cast.events.size()>=2 && cast.events[1].source==3 && !cast.events[1].critical,
+			"guarding against an offensive spell returns a normal basic attack");
+		auto absorbed = battle;
+		absorbed.unit(3)->defending = true;
+		absorbed.unit(1)->shield = 5;
+		const auto protectedHit = BattleResolver::forecast(absorbed.board_,absorbed.tactics_,
+			*absorbed.unit(1),*absorbed.unit(3),basic);
+		expect(protectedHit.counterBp==10000 && protectedHit.counter==0
+			&& absorbed.execute(AttackCommand{1,3}).ok && absorbed.unit(1)->hp==20 && absorbed.unit(1)->shield==2,
+			"a fully absorbed counter is forecast and consumes shield");
+		auto area = battle;
+		area.unit(3)->defending = area.unit(4)->defending = true;
+		area.unit(4)->cell = {2,2};
+		area.unit(4)->base.basicAttack = "test_bow";
+		area.rebuildOccupancy();
+		expect(area.execute(SkillCommand{1,3,"test_area"}).ok && area.unit(1)->hp==14,
+			"each guarding target responds in its own basic range");
+		auto shield = battle;
+		shield.unit(1)->attributes.heart = 2;
+		rules->rolls = false;
+		expect(shield.execute(SkillCommand{1,1,"test_shield"}).ok && shield.unit(1)->shield==7
+			&& shield.execute(WaitCommand{2}).ok && shield.execute(AttackCommand{3,1}).ok
+			&& shield.unit(1)->hp==20 && shield.unit(1)->shield==4, "star shield absorbs damage");
+		rules->rolls = true;
+		rules->statuses["fixture"] = {100, {2,1}};
+		enemy.attributes.endurance = 9;
+		enemy.attributes.ward = 3;
+		const auto& tag = *findSkillDefinition("test_tagged");
+		auto spell = tag;
+		spell.effect = SkillEffect::Spell;
+		expect(BattleResolver::status(battle.tactics_,actor,enemy,tag).chanceBp == 9550
+			&& BattleResolver::status(battle.tactics_,actor,enemy,spell).chanceBp == 9850,
+			"status resistance selects only the matching defense");
+		auto separate = battle;
+		separate.unit(3)->attributes.endurance = 0;
+		separate.unit(3)->base.evasion = 100;
+		bool found = false;
+		for (int seed = 1; seed <= 50 && !found; ++seed)
+		{
+			auto trial = separate;
+			trial.random_.seed(seed);
+			const auto result = trial.execute(SkillCommand{1,3,"test_tagged"});
+			found = result.ok && result.events.front().type == BattleEventType::Missed;
+			if (found) expect(trial.unit(3)->statuses.contains("fixture") && trial.unit(1)->hp == 17,
+				"an evasion does not cancel a separate status roll");
+		}
+		expect(found, "sample at least one evasion");
+		rules->traits = BattleTraits::parse(nlohmann::json::parse(R"({
+			"version":1,"definitions":{"bonus":{"trigger":"passive","effect":{"criticalDamage":90,"basicRange":1,"magic":2,"evasion":6}},
+			"regen":{"trigger":"turnStart","effect":{"hpPercent":5,"mpPercent":2}}},
+			"races":{"fixture":"regen"},"characters":{"test_actor_1":{"personal":"bonus","race":"fixture"}}})"));
+		rules->traits.percentRecovery = true;
+		rules->traits.equip(actor,{});
+		expect(forecast().criticalDamage == 14, "critical damage multiplier capped at 200 percent");
+		enemy.cell = {1,1};
+		battle.rebuildOccupancy();
+		expect(BattleTargeting::inAttackRange(actor.cell,enemy.cell,basic,actor)
+			&& !BattleTargeting::inAttackRange(enemy.cell,actor.cell,basic,enemy), "per-user basic attack range");
+		actor.defending = true;
+		expect(BattleResolver::forecast(battle.board_,battle.tactics_,enemy,actor,basic).counterBp == 10000,
+			"basic range bonus also extends reactions");
+		actor.mpRegen=99;
+		actor.base.maxHp=41;
+		actor.base.maxMp=51;
+		expect(rules->traits.recovery(actor,false).amount()==3 && rules->traits.recovery(actor,true).amount()==2,
+			"independent health and mana rates, rounded up once");
+		actor.attributes.heart=3;
+		actor.attributes.willpower=99;
+		actor.base.magic=10;
+		applyEquipment(actor.base,{{"magic",1}});
+		actor.statuses["boost"].modifiers[BattleStat::Magic].flat=1;
+		ally.hp=1;
+		ally.base.maxHp=80;
+		SkillDefinition heal{"heal", PrimaryStat::None, 0, 1, SkillTarget::Ally, SkillEffect::Heal, 6};
+		expect(BattleResolver::healing(battle.tactics_,actor,ally,heal)==20, "healing uses final magic, not energy");
+		heal.usesHeart=true;
+		expect(BattleResolver::healing(battle.tactics_,actor,ally,heal)==26, "star healing adds two per heart");
+		spell.statusTag.clear();
+		spell.usesHeart=true;
+		expect(BattleResolver::forecast(battle.board_,battle.tactics_,actor,enemy,spell).damage==20,
+			"star attacks add two per heart");
+	}
 	// Keep rule fixtures independent of the current campaign pack.
 	{
 		auto rules = std::make_shared<BattleRules>();
@@ -1512,17 +1743,17 @@ void BattleSession::runSelfTests()
 		const auto preview = [&] { return BattleResolver::forecast(battle.board_, battle.tactics_, actor, foe, melee); };
 		const auto before = battle.random_;
 		const auto normal = preview();
-		expect(normal.hitPercent == 93 && normal.criticalPercent == 5 && normal.killBp == 465 && normal.counterBp == 8835,
+		expect(normal.hitBp == 9300 && normal.criticalRateBp == 500 && normal.killBp == 465 && normal.counterBp == 8835,
 			"hit/critical branches include survival");
 		foe.defending = true;
 		expect(preview().damage == 4 && preview().criticalDamage == 6, "guard rounds after critical");
 		auto& target = rules->characters[foe.actorDefinitionId];
 		target.evasion = 100;
 		target.criticalResistance = 50;
-		expect(preview().hitPercent == 50 && preview().criticalPercent == 0, "lower chance limits");
+		expect(preview().hitBp == 5000 && preview().criticalRateBp == 0, "lower chance limits");
 		target.evasion = -100;
 		target.criticalResistance = -100;
-		expect(preview().hitPercent == 100 && preview().criticalPercent == 40, "upper chance limits");
+		expect(preview().hitBp == 10000 && preview().criticalRateBp == 4000, "upper chance limits");
 		target.physicalImmune = true;
 		expect(preview().damage == 0 && preview().counterBp == 0 && preview().immune, "immune before damage floor");
 		target = {};

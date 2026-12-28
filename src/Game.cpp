@@ -190,10 +190,7 @@ void Game::restoreSave(const SaveRecord& record)
 		if (saved.growth)
 		{
 			// History reconstructs levels for legacy saves. Never add them to a saved level.
-			member.growth = *saved.growth;
-			validateGrowth(member, state.flags);
-			// A lower threshold in a rebalanced resource pack can complete the current level.
-			member.growth.gainExperience(0);
+			restoreGrowth(member, *saved.growth, state.flags);
 		}
 		state.party.push_back(std::move(member));
 	}

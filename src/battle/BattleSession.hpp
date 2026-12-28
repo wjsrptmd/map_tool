@@ -103,6 +103,6 @@ private:
 	std::string mapId_;
 	std::uint64_t battleRandomSeed_ = 0;
 	std::mt19937_64 random_;
-	bool roll(int percent);
+	bool roll(int basisPoints);
 };
 }

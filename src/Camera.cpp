@@ -35,7 +35,8 @@ FieldCameraState Camera::viewCamera(
 	const IsoPoint focus = focusPoint(view.projection(), tileX, tileY, elevation);
 	FieldCameraState desired{ focus.x, focus.y };
 	const float topMargin = 128.f + maps.current().maxElevation * view.projection().metrics().elevationStep;
-	const IsoRect world = view.projection().mapBounds(maps.current().width, maps.current().height, topMargin, 0.f);
+	const float base = maps.current().minElevation * view.projection().metrics().elevationStep;
+	const IsoRect world = view.projection().mapBounds(maps.current().width, maps.current().height, topMargin, -base);
 	return view.clampCamera(desired, world);
 }
 }

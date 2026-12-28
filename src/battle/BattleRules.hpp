@@ -29,9 +29,31 @@ struct BattleRules
 	{
 		bool alwaysHit = false, canCrit = true;
 		int accuracy = 0, critical = 0;
-		int power = 0, heartScale = 0, healPerWil = 0;
+		int power = 0, heartScale = 0, healPerWil = 0, healPerMagic = 0;
+		bool physicalStatus = false;
+		std::int64_t healingPower(const BattleUnit& caster) const;
 	};
 
+	// Version 2 uses starting totals and a separate cap before and after bonuses.
+	explicit BattleRules(bool versionTwo = false) : revised(versionTwo)
+	{
+		if (revised)
+		{
+			hpPerVit = mpPerWil = 10;
+			endPerDefense = 1;
+			traits.percentRecovery = true;
+		}
+	}
+	bool revised;
+	struct Rate
+	{
+		int base, perPointBp, statMax, finalMax;
+		int basisPoints(std::int64_t points, std::int64_t bonuses) const;
+	};
+	Rate evasionRate{5, 50, 40, 60}, criticalRate{5, 50, 50, 70}, statusRate{0, 50, 50, 70};
+	int agilityPerMove = 10, moveCap = 5, criticalDamageCap = 200, heartPerPoint = 2;
+	int movementBonus(int invested) const;
+	CombatAttributes contributions(const std::string& actor, CombatAttributes values) const;
 	int attackPerStr = 1, hpPerVit = 3, endPerDefense = 3;
 	int magicPerInt = 1, mpPerWil = 1, wilPerResistance = 3;
 	Chance hit{95, 5, 10, 50, 100}, critical{5, 5, 10, 0, 40};

@@ -97,11 +97,13 @@
 맵 설정은 `maps/map_info.json`의 `globalConfig`에서 읽는다. 챕터 파일은 `maps/world/chapter{n}/`에 둔다. **맵 파일명은 `y_x`, 사건 좌표는 `[x, y]` 순서**이며 좌표는 0부터 센다.
 
 - `y_x.map`은 `kind-world`, `name`, `width`, `height` 헤더와 단독 `-` 줄 다음에 타일 ID를 하이픈으로 구분해 쓴다. `elevation/y_x.elevation`은 `kind-elevation` 헤더를 쓰고 원본 맵과 같은 크기로 0~255 정수를 채운다. 없으면 높이는 0이다.
+- `elevation/y_x.slope`는 높이 파일과 같은 크기의 선택 레이어다. 헤더는 `kind-slope`로 쓴다. 0은 기존 단차, 1은 남북 경사, 2는 동서 경사를 뜻한다. 같은 축을 표시한 두 칸이 그 방향으로 이웃하고 높이가 한 단 차이 날 때만 경사로 잇는다. 일반 마름모 타일을 사용하고, 길 양쪽의 풀밭은 0으로 두면 단차가 남는다. [첫 오르막 예시](../resources/maps/world/chapter1/elevation/2_6.slope)
 - `tiles/{id}/info.json`에는 `id`, `name`, 상대 경로 `image`, `canEnter`를 둔다. ID는 앞의 0까지 폴더명과 일치시킨다. 진입 가능 타일의 `movementEdges`는 `north/east/south/west` 중 중복 없이 지정하고 생략하면 모두 열린다. 진입 불가 타일에는 넣지 않는다. 경사면의 맞닿은 변은 양쪽을 연다.
 - `tileSize`는 타일의 기준 폭인 128px이다. 일반 타일은 128×64px, 높은 경사 타일은 128×118px다. 창과 대화창의 크기를 계산할 때는 타일 높이인 64px를 한 단위로 쓴다. 절벽 띠는 정사각형 패널 8개를 가로로 붙인 768×96px다.
 - `objects/{id}/info.json`에 `id`, `name`, `image`, `size`, 기준 픽셀 `anchor`, 칸 기준 `sortAnchor`, `collision`, `isOcclusion`을 둔다. 충돌은 폭만큼의 문자열을 높이만큼 쌓고 `0`은 통과, `1`은 차단으로 쓴다. `object_placements.json`에서 맵별 `instanceId`, `objectId`, 점유 영역 좌상단 `position`을 정한다.
 - 오브젝트 본체·마당·분할 이미지와 전투 소품은 필드 타일과 같은 배율로 제작한다. 현재 배율은 1이며 `anchor`는 원본 이미지의 픽셀 좌표다.
 - `renderParts`의 각 파트는 고유 `name`, `image`, 공통 `anchor`, 점유 범위 안의 `sortAnchor`와 `isOcclusion`을 갖는다. 원본 캔버스와 배치 발을 공유하며 충돌은 본체에만 둔다. 지붕과 벽을 합치면 원본과 같아야 한다. `groundImage`는 충돌·가림에서 제외한다.
+- [고목](../resources/objects/00000006/info.json)은 원본 이미지 한 장을 `trunk` 파트로 사용한다. 본체 `sortAnchor`는 그림을 놓는 위치이고 파트 `sortAnchor`는 앞뒤를 가르는 줄기 위치다. 뿌리 끝에 가까운 옆길의 인물이 가려지지 않게 파트 기준을 `[1.75, 4.25]`로 둔다.
 - 다리 상판처럼 발밑에 놓이는 그림은 `ground: true`로 설정한다. 필드와 필드 접촉전에서 이동 중인 인물과 칸 표시보다 먼저 그린다. 기본값은 `false`이며 각 `renderParts` 파트에서 본체의 값을 덮어쓸 수 있다. 다리에 난간이 있으면 상판만 바닥으로 지정한다. 통행과 충돌 설정은 그대로 유지된다.
 - 시작 화면과 필드의 **환경 설정 → 그림자 효과**에서 오브젝트 그림자, 캐릭터 발밑 그림자, 접촉 그림자, 주변광 차폐(AO)를 함께 켜거나 끈다. 전투에도 같은 설정을 적용한다.
 - `shadowsEnabled`가 없는 이전 설정에서 `castShadows`, `blobShadows`, `contactShadows`, `ambientOcclusion` 중 하나라도 `false`이면 전체를 끈다. 다음에 환경 설정을 저장할 때는 그림자 항목으로 `shadowsEnabled`만 기록한다.
@@ -367,11 +369,11 @@
 
 [전투 설계와 비교 수치](battle.md) · [소지품과 장비](#소지품과-장비) · [기술 편성](#전투-기술-편성) · [성장](#성장-포인트와-강화-효과) · [훈련장](#전투-훈련장) · [확률](#능력치와-확률-설정) · [속성](#속성과-상성-설정) · [상태](#상태-이상과-저항) · [특성](#전투-특성-설정) · [기술 대상과 범위](#기술-대상과-범위) · [공격 연출](#공격-방식과-연출) · [효과음](#전투-효과음) · [턴과 위치](#전투-순서와-위치-보정)
 
-- 파티 멤버는 문자열 ID 또는 `id`, `classId`, `stats`, `resources`, `learnedSkills`를 가진 객체다. 능력치는 `str/agi/vit/end/int/wil`이다. `resources.hp`와 `resources.mp`에 `current`와 `max`, MP에는 `regenPerTurn`도 지정한다. HP 최대치는 양수, MP 최대치와 회복량은 0 이상이다. 현재치는 0부터 최대치까지다.
+- 파티 멤버는 문자열 ID 또는 `id`, `classId`, `stats`, `resources`, `learnedSkills`를 가진 객체다. 능력치 `str/agi/vit/end/int/ward/wil`은 힘·민첩·체력·강인·지력·항마·기력 순이다. 이전 이름의 키를 유지하며 `ward`를 생략하면 0이다. `heart`는 이야기 진행에 맞춰 공개한다. `resources.hp`와 `resources.mp`에 `current`와 `max`, MP에는 구형 규칙용 `regenPerTurn`도 지정한다. HP 최대치는 양수, MP 최대치와 회복량은 0 이상이다. 현재치는 0부터 최대치까지다.
 - `config/combat.json`은 필수다. `defaults.ally`와 `defaults.enemy` 각각에 `maxHp`, `maxMp`, `attack`, `defense`, `magic`, `resistance`, `agi`, `move`, `basicAttack`을 지정한다. 기본 공격을 포함한 모든 기술을 `skills`에 정의한다. 인물별 기술 목록에서도 중복과 미등록 참조를 거부한다.
 - 구형 1장 묶음을 갱신할 때는 생략했던 `agi`에 아군 5, 적군 3을 지정한다. 기본 공격 정의가 이전 실행 파일에만 있었다면 해당 기술의 효과·비용·사거리를 옮긴다. 저장 기록을 이어 쓰려면 기존 게임의 ID를 유지한다. 예전에 설정을 생략해 `saves/1/`에 저장했다면 해당 기록의 게임을 확인하고 그 게임에만 1을 지정한다.
 - `combat.json` 버전 1에서 `characters.{id}`가 `defaults.ally/enemy`보다 우선한다. 민첩은 파티의 `stats.agi`를 먼저 쓴다. `basicAttack`에는 `strike` 또는 `spell` 기술 ID를 넣는다. [전투 기술 편성](#전투-기술-편성)은 캐릭터마다 독립이다.
-- `skills.<ID>`에는 [공격 방식과 연출](#공격-방식과-연출)의 `mode`, `effect`, `cost`, `range`가 필요하다. `canAttackAfterMove`의 기본값은 `true`다. 이동한 턴에 제한할 기술만 `false`로 지정한다. `usesHeart`와 `heartScale`의 관계는 [능력치와 확률 설정](#능력치와-확률-설정)을 따른다.
+- `skills.<ID>`에는 [공격 방식과 연출](#공격-방식과-연출)의 `mode`, `effect`, `cost`, `range`가 필요하다. `canAttackAfterMove`의 기본값은 `true`다. 이동한 턴에 제한할 기술만 `false`로 지정한다. `usesHeart`와 `scaling.heartPerPoint`의 관계는 [능력치와 확률 설정](#능력치와-확률-설정)을 따른다.
 - `heal`은 최대 HP까지 회복하고 `cover`는 인접 아군을 엄호한다. `empower/expose`는 각각 다음 공격·받는 피해에 위력을 더한다. `haste/slow`는 대상의 행동 종료까지 이동력을 보정한다. 같은 보정은 마지막 값으로 교체한다.
 - 고정 전장은 `battles/map_pool.json` 버전 1에 풀과 맵을 등록한다. `battles/maps/{id}/map.json` 버전 2에는 크기, 타일, 차단 칸, 이동 비용, 높이·경사, `playerSpawns/enemySpawns`를 둔다. 시작 칸은 통행 가능한 서로 다른 칸으로 잡고 `requireSpawnConnectivity`에 따라 연결성을 검사한다. [전투 동작](code.md#전투)
 - 고정 전장에서는 `map_pool.json`의 `maps.<id>.props` 항목에 `"castShadow": true`를 지정한 소품만 방향성 그림자를 드리운다. 생략하면 꺼진다. 1장 설치 시 필드 원본의 `isOcclusion` 값을 반영한다. 접촉 그림자와 AO는 이 소품들과 이동 불가 칸의 소품에 적용한다. 전투도 필드와 같은 환경 설정을 따른다.
@@ -386,7 +388,7 @@
 | 전투 범위 | 최상위 `battleRange`가 모든 회복품의 가로·세로 최대 거리를 정한다. 기본값은 3이며 0이면 자기 자신에게만 쓸 수 있다. |
 | 승리 보상 | 선택 항목 `victoryDrops`에 몬스터 ID별로 한 마리당 `gold`와 `items`를 지정한다. `gold`는 0~2,147,483,647 사이 정수이며 생략하면 0이다. `items`를 생략하면 골드만 준다. |
 | 드롭 설정 | `victoryDrops.{몬스터 ID}.items.{아이템 ID}`에 `count`와 `chancePercent`를 함께 적는다. `count`는 1~9,999 사이 정수이며 `chancePercent`는 0~100 사이 숫자다. `37.5`는 37.5%다. 아이템 ID는 최상위 `items`에 등록해야 한다. 이전 형식인 `"00000124": { "water": 1 }`은 확률 100%, 골드 0으로 읽는다. 사건 중요품은 사건의 `item`으로만 지정한다. |
-| 장비 | `slot`은 착용 부위다. 1장은 `weapon`, `armor`, `accessory`, `shoes`를 쓴다. `owner`를 지정하면 해당 캐릭터만 착용할 수 있다. `stat`은 `attack`, `defense`, `magic`, `resistance`, `move` 중 하나이며 `amount`만큼 더한다. |
+| 장비 | `slot`은 착용 부위다. 1장은 `weapon`, `armor`, `accessory`, `shoes`를 쓴다. `owner`를 지정하면 해당 캐릭터만 착용할 수 있다. `stat`은 `attack`, `defense`, `magic`, `resistance`, `move`, `evasion`, `critical`, `statusResistance` 중 하나이며 `amount`만큼 더한다. 마지막 세 값의 단위는 %p다. |
 | 지급 | `starting.{캐릭터 ID}.equip`에는 부위별 장비 ID를 하나씩 넣고 `bag`에는 추가 물품별 수량을 적는다. 장착분은 보유 수량에 자동으로 포함된다. 지급할 물품이 없는 동료는 `equip`에 빈 배열, `bag`에 빈 객체를 둔다. 수량과 `amount`의 범위는 1~9999다. |
 | 아이콘 | `icon`은 [필드 공용 시트](../resources/ui/ui_config.json) 또는 [소지품 시트](../resources/ui/inventory.json)의 영역 이름이다. 중요품은 사건의 `item` ID와 같은 영역을 사용한다. [원본](../resources/sources/chapter1/inventory_icons.json)의 각 그림을 24×24 칸 가운데 놓고 상하좌우에 외곽선을 한 픽셀 둘러 [시트](../resources/ui/icons/gear.png)에 순서대로 배치한다. |
 
@@ -431,7 +433,7 @@
 | `levelGap` | `minGap` 이상 | `percent`로 지급 비율을 정하거나 `fixedExp`로 한 마리당 고정 지급량을 정한다. |
 | `expToNextLevel` | 현재 캐릭터 레벨 | 다음 레벨로 올라가는 데 필요한 EXP. 1 이상의 정수로 1부터 상한 직전까지 빠짐없이 입력한다. |
 
-예를 들어 `monsterExp`의 `"00000124": {"level":1,"exp":55}`는 1레벨 물슬라임의 기본 보상이 55 EXP라는 뜻이다. 이전 숫자 형식의 보상은 1레벨로 해석한다. `expToNextLevel`의 `"1": 100`, `"2": 200`이면 1레벨에서 3레벨에 이르기까지 총 300 EXP가 든다. 상한을 낮출 때는 뒤쪽 표를 남겨 둘 수 있다.
+예를 들어 `monsterExp`의 `"00000124": {"level":1,"exp":10}`은 1레벨 물슬라임의 기본 보상이 10 EXP라는 뜻이다. 이전 숫자 형식의 보상은 1레벨로 해석한다. `expToNextLevel`의 `"1": 100`, `"2": 200`이면 1레벨에서 3레벨에 이르기까지 총 300 EXP가 든다. 상한을 낮출 때는 뒤쪽 표를 남겨 둘 수 있다.
 
 레벨별 필요 EXP는 표에 적힌 값을 그대로 읽으므로 각 구간을 개별적으로 조정할 수 있다. [현재 경험치 곡선과 전투별 지급량](battle.md#경험치와-강화-비용)
 
@@ -454,8 +456,8 @@
 
 - `growth`에는 `upgradeCosts`나 구형 `upgradeCost` 중 하나를 지정한다. `upgradeCost`는 1~10,000의 정수 하나로 모든 단계에 같은 가격을 적용한다.
 - 기술의 `skills.<ID>.levels`와 [특성](../resources/config/traits.json)의 `definitions.<ID>.levels` 배열에는 2~5레벨 순으로 최대 네 항목을 둔다. 각 항목은 1레벨을 기준으로 설정한다. 이전 단계에 더하지 않는다. 배열이 없으면 강화를 제공하지 않는다.
-- 기술은 `powerBonus`로 기본 위력에 더할 수치를 정한다. `battle_rules.json`에서 기본 위력을 지정한 치유 기술도 같은 보너스를 적용한다. `cost`, `range`, `radius`는 해당 단계의 MP 비용, 사거리, 범위로 대체한다. 파이어볼의 설정은 `[{"powerBonus":2},{"powerBonus":4},{"powerBonus":6},{"powerBonus":9}]`이다.
-- 특성은 `effect` 안에 바꿀 수치를 넣거나 `uses`로 발동 횟수를 정한다. 예를 들어 집중 시전의 2레벨 항목 `{"effect":{"power":3}}`은 위력 보너스를 3으로 설정한다. 회복 특성은 [단계별 실회복량](battle.md#종족-특성과-마력재생)도 비교한다.
+- 기술은 `powerBonus`로 기본 위력에 더할 수치를 정한다. `battle_rules.json`에서 기본 위력을 지정한 치유 기술도 같은 보너스를 적용한다. `cost`, `range`, `radius`는 해당 단계의 MP 비용, 사거리, 범위로 대체한다. 파이어볼의 설정은 `[{"powerBonus":2},{"powerBonus":4},{"powerBonus":6},{"powerBonus":9}]`이다. 모든 단계에서 최대 사거리는 4칸이며 주변 8칸은 제외한다.
+- 특성은 `effect` 안에 바꿀 수치를 넣거나 `uses`로 발동 횟수를 정한다. `when`은 1레벨의 조건에 병합한다. 값이 `null`인 조건만 삭제한다. 예를 들어 집중 시전 5레벨의 `{"effect":{"damagePercent":20},"when":{"moved":null}}`은 이동 조건을 없애고 마법 종류와 마음 사용 여부는 그대로 유지한다. 회복 특성은 [단계별 실회복량](battle.md#종족-특성과-마력재생)도 비교한다.
 - 강화 단계와 지불액은 [저장 파일 형식](#저장-파일-형식)을 따른다. [저장 호환성 검증](code.md#성장-기록-복원)
 
 ### 전투 훈련장
@@ -481,10 +483,10 @@
 | `useRules`, `useElements`, `element` | `useRules`는 배치별로 [전투 규칙](#능력치와-확률-설정)을 적용할지 정한다. 기본값은 `true`다. `useElements`는 전체와 배치별로 정하며 전투 규칙이 필요하다. 유닛의 `element`는 이번 배치에서만 [기본 속성](#속성과-상성-설정)을 바꾼다. |
 | 각 진영의 항목 | `unit`으로 공통 설정을 고른 뒤 이번 배치에서 바꿀 값만 쓴다. 객체는 속성별로 합치고 배열은 통째로 교체한다. `at`은 0부터 시작하는 [x, y]다. 생략하면 같은 순번의 진영 시작 칸을 사용한다. `facing`은 left, right, up, down 중 하나다. |
 | `combat` | `maxHp`, `maxMp`, `attack`, `defense`, `magic`, `resistance`, `agi`, `move`, `basicAttack`을 지정한다. |
-| `attributes` | `str`, `agi`, `vit`, `end`, `int`, `wil`, `heart`로 능력치를 덮어쓴다. [환산용 `base`](#능력치와-확률-설정)를 적용하는 유닛은 `attributes.agi`가 전투 민첩에 반영된다. 환산하지 않으면 `combat.agi`를 유지한다. |
-| `classId`, `traits`, `flags` | 특성을 켜면 `classId`에 대응하는 직업 특성을 부여한다. `traits.personal`, `traits.selected`로 이번 배치의 슬롯을 교체하며 빈 문자열은 슬롯을 비운다. `traits.additionalClasses`는 추가 직업 목록을 교체한다. `flags`는 완료한 사건·선택 플래그 ID의 배열이다. [특성 부여 방법](#부여-방법) |
+| `attributes` | `str`, `agi`, `vit`, `end`, `int`, `ward`, `wil`, `heart`로 능력치를 덮어쓴다. `investedAgility`는 현재 민첩 중 직접 배분한 점수다. 0부터 `agi`까지 지정하며 기본값은 0이다. [환산용 `base`](#능력치와-확률-설정)를 적용하는 유닛은 `attributes.agi`가 전투 민첩에 반영된다. 환산하지 않으면 `combat.agi`를 유지한다. |
+| `classId`, `traits`, `flags` | 특성을 켜면 `classId`에 대응하는 직업 특성을 부여한다. `traits.personal`로 이번 배치의 개인 특성을 교체하며 빈 문자열은 슬롯을 비운다. `traits.additionalClasses`는 추가 직업 목록을 교체한다. `flags`는 완료한 사건·선택 플래그 ID의 배열이다. [특성 부여 방법](#부여-방법) |
 | `statusModifiers`, `initialStatuses` | `statusModifiers.accuracy`와 `statusModifiers.resistance`는 캐릭터의 같은 키를 덮어쓴다. 초기 상태는 `"initialStatuses": {"poison": {}, "tailwind": {"turns": 2, "stacks": 2}}`처럼 지정한다. |
-| `hp`, `mp`, `mpRegen`, `learnedSkills`, `equippedSkills` | 시작 HP와 MP는 생략 시 최대치다. MP 회복량의 기본값은 0이며 전투에 쓸 기술은 [편성 규격](#전투-기술-편성)에 따라 선택한다. |
+| `hp`, `mp`, `mpRegen`, `learnedSkills`, `equippedSkills` | 시작 HP와 MP는 생략 시 최대치다. `mpRegen`은 구형 규칙의 고정 회복량이며 기본값은 0이다. 버전 2는 [회복률](battle.md#종족-특성과-마력재생)만 사용한다. 전투에 쓸 기술은 [편성 규격](#전투-기술-편성)에 따라 선택한다. |
 | `passive`, `infiniteHp`, `defending` | 정지 표적은 적 턴에 대기하며 조건이 맞으면 반격한다. 무한 HP는 피해 숫자를 표시하면서 HP를 유지한다. 방어는 해당 진영이 행동을 시작할 때 해제되므로 아군 선공 시 적의 방어 시험에 쓴다. |
 
 번역은 `resources/locales/{언어}/training.json`과 같은 폴더의 `elements.json`, `status_effects.json`에서 관리한다. 설정별로 다시 읽을 수 있는 범위는 [훈련장 조작](code.md#전투-훈련장)을 따른다.
@@ -499,7 +501,7 @@
 | `move`, `blocked`, `skill` | 선택 항목으로 이동할 좌표, 멈출 수 없는 좌표 목록, 기술 ID를 지정한다. |
 | `mode` | `natural`, `hit`(기본), `miss`, `critical` 중 하나다. `natural`은 전투 규칙이 켜져 있을 때만 검사한다. |
 | `targets`, `forecast` | 선택 가능한 유닛 번호 목록과 주 대상의 `[명중률, 명중 시 치명률, 일반 피해, 치명 피해, 처치 만분율, 반격 만분율]` |
-| `elements`, `statusOdds` | 실제 대상 순으로 각각 `[유닛 번호, 상성 %, 일치 %, 예상 피해]`와 `[유닛 번호, 상태 성공률, 지속 턴]`을 나열한다. |
+| `elements`, `statusOdds` | 실제 대상 순으로 각각 `[유닛 번호, 상성 %, 일치 %, 예상 피해]`와 `[유닛 번호, 상태 성공률, 지속 턴]`을 나열한다. 명중·치명·상태 성공률은 98.5처럼 소수로도 지정할 수 있다. |
 | `traits`, `spent`, `skipped` | 발동 가능한 `[유닛 번호, 특성 ID]` 목록, 대상의 특성 ID별 사용 횟수, 대상의 행동 생략 여부 |
 | `removals` | 해제 예고의 `[유닛 번호, 상태 ID, 제거할 중첩, 남을 중첩]` 목록 |
 | `statuses`, `stacks` | 행동 후 `[유닛 번호, 상태 ID, 남은 턴]`과 `[유닛 번호, 상태 ID, 남은 중첩]` 목록 |
@@ -508,18 +510,18 @@
 
 ### 능력치와 확률 설정
 
-[battle_rules.json](../resources/config/battle_rules.json) 버전 1은 [combat.json](../resources/config/combat.json)의 기술과 진영별 수치에 추가로 적용한다. 파일을 생략하거나 적용 범위를 끄면 구형 규칙을 쓴다. `combat.json`의 `tactics`는 위치에 따른 피해율을, `battle_rules.json`의 `hit`와 `critical`은 판정 확률을 정한다. 본편은 다시 시작할 때 반영한다. [본편과 훈련장의 판정 차이](battle.md#명중부터-반격까지)
+[battle_rules.json](../resources/config/battle_rules.json) 버전 2는 [combat.json](../resources/config/combat.json)의 기술과 진영별 수치에 [개편한 규칙](battle.md#능력치와-전투-규칙-개편)을 적용한다. `combat.json`의 `tactics`는 위치에 따른 피해율을 정한다. 본편은 다시 시작할 때 반영한다. 버전 1은 기존 환산과 명중·치명타·반격 규칙을 유지한다. 파일을 생략하거나 적용 범위를 끄면 구형 규칙을 쓴다.
 
 | 설정 | 적용 방법 |
 |---|---|
-| `training`, `campaign`, `campaignRolls` | `training`은 훈련장, `campaign`은 본편의 적용 여부다. `campaignRolls`는 본편의 명중·치명타 추첨만 제어한다. 현재 순서대로 `true`, `true`, `false`다. |
-| `scaling` | `attackPerStr`, `hpPerVit`, `magicPerInt`, `mpPerWil`은 능력치 1점당 증가량이다. `endPerDefense`, `wilPerResistance`는 방어·저항을 1 올리는 데 필요한 점수다. 나눗셈은 내림한다. |
-| `characters.<ID>.base` | 환산을 사용할 인물은 maxHp, maxMp, attack, defense, magic, resistance 여섯 기초값을 모두 준다. 환산 결과가 해당 여섯 전투 수치를 대체한다. 이동력·기본 공격·MP 회복량은 별도로 유지한다. `base`가 없으면 기존 최종 수치를 사용한다. |
-| `characters.<ID>.attributes` | 별도 능력치가 필요한 적에게 `base`와 함께 str, agi, vit, end, int, wil, heart를 준다. 파티원은 실제 배분값을 사용하고 훈련장은 편성의 `attributes`로 덮어쓸 수 있다. [훈련장 필드와 민첩 적용 조건](#전투-훈련장) |
+| `training`, `campaign`, `campaignRolls` | `training`은 훈련장, `campaign`은 본편의 적용 여부다. `campaignRolls`는 본편의 명중·치명타 추첨만 제어한다. 현재 순서대로 `true`, `true`, `true`다. |
+| `scaling` | `attackPerStr`, `hpPerVit`, `magicPerInt`, `mpPerWil`은 1점당 각각 1, 10, 1, 10이다. 강인·항마 1점에 각각 방어·마법 방어가 1씩 오른다. 직접 배분한 민첩 `agilityPerMove`(10)점마다 이동력 +1, 최대 `moveCap`(+5)까지다. `heartPerPoint`는 별 마법에 적용하는 마음 계수(2)다. |
+| `characters.<ID>.base` | 장비를 뺀 시작 시점의 `maxHp`, `maxMp`, `attack`, `defense`, `magic`, `resistance`다. 초기 능력치의 효과가 이미 포함된 값이다. `base`가 없으면 기존 전투 수치를 사용한다. |
+| `characters.<ID>.attributes` | `base`에 대응하는 초기 능력치다. 현재 값에서 초기값을 뺀 차이만 환산해 `base`에 더한다. 파티원은 시작 데이터와 동일하게 설정한다. 회피·치명타·상태 저항에는 초기값을 포함한 현재 능력치를 쓴다. [훈련장 덮어쓰기](#전투-훈련장) |
 | `characters.<ID>`의 추가 보정 | `accuracy`, `evasion`, `critical`, `criticalResistance`는 명중·회피·치명·치명 저항 보정치다. 각각 −100~100%p다. `physicalImmune`과 `magicImmune`은 해당 피해를 무효화한다. |
-| `hit`, `critical` | `base`에 방향별 `side` 또는 `rear`, 인물 및 기술의 보정을 더하고 `min`~`max`로 제한한다. `hit.agility`는 민첩 차이 1점당 명중 변화량이다. 치명타는 명중했을 때만 판정한다. `critical.damagePercent`는 치명 피해 비율(100~1000)이다. |
+| `evasion`, `critical`, `statusResistance` | `base`는 시작 확률(%)이고 `perPointBp`는 1점당 만분율(50이면 0.5%p)이다. `statMax`로 능력치 효과를 제한한 다음 추가 보정을 합산해 `max`를 적용한다. 회피 상한은 40/60%, 치명·상태 저항은 50/70%다. 치명타는 명중한 경우에만 판정한다. `critical.damagePercent`와 `maxDamagePercent`는 기본·최대 치명 피해율(150/200%)이다. |
 | `damage` | `minimum`은 면역을 제외한 피해 하한이다. `guardPercent`는 방어 중 받는 피해의 비율(1~100)이다. 50이면 절반을 받는다. |
-| `skills.<ID>` | 물리 공격은 기본적으로 명중과 치명을 굴리고, 마법은 확정 명중에 치명이 없다. `alwaysHit`와 `canCrit`으로 개별 지정한다. `accuracy`, `critical`은 각 확률의 보정치다. `power`는 이 규칙에서 쓸 위력이고 생략하면 기술 원본을 따른다. `heartScale`은 마음 계수다. 생략하면 `usesHeart` 기술에만 1을 적용한다. 치유에는 `power`와 `healPerWil`을 쓴다. |
+| `skills.<ID>` | 물리는 기본적으로 명중·치명을 판정하고 마법은 확정 명중에 치명이 없다. `alwaysHit`, `canCrit`과 보정치 `accuracy`, `critical`로 조정한다. `power`는 기본 위력이다. 치유에는 최종 마력 × `healPerMagic`을 더한다. `touch`는 기본 6, 계수 1이다. `usesHeart`가 있는 기술에만 마음 보정을 더한다. `strike`는 강인, `spell`은 항마로 추가 상태에 저항한다. 상태 전용 기술의 `kind`는 `physical` 또는 `magic`이며 기본값은 `magic`이다. |
 
 본편의 기초값이나 환산 계수를 바꾸기 전에 저장 파일을 백업한다. 새 최대치가 저장된 HP·MP보다 낮으면 불러올 수 없다. 이때는 이전 설정을 복원한 뒤 다시 불러온다. [환산 예시](battle.md#기본-능력치와-배분) · [피해 계산](battle.md#명중부터-반격까지) · [훈련장 변경 결과](battle.md#훈련장-비교-항목)
 
@@ -559,8 +561,8 @@
 | `chance`, `turns` | 기본 성공률 0~100과 대상의 행동 기회 1~99회다. 생략하면 100%, 1회다. |
 | `skip`, `silence` | 각각 행동과 반격을 막거나 편성한 기술 사용만 막는다. 침묵 중에는 기본 공격·이동·대기가 가능하다. |
 | `damagePerTurn`, `movePenalty` | 매 턴 고정 HP 피해 0~10000과 이동력 감소량 0~100이다. 이동력은 0 아래로 내려가지 않는다. [능력치 보정](#버프와-디버프)을 포함해 한 가지 이상의 효과를 지정한다. |
-| `characters.<ID>.accuracy`, `resistance` | 상태 ID별 성공 보정과 저항이다. 각 값은 −100~100%p다. 전체 상태에 적용하는 `"*"`와 개별 보정은 더한다. 마법방어력과 독립이다. |
-| `combat.json`의 `skills.<ID>` | `effect`가 `status`면 위력·주 능력치 없이 상태만 시도한다. `strike`나 `spell`에 태그를 붙이면 공격이 명중하고 살아남은 대상에게만 추가로 시도한다. 엄호·범위 처리를 마친 실제 대상마다 따로 판정한다. |
+| `characters.<ID>.accuracy`, `resistance` | 상태 ID별 성공 보정과 저항이다. 각 값은 −100~100%p다. 전체 상태에 적용하는 `"*"`와 개별 보정은 더한다. 버전 2는 강인 또는 항마로 얻은 저항에 이 보정을 더한다. 음수 저항은 해당 상태에 대한 약점이다. |
+| `combat.json`의 `skills.<ID>` | `effect`가 `status`면 위력·주 능력치 없이 상태만 시도한다. `strike`나 `spell`에 태그를 붙이면 공격 명중과 별개로 살아남은 대상에게만 추가로 시도한다. 엄호·범위 처리를 마친 실제 대상마다 따로 판정한다. |
 
 상태별 성공률과 지속 시간의 적용은 [전투 판정](battle.md#명중부터-반격까지)과 [특성과 상태](battle.md#특성과-상태)를 따른다. 무효와 저항은 구분해서 표시하며 둘 다 직접 피해나 소모 MP를 되돌리지 않는다.
 
@@ -598,7 +600,7 @@
 | `effect: buff` | 양수 보정을 확정 적용한다. 저항·면역과 훈련장 회피 고정의 영향을 받지 않는다. `chance`는 생략하거나 100을 쓴다. |
 | `target`, `range`, `radius` | 버프와 정화는 [기술 대상과 범위](#기술-대상과-범위)에서 같은 지정 방식을 쓴다. |
 | `effect: debuff` | 적에게 음수 보정을 시도한다. `chance`와 [저항·면역](#상태-이상과-저항)을 적용한다. `buff`와 `debuff`에는 `power`와 주 능력치를 지정하지 않는다. |
-| `effect: strike` 또는 `spell` | 디버프 태그를 붙이면 명중 후 생존한 대상에게만 추가 판정을 한다. 저항해도 공격 피해는 유지한다. 피해와 반격 예상치는 행동을 시작할 때의 능력치로 산출한다. |
+| `effect: strike` 또는 `spell` | 디버프 태그를 붙이면 회피 여부와 무관하게 생존한 대상에게만 추가 판정을 한다. 저항해도 공격 피해는 유지한다. 피해와 반격 예상치는 행동을 시작할 때의 능력치로 산출한다. 반격을 실행할 때는 적용된 상태를 반영해 피해를 다시 계산한다. |
 
 **수치**　같은 태그에 강화와 약화를 섞지 않는다. 다음 보정은 모두 정수이고 변화가 없는 키는 생략한다.
 
@@ -640,16 +642,16 @@
 
 | 위치 | 역할 |
 |---|---|
-| `definitions.<특성 ID>` | 발동 시점, 조건과 효과를 정의한다. 이름과 설명은 [한국어](../resources/locales/ko/traits.json)와 [영어](../resources/locales/en/traits.json)의 `trait.<ID>.name`, `trait.<ID>.description`에 넣는다. 효과 수치는 `{mpPercent}`, `{hpPercent}`, `{mpBoost}`, `{power}`, `{healing}`, `{targetHpMax}`, `{terrainDiscount}` 등으로 삽입한다. |
+| `definitions.<특성 ID>` | 발동 시점, 조건과 효과를 정의한다. 이름과 설명은 [한국어](../resources/locales/ko/traits.json)와 [영어](../resources/locales/en/traits.json)의 `trait.<ID>.name`, `trait.<ID>.description`에 넣는다. 효과 수치는 `{mpPercent}`, `{hpPercent}`, `{mpBoost}`, `{power}`, `{damagePercent}`, `{healing}`, `{targetHpMax}`, `{terrainDiscount}` 등으로 삽입한다. |
 | `races.<종족 ID>` | 기본 특성 ID 하나 또는 한 개 이상을 담은 배열을 쓴다. 흰여우는 `["mana_regen", "weapon_summon"]`을 순서대로 받는다. |
 | `characters.<캐릭터 ID>` | `race`에 종족, `additionalClasses`에 추가 직업 ID 배열을 넣는다. 추가 직업도 `classes`에서 특성을 가져온다. 캐릭터의 단일 속성은 `elements.json`에 지정한다. |
 | `characters.<캐릭터 ID>.personal` | 개인 고유 특성 1개를 설정한다. |
 | `classes.<직업 ID>` | 현재 `classId`에 따라 직업 특성 1개를 추가한다. 직업이 바뀌면 다음 전투에서 새 직업의 특성을 읽는다. |
-| `characters.<캐릭터 ID>.selected` | 제작자가 선택 슬롯 1개에 장착할 특성을 지정한다. 비워 두려면 키를 생략한다. |
+| `characters.<캐릭터 ID>.retiredTraits` | 기존 저장에서 사라진 특성에 쓴 SP를 복구한다. 특성 ID별로 과거의 단계별 비용(1~4개)을 등록한다. 예를 들어 `{"endure":[1,2,4,8]}`은 2단계 구매에 3 SP를 반환한다. [저장 복원](code.md#성장-기록-복원) 외에는 적용하지 않는다. |
 | `characters.<캐릭터 ID>.story` | 완료된 사건 또는 선택 플래그를 키로, 얻는 특성 ID를 값으로 쓴다. 저장 이력을 복원하면 조건을 다시 판정한다. 한 번 부여된 이야기 특성은 직업 슬롯과 독립적이다. |
 | [훈련장 편성](#전투-훈련장) | 유닛의 `classId`, `traits`, `flags`로 직업·슬롯·이야기 플래그를 시험한다. |
 
-예를 들어 정지 상태에서 공격 마법을 쓰면 라운드당 한 번 위력을 5 올리는 특성은 아래처럼 만든다. `definitions` 안에 항목을 넣고 원하는 직업·캐릭터에 연결한다. 이 예시에서는 훈련장 루나의 선택 슬롯에 장착한다.
+예를 들어 정지 상태에서 공격 마법을 쓰면 라운드당 한 번 위력을 5 올리는 특성은 아래처럼 만든다. `definitions` 안에 항목을 넣고 원하는 직업·캐릭터에 연결한다. 이 예시에서는 훈련장 루나의 개인 특성으로 지정한다.
 
 ```json
 "steady_cast": {
@@ -664,7 +666,7 @@
 ```
 
 ```json
-{ "unit": "luna", "traits": { "selected": "steady_cast" } }
+{ "unit": "luna", "traits": { "personal": "steady_cast" } }
 ```
 
 #### 발동 조건과 효과
@@ -674,8 +676,9 @@
 | `trigger` | 조건 | `effect` |
 |---|---|---|
 | `battleStart` | 전투 시작 시 한 번 적용한다. `when` 조건이나 횟수, 그룹, 우선순위는 지정하지 않는다. | `animation`에 캐릭터별 동작 키를 넣는다. `weapon_summon`은 `battle_summon`을 사용한다. 서로 다른 진입 동작을 동시에 부여할 수 없다. |
-| `attack` | 공격 시도 시 `kind`가 `physical` 또는 `magic`인지 검사한다. `moved`, `rear`, `flank`, `highGround`, `dash`, `usesHeart`는 참·거짓 조건이다. `skill`과 양쪽 HP 조건도 쓸 수 있다. | `power`는 위력, `accuracy`와 `critical`은 명중률과 명중 시 치명타 확률의 %p 보정이다. 확정 명중 및 치명 불가 설정은 유지한다. |
-| `turnStart` | [턴 시작 회복](battle.md#종족-특성과-마력재생)에 적용한다. | `hpPercent`, `mpPercent`는 최대치에 대한 비율이다. `mpBoost`는 고정 회복과 비율 회복을 합친 MP 회복량의 증폭률이다. |
+| `attack` | 공격 시도 시 `kind`가 `physical` 또는 `magic`인지 검사한다. `moved`, `rear`, `flank`, `highGround`, `dash`, `usesHeart`는 참·거짓 조건이다. `skill`과 양쪽 HP 조건도 쓸 수 있다. | `power`는 고정 위력, `damagePercent`는 [기본 피해 증가율](battle.md#전투-계산과-표시)(0~500%)이다. 설명의 `{movement}`는 해당 단계의 이동 조건을 표시한다. `accuracy`와 `critical`은 명중률과 명중 시 치명타 확률의 %p 보정이다. 확정 명중 및 치명 불가 설정은 유지한다. |
+| `passive` | 상시 적용한다. 조건, 횟수, 그룹, 우선순위를 지정하지 않는다. | `basicRange`는 기본 공격과 반격의 최대 사거리, `magic`은 마력, `evasion`과 `criticalDamage`는 회피·치명 피해율 보정(%p)이다. 마력은 0~10000, 나머지는 0~100이다. |
+| `turnStart` | [턴 시작 회복](battle.md#종족-특성과-마력재생)에 적용한다. | `hpPercent`, `mpPercent`는 최대치에 대한 비율이다. `mpBoost`는 MP 비율 회복량의 증폭률이다. |
 | `movement` | 험지에 진입할 때 적용한다. | 가장 큰 `terrainDiscount`만큼 지형 비용을 줄인다. 최저 비용은 1이며 높이 차에 따른 비용은 별도다. |
 | `element` | `when.element`와 같은 속성의 공격에 상시 적용한다. `uses`, `group`, `priority`는 생략한다. | `dealtPercent`는 주는 피해, `receivedPercent`는 받는 피해의 증감률이다. `heat_resistance`는 불 공격에 `receivedPercent` −20을 적용한다. 설명에 `{dealtPercent}`, `{receivedPercent}`를 쓸 수 있다. |
 | `heal` | 회복 직전 시전자와 대상의 HP, `moved`, `skill`을 검사한다. | `healing`을 합산한 뒤 0부터 잃은 HP 사이로 제한한다. |
@@ -693,15 +696,15 @@
 
 `skills.<ID>.range`는 시전자에서 중심까지의 최대 거리로 1 이상의 정수다. 최대 사거리와 효과 반경은 가로·세로 칸 수를 더한 맨해튼 거리로 잰다. [발사 위치 설정](#공격-방식과-연출)에 따라 가까운 칸이 추가로 제외될 수 있다. 중심에는 살아 있는 유닛이 있어야 한다. 자신을 중심으로 허용한 기술은 거리 0에서도 지정할 수 있다.
 
-`target`은 `buff`와 `cleanse`에만 지정한다. 다른 효과에 이 키를 넣으면 설정 오류다.
+`target`은 `heal`, `buff`, `shield`, `cleanse`에 지정할 수 있다. 생략 시 `heal`은 `otherAlly`, 나머지 세 효과는 `ally`다. 치유의 손길은 `"target": "ally"`로 지정한다.
 
 | `target` | 선택할 수 있는 중심 | 범위 안의 시전자 |
 |---|---|---|
-| `ally` 또는 생략 | 자신을 포함한 아군 | 다른 아군을 중심으로 해도 시전자를 포함한다. |
+| `ally` | 자신을 포함한 아군 | 다른 아군을 중심으로 해도 시전자를 포함한다. |
 | `otherAlly` | 자신을 제외한 아군 | 반경 안에 있어도 시전자를 제외한다. |
 | `self` | 자신만 | 자신이 중심이다. 반경이 있으면 주변 아군도 포함한다. |
 
-`radius`는 중심에서 주변까지의 반경이다. 생략하거나 0이면 단일 대상, 1이면 중심과 상하좌우 한 칸이다. 중심과 같은 진영의 생존자에게 한 번씩 적용한다. `heal`, `cover`, `empower`, `haste`는 시전자를 제외한 아군에게 쓴다. `cover`는 반경 0만 허용한다. [해제할 효과가 필요한 경우](#상태-해제와-버프-제거) · [범위 판정 구현](code.md#전투)
+`radius`는 중심에서 주변까지의 반경이다. 생략하거나 0이면 단일 대상, 1이면 중심과 상하좌우 한 칸이다. 중심과 같은 진영의 생존자에게 한 번씩 적용한다. `cover`, `empower`, `haste`는 시전자를 제외한 아군에게 쓴다. `cover`는 반경 0만 허용한다. [해제할 효과가 필요한 경우](#상태-해제와-버프-제거) · [범위 판정 구현](code.md#전투)
 
 ### 공격 방식과 연출
 
@@ -710,7 +713,7 @@
 | 항목 | 의미 |
 |---|---|
 | `mode` | `melee`는 근접 동작, `projectile`은 투사체 이동, `instant`는 선택한 대상 위치에 바로 발현한다. 빈칸은 선택할 수 없다. |
-| `effect`, `power` | 판정 종류와 기본 위력이다. 물리는 `strike`, 마법은 `spell`을 쓴다. `power`는 0 이상이고 기본값은 0이다. [규칙별 위력 설정](#능력치와-확률-설정) |
+| `effect`, `power` | 판정 종류와 기본 위력이다. 물리는 `strike`, 마법은 `spell`을 쓴다. `shield`는 기본 위력과 해당하는 마음 보정으로 보호막을 부여한다. 더 큰 값만 남기며 전투 중 물리·마법 공격 피해를 먼저 흡수한다. `power`는 0 이상이고 기본값은 0이다. [규칙별 위력 설정](#능력치와-확률-설정) |
 | `primary` | 기본값은 `none`이다. `strength`, `agility`, `vitality`, `endurance`, `intelligence`, `willpower` 중 하나를 쓸 수 있다. 공격 피해에 주 능력치를 따로 더하는 것은 구형 규칙에서만 적용한다. [현행 피해 계산](battle.md#명중부터-반격까지) |
 | `cost`, `range`, `radius`, `target` | `cost`는 시전당 MP 비용으로 0 이상의 정수다. 거리·반경과 시전자 포함 여부는 [기술 대상과 범위](#기술-대상과-범위)를 따른다. |
 | `cast` | 시전 시간(초). 생략하면 근접은 공격 모션의 타격 시점, 다른 두 방식은 0초를 쓴다. |
@@ -759,7 +762,7 @@
 
 [전투 설정](../resources/config/combat.json) 최상위의 `"battleSounds": "sounds.json"`으로 [전투 효과음 목록](../resources/battles/sounds/sounds.json)을 선택한다. 목록과 WAV 파일은 모두 `resources/battles/sounds/`에 둔다. 파일을 수정하고 본편이나 훈련장을 다시 실행하면 적용된다. `battleSounds`를 생략하면 아래 소리가 꺼지고 [처치 연출](#몬스터-처치-연출)의 설정은 유지된다.
 
-`entries`와 `basicMelee`는 캐릭터 ID를, `skills`는 기술 ID를 키로 쓴다. 아래 예시는 루나의 지팡이 소환음과 기본 공격음, 파이어볼의 세 단계, 일반 피격음을 설정한다.
+`entries`와 `basicMelee`는 캐릭터 ID를, `skills`는 기술 ID를, `items`는 [소지품 목록](../resources/config/inventory.json)의 아이템 ID를 키로 쓴다. 아래 예시는 루나의 지팡이 소환음과 기본 공격음, 파이어볼의 세 단계, 일반 피격음을 설정한다.
 
 ```json
 {
@@ -791,6 +794,7 @@
 
 | 위치 | 재생 조건 |
 |---|---|
+| `items.{아이템 ID}` | 전투에서 소모품을 사용했을 때만 한 번 재생한다. `at`은 회복 표시 0.65초 안의 시작 비율이다. 회복초·빵·열매는 [씹는 소리](../resources/battles/sounds/item_bite.wav), 맑은샘물은 [마시는 소리](../resources/battles/sounds/item_drink.wav)를 쓴다. |
 | `entries.{캐릭터 ID}` | 전투 시작과 재도전 시 해당 캐릭터가 바라보는 방향의 전투 진입 동작에 맞춰 한 번 재생한다. 진입 동작이 없으면 생략한다. |
 | `basicMelee.{캐릭터 ID}.swing` | 근접 기본 공격과 반격에서 휘두르는 소리. `at`은 공격 시작부터 타격까지의 시간에 적용한다. |
 | `basicMelee.{캐릭터 ID}.hit` | 일반 피해가 발생한 순간의 타격음. 치명타는 기존 `reactions.critical`을 우선한다. 빗나감과 면역에는 타격음을 재생하지 않는다. |
@@ -842,10 +846,10 @@
 | `highGroundBonus` | 15 | 공격자 칸이 더 높을 때 한 번만 적용하는 물리 공격 추가 피해율(%) |
 | `dashSteps` | 3 | 한 방향으로 연속 이동해야 하는 최소 칸 수. 0이면 돌진을 끈다. |
 | `dashBonus` | 50 | 직선 이동 직후 전방의 인접한 적에게 물리 기본 공격을 할 때 추가 피해율(%) |
-| `counterFromRear` | `false` | 후방 물리 기본 공격을 받았을 때 반격을 허용할지 정한다. |
-| `countersPerRound` | 1 | 유닛마다 한 라운드에 가능한 반격 횟수다. 0이면 반격을 끈다. |
+| `counterFromRear` | `false` | 구형 규칙에서 후방 물리 기본 공격을 받았을 때 반격을 허용할지 정한다. |
+| `countersPerRound` | 1 | 구형 규칙에서 유닛마다 한 라운드에 가능한 반격 횟수다. 0이면 반격을 끈다. |
 
-정수 설정은 0~1000이다. 생략한 항목은 엔진에서 민첩 순서, 보정과 돌진 수치 0, 후방 반격 허용, 라운드당 반격 1회로 해석한다. [위치별 보정 조건](battle.md#명중부터-반격까지) · [배율과 방어 적용 순서](battle.md#전투-계산과-표시)
+정수 설정은 0~1000이다. 생략한 항목은 엔진에서 민첩 순서, 보정과 돌진 수치 0, 구형 규칙에서 후방 반격 허용 및 라운드당 반격 1회로 해석한다. 버전 2에서는 방향·횟수 제한 없이 [회피·방어 성공 시 반격](battle.md#회피와-방어-성공-시-반격)한다. [위치별 보정 조건](battle.md#명중부터-반격까지) · [배율과 방어 적용 순서](battle.md#전투-계산과-표시)
 
 ## 언어와 화면
 
@@ -1020,18 +1024,21 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | 사건 | 진행과 확인할 결과 |
 |---|---|
 | `wish` → `pack` | 샘물 언덕 집에서 루나 혼자 시작한다. 꽃창 골목 또는 빵집 광장을 지나 강가 나루터의 돌다리를 건넌다. 별바라기 언덕 파란 지붕 집에서 탁자 밑 꼬리를 조사한다. 첫 대사에 나루가 나타나며 합류와 지도 지급은 한 번뿐이다. |
-| `uphill` → `creek` → `pine` → `ridge` | 물슬라임 둘을 물리치면 그을린 솔가지를 얻는다. `pine`이 자동으로 완료되고 소나무를 조사하지 않아도 동쪽 능선으로 갈 수 있다. `stone`에서 황금빛 돌을 조사할 때 대사가 재개된다. |
+| `pack` → `uphill` | 나루와 함께 별바라기 언덕 동쪽으로 나간다. 첫 오르막 → 연못 공터 → 솔숲 오르막을 지나 소나무 숲에 처음 들어갈 때 `uphill` 대화가 시작된다. |
+| `creek` → `pine` → `ridge` | 물슬라임 둘을 물리치면 그을린 솔가지를 얻는다. `pine`이 자동으로 완료되고 소나무를 조사하지 않아도 동쪽 능선으로 갈 수 있다. `stone`에서 황금빛 돌을 조사할 때 대사가 재개된다. |
 | `stone` → `wake` → `spark` | 금빛 실이 루나의 손에 닿는다. 나루가 치료한 뒤 무늬가 사라진 돌을 손수건에 싸서 챙긴다. 차를 데우려 해도 불꽃이 나오지 않는다. |
 | `fall` | 산늑대 둘과 싸운다. `opening.skill`과 `opening.replacement`의 연결은 [첫 주문과 승패별 결과](battle.md#1장-기준-전투)를 기준으로 검수한다. |
 | `descent` → `tea` → `home` → `letter` | 하산 후 빵집 광장 스승의 집에서 등잔을 확인하고 소개장을 받는다. `wake`와 `letter`에서 두 사람의 HP·MP를 모두 회복한다. |
 | `morning` → `road` | 다음 날 샘물 언덕에서 만나 강가 나루터 남쪽 길로 왕도를 향해 떠난다. 다음 목적지 ‘물안개 나루’를 표시하면 1장이 끝난다. |
 
-- **뒷산 왕복** — `hill_to_forest`와 `forest_to_hill`이 별바라기 언덕 동쪽과 소나무 숲 서쪽의 통행 가능한 같은 행을 연결한다. 두 칸 폭의 흙길은 10·11행에서 이어진다. 방향키로 경계를 넘거나 끝 칸을 클릭해 이동하며 별표는 표시하지 않는다. 나루가 동행하지 않을 때 숲으로 나가려 하면 루나는 언덕에 멈춰 “나루와 함께 가자…”라고 말한다. 대사 키는 `story.hill_to_forest.0`이다. 숲에 처음 도착할 때만 `uphill` 대화가 자동으로 열린다. 옛 소나무 대화를 마치고 언덕으로 돌아오면 `home`이 한 번만 스승 방문 목표를 설정한다.
+- **뒷산으로 가는 길** — [첫 오르막](../resources/references/field/trail_lower.png)(`2_6.map`)은 0단에서 6단까지 올라간다. [연못 공터](../resources/references/field/trail_pond.png)(`2_5.map`)는 6단의 평지다. [솔숲 오르막](../resources/references/field/trail_upper.png)(`2_7.map`)은 6단에서 12단까지 올라 소나무 숲 서쪽으로 이어진다. 두 칸 폭의 흙길은 경계에서도 높이를 유지한다. [지형 원본](../resources/sources/chapter1/village.py)과 [왕복 연결](../resources/sources/chapter1/scenario.py)의 `mountain_links`를 함께 확인한다. 나루가 동행하지 않으면 언덕에서 “나루와 함께 가자…”가 나온다.
+- **[하산과 복원](../resources/references/field/trail_descent.png)** — 옛 소나무의 `tea` 뒤에는 같은 길을 거꾸로 내려온다. 별바라기 언덕에 도착하면 `home`이 스승 방문 목표를 한 번 설정한다. 산길 세 맵의 [수첩 안내](../resources/sources/chapter1/directions.json)는 등산과 하산을 구별한다. 방향키와 끝 칸 클릭으로 오가는 여덟 경계 이동은 저장 이력에 남지 않는다. 지형과 경사를 처음 설치할 때는 전체 설치 명령을 쓴다.
 - **개울 돌다리** — 소나무 숲의 개울은 맵 위아래 끝까지 이어진다. `world.py`의 `CREEK_SPAN`은 폭 한 칸인 돌다리의 두 칸 `[11, 14]`와 `[12, 14]`를 지정한다. 동서로만 열리는 타일 `00000601` 위에 [돌다리](../resources/sources/chapter1/objects/00000160/bridge.png)를 놓는다. [생성 기록](../resources/references/field/creek_bridge.imagegen.json)에 원화와 배율을 남긴다. 첫 칸에서 두 번째 칸을 지키는 [고정 물슬라임](../resources/characters/00000124/bridge.json)과 대사 없이 전투를 시작한다. `creek` 사건의 표시용 캐릭터 `00000137`은 물슬라임의 대기 그림만 공유한다. 전장 `ch1_creek`에서도 다리로만 건널 수 있다. 승리 후 다리를 자유롭게 왕복한다. 승패에 관계없이 전투 전후 대사는 없다.
 - **다리 건너 공터** — [숲 배치](../resources/sources/chapter1/world.py)의 `FOREST_SLIMES`는 두 무리의 필드 인스턴스와 위치, 전투 인원수를 지정한다. [설치 스크립트](../resources/sources/chapter1/install.py)는 `--story-only`에서도 [배치 파일](../resources/maps/world/chapter1/character_placements.json)에 두 인스턴스를 갱신한다. `party[].count`에는 필드에 보이는 한 마리도 포함한다. `ch1_creek_bank`는 `[19, 9]`에서 시작하며 전투에 2마리가 나온다. `ch1_creek_grove`는 `[19, 18]`에서 시작하며 3마리가 나온다. [물슬라임 원본](../resources/sources/chapter1/characters/00000124/character.json)의 `move.radius`와 `aggro.radius`는 모두 5다. 다리 위에서는 배회 중인 두 마리의 발견 범위에 들어가지 않는다.
 - [물슬라임 설정](../resources/characters/00000124/character.json)의 `isEnemy: true`는 접촉 전투를 켜고 `respawnOnMapReentry: true`는 맵 재진입 시 같은 자리에 다시 등장하게 한다. `battleRadius`는 필드 전투 반경을 지정하는 1 이상의 정수다. 물슬라임은 3칸을 사용한다. 생략하면 게임 공통 반경을 따른다.
-- **능선 왕복** — 능선을 한 번 방문하면 동쪽 `[31, 12]`에서 `ridge_back`으로 숲에 돌아가고, 숲의 동쪽 능선에서 `ridge_again`으로 다시 오른다. 서쪽 산길의 `descent`를 완료하면 그 자리도 `descent_again`으로 다시 이용할 수 있다. 반복 이동은 진행 목표나 보상을 바꾸지 않는다.
-- **주민과 선택 사건** — 마을 어귀의 버섯꾼과 꽃창 골목 아주머니는 자유롭게 만날 수 있다. 늑대전 승리 후 하산 전까지 능선 서쪽 `[0, 13]`에 당근이 있다. 먹으면 사라지고 안 먹으면 보관한다. 어느 쪽이든 뽑은 자리에서 서쪽으로 넘어가면 숨은 공터(`1_5.map`)가 나온다. 당근을 지나쳐도 하산할 수 있다.
+- **능선 왕복** — 개울 전투와 `pine`이 끝나면 고목 옆 흙길이 숲 동쪽 끝 `[39, 10]`과 `[39, 11]`에서 능선 서쪽 `[0, 10]`과 `[0, 11]`로 이어진다. 위쪽 칸은 `ridge_again`, 아래쪽은 `ridge_again_lower`다. 길을 따라 걸으면 첫 진입 시 `ridge`가 자동으로 완료된다. 이름표와 별표는 표시하지 않는다. 능선에서 오른쪽 아래로 길을 따라가 `[17, 12]`의 황금빛 돌을 조사하면 `stone`에 이어 `wake`에서 별의 돌을 얻는다.
+- 돌아갈 때는 산늑대전 전까지 `ridge_back`, 승리 후에는 `descent_again`을 사용한다. 아래쪽 칸은 각각 `_lower`를 붙인다. 산늑대전 승리 후 처음 숲에 돌아오면 `descent`가 자동으로 완료된다. 반복 이동은 진행 목표와 보상을 바꾸지 않는다.
+- **주민과 선택 사건** — 마을 어귀의 버섯꾼과 꽃창 골목 아주머니는 자유롭게 만날 수 있다. 올라갈 때 연못 공터에는 당근이 없다. 소나무 숲을 지나 늑대전에서 승리한 뒤(`fall`) 별바라기 언덕에 돌아오기 전(`home`)까지 [연못 공터 서쪽](../resources/references/field/trail_carrot.png) `[0, 13]`에서 당근을 한 번 뽑을 수 있다. 먹으면 소모되고 안 먹으면 소지품에 남는다. 두 선택 모두 뽑은 자리에서 서쪽으로 넘어가면 숨은 공터(`1_5.map`)가 나온다. 당근을 지나쳐도 하산할 수 있다. 1장에는 흰토끼 수인이 등장하지 않는다.
 - **별의 흔적** — 공터의 갈라진 바위를 처음 조사할 때 `trace`가 기억과 [추가 능력치 보상](battle.md#경험치와-강화-비용)을 준다. 기억을 본 경우에만 스승에게 바위 이야기를 한다.
 - **전투 검수** — `fireball`, `meteor`, `touch`의 비용·사거리·이동 제약은 [루나와 나루의 기술](battle.md#루나와-나루의-직업), 개울 보상과 산늑대전 뒤 마음의 공개 시점은 [1장 기준 전투](battle.md#1장-기준-전투)를 따른다.
 - **맵과 집** — 마을 네 구역과 별바라기 언덕은 각각 24×20칸이다. 이끼 지붕 집 아홉 채와 금색 별이 있는 파란 지붕 집 한 채를 구분한다. 실내 맵 좌표와 오브젝트 ID는 저장 호환을 위해 유지한다. 탁자와 흰 꼬리는 클릭 영역을 공유하고 꼬리는 24장·9fps로 반복한다.
@@ -1077,8 +1084,10 @@ python -B resources/sources/chapter1/install.py --story-only --apply-balance
 
 **검수 기준**
 
-- [검사 경로](../resources/sources/chapter1/scenario.py)는 합류·경계·실내 검사를 따로 두고 본편을 네 가지 방식으로 끝까지 진행한다. `main`은 당근을 지나치고 두 전투에서 패배 후 재시도한다. `eat`과 `keep`은 당근 선택 후 바위를 조사한다. `skip_memory`는 당근을 보관하고 바위를 조사하지 않은 채 하산한 뒤 다시 능선에 오른다.
+- [검사 경로](../resources/sources/chapter1/scenario.py)는 합류·경계·실내와 네 가지 본편 경로를 확인한다. `main`은 두 전투에서 패배 후 재시도하고 당근을 지나친다. `eat`과 `keep`은 하산 중 연못 공터에서 당근을 뽑고 숨은 공터의 바위를 조사한다. `skip_memory`는 능선을 재방문한 뒤 하산하며 당근은 챙기고 바위 조사는 건너뛴다.
 - 범위는 양 끝을 포함하는 `[최솟값, 최댓값]`이다. `guidedOpening`은 첫 주문 지정 여부다. 자유 행동은 0, 지정은 1이다. 첫 주문을 검사할 때 `openingTargets`는 선택 가능 대상 수, `openingDamage`는 대상의 실제 HP 감소량, `openingCost`는 소모 MP, `openingKO`는 대상 처치 여부(0 또는 1)다. `rounds`, `survivors`, `partyHp`는 각각 승리 라운드, 아군 생존 인원, 생존자의 남은 HP 합계다.
+- `contacts`가 있는 단계에 `fieldPreviews` 배열을 추가하면 필드 적을 처치한 뒤 각 `at` 좌표에서 `facing` 방향으로 선 모습을 기록한다. `name`은 미리보기 파일명에서 확장자를 뺀 값이다.
+- `minLevel`과 `maxLevel`은 승리 보상을 더한 동료들의 최저·최고 레벨이다. [1장 필수 전투](battle.md#경험치와-강화-비용)에서 개울은 둘 다 1, 산늑대전은 둘 다 2로 검증한다. `expCountMs`는 건너뛰기 전 EXP 집계 연출의 전체 시간(밀리초)이다.
 - `preferSkill`에 지정한 기술이 사용 가능하면 기본 공격보다 먼저 선택한다. [개울의 경로별 검사 조건](battle.md#1장-기준-전투)에 따라 첫 주문 수치 검사를 생략할 수 있다. `preferredCasts`는 이 기술의 사용 횟수, `heals`는 치유 시전 횟수다. 실제로 장착한 기술로만 검사한다. 의도적 패배는 보고서에 별도로 남기고 승리 범위 검사에서 제외한다.
 - `loadoutCheck`는 동료 상태창에서 편성·교체를 확인할 테스트 전용 기술 목록이다. 이 목록은 미리보기에서만 읽고 실제 파티에는 추가하지 않는다.
 - `available`과 `unavailable`에는 완료 조건에 따라 열리거나 닫혀야 하는 사건 ID 목록을 넣는다. `journal`은 표시할 번역 키다. `captureJournal`을 함께 지정하면 수첩 화면을 저장한다. [실행 결과 확인](code.md#변경-후-검증)

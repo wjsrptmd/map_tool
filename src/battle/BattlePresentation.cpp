@@ -223,7 +223,9 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		// One cast can affect several units at once. A counter starts only after the whole group.
 		const bool primary = hits_.empty() || hits_.front().source == event.source;
 		const bool secondary = primary && !hits_.empty();
-		auto motion = primary ? action.motion : AttackMotion{};
+		const auto* basic = !primary ? actorSkill(source->actorDefinitionId,source->base.basicAttack,source->growth) : nullptr;
+		auto motion = primary ? action.motion : basic ? basic->motion : AttackMotion{};
+		if (basic && basic->launchFromNextCell) motion.launchDelta = direction;
 		const auto facing = resolveLogicalFacing(source == target ? source->direction :
 			battleDirection(motion.launchDelta.value_or(direction)));
 		// Only the initiating spell can use the staff clip. A counter is always a basic strike.
@@ -297,7 +299,13 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 	for (std::size_t i = 0; i < hits_.size();)
 	{
 		const auto& hit = hits_[i];
-		if (hit.label == HitLabel::ItemHp || hit.label == HitLabel::ItemMp) { ++i; continue; }
+		if (hit.label == HitLabel::ItemHp || hit.label == HitLabel::ItemMp)
+		{
+			if (const auto cue = bank.items.find(action.itemId); cue != bank.items.end())
+				queueSound(cue->second, hit.impact, hit.hurtEnd - hit.impact);
+			++i;
+			continue;
+		}
 		const float recovery = hit.hurtEnd - hit.impact;
 		const bool tick = hit.statusResult == Outcome::Tick;
 		// Group a cast's recipients. Counters and damage ticks have their own timing.

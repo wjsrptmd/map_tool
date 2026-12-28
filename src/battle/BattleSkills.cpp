@@ -36,7 +36,7 @@ const std::unordered_map<std::string, PrimaryStat> primaryStats{
 };
 const std::unordered_map<std::string, SkillEffect> skillEffects{
 	{ "strike", SkillEffect::Strike }, { "spell", SkillEffect::Spell }, { "cover", SkillEffect::Cover },
-	{ "heal", SkillEffect::Heal }, { "empower", SkillEffect::Empower }, { "expose", SkillEffect::Expose },
+	{ "heal", SkillEffect::Heal }, { "shield", SkillEffect::Shield }, { "empower", SkillEffect::Empower }, { "expose", SkillEffect::Expose },
 	{ "skip", SkillEffect::Skip }, { "slow", SkillEffect::Slow }, { "haste", SkillEffect::Haste },
 	{ "status", SkillEffect::Status }, { "buff", SkillEffect::Buff }, { "debuff", SkillEffect::Debuff },
 	{ "cleanse", SkillEffect::Cleanse }, { "dispel", SkillEffect::Dispel }
@@ -414,19 +414,22 @@ void readBattleSounds(const std::filesystem::path& file, CombatConfig& combat)
 	std::ifstream input(file);
 	if (!input) throw std::runtime_error("missing battle sounds " + field);
 	const auto root = json::parse(input);
-	requireKeys(root, {"entries", "basicMelee", "reactions", "skills", "castLead"}, field);
+	requireKeys(root, {"entries", "items", "basicMelee", "reactions", "skills", "castLead"}, field);
 	auto& sounds = combat.sounds;
 	sounds.castLead = readSound(root, "castLead", directory, field);
-	if (root.contains("entries"))
-	{
-		const auto& entries = root.at("entries");
-		if (!entries.is_object()) throw std::runtime_error(field + ".entries must be an object");
-		for (const auto& [actor, cue] : entries.items())
+	const auto readCues = [&](const std::string& group, auto& cues) {
+		if (!root.contains(group)) return;
+		const auto& rows = root.at(group);
+		const auto key = field + "." + group;
+		if (!rows.is_object()) throw std::runtime_error(key + " must be an object");
+		for (const auto& [id, cue] : rows.items())
 		{
-			if (actor.empty()) throw std::runtime_error(field + ".entries requires a character ID");
-			sounds.entries.emplace(actor, readSoundCue(cue, directory, field + ".entries." + actor));
+			if (id.empty()) throw std::runtime_error(key + " requires an ID");
+			cues.emplace(id, readSoundCue(cue, directory, key + "." + id));
 		}
-	}
+	};
+	readCues("entries", sounds.entries);
+	readCues("items", sounds.items);
 	if (root.contains("basicMelee"))
 	{
 		const auto& rows = root.at("basicMelee");
@@ -610,15 +613,16 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	const bool ally = cover || effect->second == SkillEffect::Heal || effect->second == SkillEffect::Empower
 		|| effect->second == SkillEffect::Haste;
 	SkillTarget target = ally ? SkillTarget::Ally : SkillTarget::Enemy;
-	if (buff || cleanse)
+	if (buff || cleanse || effect->second == SkillEffect::Shield || effect->second == SkillEffect::Heal)
 	{
-		const auto scope = value.value("target", "ally");
+		// Legacy healing spells only targeted teammates unless explicitly configured otherwise.
+		const auto scope = value.value("target", effect->second == SkillEffect::Heal ? "otherAlly" : "ally");
 		if (scope == "ally") target = SkillTarget::Friendly;
 		else if (scope == "self") target = SkillTarget::Self;
 		else if (scope == "otherAlly") target = SkillTarget::Ally;
 		else throw std::runtime_error(field + ".target expected ally, otherAlly or self");
 	}
-	else if (value.contains("target")) throw std::runtime_error(field + ".target requires buff or cleanse");
+	else if (value.contains("target")) throw std::runtime_error(field + ".target requires heal, buff, shield or cleanse");
 	const int radius = integer(value.value("radius", json(0)), 0, field + ".radius");
 	if (cover && radius) throw std::runtime_error(field + " cover requires one ally");
 	if (value.contains("usesHeart") && !value.at("usesHeart").is_boolean())

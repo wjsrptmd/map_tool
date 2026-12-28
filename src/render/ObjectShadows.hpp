@@ -39,6 +39,10 @@ public:
 	bool matches(const MapManger& maps, ShadowSettings settings, int backdrop) const;
 	bool matches(ShadowSettings settings) const { return settings_.sameGround(settings); }
 	const sf::Texture& texture() const { return texture_; }
+	sf::Vector2f sample(float x, float y, float elevation) const
+	{
+		return (lightSpace(x, y, elevation) - origin_) * scale_;
+	}
 	void tile(sf::Vertex (&vertices)[4], int x, int y, float elevation,
 		sf::Vector2f screen, sf::Vector2f halfSize, float coverage = 1.f) const;
 

@@ -94,6 +94,13 @@ struct MapBounds
     int height = 0;
 };
 
+// Signed height changes to the two neighbors along an inclined tile.
+struct TileSlope
+{
+    Cell axis;
+    int back = 0, front = 0;
+};
+
 // The loaded map. Each cell stores a tile id.
 struct MapData
 {
@@ -102,8 +109,11 @@ struct MapData
     std::vector<std::vector<std::string>> tiles;
     std::vector<std::vector<std::uint8_t>> elevations;
     int maxElevation = 0;
+    int minElevation = 0;
+    std::vector<std::vector<std::uint8_t>> slopes;
 
     int elevationAt(int x, int y) const noexcept;
+    std::optional<TileSlope> slopeAt(Cell cell) const noexcept;
     float surfaceHeight(float x, float y) const noexcept;
 };
 

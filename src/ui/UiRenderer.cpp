@@ -35,7 +35,7 @@ std::string statPreview(const PartyMember& member, const std::string& key)
 	if (!rules || !member.profile) return {};
 	const auto& base = rules->profile(member.id).base;
 	if (!base) return {};
-	auto attrs = BattleSession::profileFrom(member).attributes;
+	auto attrs = rules->contributions(member.id,BattleSession::profileFrom(member).attributes);
 	auto now = rules->derive(*base, attrs);
 	applyEquipment(now, member.gear);
 	const auto label = [](const std::string& name) { return localizedText("battle.roll." + name); };
@@ -48,7 +48,30 @@ std::string statPreview(const PartyMember& member, const std::string& key)
 			" · " + label("next") + " " + std::to_string(divisor - value % divisor) : "";
 	};
 	int* stat = key == "str" ? &attrs.strength : key == "vit" ? &attrs.vitality :
-		key == "end" ? &attrs.endurance : key == "wil" ? &attrs.willpower : key == "int" ? &attrs.intelligence : nullptr;
+		key == "end" ? &attrs.endurance : key == "ward" ? &attrs.ward : key == "wil" ? &attrs.willpower : key == "int" ? &attrs.intelligence : nullptr;
+	const auto gain = [](const BattleRules::Rate& rate, std::int64_t value, std::int64_t bonus) {
+		return rate.basisPoints(value + 1,bonus) - rate.basisPoints(value,bonus);
+	};
+	const auto rateText = [&](const std::string& name, int bp) {
+		if (!bp) return label(name) + " " + label("cap");
+		std::string change = std::to_string(bp / 100);
+		if (bp % 100) change += "." + std::to_string(bp / 10 % 10);
+		if (bp % 10) change += std::to_string(bp % 10);
+		return label(name) + " +" + change + label("statAgiUnit");
+	};
+	if (key == "agi" && rules->revised)
+	{
+		const int spent = member.investedAgility;
+		// Evasion depends on the opponent. Critical chance can reach its own cap here.
+		const auto dodge = rules->evasionRate.perPointBp;
+		const auto crit = gain(rules->criticalRate,member.agility,
+			std::int64_t(now.critical) + rules->profile(member.id).critical);
+		auto text = crit == dodge ? rateText("dodgeCrit",crit)
+			: rateText("evade",dodge) + " · " + rateText("critical",crit);
+		if (rules->movementBonus(spent) < rules->moveCap)
+			text += " · " + label("moveIn") + " " + std::to_string(rules->agilityPerMove - spent % rules->agilityPerMove);
+		return text;
+	}
 	if (!stat)
 		return key == "agi" && member.availablePoints() && rules->rolls ? label("statAgility") + " +" + std::to_string(rules->agility)
 			+ label("statAgiUnit") : "";
@@ -58,6 +81,15 @@ std::string statPreview(const PartyMember& member, const std::string& key)
 	if (key == "str") return line(label("attack"), now.attack, next.attack);
 	if (key == "vit") return line(localizedText("ui.status.gauges.hp"), now.maxHp, next.maxHp);
 	if (key == "int") return line(label("magic"), now.magic, next.magic);
+	if (rules->revised)
+	{
+		if (key == "wil") return line(localizedText("ui.status.gauges.mp"), now.maxMp, next.maxMp);
+		const bool physical = key == "end";
+		return (physical ? line(label("defense"), now.defense, next.defense)
+			: line(label("resistance"), now.resistance, next.resistance))
+			+ " · " + rateText(physical ? "physicalResist" : "magicResist",
+				gain(rules->statusRate,physical ? member.endurance : member.ward,now.statusResistance));
+	}
 	if (key == "end") return line(label("defense"), now.defense, next.defense)
 		+ threshold(member.endurance, rules->endPerDefense);
 	return line(localizedText("ui.status.gauges.mp"), now.maxMp, next.maxMp) + " · "
@@ -401,7 +433,13 @@ std::string statusDetail(const std::string& tag, const StatusEffect& effect)
 
 std::string traitText(const std::string& id, const TraitDefinition& d)
 {
-	return tokenFill(localizedText("trait."+id+".description"),{
+	const auto description = localizedText("trait."+id+".description");
+	std::string movement;
+	if (description.find("{movement}") != std::string::npos)
+		movement = localizedText(!d.moved ? "battle.trait.anyMovement"
+			: *d.moved ? "battle.trait.afterMove" : "battle.trait.stationary");
+	return tokenFill(description,{
+		{"damagePercent",std::to_string(d.damagePercent)}, {"movement",movement},
 		{"dealtPercent",std::to_string(d.dealtPercent)}, {"receivedPercent",std::to_string(d.receivedPercent)},
 		{"hpPercent",std::to_string(d.hpPercent)}, {"mpPercent",std::to_string(d.mpPercent)},
 		{"mpBoost",std::to_string(d.mpBoost)}, {"terrainDiscount",std::to_string(d.terrainDiscount)},
@@ -476,6 +514,7 @@ bool memberAttribute(const PartyMember& member, const std::string& id, int& valu
 	else if (id == "vit") value = member.vitality;
 	else if (id == "end") value = member.endurance;
 	else if (id == "int") value = member.intelligence;
+	else if (id == "ward") value = member.ward;
 	else if (id == "wil") value = member.willpower;
 	else return false;
 	return true;
@@ -503,7 +542,7 @@ bool memberPool(const PartyMember& member, const std::string& id, int& current, 
 }
 }
 
-std::string UiResources::skillEffectText(const SkillDefinition& skill, const BattleRules* rules, int willpower) const
+std::string UiResources::skillEffectText(const SkillDefinition& skill, const BattleRules* rules, const BattleUnit& caster) const
 {
 	const auto kind = status.effectKinds.find(skillEffectKey(skill.effect));
 	const auto fallback = kind == status.effectKinds.end()
@@ -526,7 +565,7 @@ std::string UiResources::skillEffectText(const SkillDefinition& skill, const Bat
 		const auto action = rules->skill(skill);
 		power = action.power;
 		if (skill.effect == SkillEffect::Heal)
-			power = static_cast<int>(std::min<std::int64_t>(INT32_MAX, power + std::int64_t(willpower) * action.healPerWil));
+			power = static_cast<int>(std::min<std::int64_t>(INT32_MAX, action.healingPower(caster)));
 	}
 	return tokenFill(text, { { "cost", std::to_string(skill.cost) }, { "range", skillRangeText(skill) },
 		{ "radius", std::to_string(skill.radius) }, { "chance", std::to_string(chance) },
@@ -2132,6 +2171,9 @@ StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const 
 	result.title = statTitleFor(id);
 	result.totalLabel = tokenFill(statusText("final"),{{"name",result.title}});
 	if (!known) { result.value = "?"; return result; }
+	const auto contributionLabel = [rules](const std::string& name) {
+		return rules && rules->revised ? tokenFill(statusText("allocated"),{{"stat",name}}) : name;
+	};
 	if (id=="hp" || id=="mp")
 	{
 		const bool hp = id=="hp";
@@ -2144,11 +2186,12 @@ StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const 
 			if (base)
 			{
 				const int initial = hp ? base->maxHp : base->maxMp;
-				const int points = hp ? unit.attributes.vitality : unit.attributes.willpower;
+				const auto invested = rules->contributions(unit.actorDefinitionId, unit.attributes);
+				const int points = hp ? invested.vitality : invested.willpower;
 				const int perPoint = hp ? rules->hpPerVit : rules->mpPerWil;
 				const auto stat = localizedText(hp ? "stat.vit.name" : "stat.wil.name");
 				result.rows.emplace_back(tokenFill(statusText("base"),{{"name",result.title}}),std::to_string(initial));
-				result.rows.emplace_back(stat+" "+std::to_string(points)+" × "+std::to_string(perPoint),
+				result.rows.emplace_back(contributionLabel(stat)+" "+std::to_string(points)+" × "+std::to_string(perPoint),
 					"+"+std::to_string(maximum-initial));
 			}
 		}
@@ -2161,8 +2204,10 @@ StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const 
 		{
 			const int move = battleStatsFor(Team::Player,unit.actorDefinitionId).move;
 			result.rows.emplace_back(tokenFill(statusText("base"),{{"name",result.title}}),std::to_string(move));
-			if (unit.base.move!=move)
-				result.rows.emplace_back(statusText("tabs.gear"),"+"+std::to_string(unit.base.move-move));
+			const int extra = rules ? rules->movementBonus(unit.attributes.investedAgility) : 0;
+			if (extra) result.rows.emplace_back(localizedText("stat.agi.name"),"+"+std::to_string(extra));
+			if (unit.base.move!=move+extra)
+				result.rows.emplace_back(statusText("tabs.gear"),"+"+std::to_string(unit.base.move-move-extra));
 		}
 		else result.rows.emplace_back(localizedText("stat.agi.name"),std::to_string(unit.attributes.agility));
 		result.value = result.sum = std::to_string(id=="move" ? unit.base.move : unit.base.agility);
@@ -2204,16 +2249,17 @@ StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const 
 	}
 	const auto baseLabel = tokenFill(statusText("base"),{{"name",result.title}});
 	if (rules && rules->profile(unit.actorDefinitionId).base)
-		for (const auto& c : rules->components(*rules->profile(unit.actorDefinitionId).base,unit.attributes))
+		for (const auto& c : rules->components(*rules->profile(unit.actorDefinitionId).base,
+			rules->contributions(unit.actorDefinitionId,unit.attributes)))
 		{
 			if (id != c.id) continue;
 			const std::string attribute = localizedText(std::string("stat.")+c.attribute+".name");
 			const auto extra = std::to_string(c.total()-c.base);
-			const int value = equipmentStat(unit.base,id);
-			const int equipment = value - c.total();
+			const int value = id=="magic" ? unit.stat(BattleStat::Magic) : equipmentStat(unit.base,id);
+			const int equipment = equipmentStat(unit.base,id) - c.total();
 			result.value = std::to_string(value);
 			result.rows.emplace_back(baseLabel,std::to_string(c.base));
-			auto source = attribute+" "+std::to_string(c.input);
+			auto source = contributionLabel(attribute)+" "+std::to_string(c.input);
 			if (c.divisor>1) source += " ÷ "+std::to_string(c.divisor)+" ("+statusText("floor")+")";
 			else if (c.scale!=1) source += " × "+std::to_string(c.scale);
 			result.rows.emplace_back(source,"+"+extra);
@@ -2222,6 +2268,11 @@ StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const 
 			{
 				result.rows.emplace_back(statusText("tabs.gear"),"+"+std::to_string(equipment));
 				result.sum+=" + "+std::to_string(equipment);
+			}
+			if (id=="magic" && unit.magicBonus)
+			{
+				result.rows.emplace_back(statusText("traits"),"+"+std::to_string(unit.magicBonus));
+				result.sum+=" + "+std::to_string(unit.magicBonus);
 			}
 			result.sum+=" = "+result.value;
 			result.note = tokenFill(statusText(c.divisor>1 ? "divide" : "scale"),{
@@ -3186,13 +3237,13 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 					const auto& def = *skillAtLevel(item.id,level);
 					const bool heal = def.effect == SkillEffect::Heal;
 					std::string stats;
-					if (heal || def.effect == SkillEffect::Spell || def.effect == SkillEffect::Strike)
+					if (heal || def.effect == SkillEffect::Spell || def.effect == SkillEffect::Strike || def.effect == SkillEffect::Shield)
 					{
 						std::int64_t power = def.power;
 						if (rules)
 						{
 							const auto action = rules->skill(def);
-							power = action.power + std::int64_t(member->willpower) * action.healPerWil;
+							power = heal ? action.healingPower(statusUnit(*member)) : action.power;
 						}
 						stats = statusText(heal ? "growth.healing" : "growth.power") + " " + std::to_string(power) + "    ·    ";
 					}
@@ -3288,7 +3339,8 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				auto primary = skill->primary;
 				const auto rules = battleTactics().rules;
 				if (rules && skill->effect == SkillEffect::Heal)
-					primary = rules->skill(*skill).healPerWil ? PrimaryStat::Willpower : PrimaryStat::None;
+					primary = rules->skill(*skill).healPerMagic ? PrimaryStat::Intelligence
+						: rules->skill(*skill).healPerWil ? PrimaryStat::Willpower : PrimaryStat::None;
 				const auto element = rules ? rules->elements.skillElement(skillId) : "";
 				if (rules && rules->elements.enabled)
 				{
@@ -3381,14 +3433,10 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	const auto footer=layout.footer;
 	drawRule(target,resources_,contentX,footer.position.x+footer.size.x,footer.position.y-12.f);
 	std::string hint;
-	if (party_.size()>1)
+	if (party_.size()>1 && tabId != "growth")
 		hint=fill(statusText("nextMember"),{{"key",resources_.status.switchKey}})+"        ";
 	if (statusTabIs("stats"))
 		hint+=statusText("pin")+"        "+fill(statusText("unpin"),{{"key",keys.binding(KeyAction::Cancel)==sf::Keyboard::Key::Escape ? "Esc" : KeyManager::keyName(keys.binding(KeyAction::Cancel))}});
-	if (statusTabIs("growth"))
-		hint += fill(statusText("growth.hint"),{{"key",KeyManager::keyName(keys.binding(KeyAction::Interact))},
-			{"points",std::to_string(growthRules().pointsPerLevel)},
-			{"stats",std::to_string(growthRules().statPointsPerLevel)}});
 	if (statusSkillsTab() && layout.equip.size.x > 0)
 	{
 		if (!replacingWith_.empty()) hint = statusText("chooseSwap");
@@ -3399,8 +3447,9 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				hint += "        " + fill(statusText("orderHint"),{{"key",KeyManager::keyName(keys.binding(KeyAction::BattleCommandNext))}});
 		}
 	}
-	drawLeftText(target,resources_.font(),hint,resources_.fontHint,{{contentX,footer.position.y},
-		{footer.position.x-contentX-15.f,footer.size.y}},muted);
+	if (!hint.empty())
+		drawLeftText(target,resources_.font(),hint,resources_.fontHint,{{contentX,footer.position.y},
+			{footer.position.x-contentX-15.f,footer.size.y}},muted);
 	if (!openingRequired_) drawFooter(footer,replacingWith_.empty() ? labelOf(resources_.status.labels,"toList") : statusText("cancelSwap"),"toList");
 }
 }

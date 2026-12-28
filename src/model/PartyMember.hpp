@@ -21,6 +21,8 @@ struct PartyMember
 	int endurance = 0;
 	int intelligence = 0;
 	int willpower = 0;
+	int ward = 0;
+	int investedAgility = 0; // Replayed from direct allocations, not the starting AGI or buffs.
 	int hp = 0;
 	int maxHp = 1;
 	int mp = 0;
@@ -40,6 +42,7 @@ struct PartyMember
 void awardVictoryExperience(std::vector<PartyMember>& party, const std::vector<std::string>& defeatedActors);
 std::vector<GrowthOption> growthOptions(const PartyMember& member, const std::set<std::string>& flags);
 bool upgrade(PartyMember& member, const std::set<std::string>& flags, const GrowthOption& request);
+void restoreGrowth(PartyMember& member, const CharacterGrowth& saved, const std::set<std::string>& flags);
 void validateGrowth(const PartyMember& member, const std::set<std::string>& flags);
 
 // Throws via fail() when a required field is missing or a resource is out of range.

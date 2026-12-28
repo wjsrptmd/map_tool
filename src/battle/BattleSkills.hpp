@@ -23,6 +23,7 @@ enum class SkillEffect
 	Spell,
 	Cover,
 	Heal,
+	Shield,
 	Empower,
 	Expose,
 	Slow,
@@ -79,6 +80,7 @@ struct BasicMeleeSounds
 struct BattleSounds
 {
 	std::map<std::string, BattleSound> entries;
+	std::map<std::string, BattleSound> items;
 	std::map<std::string, BasicMeleeSounds> basicMelee;
 	std::map<std::string, SkillSounds> skills;
 	std::optional<BattleSound> hit, critical, miss, immune, resisted, tick, castLead;

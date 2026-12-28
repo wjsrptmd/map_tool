@@ -45,6 +45,7 @@ void BattleScene::loadAudio(const UiResources& ui)
 		if (assets_.contains(actor)) load(cue);
 		else Log::warning("battle entry sound references unknown character " + actor);
 	}
+	for (const auto& [id, cue] : bank.items) load(cue);
 	for (const auto& [actor, clips] : bank.basicMelee)
 	{
 		if (!assets_.contains(actor))
@@ -158,7 +159,7 @@ void BattleScene::clickCell(std::optional<Cell> cell, bool primary)
 
 void BattleScene::pressPrimary(sf::Vector2f design, std::optional<Cell> cell)
 {
-	if (controller_.entryRemaining() > 0.f) return;
+	if (controller_.entryRemaining() > 0.f || controller_.inputState() == BattleInputState::BattleEnded) return;
 	pressing_ = true;
 	dragged_ = false;
 	pressDesign_ = design;
@@ -247,7 +248,7 @@ bool BattleScene::handleHudEvent(const sf::Event& event, const sf::RenderWindow&
 			break;
 		}
 		case BattleHudControl::Rollback: clickCell(std::nullopt, false); break;
-		case BattleHudControl::Return: controller_.clickCell(std::nullopt, true); break;
+		case BattleHudControl::Return: controller_.finishResults(); break;
 		case BattleHudControl::Surface: break;
 		}
 		hudPointer_ = released->position;

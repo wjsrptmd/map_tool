@@ -66,7 +66,8 @@ public:
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
 	void runAnimationSelfTests(const std::string& lead, const std::string& opponent);
-	std::map<std::string, int> playTestEncounter(bool expectDefeat, const std::string& preferSkill,
+	std::map<std::string, int> playTestEncounter(const sf::RenderWindow& window, const UiResources& ui,
+		bool expectDefeat, const std::string& preferSkill,
 		const std::function<void(OpeningCue)>& show,
 		const std::function<void(const std::string&)>& preview);
 

@@ -76,6 +76,7 @@ public:
 	const StoryEvent* storyInteraction(bool interact);
 	std::string stairSound(Cell from, Cell to) const;
 	void testInteriorView();
+	void testSlopePicking() const;
 	void testClickFloor(Cell target, const StoryEvent* guard = nullptr);
 	bool testInteractionFocus(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);

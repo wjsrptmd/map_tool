@@ -7,7 +7,7 @@
 namespace maptool
 {
 struct SkillDefinition;
-enum class TraitTrigger { Attack, Heal, Lethal, Status, TurnStart, Movement, Element, StatusModifier, BattleStart };
+enum class TraitTrigger { Attack, Heal, Lethal, Status, TurnStart, Movement, Element, StatusModifier, BattleStart, Passive };
 
 struct TraitDefinition
 {
@@ -18,11 +18,12 @@ struct TraitDefinition
 	int ownerHpMax = 100, targetHpMax = 100;
 	int priority = 0, uses = 0;
 	bool perRound = false, hidden = false;
-	int power = 0, accuracy = 0, critical = 0, healing = 0;
+	int power = 0, damagePercent = 0, accuracy = 0, critical = 0, healing = 0;
 	int hpPercent = 0, mpPercent = 0, mpBoost = 0, terrainDiscount = 0;
 	std::string element;
 	int dealtPercent = 0, receivedPercent = 0;
 	int statusAccuracy = 0, statusResistance = 0;
+	int basicRange = 0, magic = 0, evasion = 0, criticalDamage = 0;
 };
 
 struct TurnRecovery
@@ -36,12 +37,13 @@ struct TurnRecovery
 struct TraitEffects
 {
 	std::vector<std::string> ids;
-	std::int64_t power = 0, accuracy = 0, critical = 0, healing = 0;
+	std::int64_t power = 0, damagePercent = 0, accuracy = 0, critical = 0, healing = 0;
 };
 
 struct TraitSlots
 {
-	std::string personal, selected;
+	std::string personal;
+	std::map<std::string, std::vector<int>> retiredTraits; // Historical rank costs for save migration only.
 	std::string race, element;
 	std::vector<std::string> additionalClasses;
 	std::map<std::string, std::string> story; // Flag -> permanent grant.
@@ -50,6 +52,7 @@ struct TraitSlots
 struct BattleTraits
 {
 	bool enabled = false;
+	bool percentRecovery = false;
 	std::map<std::string, TraitDefinition> definitions;
 	std::map<std::string, std::vector<TraitDefinition>> levels;
 	const TraitDefinition& atLevel(const std::string& id, int level) const;

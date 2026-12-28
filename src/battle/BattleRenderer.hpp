@@ -48,6 +48,7 @@ public:
 	BattleViewRect viewBounds(const BattleMapDefinition& map, const BattleViewMetrics& metrics) const;
 
 private:
+	friend class BattleScene;
 	friend class BattleTraining;
 	float hintTop_ = 0.f;
 	struct HudUnit

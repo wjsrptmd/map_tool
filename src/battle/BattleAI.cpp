@@ -1,6 +1,7 @@
 #include "BattleAI.hpp"
 #include "BattlePathfinder.hpp"
 #include "BattleResolver.hpp"
+#include "BattleRules.hpp"
 #include "BattleSession.hpp"
 #include "BattleTargeting.hpp"
 #include "BattleSkills.hpp"
@@ -18,6 +19,11 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 	for (const auto id : session.recipients(attacker, selected, skill))
 	{
 		const auto& target = *session.unit(id);
+		if (skill.effect == SkillEffect::Shield)
+		{
+			score += 100000LL * std::max(0, BattleResolver::shield(session.tactics(),attacker,skill) - target.shield);
+			continue;
+		}
 		if (skill.removesEffects())
 		{
 			for (const auto& entry : BattleResolver::removals(target,skill))
@@ -34,9 +40,9 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 		const int additional = effect.turns - (remaining == target.statuses.end() ? 0 : remaining->second.turns);
 		const auto value = (effect.skip ? std::max(1,target.stat(BattleStat::Attack)) : 0LL)
 			+ effect.damagePerTurn + effect.movePenalty + (effect.silence && !target.skills.empty() ? 4 : 0);
-		auto benefit = value * std::max(0,additional) * status.percent;
+		auto benefit = value * std::max(0,additional) * status.chanceBp;
 		// Only value the incremental change. Do not lock an AI into refreshing the same support spell.
-		if (!effect.modifiers.empty() && status.percent &&
+		if (!effect.modifiers.empty() && status.chanceBp &&
 			(remaining == target.statuses.end() || remaining->second.stacks < effect.maxStacks))
 		{
 			auto changed = target;
@@ -45,21 +51,24 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 			{
 				auto delta = std::abs(std::int64_t(changed.stat(key)) - target.stat(key));
 				if (key >= BattleStat::Accuracy) delta = (delta + 4) / 5;
-				benefit += delta * effect.turns * status.percent;
+				benefit += delta * effect.turns * status.chanceBp;
 			}
 		}
 		if (skill.effect != SkillEffect::Strike && skill.effect != SkillEffect::Spell)
 		{
-			score += benefit * 1000;
+			score += benefit * 10;
 			if (skill.effect == SkillEffect::Slow || skill.effect == SkillEffect::Expose)
-				score += std::int64_t(skill.power) * (status.enabled ? status.percent : 100) * 1000;
+				score += std::int64_t(skill.power) * (status.enabled ? status.chanceBp : 10000) * 10;
 			continue;
 		}
 		const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill);
-		score += benefit * (hit.hitPercent * 100 - hit.killBp) / 10;
+		const auto eligible = session.tactics().rules && session.tactics().rules->revised ? 10000 : hit.hitBp;
+		score += benefit * (eligible - hit.killBp) / 1000;
 		score += (std::int64_t(hit.damage) * hit.normalBp() + std::int64_t(hit.criticalDamage) * hit.criticalBp()) * 10;
-		if (id == selected.id || !skill.radius)
-			score -= (std::int64_t(hit.counter) * hit.normalBp() + std::int64_t(hit.criticalCounter) * hit.criticalBp()) * 6 * hit.counterChance / 100;
+		if (hit.canReply || id == selected.id || !skill.radius)
+			score -= (std::int64_t(hit.evadeCounter) * (10000 - hit.hitBp)
+				+ std::int64_t(hit.counter) * hit.normalBp() + std::int64_t(hit.criticalCounter) * hit.criticalBp())
+				* 6 * hit.counterChanceBp / 10000;
 		score += std::int64_t(hit.killBp) * 1000;
 	}
 	return score;
@@ -133,7 +142,7 @@ std::optional<BattleCommand> BattleAI::nextCommand(BattleSession& session)
 	const auto consider = [&](const std::string& id) {
 		const auto* skill = session.usableSkill(actor->id, id);
 		if (skill && skill->target == SkillTarget::Enemy) attacks.push_back(skill);
-		if (skill && (skill->effect == SkillEffect::Buff || skill->effect == SkillEffect::Cleanse)) buffs.push_back(skill);
+		if (skill && (skill->effect == SkillEffect::Buff || skill->effect == SkillEffect::Shield || skill->effect == SkillEffect::Cleanse)) buffs.push_back(skill);
 	};
 	consider(actor->base.basicAttack);
 	for (const auto& id : actor->skills)

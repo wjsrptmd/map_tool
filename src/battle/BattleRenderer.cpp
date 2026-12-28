@@ -541,13 +541,13 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 	if (const auto* skill = battle.targetingSkill(); attackerUnit && skill)
 	{
 		const Cell origin = attackerUnit->cell;
-		const int range = skill->target == SkillTarget::Self ? 0 : std::min(skill->range, board.width() + board.height());
+		const int range = skill->target == SkillTarget::Self ? 0 : std::min(BattleTargeting::range(*attackerUnit, *skill), board.width() + board.height());
 		for (int y = std::max(0, origin.y - range); y <= std::min(board.height() - 1, origin.y + range); ++y)
 		for (int x = std::max(0, origin.x - range); x <= std::min(board.width() - 1, origin.x + range); ++x)
 		{
 			const Cell cell{ x, y };
 			if (cell == origin ? (skill->target != SkillTarget::Self && skill->target != SkillTarget::Friendly)
-				: !BattleTargeting::inAttackRange(origin, cell, *skill)) continue;
+				: !BattleTargeting::inAttackRange(origin, cell, *skill, *attackerUnit)) continue;
 			markCell(cell, BattleDrawLayer::GroundOverlay, 200000 + cell.y * board.width() + cell.x,
 				skill->target != SkillTarget::Enemy ? tiles.skillAlly : tiles.attackRange);
 		}
@@ -1170,6 +1170,8 @@ void BattleRenderer::placeMenu(HudLayout& layout, const BattleController& battle
 
 std::optional<BattleHudHit> BattleRenderer::HudLayout::hit(sf::Vector2f point, BattleInputState state) const
 {
+	if (state == BattleInputState::BattleEnded)
+		return BattleHudHit{ returnButton.contains(point) ? BattleHudControl::Return : BattleHudControl::Surface };
 	if (rollback.contains(point)) return BattleHudHit{ BattleHudControl::Rollback };
 	for (std::size_t i = 0; i < skillRows.size(); ++i)
 		if (skillRows[i].contains(point)) return BattleHudHit{ BattleHudControl::Entry, firstSkill + i };
@@ -1188,7 +1190,6 @@ std::optional<BattleHudHit> BattleRenderer::HudLayout::hit(sf::Vector2f point, B
 		const auto nearest = point.y < gap.getCenter().y ? i-1 : i;
 		return BattleHudHit{.commandFocus = static_cast<BattleMenuAction>(nearest)};
 	}
-	if (returnButton.contains(point)) return BattleHudHit{ BattleHudControl::Return };
 	if (phase.contains(point) || phaseDetail.contains(point)
 		|| commandHint.contains(point) || selectHint.contains(point) || cancelHint.contains(point)
 		|| target.panel.contains(point) || target.details.contains(point)

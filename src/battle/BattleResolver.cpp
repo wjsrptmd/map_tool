@@ -11,7 +11,7 @@ namespace maptool
 namespace
 {
 int elementalDamage(const BattleRules& rules, const BattleUnit& attacker, const BattleUnit& target,
-	const SkillDefinition& skill, AttackForecast& hit)
+	const SkillDefinition& skill, int baseDamage, AttackForecast& hit)
 {
 	const auto& table = rules.elements;
 	hit.attackElement = table.skillElement(skill.id);
@@ -38,7 +38,7 @@ int elementalDamage(const BattleRules& rules, const BattleUnit& attacker, const 
 	// Five integer percentages, rounded once. Split before the final two factors
 	// to avoid overflowing even at INT32_MAX damage and the largest allowed bonuses.
 	constexpr std::int64_t denominator = 10000000000LL;
-	const auto base = std::int64_t(hit.beforeBonuses) * (100 + hit.bonusPercent) * hit.matchPercent * hit.typePercent;
+	const auto base = std::int64_t(baseDamage) * (100 + hit.bonusPercent) * hit.matchPercent * hit.typePercent;
 	const auto traits = hit.dealtPercent * hit.receivedPercent;
 	const auto damage = (base / denominator) * traits + ((base % denominator) * traits + denominator / 2) / denominator;
 	return static_cast<int>(std::clamp<std::int64_t>(damage, rules.minimum, INT32_MAX));
@@ -69,13 +69,13 @@ Cell BattleResolver::straightMove(const std::vector<Cell>& path)
 }
 
 AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTactics& rules,
-	const BattleUnit& attacker, const BattleUnit& recipient, const SkillDefinition& skill)
+	const BattleUnit& attacker, const BattleUnit& recipient, const SkillDefinition& skill, bool counterStrike)
 {
 	AttackForecast hit;
 	const bool basic = skill.id == attacker.base.basicAttack;
 	int bonus = 0;
 	bool counterAllowed = true;
-	if (skill.effect == SkillEffect::Strike)
+	if (!counterStrike && skill.effect == SkillEffect::Strike)
 	{
 		const Cell facing = facingStep(recipient.direction);
 		const Cell incoming = attacker.cell - recipient.cell;
@@ -103,26 +103,38 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 		hit.immune = magic ? to.magicImmune : to.physicalImmune;
 		if (hit.immune)
 		{
-			hit.hitPercent = 0;
+			hit.hitBp = 0;
 			return hit;
 		}
 		auto traits = balance->traits.evaluate(TraitTrigger::Attack, attacker, recipient, skill,
 			hit.rear, hit.flank, hit.highGround, hit.dash);
 		hit.attackTraits = std::move(traits.ids);
+		hit.traitDamagePercent = static_cast<int>(std::min<std::int64_t>(traits.damagePercent, INT32_MAX));
 		const auto chance = [&](const BattleRules::Chance& c, std::int64_t delta) {
 			const int facing = hit.rear ? c.rear : hit.flank ? c.side : 0;
 			return static_cast<int>(std::clamp<std::int64_t>(c.base + delta + facing, c.minimum, c.maximum));
 		};
-		const auto agility = std::int64_t(attacker.stat(BattleStat::Agility)) - recipient.stat(BattleStat::Agility);
-		if (balance->rolls && !action.alwaysHit)
-			hit.hitPercent = chance(balance->hit, agility * balance->agility + from.accuracy + action.accuracy - to.evasion + traits.accuracy
-				+ attacker.stat(BattleStat::Accuracy) - recipient.stat(BattleStat::Evasion));
-		if (balance->rolls && action.canCrit)
-			hit.criticalPercent = chance(balance->critical, std::int64_t(from.critical) + action.critical - to.criticalResistance + traits.critical
-				+ attacker.stat(BattleStat::Critical) - recipient.stat(BattleStat::CriticalResistance));
+		const auto agility = std::int64_t(attacker.stat(BattleStat::Agility));
+		const auto difference = agility - recipient.stat(BattleStat::Agility);
+		if (!counterStrike && balance->rolls && !action.alwaysHit)
+		{
+			const auto delta = traits.accuracy + from.accuracy + action.accuracy - to.evasion
+				+ attacker.stat(BattleStat::Accuracy) - recipient.stat(BattleStat::Evasion);
+			hit.hitBp = balance->revised ? 10000 - balance->evasionRate.basisPoints(-difference,-delta)
+				: 100 * chance(balance->hit, difference * balance->agility + delta);
+		}
+		if (!counterStrike && balance->rolls && action.canCrit)
+		{
+			const auto delta = traits.critical + from.critical + action.critical - to.criticalResistance
+				+ attacker.stat(BattleStat::Critical) - recipient.stat(BattleStat::CriticalResistance);
+			hit.criticalRateBp = balance->revised ? balance->criticalRate.basisPoints(agility,delta)
+				: 100 * chance(balance->critical, delta);
+		}
 		floor = balance->minimum;
 		guard = balance->guardPercent;
-		critScale = balance->criticalPercent;
+		critScale = balance->revised
+			? std::min(balance->criticalDamageCap, balance->criticalPercent + attacker.criticalDamageBonus)
+			: balance->criticalPercent;
 		const auto attack = attacker.stat(magic ? BattleStat::Magic : BattleStat::Attack);
 		const auto defense = recipient.stat(magic ? BattleStat::Resistance : BattleStat::Defense);
 		// The derived stat already includes STR or INT. Do not add legacy primary a second time.
@@ -131,10 +143,10 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 		hit.beforeBonuses = static_cast<int>(std::clamp<std::int64_t>(raw, floor, INT32_MAX));
 	}
 	else hit.beforeBonuses = skillDamage(attacker, recipient, skill);
-	if (attacker.team == Team::Player && rules.training && *rules.training != TrainingRoll::Natural)
+	if (!counterStrike && attacker.team == Team::Player && rules.training && *rules.training != TrainingRoll::Natural)
 	{
-		hit.hitPercent = *rules.training == TrainingRoll::Miss ? 0 : 100;
-		hit.criticalPercent = *rules.training == TrainingRoll::Critical ? 100 : 0;
+		hit.hitBp = *rules.training == TrainingRoll::Miss ? 0 : 10000;
+		hit.criticalRateBp = *rules.training == TrainingRoll::Critical ? 10000 : 0;
 	}
 
 	const auto guarded = [guard](int amount, bool defend) {
@@ -144,18 +156,49 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 		return static_cast<int>(std::min<std::int64_t>((std::int64_t(amount) * percent + 50) / 100, INT32_MAX));
 	};
 	hit.bonusPercent = bonus;
+	// Combine the active traits before rounding the extra damage up. A small
+	// percentage still has an effect on low-level spells, even without elements.
+	const auto extra = (std::int64_t(hit.beforeBonuses) * hit.traitDamagePercent + 99) / 100;
+	const int boosted = static_cast<int>(std::min<std::int64_t>(INT32_MAX, hit.beforeBonuses + extra));
 	const auto normal = balance && rules.useElements && (skill.effect == SkillEffect::Spell || skill.effect == SkillEffect::Strike)
-		? elementalDamage(*balance, attacker, recipient, skill, hit) : scale(hit.beforeBonuses, 100 + bonus);
+		? elementalDamage(*balance, attacker, recipient, skill, boosted, hit) : scale(boosted, 100 + bonus);
 	hit.damage = guarded(normal, recipient.defending);
 	hit.criticalDamage = guarded(scale(normal, critScale), recipient.defending);
-	const bool canCounter = basic && counterAllowed && recipient.countersUsed < rules.countersPerRound
-		&& BattleTargeting::canCounter(attacker.cell, recipient, recipient.hp)
-		&& !(balance && balance->profile(attacker.actorDefinitionId).physicalImmune);
-	const int counter = canCounter ? guarded(std::max(floor, physicalDamage(recipient, attacker)), attacker.defending) : 0;
-	if (counter && !skill.statusTag.empty())
+	hit.absorbed = std::min(hit.damage,recipient.shield);
+	hit.criticalAbsorbed = std::min(hit.criticalDamage,recipient.shield);
+	hit.damage -= hit.absorbed;
+	hit.criticalDamage -= hit.criticalAbsorbed;
+	const bool revised = balance && balance->revised;
+	int counter = 0;
+	if (!counterStrike && revised && attacker.team != recipient.team && !recipient.skipsTurn()
+		&& (hit.hitBp < 10000 || recipient.defending))
+	{
+		const auto* reply = actorSkill(recipient.actorDefinitionId,recipient.base.basicAttack,recipient.growth);
+		if (reply && BattleTargeting::inAttackRange(recipient.cell,attacker.cell,*reply,recipient))
+		{
+			const auto response = forecast(board,rules,recipient,attacker,*reply,true);
+			if (!response.immune)
+			{
+				hit.canReply = true;
+				hit.evadeCounter = response.damage;
+				hit.evadeCounterSurvival = response.survival;
+				hit.counterBp = 10000 - hit.hitBp;
+				if (recipient.defending)
+				{
+					counter = response.damage;
+					hit.counterSurvival = hit.criticalCounterSurvival = response.survival;
+				}
+			}
+		}
+	}
+	else if (!counterStrike && !revised && basic && counterAllowed && recipient.countersUsed < rules.countersPerRound
+		&& BattleTargeting::canCounter(attacker.cell,recipient,recipient.hp)
+		&& !(balance && balance->profile(attacker.actorDefinitionId).physicalImmune))
+		counter = guarded(std::max(floor,physicalDamage(recipient,attacker)),attacker.defending);
+	if ((counter || hit.canReply || !hit.counterSurvival.empty()) && !skill.statusTag.empty())
 	{
 		const auto effect = status(rules, attacker, recipient, skill);
-		if (effect.effect.skip) hit.counterChance -= effect.percent;
+		if (effect.effect.skip) hit.counterChanceBp -= effect.chanceBp;
 	}
 	const auto preventDeath = [&](const BattleUnit& victim, const BattleUnit& source, int& amount, std::string& save) {
 		if (!balance || victim.infiniteHp || amount < victim.hp || victim.hp <= 0) return;
@@ -169,20 +212,31 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 		if (!recipient.infiniteHp && damage >= recipient.hp)
 		{
 			hit.killBp += weight;
+			returnSave.clear();
 			return 0;
 		}
-		int returned = hit.counterChance ? counter : 0;
-		if (returned)
+		if (!hit.counterChanceBp) returnSave.clear();
+		int returned = hit.counterChanceBp ? counter : 0;
+		// A fully absorbed reply still consumes shield and counts as a reaction.
+		if (returned || !returnSave.empty() || (hit.canReply && recipient.defending))
 		{
 			hit.counterBp += weight;
-			preventDeath(attacker, recipient, returned, returnSave);
+			if (!revised) preventDeath(attacker, recipient, returned, returnSave);
 		}
 		return returned;
 	};
 	hit.counter = outcome(hit.damage, hit.normalBp(), hit.survival, hit.counterSurvival);
 	hit.criticalCounter = outcome(hit.criticalDamage, hit.criticalBp(), hit.criticalSurvival, hit.criticalCounterSurvival);
-	hit.counterBp = (hit.counterBp * hit.counterChance + 50) / 100;
+	hit.counterBp = (hit.counterBp * hit.counterChanceBp + 5000) / 10000;
 	return hit;
+}
+
+int BattleResolver::shield(const BattleTactics& tactics, const BattleUnit& caster, const SkillDefinition& skill)
+{
+	if (!tactics.rules) return skill.power;
+	const auto action = tactics.rules->skill(skill);
+	return static_cast<int>(std::clamp<std::int64_t>(
+		action.power + std::int64_t(caster.attributes.heart) * action.heartScale, 0, INT32_MAX));
 }
 
 int BattleResolver::healing(const BattleTactics& tactics, const BattleUnit& caster, const BattleUnit& target,
@@ -194,7 +248,7 @@ int BattleResolver::healing(const BattleTactics& tactics, const BattleUnit& cast
 	{
 		const auto action = tactics.rules->skill(skill);
 		auto effects = tactics.rules->traits.evaluate(TraitTrigger::Heal, caster, target, skill);
-		amount = action.power + std::int64_t(caster.attributes.willpower) * action.healPerWil + effects.healing;
+		amount = action.healingPower(caster) + effects.healing;
 		if (traits) *traits = std::move(effects.ids);
 	}
 	return static_cast<int>(std::clamp<std::int64_t>(amount, 0, std::max(0, target.base.maxHp - target.hp)));
@@ -232,7 +286,7 @@ StatusForecast BattleResolver::status(const BattleTactics& tactics, const Battle
 		result.effect.stacks = std::min(result.effect.maxStacks, old->second.stacks + 1);
 	if (result.effect.beneficial)
 	{
-		result.percent = 100;
+		result.chanceBp = 10000;
 		return result;
 	}
 	result.block = blockedBy(tactics, caster, target, skill);
@@ -255,10 +309,20 @@ StatusForecast BattleResolver::status(const BattleTactics& tactics, const Battle
 		return static_cast<int>(std::clamp<std::int64_t>(value,INT32_MIN,INT32_MAX));
 	};
 	result.accuracy = modifier(caster, true, result.casterTraits);
-	result.resistance = modifier(target, false, result.targetTraits);
-	result.percent = static_cast<int>(std::clamp<std::int64_t>(std::int64_t(result.base) + result.accuracy - result.resistance, 0, 100));
-	if (caster.team == Team::Player && tactics.training && *tactics.training != TrainingRoll::Natural && result.percent)
-		result.percent = *tactics.training == TrainingRoll::Miss ? 0 : 100;
+	const auto resistance = modifier(target, false, result.targetTraits);
+	if (tactics.rules && tactics.rules->revised)
+	{
+		const bool physical = tactics.rules->skill(skill).physicalStatus;
+		const auto& rate = tactics.rules->statusRate;
+		const auto stat = physical ? target.attributes.endurance : target.attributes.ward;
+		// Negative modifiers are vulnerabilities, not extra accuracy or immunity.
+		result.resistanceBp = static_cast<int>(std::clamp<std::int64_t>(
+			rate.basisPoints(stat,0) + std::int64_t(resistance) * 100, -10000, rate.finalMax * 100));
+	}
+	else result.resistanceBp = std::clamp(resistance,-1000000,1000000) * 100;
+	result.chanceBp = static_cast<int>(std::clamp<std::int64_t>((std::int64_t(result.base) + result.accuracy) * 100 - result.resistanceBp, 0, 10000));
+	if (caster.team == Team::Player && tactics.training && *tactics.training != TrainingRoll::Natural && result.chanceBp)
+		result.chanceBp = *tactics.training == TrainingRoll::Miss ? 0 : 10000;
 	return result;
 }
 

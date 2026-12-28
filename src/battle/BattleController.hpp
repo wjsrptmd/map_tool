@@ -83,6 +83,7 @@ public:
 	void setSoundPlayer(std::function<void(const BattleSound&)> play) { playSound_ = std::move(play); }
 	void hoverCell(std::optional<Cell> cell);
 	void clickCell(std::optional<Cell> cell, bool primary);
+	void finishResults();
 	bool focusCommand(BattleMenuAction action);
 	void selectCommand(BattleMenuAction action);
 	void selectSkill(std::size_t index);
@@ -132,7 +133,6 @@ private:
 	void onCancel();
 	void clearSelection();
 	void prepareRewards();
-	void finishResults();
 	// Keep a battle-local snapshot for the result screen. Training and replays have none.
 	struct Campaign
 	{

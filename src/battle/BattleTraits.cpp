@@ -35,11 +35,12 @@ TraitDefinition parseTrait(const Json& row)
 	if (trigger == "attack")
 	{
 		d.trigger = TraitTrigger::Attack;
-		keys(effect, {"power","accuracy","critical"}, "effect");
+		keys(effect, {"power","damagePercent","accuracy","critical"}, "effect");
 		d.power = number(effect,"power",-10000,10000);
+		d.damagePercent = number(effect,"damagePercent",0,500);
 		d.accuracy = number(effect,"accuracy",-100,100);
 		d.critical = number(effect,"critical",-100,100);
-		if (!d.power && !d.accuracy && !d.critical) fail("empty attack modifier");
+		if (!d.power && !d.damagePercent && !d.accuracy && !d.critical) fail("empty attack modifier");
 		keys(when, {"skill","ownerHpMax","targetHpMax","moved","kind","rear","flank","highGround","dash","usesHeart"}, "when");
 		if (when.contains("usesHeart")) d.usesHeart = when.at("usesHeart").get<bool>();
 		d.kind = when.value("kind", "");
@@ -69,12 +70,22 @@ TraitDefinition parseTrait(const Json& row)
 		d.receivedPercent = number(effect,"receivedPercent",-100,500);
 		if (d.element.empty() || (!d.dealtPercent && !d.receivedPercent)) fail("empty element effect");
 	}
-	else if (trigger == "turnStart" || trigger == "movement" || trigger == "battleStart")
+	else if (trigger == "turnStart" || trigger == "movement" || trigger == "battleStart" || trigger == "passive")
 	{
 		keys(when, {}, "when");
 		if (row.contains("uses") || row.contains("group") || row.contains("priority"))
 			fail("passive effects cannot have uses, groups or priority");
-		if (trigger == "battleStart")
+		if (trigger == "passive")
+		{
+			d.trigger = TraitTrigger::Passive;
+			keys(effect, {"basicRange","magic","evasion","criticalDamage"}, "effect");
+			d.basicRange = number(effect,"basicRange",0,100);
+			d.magic = number(effect,"magic",0,10000);
+			d.evasion = number(effect,"evasion",0,100);
+			d.criticalDamage = number(effect,"criticalDamage",0,100);
+			if (!d.basicRange && !d.magic && !d.evasion && !d.criticalDamage) fail("empty passive effect");
+		}
+		else if (trigger == "battleStart")
 		{
 			d.trigger = TraitTrigger::BattleStart;
 			keys(effect, {"animation"}, "effect");
@@ -182,9 +193,15 @@ BattleTraits BattleTraits::parse(const Json& root)
 				fail("levels requires one to four upgrades");
 			for (const auto& patch : levels)
 			{
-				keys(patch, {"effect","uses"}, "levels");
+				keys(patch, {"effect","uses","when"}, "levels");
 				if (patch.empty()) fail("empty upgrade");
 				auto ranked = base;
+				if (patch.contains("when"))
+				{
+					// Each rank starts from the base. Null drops one condition, keeping the other filters.
+					if (!patch.at("when").is_object()) fail("level condition must be an object");
+					ranked["when"].merge_patch(patch.at("when"));
+				}
 				if (patch.contains("effect")) ranked.at("effect").update(patch.at("effect"));
 				if (patch.contains("uses")) ranked["uses"] = patch.at("uses");
 				t.levels[id].push_back(parseTrait(ranked));
@@ -215,7 +232,7 @@ BattleTraits BattleTraits::parse(const Json& root)
 	for (const auto& [actor, row] : actors.items())
 	{
 		if (actor.empty()) fail("empty actor ID");
-		keys(row, {"personal","selected","story","race","element","additionalClasses"}, "characters." + actor);
+		keys(row, {"personal","retiredTraits","story","race","element","additionalClasses"}, "characters." + actor);
 		auto& slot = t.characters[actor];
 		slot.race = row.value("race", "");
 		slot.element = row.value("element", "");
@@ -224,7 +241,18 @@ BattleTraits BattleTraits::parse(const Json& root)
 		for (const auto& job : slot.additionalClasses)
 			if (job.empty() || !jobs.contains(job)) fail("unknown additional class " + job);
 		if (row.contains("personal")) slot.personal = reference(row.at("personal"));
-		if (row.contains("selected")) slot.selected = reference(row.at("selected"));
+		const auto retired = row.value("retiredTraits", Json::object());
+		if (!retired.is_object()) fail("retiredTraits must map trait IDs to past rank prices");
+		for (const auto& [id, prices] : retired.items())
+		{
+			if (id.empty() || !prices.is_array() || prices.empty() || prices.size() > 4)
+				fail("invalid retired trait " + id);
+			for (const auto& price : prices)
+			{
+				if (!price.is_number_integer() || price < 1 || price > 10000) fail("invalid retired rank price");
+				slot.retiredTraits[id].push_back(price.get<int>());
+			}
+		}
 		const auto grants = row.value("story", Json::object());
 		if (!grants.is_object()) fail("story must map flags to traits");
 		for (const auto& [flag, id] : grants.items())
@@ -262,7 +290,7 @@ int TurnRecovery::amount() const
 
 TurnRecovery BattleTraits::recovery(const BattleUnit& unit, bool mp) const
 {
-	TurnRecovery r{ mp ? std::max(0, unit.mpRegen) : 0, mp ? unit.base.maxMp : unit.base.maxHp };
+	TurnRecovery r{ mp && !percentRecovery ? std::max(0, unit.mpRegen) : 0, mp ? unit.base.maxMp : unit.base.maxHp };
 	for (const auto& slot : unit.traits)
 	{
 		const auto& d = definitionFor(slot);
@@ -283,18 +311,18 @@ int BattleTraits::terrainDiscount(const BattleUnit& unit) const
 void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, const Json* overrides) const
 {
 	unit.traits.clear();
+	unit.rangeBonus = unit.magicBonus = unit.evasionBonus = unit.criticalDamageBonus = 0;
 	unit.entryAnimation = "battle_enter";
 	if (!enabled) return;
 	TraitSlots slot;
 	if (const auto p = characters.find(unit.actorDefinitionId); p != characters.end()) slot = p->second;
 	if (overrides)
 	{
-		keys(*overrides, {"personal","selected","additionalClasses"}, "traits");
+		keys(*overrides, {"personal","additionalClasses"}, "traits");
 		slot.additionalClasses = overrides->value("additionalClasses",slot.additionalClasses);
 		for (const auto& job : slot.additionalClasses)
 			if (!classes.contains(job)) fail("unknown additional class " + job);
 		slot.personal = overrides->value("personal",slot.personal);
-		slot.selected = overrides->value("selected",slot.selected);
 	}
 	std::set<std::string> seen;
 	bool hasEntry = false;
@@ -310,6 +338,14 @@ void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, c
 			hasEntry = true;
 		}
 		unit.traits.push_back({id,source,0,origin,1 + unit.growth.spentRanks(true, id)});
+		if (def->second.trigger == TraitTrigger::Passive)
+		{
+			const auto& bonus = definitionFor(unit.traits.back());
+			unit.rangeBonus += bonus.basicRange;
+			unit.magicBonus += bonus.magic;
+			unit.evasionBonus += bonus.evasion;
+			unit.criticalDamageBonus += bonus.criticalDamage;
+		}
 	};
 	if (const auto i = races.find(slot.race); i != races.end())
 		for (const auto& id : i->second) add(id,"race",slot.race);
@@ -317,7 +353,6 @@ void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, c
 	if (const auto i = classes.find(unit.classId); i != classes.end()) add(i->second,"class",unit.classId);
 	for (const auto& job : slot.additionalClasses)
 		if (job != unit.classId) add(classes.at(job),"class",job);
-	add(slot.selected,"selected");
 	for (const auto& [flag, id] : slot.story)
 		if (flags.contains(flag)) add(id,"story");
 }
@@ -356,6 +391,7 @@ TraitEffects BattleTraits::evaluate(TraitTrigger trigger, const BattleUnit& owne
 		if (!t.group.empty() && !groups.insert(t.group).second) continue;
 		result.ids.push_back(slot->id);
 		result.power += t.power;
+		result.damagePercent += t.damagePercent;
 		result.accuracy += t.accuracy;
 		result.critical += t.critical;
 		result.healing += t.healing;

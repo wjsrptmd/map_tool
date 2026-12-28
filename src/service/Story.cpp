@@ -220,11 +220,13 @@ bool StoryState::allocate(const std::string& member, const std::string& stat)
 	else if (stat == "vit") value = &it->vitality;
 	else if (stat == "end") value = &it->endurance;
 	else if (stat == "int") value = &it->intelligence;
+	else if (stat == "ward") value = &it->ward;
 	else if (stat == "wil") value = &it->willpower;
 	else if (stat == "heart" && it->heartUnlocked) value = &it->heart;
 	if (!value || *value == (std::numeric_limits<int>::max)()) return false;
 	progress.allocations.emplace_back(member, stat);
 	++*value;
+	if (stat == "agi") ++it->investedAgility;
 	++it->allocatedPoints;
 	refreshPartyLimits(*it);
 	return true;

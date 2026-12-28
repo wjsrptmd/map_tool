@@ -67,10 +67,10 @@ BattleRules::Profile parseProfile(const Json& row, const std::string& path)
 	{
 		if (!p.base) fail(path + ".attributes requires base");
 		const auto& a = row.at("attributes");
-		fields(a, {"str", "agi", "vit", "end", "int", "wil", "heart"}, path + ".attributes");
+		fields(a, {"str", "agi", "vit", "end", "int", "wil", "heart", "ward"}, path + ".attributes");
 		p.attributes = CombatAttributes{ read(a, "str", 0, INT32_MAX), read(a, "agi", 0, INT32_MAX),
 			read(a, "vit", 0, INT32_MAX), read(a, "end", 0, INT32_MAX), read(a, "int", 0, INT32_MAX),
-			read(a, "wil", 0, INT32_MAX), read(a, "heart", 0, INT32_MAX) };
+			read(a, "wil", 0, INT32_MAX), read(a, "heart", 0, INT32_MAX), read(a, "ward", 0, INT32_MAX) };
 	}
 	return p;
 }
@@ -84,10 +84,13 @@ int BattleUnit::stat(BattleStat key) const noexcept
 	{
 	case BattleStat::Attack: initial = base.attack; break;
 	case BattleStat::Defense: initial = base.defense; break;
-	case BattleStat::Magic: initial = base.magic; break;
+	case BattleStat::Magic: initial = std::int64_t(base.magic) + magicBonus; break;
 	case BattleStat::Resistance: initial = base.resistance; break;
 	case BattleStat::Agility: initial = attributes.agility; break;
 	case BattleStat::Move: initial = base.move; break;
+	case BattleStat::Evasion: initial = std::int64_t(base.evasion) + evasionBonus; break;
+	case BattleStat::Critical: initial = base.critical; break;
+	case BattleStat::StatusResistance: initial = base.statusResistance; break;
 	default: break;
 	}
 	std::int64_t flat = key == BattleStat::Move ? moveBonus : 0, percent = 0;
@@ -198,28 +201,58 @@ std::shared_ptr<const BattleRules> loadBattleRules(const std::filesystem::path& 
 		std::ifstream input(file);
 		if (!input) fail("cannot open file");
 		const auto root = Json::parse(input);
-		if (!root.is_object() || read(root, "version", 1, 1) != 1) fail("unsupported version");
+		if (!root.is_object() || !read(root, "version", 1, 2)) fail("unsupported version");
 		if (!root.value(training ? "training" : "campaign", false)) return {};
-		fields(root, {"version", "training", "campaign", "scaling", "hit", "critical", "damage",
-			"characters", "skills", "campaignRolls"}, "rules");
-		auto r = std::make_shared<BattleRules>();
+		if (root.at("version") == 2)
+			fields(root, {"version","training","campaign","scaling","evasion","critical","statusResistance",
+				"damage","characters","skills","campaignRolls"}, "rules");
+		else fields(root, {"version","training","campaign","scaling","hit","critical","damage",
+			"characters","skills","campaignRolls"}, "rules");
+		auto r = std::make_shared<BattleRules>(root.at("version") == 2);
 		r->rolls = training || root.value("campaignRolls", true);
 		const auto& s = root.at("scaling");
-		fields(s, {"attackPerStr", "hpPerVit", "endPerDefense", "magicPerInt", "mpPerWil", "wilPerResistance"}, "scaling");
+		if (r->revised)
+			fields(s, {"attackPerStr","hpPerVit","magicPerInt","mpPerWil","agilityPerMove","moveCap","heartPerPoint"}, "scaling");
+		else fields(s, {"attackPerStr","hpPerVit","endPerDefense","magicPerInt","mpPerWil","wilPerResistance"}, "scaling");
 		r->attackPerStr = read(s, "attackPerStr", 0, 1000, r->attackPerStr);
 		r->hpPerVit = read(s, "hpPerVit", 0, 1000, r->hpPerVit);
 		r->endPerDefense = read(s, "endPerDefense", 1, 1000, r->endPerDefense);
 		r->magicPerInt = read(s, "magicPerInt", 0, 1000, r->magicPerInt);
 		r->mpPerWil = read(s, "mpPerWil", 0, 1000, r->mpPerWil);
 		r->wilPerResistance = read(s, "wilPerResistance", 1, 1000, r->wilPerResistance);
-		const auto& h = root.at("hit");
 		const auto& c = root.at("critical");
-		fields(h, {"base", "agility", "min", "max", "side", "rear"}, "hit");
-		fields(c, {"base", "min", "max", "side", "rear", "damagePercent"}, "critical");
-		chance(h, r->hit, "hit");
-		chance(c, r->critical, "critical");
-		r->agility = read(h, "agility", 0, 100, r->agility);
+		if (r->revised)
+		{
+			r->agilityPerMove = read(s, "agilityPerMove", 1, 1000, 10);
+			r->moveCap = read(s, "moveCap", 0, 100, 5);
+			r->heartPerPoint = read(s, "heartPerPoint", 0, 1000, 2);
+			const auto rate = [&](const char* name, BattleRules::Rate& out) {
+				const auto& row = root.at(name);
+				if (&out == &r->criticalRate)
+					fields(row, {"base","perPointBp","statMax","max","damagePercent","maxDamagePercent"},name);
+				else fields(row, {"base","perPointBp","statMax","max"},name);
+				out.base = read(row,"base",0,100,out.base);
+				out.perPointBp = read(row,"perPointBp",0,10000,out.perPointBp);
+				out.statMax = read(row,"statMax",0,100,out.statMax);
+				out.finalMax = read(row,"max",0,100,out.finalMax);
+				if (out.statMax > out.finalMax) fail(std::string(name) + ".statMax exceeds max");
+			};
+			rate("evasion",r->evasionRate);
+			rate("critical",r->criticalRate);
+			rate("statusResistance",r->statusRate);
+			r->criticalDamageCap = read(c,"maxDamagePercent",100,1000,200);
+		}
+		else
+		{
+			const auto& h = root.at("hit");
+			fields(h, {"base", "agility", "min", "max", "side", "rear"}, "hit");
+			fields(c, {"base", "min", "max", "side", "rear", "damagePercent"}, "critical");
+			chance(h, r->hit, "hit");
+			chance(c, r->critical, "critical");
+			r->agility = read(h, "agility", 0, 100, r->agility);
+		}
 		r->criticalPercent = read(c, "damagePercent", 100, 1000, r->criticalPercent);
+		if (r->revised && r->criticalPercent > r->criticalDamageCap) fail("critical damage exceeds cap");
 		const auto& damage = root.at("damage");
 		fields(damage, {"minimum", "guardPercent"}, "damage");
 		r->minimum = read(damage, "minimum", 1, INT32_MAX, r->minimum);
@@ -239,24 +272,42 @@ std::shared_ptr<const BattleRules> loadBattleRules(const std::filesystem::path& 
 			auto entry = r->skill(*def);
 			if (def->effect == SkillEffect::Heal)
 			{
-				fields(row, {"power", "healPerWil"}, "skills." + id);
-				entry.healPerWil = read(row, "healPerWil", 0, 1000);
+				if (r->revised)
+				{
+					fields(row, {"power","healPerMagic"}, "skills." + id);
+					entry.healPerMagic = read(row, "healPerMagic", 0, 1000, 1);
+				}
+				else
+				{
+					fields(row, {"power","healPerWil"}, "skills." + id);
+					entry.healPerWil = read(row, "healPerWil", 0, 1000);
+				}
 			}
-			else
+			else if (def->effect == SkillEffect::Strike || def->effect == SkillEffect::Spell)
 			{
-				if (def->effect != SkillEffect::Strike && def->effect != SkillEffect::Spell)
-					fail("unsupported damage rule for " + id);
 				fields(row, {"power", "heartScale", "alwaysHit", "canCrit", "accuracy", "critical"}, "skills." + id);
 				entry.alwaysHit = row.value("alwaysHit", entry.alwaysHit);
 				entry.canCrit = row.value("canCrit", entry.canCrit);
 				entry.accuracy = read(row, "accuracy", -100, 100);
 				entry.critical = read(row, "critical", -100, 100);
+				if (r->revised && row.contains("heartScale")) fail("use scaling.heartPerPoint for " + id);
 				entry.heartScale = read(row, "heartScale", 0, 1000, entry.heartScale);
 			}
+			else if (r->revised && def->effect == SkillEffect::Shield)
+				fields(row, {"power"}, "skills." + id);
+			else if (r->revised && !def->statusTag.empty())
+			{
+				fields(row, {"kind"}, "skills." + id);
+				const auto kind = row.at("kind").get<std::string>();
+				if (kind != "physical" && kind != "magic") fail("invalid status kind for " + id);
+				entry.physicalStatus = kind == "physical";
+			}
+			else fail("unsupported damage rule for " + id);
 			entry.power = read(row, "power", 0, INT32_MAX, entry.power);
 			r->skills.emplace(id, entry);
 		}
 		r->traits = BattleTraits::load(directory, training);
+		r->traits.percentRecovery = r->revised;
 		r->elements = BattleElements::load(directory, training, r->traits);
 		r->loadStatuses(directory / "status_effects.json", training);
 		return r;
@@ -281,12 +332,46 @@ BattleRules::Skill BattleRules::skill(const SkillDefinition& def) const
 		return result;
 	}
 	const bool physical = def.effect == SkillEffect::Strike;
-	return { !physical, physical, 0, 0, def.power, def.usesHeart ? 1 : 0, 0 };
+	return { !physical, physical, 0, 0, def.power, def.usesHeart ? (revised ? heartPerPoint : 1) : 0,
+		0, revised && def.effect == SkillEffect::Heal ? 1 : 0, physical };
+}
+
+std::int64_t BattleRules::Skill::healingPower(const BattleUnit& caster) const
+{
+	return power + std::int64_t(caster.stat(BattleStat::Magic)) * healPerMagic
+		+ std::int64_t(caster.attributes.willpower) * healPerWil + std::int64_t(caster.attributes.heart) * heartScale;
+}
+
+int BattleRules::Rate::basisPoints(std::int64_t points, std::int64_t bonuses) const
+{
+	const auto natural = std::clamp<std::int64_t>(base * 100 + points * perPointBp, 0, statMax * 100);
+	return static_cast<int>(std::clamp<std::int64_t>(natural + bonuses * 100, 0, finalMax * 100));
+}
+
+int BattleRules::movementBonus(int invested) const
+{
+	return revised ? std::min(moveCap, invested / agilityPerMove) : 0;
+}
+
+CombatAttributes BattleRules::contributions(const std::string& actor, CombatAttributes a) const
+{
+	// Version 2 base values already include the profile's initial attributes.
+	const auto& start = profile(actor).attributes;
+	if (revised && start)
+	{
+		a.strength -= start->strength;
+		a.vitality -= start->vitality;
+		a.endurance -= start->endurance;
+		a.intelligence -= start->intelligence;
+		a.ward -= start->ward;
+		a.willpower -= start->willpower;
+	}
+	return a;
 }
 
 int BattleRules::Component::total() const
 {
-	return static_cast<int>(std::min<std::int64_t>(INT32_MAX, base + std::int64_t(input) * scale / divisor));
+	return static_cast<int>(std::clamp<std::int64_t>(base + std::int64_t(input) * scale / divisor, 0, INT32_MAX));
 }
 
 std::array<BattleRules::Component, 4> BattleRules::components(const BattleStats& base, const CombatAttributes& a) const
@@ -295,17 +380,18 @@ std::array<BattleRules::Component, 4> BattleRules::components(const BattleStats&
 		{"attack", "str", base.attack, a.strength, attackPerStr, 1},
 		{"defense", "end", base.defense, a.endurance, 1, endPerDefense},
 		{"magic", "int", base.magic, a.intelligence, magicPerInt, 1},
-		{"resistance", "wil", base.resistance, a.willpower, 1, wilPerResistance}
+		{"resistance", revised ? "ward" : "wil", base.resistance, revised ? a.ward : a.willpower, 1, revised ? 1 : wilPerResistance}
 	}};
 }
 
 BattleStats BattleRules::derive(const BattleStats& base, const CombatAttributes& a) const
 {
 	const auto add = [](int initial, int value, int scale = 1) {
-		return static_cast<int>(std::min<std::int64_t>(INT32_MAX, initial + std::int64_t(value) * scale));
+		return static_cast<int>(std::clamp<std::int64_t>(initial + std::int64_t(value) * scale, 0, INT32_MAX));
 	};
 	BattleStats result = base;
-	result.maxHp = add(base.maxHp, a.vitality, hpPerVit);
+	result.maxHp = std::max(1, add(base.maxHp, a.vitality, hpPerVit));
+	result.move = add(base.move, movementBonus(a.investedAgility));
 	result.maxMp = add(base.maxMp, a.willpower, mpPerWil);
 	const auto [attack, defense, magic, resistance] = components(base, a);
 	result.attack = attack.total();
@@ -327,7 +413,7 @@ void BattleRules::apply(BattleUnit& unit) const
 	base.move = unit.base.move;
 	base.jump = unit.base.jump;
 	base.basicAttack = unit.base.basicAttack;
-	unit.base = derive(base, unit.attributes);
+	unit.base = derive(base, contributions(unit.actorDefinitionId,unit.attributes));
 	unit.hp = std::min(unit.hp, unit.base.maxHp);
 	unit.mp = std::min(unit.mp, unit.base.maxMp);
 }
@@ -338,7 +424,7 @@ void refreshPartyLimits(PartyMember& member)
 	if (!rules || !member.profile) return;
 	const auto& p = rules->profile(member.id);
 	if (!p.base) return;
-	const auto stats = rules->derive(*p.base, BattleSession::profileFrom(member).attributes);
+	const auto stats = rules->derive(*p.base, rules->contributions(member.id,BattleSession::profileFrom(member).attributes));
 	member.maxHp = stats.maxHp;
 	member.maxMp = stats.maxMp;
 	member.hp = std::min(member.hp, member.maxHp);

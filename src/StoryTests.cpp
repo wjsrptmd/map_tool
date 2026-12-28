@@ -35,6 +35,9 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 			{ AttackMode::Instant, 0.f }, false, 0, "boost" },
 		{ "test_debuff", PrimaryStat::None, 0, 2, SkillTarget::Enemy, SkillEffect::Debuff, 0, true,
 			{ AttackMode::Instant, 0.f }, false, 0, "penalty" },
+		{ "test_shield", PrimaryStat::None, 0, 2, SkillTarget::Friendly, SkillEffect::Shield, 3, true, {}, true },
+		{ "test_tagged", PrimaryStat::None, 0, 2, SkillTarget::Enemy, SkillEffect::Strike, 0, true,
+			{}, false, 0, "fixture" },
 		{ "test_status", PrimaryStat::None, 0, 2, SkillTarget::Enemy, SkillEffect::Status, 0, true,
 			{ AttackMode::Instant, 0.f }, false, 0, "fixture" },
 		{ "test_area", PrimaryStat::None, 3, 2, SkillTarget::Enemy, SkillEffect::Spell, 4, true,
@@ -112,7 +115,8 @@ void Game::testBattleRules(const std::string& lead, const std::string& opponent)
 }
 
 // Drive the real selection, movement, animation, AI, result and exit paths.
-std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, const std::string& preferSkill,
+std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow& window, const UiResources& ui,
+	bool expectDefeat, const std::string& preferSkill,
 	const std::function<void(OpeningCue)>& show,
 	const std::function<void(const std::string&)>& preview)
 {
@@ -318,6 +322,30 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 		const auto state = controller_.inputState();
 		if (state == BattleInputState::BattleEnded)
 		{
+			const auto layout = renderer_.hudLayout(controller_, ui);
+			sf::View view(ui.canvas * .5f, ui.canvas);
+			view.setViewport(FieldViewTransform::fitViewport(window.getSize(), ui.canvas));
+			const auto button = window.mapCoordsToPixel(layout.returnButton.getCenter(), view);
+			const auto outside = window.mapCoordsToPixel({ 8.f, 8.f }, view);
+			const auto click = [&](sf::Vector2i from, sf::Vector2i to) {
+				if (!handleHudEvent(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, from}, window, ui)
+					|| !handleHudEvent(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, to}, window, ui))
+					fail("result click reached battlefield");
+			};
+			const auto checkMisses = [&] {
+				const auto time = controller_.rewardTime();
+				click(outside, outside);
+				click(button, outside);
+				click(outside, button);
+				const auto panel = window.mapCoordsToPixel((layout.result.size.x > 0.f ? layout.result : layout.phase).getCenter(), view);
+				click(panel, panel);
+				clickCell(std::nullopt, true);
+				clickCell(std::nullopt, false);
+				keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::Cancel)});
+				controller_.update(0.f, keys);
+				keys.reset();
+				if (!active() || controller_.rewardTime() != time) fail("unintended result confirmation");
+			};
 			if (!expectDefeat)
 			{
 				for (const auto& visual : controller_.presentation().visuals())
@@ -335,6 +363,9 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 						const auto start = reward.at(0.f), last = reward.at(60.f);
 						if (start.earned || start.exp!=member.growth.exp || last.level!=expected.level || last.exp!=expected.exp
 							|| last.earned!=expected.totalExperience()-member.growth.totalExperience()) fail("incorrect EXP result");
+						if (!stats.contains("minLevel")) stats["minLevel"] = last.level;
+						stats["minLevel"] = std::min(stats["minLevel"], last.level);
+						stats["maxLevel"] = std::max(stats["maxLevel"], last.level);
 						std::int64_t prior = 0;
 						for (int frame=1;frame<=120;++frame)
 						{
@@ -344,6 +375,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 						}
 						duration = std::max(duration,reward.duration);
 					}
+					stats["expCountMs"] = static_cast<int>(std::lround(duration * 1000.f));
 					if (controller_.countingRewards())
 					{
 						std::size_t capture = 0;
@@ -366,7 +398,8 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 							controller_.update(duration*.23f,keys);
 							preview("victory_level");
 						}
-						if (fieldOrigin()) clickCell(std::nullopt,true);
+						checkMisses();
+						if (fieldOrigin()) click(button, button);
 						else controller_.update(8.f,keys);
 						if (!active() || controller_.countingRewards()) fail("victory confirmation skipped results");
 					}
@@ -374,7 +407,14 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 				}
 				preview("victory");
 			}
-			clickCell(std::nullopt, true);
+			checkMisses();
+			if (fieldOrigin())
+			{
+				keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::Interact)});
+				controller_.update(0.f, keys);
+			}
+			else click(button, button);
+			if (active()) fail("result confirmation ignored");
 			break;
 		}
 		if (state == BattleInputState::Animating || state == BattleInputState::EnemyThinking)
@@ -534,6 +574,28 @@ std::map<std::string, int> BattleScene::playTestEncounter(bool expectDefeat, con
 			stats["partyHp"] += unit.hp;
 		}
 	return stats;
+}
+
+void FieldController::testSlopePicking() const
+{
+	const auto& map = maps_.current();
+	if (map.slopes.empty()) return;
+	const auto camera = currentCamera();
+	for (int y = 0; y < map.height; ++y)
+		for (int x = 0; x < map.width; ++x)
+		{
+			const Cell cell{x, y};
+			const auto slope = map.slopeAt(cell);
+			if (!slope) continue;
+			// Sample the foot path near both edges, independently of the drawn mesh.
+			for (float s : {-.45f, 0.f, .45f})
+			{
+				if ((s < 0 && !slope->back) || (s > 0 && !slope->front)) continue;
+				const auto p = standingPoint(x + s * slope->axis.x, y + s * slope->axis.y);
+				if (designToCell(view_.designFromWorld(p, camera), camera) != cell)
+					fail("wrong incline hit on " + map.name + " at " + std::to_string(x) + "," + std::to_string(y));
+			}
+		}
 }
 
 void FieldController::testInteriorView()
@@ -1226,6 +1288,7 @@ void Game::testStory(sf::RenderWindow& window)
 		if (after.id != wanted.id || after.availablePoints() != wanted.availablePoints() || after.heartUnlocked != wanted.heartUnlocked
 			|| after.heart != wanted.heart || after.strength != wanted.strength || after.agility != wanted.agility
 			|| after.endurance != wanted.endurance || after.vitality != wanted.vitality
+			|| after.ward != wanted.ward || after.investedAgility != wanted.investedAgility
 			|| after.intelligence != wanted.intelligence || after.willpower != wanted.willpower)
 			fail("attribute allocation not preserved " + stat);
 		if (stat == "heart")
@@ -1484,7 +1547,8 @@ void Game::testStory(sf::RenderWindow& window)
 	};
 
 	// Play optional encounters on a branch of the current save. Keep their EXP and damage out of route checks.
-	const auto checkContacts = [&](const nlohmann::json& contacts) {
+	const auto checkContacts = [&](const nlohmann::json& step) {
+		const auto& contacts = step.at("contacts");
 		const auto checkpoint = captureSave();
 		for (const auto& test : contacts)
 		{
@@ -1520,8 +1584,8 @@ void Game::testStory(sf::RenderWindow& window)
 					if (const auto& profile = rules->profile(member.id); profile.base)
 					{
 						const int move = base.move;
-						base = rules->derive(*profile.base,BattleSession::profileFrom(member).attributes);
-						base.move = move;
+						base = rules->derive(*profile.base,rules->contributions(member.id,BattleSession::profileFrom(member).attributes));
+						base.move = move + rules->movementBonus(member.investedAgility);
 					}
 				for (const auto& [stat, amount] : member.gear)
 					if (actual == foes.end() || equipmentStat(actual->base,stat)!=equipmentStat(base,stat)+amount)
@@ -1538,7 +1602,7 @@ void Game::testStory(sf::RenderWindow& window)
 			view.zoom(1.f / battleZoom());
 			window.setView(view);
 			const auto originalBag = bag_;
-			const auto stats = battle_.playTestEncounter(false, {}, [](OpeningCue) { fail("unexpected opening dialogue"); },
+			const auto stats = battle_.playTestEncounter(window, menu_.uiResources(), false, {}, [](OpeningCue) { fail("unexpected opening dialogue"); },
 				[&](const std::string& phase) {
 					if (phase != "opening" && !phase.starts_with("item") && !phase.starts_with("victory")) return;
 					window.clear();
@@ -1561,6 +1625,22 @@ void Game::testStory(sf::RenderWindow& window)
 			if (stats.contains("itemUses")) Log::info("field HP item and saved inventory passed " + name);
 			if (characters_.hasInstanceId(name)) fail("premature field respawn " + name);
 			Log::info("field encounter and saved defeat passed " + name + " enemies " + std::to_string(expected));
+		}
+		// Check sight lines and roads with the field encounters cleared, before restoring the save.
+		for (const auto& shot : step.value("fieldPreviews", nlohmann::json::array()))
+		{
+			const auto& pos = shot.at("at");
+			const Cell tile{ pos.at(0).get<int>(), pos.at(1).get<int>() };
+			if (!service_.standable(tile, service_.player())) fail("invalid field preview");
+			characters_.at(service_.player()).idle(shot.at("facing").get<std::string>());
+			service_.relocate(service_.player(), tile);
+			maps_.follow(camera_.focus(maps_, tile));
+			keys_.reset();
+			updateField(.3f);
+			window.clear();
+			field_.draw(window, menu_.uiResources().fieldStyle);
+			menu_.drawHud(window, maps_, {});
+			fieldPreview(shot.at("name").get<std::string>());
 		}
 		service_.arrive(checkpoint.tile);
 		refreshStory();
@@ -1828,7 +1908,7 @@ void Game::testStory(sf::RenderWindow& window)
 					window.display();
 					const auto preferred = step.value("preferSkill", "");
 					const auto beforeItems = bag_;
-					const auto stats = battle_.playTestEncounter(lose, preferred, [&](OpeningCue cue) {
+					const auto stats = battle_.playTestEncounter(window, menu_.uiResources(), lose, preferred, [&](OpeningCue cue) {
 						showBattleCue(cue);
 						do
 						{
@@ -2124,6 +2204,7 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
+			if (it->boundary()) field_.testSlopePicking();
 			if (firstStep && (!entryCaptured || characters_.findByInstanceId(it->actorInstanceId())
 				|| !service_.standable(it->point.tile, service_.player())))
 				fail("crossing did not open after victory " + id);
@@ -2155,7 +2236,7 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			if (step.value("save", false)) roundTrip();
 			if (step.contains("inventory")) checkInventory(step.at("inventory"));
-			if (step.contains("contacts")) checkContacts(step.at("contacts"));
+			if (step.contains("contacts")) checkContacts(step);
 			for (const bool wanted : { true, false })
 			{
 				const auto field = wanted ? "available" : "unavailable";
@@ -2299,7 +2380,14 @@ void Game::testStory(sf::RenderWindow& window)
 		for (auto& m : state_.party)
 		{
 			if (!m.profile || m.availablePoints() < 2) continue;
+			const int hp = m.hp, mp = m.mp;
 			if (!state_.allocate(m.id,"vit") || !state_.allocate(m.id,"wil")) fail("level allocation");
+			if (const auto rules = battleTactics().rules; rules && rules->revised)
+			{
+				if (m.availablePoints() >= 2 && (!state_.allocate(m.id,"ward") || !state_.allocate(m.id,"agi")))
+					fail("ward or agility allocation");
+				if (m.hp != hp || m.mp != mp) fail("stat allocation refilled a pool");
+			}
 			m.hp = m.maxHp;
 			m.mp = m.maxMp;
 		}
@@ -2311,6 +2399,7 @@ void Game::testStory(sf::RenderWindow& window)
 			const auto& a = allocated[i];
 			const auto& b = settings_.party[i];
 			if (a.availablePoints() != b.availablePoints() || a.vitality != b.vitality || a.willpower != b.willpower
+				|| a.ward != b.ward || a.investedAgility != b.investedAgility
 				|| a.maxHp != b.maxHp || a.maxMp != b.maxMp) fail("stat points or limits changed on reload");
 		}
 		for (auto member : state_.party)
@@ -2367,6 +2456,48 @@ void Game::testStory(sf::RenderWindow& window)
 			{
 				const auto base = rules->skill(*findSkillDefinition(id));
 				if (rules->skill(*ranked).power != base.power + ranked->powerBonus) fail("rank power mismatch " + id);
+			}
+		}
+		if (const auto rules = battleTactics().rules)
+		{
+			auto old = snapshot;
+			auto expected = snapshot;
+			bool migrated = false;
+			for (std::size_t i = 0; i < old.party.size(); ++i)
+			{
+				auto& saved = old.party[i];
+				if (!saved.growth) continue;
+				for (const auto& [id, prices] : rules->traits.slots(saved.id).retiredTraits)
+				{
+					const auto active = growthOptions(state_.party[i],state_.flags);
+					if (std::any_of(active.begin(),active.end(),[&](const auto& item) {
+						return item.trait && item.id == id;
+					})) continue;
+					auto& expectedGrowth = *expected.party[i].growth;
+					expectedGrowth.gainLevels(growthRules().levelCap);
+					int cost = 0, steps = 0;
+					for (int price : prices)
+					{
+						if (price > expectedGrowth.sp - cost) break;
+						cost += price;
+						++steps;
+					}
+					if (!steps) continue;
+					saved.growth = expectedGrowth;
+					saved.growth->sp -= cost;
+					saved.growth->traits[id] = steps;
+					migrated = true;
+					break;
+				}
+			}
+			if (migrated)
+			{
+				restoreSave(old);
+				roundTrip();
+				for (std::size_t i = 0; i < expected.party.size(); ++i)
+					if (expected.party[i].growth && expected.party[i].growth != state_.party[i].growth)
+						fail("retired trait refund changed on reload");
+				Log::info("retired trait refunds and repeat save passed");
 			}
 		}
 		auto legacy = snapshot;

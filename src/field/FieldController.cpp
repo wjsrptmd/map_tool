@@ -310,6 +310,75 @@ namespace maptool
 		for (int i : { 0, 1, 2, 2, 1, 3 }) batch.append(quad[i]);
 	}
 
+	// Two half-tiles meet at the actor's foot. Share their projected edges with
+	// the shadow, mouse picking and hover passes, including the ends of a ramp.
+	struct SlopeMesh
+	{
+		struct Point
+		{
+			sf::Vector2f offset;
+			float height;
+			sf::Vector2f projected;
+		};
+		std::array<Point, 6> points;
+
+		SlopeMesh(const TileSlope& slope, const IsometricProjection& projection)
+		{
+			for (int i = 0; i < 6; ++i)
+			{
+				const float along = (i / 2 - 1) * .5f;
+				const float across = i % 2 - .5f;
+				const float height = (i < 2 ? slope.back : i >= 4 ? slope.front : 0) * .5f;
+				const float x = slope.axis.x ? along : across;
+				const float y = slope.axis.y ? along : across;
+				const auto p = projection.project(x, y, height);
+				points[i] = { {x, y}, height, {p.x, p.y} };
+			}
+		}
+
+		// Distance to the outside of the tile in grid units. At a bend, a tip
+		// of the adjoining incline can project onto the middle of this one.
+		float inset(sf::Vector2f relative) const
+		{
+			for (int start : {0, 2})
+			{
+				const auto origin = points[start].projected;
+				const auto u = points[start + 1].projected - origin;
+				const auto v = points[start + 2].projected - origin;
+				const auto r = relative - origin;
+				const float a = r.cross(v) / u.cross(v);
+				const float b = u.cross(r) / u.cross(v);
+				if (a >= 0 && a <= 1 && b >= 0 && b <= 1)
+					return std::min({a, 1.f - a, .5f * (start ? 1.f - b : b)});
+			}
+			return -1.f;
+		}
+
+		void draw(sf::RenderTarget& out, sf::Vector2f center, float zoom, sf::Color color,
+			const sf::Texture* texture = nullptr, const ObjectShadows* shadows = nullptr,
+			Cell cell = {}, float level = 0.f) const
+		{
+			sf::Vertex strip[6];
+			for (int i = 0; i < 6; ++i)
+			{
+				const auto& p = points[i];
+				const auto [x, y] = p.offset;
+				auto& vertex = strip[i];
+				vertex.position = center + p.projected * zoom;
+				vertex.color = color;
+				if (shadows)
+					vertex.texCoords = shadows->sample(cell.x + x, cell.y + y, level + p.height);
+				else if (texture)
+				{
+					// Sample just inside the opaque diamond, clear of its transparent rim.
+					const auto size = texture->getSize();
+					vertex.texCoords = { (.5f + (x - y) * .48f) * size.x, (.5f + (x + y) * .48f) * size.y };
+				}
+			}
+			out.draw(strip, 6, sf::PrimitiveType::TriangleStrip, texture);
+		}
+	};
+
 	sf::Vector2f FieldController::drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera,
 		sf::VertexArray* floorShading)
 	{
@@ -321,8 +390,9 @@ namespace maptool
 		const float zoom = view_.worldDrawScale();
 		const float halfW = metrics.tileWidth * 0.5f * zoom;
 		const float halfH = metrics.tileHeight * 0.5f * zoom;
-		const int leftDrop = level - map.elevationAt(cell.x, cell.y + 1);
-		const int rightDrop = level - map.elevationAt(cell.x + 1, cell.y);
+		// An elevated plateau need not expose its full altitude as a wall at the map border.
+		const int leftDrop = level - (cell.y + 1 == map.height ? map.minElevation : map.elevationAt(cell.x, cell.y + 1));
+		const int rightDrop = level - (cell.x + 1 == map.width ? map.minElevation : map.elevationAt(cell.x + 1, cell.y));
 		if (leftDrop > 0 || rightDrop > 0)
 		{
 			const auto& style = maps_.config().cliff;
@@ -361,9 +431,9 @@ namespace maptool
 		const sf::Vector2f back{center.x, center.y - halfH};
 		const sf::Vector2f left{center.x - halfW, center.y};
 		const sf::Vector2f right{center.x + halfW, center.y};
-		if (level > 0)
+		if (level > map.minElevation)
 		{
-			const sf::Color light{249, 232, 142, static_cast<std::uint8_t>(std::min(36, 12 * level))};
+			const sf::Color light{249, 232, 142, static_cast<std::uint8_t>(std::min(36, 12 * (level - map.minElevation)))};
 			const sf::Vertex turf[] = {{back, light}, {left, light}, {right, light}, {{center.x, center.y + halfH}, light}};
 			shade(turf);
 		}
@@ -1013,6 +1083,7 @@ void main()
 				? hover.outline : nullptr;
 		};
 		bool hoverOnFloor = hover.tile.has_value();
+		std::vector<std::pair<Cell, TileSlope>> inclines;
 		if (interior_)
 		{
 			sf::RectangleShape voidArea(design);
@@ -1035,7 +1106,9 @@ void main()
 				// Only a rise can cover something on lower ground behind it. Draw flat
 				// terrace tops with the floor so they cannot cut through a multipart wall.
 				const int level = map.elevationAt(mapX, mapY);
-				if (level > 0 && (level > map.elevationAt(mapX - 1, mapY) || level > map.elevationAt(mapX, mapY - 1)))
+				if (const auto slope = map.slopeAt({mapX, mapY}))
+					inclines.emplace_back(Cell{mapX, mapY}, *slope);
+				else if (level > map.minElevation && (level > map.elevationAt(mapX - 1, mapY) || level > map.elevationAt(mapX, mapY - 1)))
 				{
 					WorldDraw tile;
 					tile.kind = -1;
@@ -1056,6 +1129,21 @@ void main()
 			for (Cell cell : terrace) drawCell(cell, false);
 		if (floorShading.getVertexCount()) out.draw(floorShading);
 		if (groundShadows.getVertexCount()) out.draw(groundShadows, &shadows->texture());
+
+		// Cover the step face only where the pack marks a continuous ramp.
+		for (const auto& [cell, slope] : inclines)
+		{
+			const auto& texture = pictures_.get(maps_, maps_.tileAt(cell.x, cell.y)).texture;
+			const float level = float(map.elevationAt(cell.x, cell.y));
+			const auto center = view_.designFromWorld(view_.projection().project(float(cell.x), float(cell.y), level), camera);
+			const SlopeMesh mesh(slope, view_.projection());
+			mesh.draw(out, center, view_.worldDrawScale(), sf::Color::White, &texture);
+			const float rise = level - map.minElevation;
+			if (rise > 0.f)
+				mesh.draw(out, center, view_.worldDrawScale(), {249, 232, 142, static_cast<std::uint8_t>(std::min(36.f, 12.f * rise))});
+			if (shadows)
+				mesh.draw(out, center, view_.worldDrawScale(), sf::Color::White, &shadows->texture(), shadows, cell, level);
+		}
 
 		std::optional<IsoPoint> playerFoot;
 		for (int index = 0; index < static_cast<int>(mapObjects.size()); ++index)
@@ -1397,11 +1485,24 @@ void main()
 		const int firstY = std::max(0, int(std::ceil(approx.y - 0.5f)));
 		const int lastX = std::min(map.width - 1, int(std::floor(high.x + 0.5f)));
 		const int lastY = std::min(map.height - 1, int(std::floor(high.y + 0.5f)));
+		float bestInset = -1.f;
 		for (int y = firstY; y <= lastY; ++y)
 		{
 			for (int x = firstX; x <= lastX; ++x)
 			{
 				const Cell cell{x, y};
+				if (const auto slope = map.slopeAt(cell))
+				{
+					const auto center = projection.project(float(x), float(y), float(map.elevationAt(x, y)));
+					const auto inset = SlopeMesh(*slope, projection).inset({world.x - center.x, world.y - center.y});
+					if (inset >= 0.f && inset >= bestInset)
+					{
+						best = cell;
+						bestInset = inset;
+					}
+					continue;
+				}
+				if (bestInset >= 0.f) continue;
 				const float depth = projection.project(float(x), float(y)).y;
 				const float level = std::clamp((depth - world.y) / projection.metrics().elevationStep,
 					0.f, float(map.elevationAt(x, y)));
@@ -1836,6 +1937,11 @@ void main()
 
 		const auto& metrics = view_.projection().metrics();
 		const float zoom = view_.worldDrawScale();
+		if (const auto slope = hover.tile ? maps_.current().slopeAt(*hover.tile) : std::nullopt)
+		{
+			SlopeMesh(*slope, view_.projection()).draw(out, {hover.center.x, hover.center.y}, zoom, fill);
+			return;
+		}
 		sf::ConvexShape focus(4);
 		focus.setPoint(0, { 0.f, -metrics.tileHeight * 0.5f });
 		focus.setPoint(1, { metrics.tileWidth * 0.5f, 0.f });

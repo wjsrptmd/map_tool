@@ -91,7 +91,7 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 			fail(tag + " classId must be a non-empty class ID");
 
 		const std::string statsPath = tag + " stats";
-		requireExact(member["stats"], { "str", "agi", "vit", "end", "int", "wil" }, statsPath);
+		requireExact(member["stats"], { "str", "agi", "vit", "end", "int", "wil" }, statsPath, { "ward" });
 		const std::string resourcesPath = tag + " resources";
 		requireExact(member["resources"], { "hp", "mp" }, resourcesPath);
 
@@ -110,7 +110,8 @@ std::vector<PartyMember> readPartyMembers(const nlohmann::json& root, const std:
 		loaded.endurance = requireInt(member["stats"], "end", statsPath);
 		loaded.intelligence = requireInt(member["stats"], "int", statsPath);
 		loaded.willpower = requireInt(member["stats"], "wil", statsPath);
-		if (loaded.strength < 0 || loaded.agility < 0 || loaded.vitality < 0
+		if (member["stats"].contains("ward")) loaded.ward = requireInt(member["stats"], "ward", statsPath);
+		if (loaded.ward < 0 || loaded.strength < 0 || loaded.agility < 0 || loaded.vitality < 0
 			|| loaded.endurance < 0 || loaded.intelligence < 0 || loaded.willpower < 0)
 			fail(statsPath + " values must be 0 or greater");
 
@@ -282,6 +283,34 @@ bool upgrade(PartyMember& member, const std::set<std::string>& flags, const Grow
 		return true;
 	}
 	return false;
+}
+
+void restoreGrowth(PartyMember& member, const CharacterGrowth& saved, const std::set<std::string>& flags)
+{
+	member.growth = saved;
+	auto& growth = member.growth;
+	if (const auto rules = battleTactics().rules; rules && !growth.traits.empty())
+	{
+		// Saves store purchased trait ranks, not their original prices. Only migrate
+		// explicitly retired grants. An active grant from another source keeps its ranks.
+		const auto& retired = rules->traits.slots(member.id).retiredTraits;
+		for (const auto& [id, prices] : retired)
+		{
+			const auto it = growth.traits.find(id);
+			if (it == growth.traits.end()) continue;
+			if (it->second < 1 || std::size_t(it->second) > prices.size() || growth.sp < 0 || growth.sp > 100000000)
+				fail("invalid retired trait purchase " + id);
+			const auto active = growthOptions(member, flags);
+			if (std::any_of(active.begin(),active.end(),[&](const auto& item) {
+				return item.trait && item.id == id;
+			})) continue;
+			for (int i = 0; i < it->second; ++i) growth.sp += prices[i];
+			growth.traits.erase(it);
+		}
+	}
+	validateGrowth(member, flags);
+	// A lower threshold in a rebalanced resource pack can complete the current level.
+	growth.gainExperience(0);
 }
 
 void validateGrowth(const PartyMember& member, const std::set<std::string>& flags)

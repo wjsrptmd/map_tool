@@ -22,7 +22,8 @@ int quantity(const nlohmann::json& value)
 
 const std::map<std::string, int BattleStats::*> attributes{
 	{"attack", &BattleStats::attack}, {"magic", &BattleStats::magic}, {"defense", &BattleStats::defense},
-	{"resistance", &BattleStats::resistance}, {"move", &BattleStats::move}
+	{"resistance", &BattleStats::resistance}, {"move", &BattleStats::move},
+	{"evasion", &BattleStats::evasion}, {"critical", &BattleStats::critical}, {"statusResistance", &BattleStats::statusResistance}
 };
 }
 

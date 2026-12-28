@@ -63,7 +63,7 @@ void configure(BattleUnit& unit, const Json& row, const std::string& at, const B
 	if (row.contains("combat")) overrideBattleStats(unit.base, row.at("combat"), at + ".combat");
 	unit.mpRegen = number(row, "mpRegen", 0);
 	const auto attributes = row.value("attributes", Json::object());
-	keys(attributes, {"str", "agi", "vit", "end", "int", "wil", "heart"}, at + ".attributes");
+	keys(attributes, {"str", "agi", "vit", "end", "int", "wil", "heart", "ward", "investedAgility"}, at + ".attributes");
 	auto& a = unit.attributes;
 	if (rules && rules->profile(unit.actorDefinitionId).attributes)
 		a = *rules->profile(unit.actorDefinitionId).attributes;
@@ -71,7 +71,8 @@ void configure(BattleUnit& unit, const Json& row, const std::string& at, const B
 	a = {number(attributes, "str", a.strength), number(attributes, "agi", a.agility),
 		number(attributes, "vit", a.vitality), number(attributes, "end", a.endurance),
 		number(attributes, "int", a.intelligence), number(attributes, "wil", a.willpower),
-		number(attributes, "heart", a.heart)};
+		number(attributes, "heart", a.heart), number(attributes, "ward", a.ward),
+		number(attributes, "investedAgility", 0, 0, a.agility)};
 	const bool derived = rules && rules->profile(unit.actorDefinitionId).base;
 	if (rules) rules->apply(unit);
 	if (row.contains("statusModifiers") && rules && !rules->statuses.empty())
@@ -131,7 +132,8 @@ std::string breakdown(const BattleController& battle)
 	const auto& recipient = *session.unit(affected.front());
 	const auto hit = BattleResolver::forecast(session.board(), session.tactics(), *actor, recipient, *skill);
 	std::string text = label("base") + " " + std::to_string(hit.beforeBonuses);
-	if (hit.bonusPercent || hit.attackElement.empty())
+	if (hit.traitDamagePercent) text += " × " + std::to_string(100LL + hit.traitDamagePercent) + "%";
+	if (hit.bonusPercent || (hit.attackElement.empty() && !hit.traitDamagePercent))
 		text += "  ·  " + label("position") + " +" + std::to_string(hit.bonusPercent) + "%";
 	for (int percent : {hit.matchPercent, hit.typePercent, hit.dealtPercent, hit.receivedPercent})
 		if (percent != 100) text += " × " + std::to_string(percent) + "%";
@@ -868,7 +870,7 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			{
 				const auto status = BattleResolver::status(session.tactics(), *session.unit(actor),
 					*session.unit(recipient), *battle.targetingSkill());
-				actual.push_back({recipient, status.percent, status.effect.turns});
+				actual.push_back({recipient, status.chanceBp / 100.0, status.effect.turns});
 			}
 			if (actual != test.at("statusOdds")) fail(at + " status preview " + actual.dump());
 		}
@@ -891,7 +893,7 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			const auto& skill = *battle.targetingSkill();
 			const auto& to = *session.unit(session.recipients(from, *session.unit(target), skill).front());
 			const auto hit = BattleResolver::forecast(session.board(), session.tactics(), from, to, skill);
-			const Json actual = {hit.hitPercent, hit.criticalPercent, hit.damage, hit.criticalDamage, hit.killBp, hit.counterBp};
+			const Json actual = {hit.hitBp / 100.0, hit.criticalRateBp / 100.0, hit.damage, hit.criticalDamage, hit.killBp, hit.counterBp};
 			if (actual != test.at("forecast")) fail(at + " forecast=" + actual.dump());
 			const auto odds = battle.oddsText();
 			if (odds.empty() || odds != battle.oddsText()) fail(at + " unstable preview");
