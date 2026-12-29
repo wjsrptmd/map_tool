@@ -1,6 +1,6 @@
 # 코드 구현 기준
 
-[개발 원칙](principles.md) · [리소스 규격과 1장 제작](resources.md) · [전투 설계와 밸런스](battle.md)
+[개발 원칙](principles.md) · [리소스 규격과 1장 제작](resources.md) · [공통 전투 규칙](battle.md) · [게임별 밸런스](../resources/battles/balance.md)
 
 [시작과 입력](#시작-화면과-입력) · [필드](#필드-이동과-렌더링) · [메뉴와 언어](#필드-메뉴와-언어) · [전투](#전투) · [훈련장](#전투-훈련장) · [사건과 저장](#사건과-저장) · [변경 후 검증](#변경-후-검증)
 
@@ -79,7 +79,7 @@ C++20 · SFML 3 · nlohmann/json · `maptool` 네임스페이스 · `map_tool.sl
 
 ## 전투
 
-전투 규칙을 변경할 때는 [1장 기준 전투](battle.md#1장-기준-전투)와 [훈련장 비교 항목](battle.md#훈련장-비교-항목)을 먼저 고른다. 입력·표시·AI·실행에 공통으로 쓰는 판정은 아래 구현을 따르고 설정 키는 [파티와 전투](resources.md#파티와-전투)에서 확인한다.
+전투 규칙을 변경할 때는 [1장 기준 전투](../resources/battles/balance.md#1장-기준-전투)와 [훈련장 비교 항목](../resources/battles/balance.md#훈련장-비교-항목)을 먼저 고른다. 입력·표시·AI·실행에 공통으로 쓰는 판정은 아래 구현을 따르고 설정 키는 [파티와 전투](resources.md#파티와-전투)에서 확인한다.
 
 [BattleSession](../src/battle/BattleSession.cpp)이 턴과 명령·승패를 판정한다. `BattleBoard`가 통행 규칙을, `BattleTargeting`이 범위와 대상 판정을 공유한다. `BattleController`가 명령을 전달하고 `BattlePresentation`이 전투 진입·이동·공격·피격을 연출한다.
 
@@ -151,7 +151,7 @@ C++20 · SFML 3 · nlohmann/json · `maptool` 네임스페이스 · `map_tool.sl
 
 1. **전투 진입** — [Game::startStoryBattle](../src/Game.cpp)은 필수 기술을 배웠는지 검사한다. 빈 칸은 전투용 사본에만 채운다. 칸이 가득 차서 플레이어가 교체할 칸을 고르면 회상을 제외하고 전투 전에 파티에도 반영한다. `BattleSession::profileFrom`은 준비된 장착 목록을 복사한다.
 2. **대상 확정** — [BattleController](../src/battle/BattleController.cpp)는 `opening.replacement`가 있으면 세션 사본에서 기술과 강화 단계를 교체해 명령을 검증한다. 성공한 명령만 전투에 반영한다. 이때는 파티의 습득 기록이 바뀌지 않는다.
-3. **진행 확정** — [Story::commit](../src/service/Story.cpp)은 회상이 아닌 전투의 승리 기록을 반영할 때 보유 기술과 장착 목록을 갱신한다. `CharacterGrowth::replaceSkill`은 [강화 단계와 지불액](battle.md#경험치와-강화-비용)을 이관한다. 저장 이력을 복원할 때도 같은 처리를 거친다. [1장 검수 기준](battle.md#1장-기준-전투)
+3. **진행 확정** — [Story::commit](../src/service/Story.cpp)은 회상이 아닌 전투의 승리 기록을 반영할 때 보유 기술과 장착 목록을 갱신한다. `CharacterGrowth::replaceSkill`은 [강화 단계와 지불액](battle.md#경험치와-강화-비용)을 이관한다. 저장 이력을 복원할 때도 같은 처리를 거친다. [1장 검수 기준](../resources/battles/balance.md#1장-기준-전투)
 
 ### 전투 훈련장
 
@@ -163,7 +163,7 @@ C++20 · SFML 3 · nlohmann/json · `maptool` 네임스페이스 · `map_tool.sl
 .\x64\Release\map_tool.exe --battle-test-check
 ```
 
-[BattleTraining](../src/battle/BattleTraining.cpp)은 [훈련장 설정](resources.md#전투-훈련장)을 따로 읽어 본편 전투 장면에 초기 상태의 사본을 넘긴다. 타이틀과 챕터 진입을 건너뛰고 저장 서비스와 이야기 보상을 사용하지 않는다. 배치 ID와 기대 결과는 [훈련장 비교 항목](battle.md#훈련장-비교-항목), 출력 음량은 [테스트 음량 설정](resources.md#맵과-이벤트-음악)을 따른다.
+[BattleTraining](../src/battle/BattleTraining.cpp)은 [훈련장 설정](resources.md#전투-훈련장)을 따로 읽어 본편 전투 장면에 초기 상태의 사본을 넘긴다. 타이틀과 챕터 진입을 건너뛰고 저장 서비스와 이야기 보상을 사용하지 않는다. 배치 ID와 기대 결과는 [훈련장 비교 항목](../resources/battles/balance.md#훈련장-비교-항목), 출력 음량은 [테스트 음량 설정](resources.md#맵과-이벤트-음악)을 따른다.
 
 | 키 | 훈련장 동작 |
 |---|---|
@@ -194,7 +194,7 @@ F4의 고정 모드는 아군의 공격에만 적용한다. 명중 고정은 일
 
 AI와 대상 선택 화면은 발동을 예측한다. 실제 명령은 대상마다 조건을 검사하고 발동한 특성을 소유자와 ID별로 기록한다. 범위기에서도 같은 특성은 행동당 한 번만 차감한다. 효과에서 새 명령을 호출하지 않는다. 생존은 일반 피해·치명타·반격마다 따로 예측하고 실제로 선택한 결과만 차감한다. 발동 가능 표시는 확률이 0보다 큰 결과 중 하나에서 작동할 수 있다는 뜻이다.
 
-[BattleSession::startNextTurn](../src/battle/BattleSession.cpp)은 진영 턴에서는 자기 진영 시작에, 민첩 순 턴에서는 본인 차례 시작에 방어와 엄호를 해제한다. 2라운드부터 [HP·MP 회복](battle.md#종족-특성과-마력재생)을 적용하고 지속 피해를 처리한 뒤 행동 가능 여부를 확인한다.
+[BattleSession::startNextTurn](../src/battle/BattleSession.cpp)은 진영 턴에서는 자기 진영 시작에, 민첩 순 턴에서는 본인 차례 시작에 방어와 엄호를 해제한다. 2라운드부터 [HP·MP 회복](battle.md#자연-회복)을 적용하고 지속 피해를 처리한 뒤 행동 가능 여부를 확인한다.
 
 [수면과 행동 기회](battle.md#수면과-행동-기회)는 `turnState`로 구분한다. 진영 턴에는 `Sleeping`으로 두고 정화 후 `skipsTurn()`이 거짓이면 `Ready`로 돌린다. 진영 종료까지 남은 `Sleeping`만 `Acted`로 바꾸고 `finishStatuses`를 호출한다. 민첩 순 턴에는 자기 차례가 시작될 때 잠들어 있으면 즉시 `Acted`로 바꾸고 같은 함수를 호출한다.
 
@@ -229,7 +229,7 @@ AI와 대상 선택 화면은 발동을 예측한다. 실제 명령은 대상마
 
 **이전 검사에서 드러난 한계**　단계별 비용을 도입하기 전 임시 슬롯에서 Lv.2에 100 SP가 남은 기록, Lv.2에 파이어볼 4단계를 산 기록을 읽을 수 있었다. Lv.2에 EXP 2,147,483,647을 넣은 사례는 이월 정산으로 Lv.50과 49 SP가 됐다. 세 사례 모두 당시의 인위적 시험값이다.
 
-현행 형식에서는 [단계와 실제 비용](resources.md#저장-파일-형식)을 구분한다. 지급량과 비용이 바뀔 수 있어 현재 가격만으로 과거 지급 총액을 판정할 수 없다. 누적 SP까지 대조하려면 지급 이력과 특성 지불액 또는 규칙 버전, 기존 기록의 이관 정책을 함께 정해야 한다. [성장 점검 결과](battle.md#성장-점검과-남은-과제)
+현행 형식에서는 [단계와 실제 비용](resources.md#저장-파일-형식)을 구분한다. 지급량과 비용이 바뀔 수 있어 현재 가격만으로 과거 지급 총액을 판정할 수 없다. 누적 SP까지 대조하려면 지급 이력과 특성 지불액 또는 규칙 버전, 기존 기록의 이관 정책을 함께 정해야 한다. [성장 점검 결과](../resources/battles/balance.md#성장-점검과-남은-과제)
 
 ## 변경 후 검증
 
