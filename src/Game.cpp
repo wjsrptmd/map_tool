@@ -437,7 +437,7 @@ void Game::refreshStory()
 	{
 		if (event.boundary()) continue;
 		const bool visible = !event.automatic && event.point.map == storyMap_ && state_.available(event);
-		if (visible) markers.push_back(&event);
+		if (visible && !event.enterArea) markers.push_back(&event);
 		// A stairway is part of the room even before its floor transition is unlocked.
 		if ((event.stairs && event.point.map == storyMap_) || (visible && event.thresholdOffset))
 			floorFeatures.push_back(&event);
@@ -491,6 +491,63 @@ void Game::drawBattle(sf::RenderTarget& target)
 	battle_.draw(target, origin, metrics, menu_.uiResources(), shadows, settings);
 }
 
+std::shared_ptr<const BattleMapDefinition> Game::storyFieldMap(const StoryBattle& battle) const
+{
+	if (battle.fieldRadius == 0) return {};
+	const auto& map = maps_.current();
+	const Cell center = service_.playerCell();
+	FieldBattleLayout layout;
+	layout.enemyCells = field_.approachStops();
+	for (const auto& id : battle.allies)
+	{
+		const auto* actor = id == settings_.characterId ? &characters_.actor(service_.player())
+			: characters_.findByInstanceId("follower:" + id);
+		if (!actor || actor->chapter != maps_.currentChapter()
+			|| actor->mapX != maps_.currentMapX() || actor->mapY != maps_.currentMapY()) break;
+		layout.allyCells.push_back({actor->x, actor->y});
+	}
+	if (layout.allyCells.size() != battle.allies.size() || layout.enemyCells.size() != battle.enemies.size())
+	{
+		Log::warning("missing field formation, using fallback arena " + battle.arena);
+		return {};
+	}
+
+	// Crop the terrain around the party, expanding only if an actual landing lies outside.
+	layout.radius = std::min(battle.fieldRadius, std::max(map.width, map.height));
+	for (const auto* side : { &layout.allyCells, &layout.enemyCells })
+		for (const auto tile : *side)
+			layout.radius = std::max({layout.radius, std::abs(tile.x - center.x), std::abs(tile.y - center.y)});
+	layout.origin = {std::max(0, center.x - layout.radius), std::max(0, center.y - layout.radius)};
+	layout.width = std::min(map.width, center.x + layout.radius + 1) - layout.origin.x;
+	layout.height = std::min(map.height, center.y + layout.radius + 1) - layout.origin.y;
+	auto definition = bakeFieldBattle(layout, maps_, objects_, [&](Cell tile) {
+		return service_.standable(tile, service_.player());
+	});
+	definition.id = battle.arena;
+
+	// Static scene details (such as a pickup's empty hollow) aren't map objects.
+	for (const auto& actor : characters_.actors())
+	{
+		if (!actor.instanceId.starts_with("scene:") || actor.collision || actor.chapter != maps_.currentChapter()
+			|| actor.mapX != maps_.currentMapX() || actor.mapY != maps_.currentMapY()) continue;
+		const auto tile = Cell{actor.x, actor.y} - layout.origin;
+		if (tile.x < 0 || tile.y < 0 || tile.x >= layout.width || tile.y >= layout.height) continue;
+		const auto* still = actor.body.findAnimation("idle", "front");
+		if (!still || still->frames != 1) continue;
+		const auto anchor = still->anchorForFrame(0, actor.body.anchor);
+		BattleProp prop;
+		prop.image = still->image;
+		prop.originX = anchor.x;
+		prop.originY = anchor.y;
+		prop.footX = prop.sortX = float(tile.x);
+		prop.footY = prop.sortY = float(tile.y);
+		prop.elevation = float(map.elevationAt(actor.x, actor.y));
+		prop.ground = true;
+		definition.props.push_back(std::move(prop));
+	}
+	return std::make_shared<const BattleMapDefinition>(std::move(definition));
+}
+
 void Game::startStoryBattle()
 {
 	const auto& battle = story_.battles.at(running_->battle);
@@ -532,8 +589,14 @@ void Game::startStoryBattle()
 		if (member.profile) ally.profile = BattleSession::profileFrom(member);
 		allies.push_back(std::move(ally));
 	}
-	for (const auto& id : battle.enemies) enemies.push_back({ id, {} });
-	battle_.startEncounterWithSeed(allies, enemies, state_.progress.history.size() + 1, battle.arena);
+	for (const auto& id : battle.enemies)
+	{
+		BattleParticipant enemy{ id, {} };
+		if (const auto stats = battle.enemyCombat.find(id); stats != battle.enemyCombat.end())
+			enemy.enemyStats = stats->second;
+		enemies.push_back(std::move(enemy));
+	}
+	battle_.startEncounterWithSeed(allies, enemies, state_.progress.history.size() + 1, battle.arena, storyFieldMap(battle));
 	arenaShadows_.reset();
 	// Cast and victory dialogue replace the field choice before the event commits.
 	battleOption_ = running_->hasChoice() ? field_.selectedOption() : -1;
@@ -591,6 +654,8 @@ void Game::updateField(float seconds)
 	field_.update(seconds, keys_);
 	const auto to = service_.lastLandedCell();
 	if (from == to || maps_.loading()) return;
+	// A defeated ambush waits for a new step or an explicit retry.
+	if (retry_ && retry_->enterArea) retry_ = nullptr;
 	const auto cue = field_.stairSound(from, to);
 	if (!cue.empty()) menu_.playSound(cue);
 }
@@ -610,6 +675,25 @@ void Game::updateStory()
 	if (field_.transitioning() && !field_.readyToEnter()) return;
 	if (storyMap_ != Cell{ maps_.currentMapX(), maps_.currentMapY() }) refreshStory();
 	bool preserveInput = false;
+	const auto begin = [&] {
+		victory_ = false;
+		retry_ = nullptr;
+		Log::info("story start " + running_->id);
+		if (!running_->sound.empty()) menu_.playSound(running_->sound);
+		if (running_->door())
+		{
+			field_.beginDoorFade();
+			return;
+		}
+		// A silent automatic progress update should not interrupt a held key or click path.
+		preserveInput = running_->automatic && running_->lines.empty() && running_->battle.empty() && !running_->destination;
+		if (!preserveInput)
+		{
+			keys_.reset();
+			field_.showStory(running_->lines, state_, running_);
+			if (field_.dialogueOpen()) mode_ = GameMode::Dialogue;
+		}
+	};
 	if (!running_)
 	{
 		// A blocked exit is a reminder only. Never commit it or follow its destination.
@@ -630,6 +714,15 @@ void Game::updateStory()
 		for (const auto& e : story_.events)
 		{
 			if (running_ || !state_.available(e) || e.point.map != storyMap_) continue;
+			if (e.enterArea)
+			{
+				// The destination is reserved before the feet arrive. Finish this step
+				// without chaining the next held direction or click-path step.
+				if (!e.enterArea->contains(service_.playerCell())) continue;
+				if (service_.playerGliding()) service_.stopOnLanding();
+				else if (&e != retry_ || keys_.pressed(KeyAction::Interact)) running_ = &e;
+				continue;
+			}
 			const auto d = service_.playerCell() - field_.storyTile(e);
 			const bool near = std::abs(d.x) + std::abs(d.y) <= 1;
 			if (&e == retry_ && !near) retry_ = nullptr;
@@ -638,27 +731,8 @@ void Game::updateStory()
 			if (e.automatic || (e.onEnter && near && !arriving && &e != retry_)) running_ = &e;
 		}
 		if (!running_) return;
-		victory_ = false;
-		retry_ = nullptr;
-		Log::info("story start " + running_->id);
-		if (!running_->sound.empty()) menu_.playSound(running_->sound);
-		if (running_->door())
-		{
-			field_.beginDoorFade();
-			return;
-		}
-		// A silent automatic progress update should not interrupt a held key or click path.
-		preserveInput = running_->automatic && running_->lines.empty() && running_->battle.empty() && !running_->destination;
-		if (!preserveInput)
-		{
-			keys_.reset();
-			field_.showStory(running_->lines, state_, running_);
-			if (field_.dialogueOpen())
-			{
-				mode_ = GameMode::Dialogue;
-				return;
-			}
-		}
+		begin();
+		if (running_->door() || field_.dialogueOpen()) return;
 	}
 	if (!running_->battle.empty() && !victory_)
 	{
@@ -686,9 +760,20 @@ void Game::updateStory()
 	Log::info("story finished " + running_->id);
 	// Keep held keys until their release during or after a door transition.
 	if (!running_->door() && !preserveInput) keys_.reset();
+	const auto* finished = running_;
 	running_ = nullptr;
 	mode_ = GameMode::Field;
 	refreshStory();
+
+	// Start the next shot after updating scenery, before an idle frame or HUD can appear.
+	for (const auto& next : story_.events)
+	{
+		if (!next.immediate || next.point.map != storyMap_ || !state_.available(next)) continue;
+		if (std::find(next.after.begin(), next.after.end(), finished->id) == next.after.end()) continue;
+		running_ = &next;
+		begin();
+		break;
+	}
 }
 
 void Game::applyFieldBattlePositions()

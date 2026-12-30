@@ -146,7 +146,8 @@ void BattleController::startEncounter(
 void BattleController::startEncounterWithSeed(
 	const std::vector<BattleParticipant>& allies,
 	const std::vector<BattleParticipant>& enemies,
-	std::uint64_t encounterSeed, const std::string& arena)
+	std::uint64_t encounterSeed, const std::string& arena,
+	std::shared_ptr<const BattleMapDefinition> fieldMap)
 {
 	if (allies.empty()) maptool::fail("battle encounter needs at least one ally");
 	if (enemies.empty()) maptool::fail("battle encounter needs at least one enemy");
@@ -155,7 +156,15 @@ void BattleController::startEncounterWithSeed(
 	if (!mapPool_) mapPool_.emplace();
 	const BattleMapSelection selection = arena.empty() ? mapPool_->pickDefault(encounterSeed)
 		: mapPool_->pickArena(arena, encounterSeed);
-	selectedMap_ = selection.definition;
+	// A scripted encounter can inherit the live field without changing its story seed or rules.
+	if (fieldMap)
+	{
+		if (!fieldMap->fieldMovement || fieldMap->playerSpawns.size() != allies.size()
+			|| fieldMap->enemySpawns.size() != enemies.size())
+			maptool::fail("story field positions do not match the participants");
+		fieldOrigin_ = fieldMap->cliffSampleOrigin;
+	}
+	selectedMap_ = fieldMap ? std::move(fieldMap) : selection.definition;
 	if (allies.size() > selectedMap_->playerSpawns.size())
 		maptool::fail("party size " + std::to_string(allies.size())
 			+ " exceeds player spawns on " + selectedMap_->id);
@@ -1190,6 +1199,40 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 			check("cast flight impact hit ");
 			shot.events = {{Event::Damaged,2,1,1}, {Event::Damaged,1,2,1}};
 			check("cast flight impact hit staff-swing staff-hit ");
+			// Hit-only melee must suppress the shared swing, including on counters.
+			bank.basicMelee[lead] = {std::nullopt, BattleSound{"impact-only"}};
+			check("cast flight impact hit impact-only ");
+			shot = {};
+			shot.skillId = battle.unit(1)->base.basicAttack;
+			shot.events = {{Event::Damaged,1,2,2}};
+			check("impact-only ");
+			// Line up a compound cue's bite with contact without leaking it on a miss.
+			shot.motion.cast = .3f;
+			bank.basicMelee[lead].hitLeadSeconds = .175f;
+			heard.clear();
+			const float biteEnd = view.prepareAction(battle, shot, bank);
+			listen(0.f, .124f);
+			expect(heard.empty(), "bite not due before its lead");
+			listen(.124f, .126f);
+			expect(heard == "impact-only ", "bite transient aligned with contact");
+			listen(.126f, biteEnd);
+			expect(heard == "impact-only ", "no second hit at contact");
+			shot.events.front().critical = true;
+			heard.clear();
+			view.prepareAction(battle, shot, bank);
+			listen(0.f, .299f);
+			expect(heard.empty(), "critical does not inherit melee lead");
+			listen(.299f, .301f);
+			expect(heard == "critical ", "critical stays on contact");
+			bank.basicMelee[lead].useHitOnCritical = true;
+			heard.clear();
+			view.prepareAction(battle, shot, bank);
+			listen(0.f, .126f);
+			expect(heard == "impact-only ", "actor-specific critical uses its own lead");
+			listen(.126f, biteEnd);
+			expect(heard == "impact-only ", "no duplicate critical over bite");
+			shot.events = {{Event::Missed,1,2,0}};
+			check("miss ");
 		}
 		battle.unit(2)->hp = battle.unit(3)->hp = 1;
 		if (effect)
@@ -1415,6 +1458,10 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 				"basic strike plays its configured impact");
 			expect(view.visual(1)->elapsed == contact && view.visual(2)->hp == hp - 1,
 				"hit stop holds the swing without delaying damage");
+			const auto* attacker = view.visual(1);
+			const float advance = std::abs(attacker->offsetX) + std::abs(attacker->offsetY);
+			expect(std::abs(advance - strike->lunge) < .001f,
+				"basic attack uses its configured travel at contact");
 			auto miss = action;
 			miss.events = {{BattleEventType::Missed,1,2,0}};
 			view.update(0.f, battle);
@@ -1434,6 +1481,22 @@ void BattleController::runAnimationSelfTests(const std::string& lead, const std:
 		view.prepareAction(battle,action);
 		view.showAction(0.f);
 		expect(view.visual(1)->pose != "battle_basic_melee", "ranged basic attacks do not swing");
+		// The projectile should fly on a miss without the shared burst landing.
+		action.motion.visual = std::make_shared<AttackVisual>();
+		action.motion.cast = 0.f;
+		action.motion.travel = .25f;
+		for (const BattleEvent& result : {BattleEvent{BattleEventType::Damaged, 1, 2, 1},
+			BattleEvent{BattleEventType::Missed, 1, 2, 0}, BattleEvent{BattleEventType::Missed, 1, 2, 1}})
+		{
+			action.events = {result};
+			view.update(0.f, battle);
+			view.prepareAction(battle, action);
+			view.showAction(.125f);
+			expect(view.effect() && view.effect()->phase == EffectPhase::Flight, "basic shot keeps flight");
+			view.update(0.f, battle);
+			view.showAction(.25f);
+			expect(bool(view.effect()) == (result.type == BattleEventType::Damaged), "basic shot impacts only on hit");
+		}
 		view.update(0.f,battle);
 	}
 	const int heroHp = probe.session_.unit(1)->hp;

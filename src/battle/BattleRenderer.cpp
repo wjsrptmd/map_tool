@@ -7,6 +7,7 @@
 #include "BattleSkills.hpp"
 #include "../model/Character.hpp"
 #include "../model/Localization.hpp"
+#include "../render/ArtPalette.hpp"
 #include "../render/CharacterFrame.hpp"
 #include "../render/IsometricProjection.hpp"
 #include "../render/ObjectShadows.hpp"
@@ -35,6 +36,7 @@ enum class BattleDrawLayer
 	GroundOverlay,
 	GroundMarker,
 	Object,
+	Fallen,
 	Unit,
 	Effect,
 	Ui
@@ -210,7 +212,8 @@ const sf::Texture& BattleRenderer::tileTexture(const std::filesystem::path& imag
 		return found->second;
 	if (!std::filesystem::is_regular_file(image))
 		maptool::fail("missing battle tile image " + key);
-	sf::Texture texture(image);
+	sf::Texture texture;
+	if (!loadArtTexture(texture, image)) maptool::fail("cannot load battle tile image " + key);
 	texture.setSmooth(false);
 	Log::info("loaded battle tile " + key);
 	return tileTextures_.emplace(key, std::move(texture)).first->second;
@@ -679,8 +682,10 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		if (settings.blob) sprite.blobRadius = blobShadowRadius(body.collisionRadius);
 		sprite.defeatProgress = visual.defeatProgress;
 		sprite.visibleHeight = (anchor.y - sprites.topInsets.at(frame)) * heightScale;
-		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, BattleDrawLayer::Unit, stableId, sprite);
-		const bool showBar = visual.defeatProgress < 0.f && (visual.hp > 0 || visual.alpha == 255.f);
+		// Defeated allies leave their cell free for movement and picking.
+		const bool fallen = visual.pose == "collapse";
+		pushSprite(origin.y + sortFoot.y, origin.x + sortFoot.x, fallen ? BattleDrawLayer::Fallen : BattleDrawLayer::Unit, stableId, sprite);
+		const bool showBar = !fallen && visual.defeatProgress < 0.f && (visual.hp > 0 || visual.alpha == 255.f);
 		if (showBar || visual.popup || visual.hitLabel != HitLabel::None)
 		{
 			const sf::Vector2f frameTop{ screenX, screenY - anchor.y };

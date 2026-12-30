@@ -56,6 +56,7 @@ struct AttackVisual
 	std::vector<EffectLayer> layers;
 	float duration = .38f;
 	float lean = 0.f, bounce = 0.f;
+	float lunge = .27f; // Tile distance added to a basic melee swing.
 	float hitStop = 0.f;
 	float sourceHeight = 44.f, targetHeight = 36.f;
 	bool aboveBars = false;
@@ -75,6 +76,8 @@ struct SkillSounds
 struct BasicMeleeSounds
 {
 	std::optional<BattleSound> swing, hit;
+	float hitLeadSeconds = 0.f; // Offset of the contact transient within the hit recording.
+	bool useHitOnCritical = false;
 };
 
 struct BattleSounds

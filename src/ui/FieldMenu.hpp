@@ -134,6 +134,7 @@ public:
 	void runSettingsSelfTest(sf::RenderWindow& window, const std::filesystem::path& resources);
 	void runLanguageSelfTest();
 	void testBagClick(sf::RenderWindow& window, const std::string& id);
+	void testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testJournal(const std::string& expected, const std::function<void()>& draw);
 
@@ -248,6 +249,7 @@ private:
 	bool statusSkillsTab() const;
 	void requestUpgrade();
 	int statCount() const;
+	std::string basicStatId(std::size_t index) const;
 	void requestPoint(int index);
 	void openStatusDetail(int index);
 	std::string classLabel(const PartyMember& member) const;

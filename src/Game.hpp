@@ -71,6 +71,7 @@ private:
 	void updateAudio(float seconds, float gain, bool focused);
 	float battleZoom() const;
 	void drawBattle(sf::RenderTarget& target);
+	std::shared_ptr<const BattleMapDefinition> storyFieldMap(const StoryBattle& battle) const;
 	void startStoryBattle();
 	void showBattleCue(OpeningCue cue);
 	void finishStoryBattle(bool won);

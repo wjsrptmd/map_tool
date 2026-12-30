@@ -59,7 +59,14 @@ bool FieldController::beginVisual(PlayingAction& play)
 void FieldController::advanceVisual(const PlayingAction& play)
 {
 	const auto& step = play.step;
-	const float t = std::min(1.f, play.elapsed / step.seconds);
+	// Once the last enemy stops, hold the battle framing until the handoff.
+	float duration = step.seconds;
+	if (step.kind == StoryAction::Kind::Approach)
+	{
+		duration = step.travel;
+		for (const auto& entry : step.entrances) duration = std::max(duration, step.travel + entry.delay);
+	}
+	const float t = duration == 0.f ? 1.f : std::min(1.f, play.elapsed / duration);
 	const float u = t * t * (3.f - 2.f * t);
 	if (step.kind == StoryAction::Kind::Screen)
 	{

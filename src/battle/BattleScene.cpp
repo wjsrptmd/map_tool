@@ -127,9 +127,10 @@ void BattleScene::startFieldEncounter(
 void BattleScene::startEncounterWithSeed(
 	const std::vector<BattleParticipant>& allies,
 	const std::vector<BattleParticipant>& enemies,
-	std::uint64_t encounterSeed, const std::string& arena)
+	std::uint64_t encounterSeed, const std::string& arena,
+	std::shared_ptr<const BattleMapDefinition> fieldMap)
 {
-	controller_.startEncounterWithSeed(allies, enemies, encounterSeed, arena);
+	controller_.startEncounterWithSeed(allies, enemies, encounterSeed, arena, std::move(fieldMap));
 }
 
 void BattleScene::update(float deltaSeconds, KeyManager& keys)

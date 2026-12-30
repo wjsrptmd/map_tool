@@ -1,5 +1,6 @@
 #include "Game.hpp"
 #include "field/FieldView.hpp"
+#include "render/FacingResolve.hpp"
 #include "battle/BattleResolver.hpp"
 #include "battle/BattleRules.hpp"
 #include "battle/BattleSkills.hpp"
@@ -132,8 +133,38 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 	preview("opening");
 	// Capture one real defeat per encounter, including battles where the first spell is nonlethal.
 	bool capturedDissolve = false, capturedDefeat = false;
+	std::set<BattleUnitId> falling, fallen;
+	std::size_t captureMotion = 0;
+	getenv_s(&captureMotion, nullptr, 0, "MAP_TOOL_CAPTURE_MOTION");
+	int motionFrame = 0;
 	const auto finishAction = [&] {
-		if (!expectDefeat && !capturedDefeat && enemyDefeatEffect())
+		// Follow the deliberate loss through lethal contact and the session handoff.
+		if (expectDefeat)
+		{
+			while (controller_.inputState() == BattleInputState::Animating)
+			{
+				if (captureMotion) preview("knockout_" + std::to_string(1000 + motionFrame++));
+				controller_.update(.04f, keys);
+				for (const auto& v : controller_.presentation().visuals())
+				{
+					const auto& ally = *session.unit(v.unitId);
+					if (ally.team != Team::Player || v.hp > 0) continue;
+					const auto* clip = assets_.findAnimation(ally.actorDefinitionId, "collapse", resolveLogicalFacing(v.direction).key);
+					if (!clip || clip->loop || clip->frames < 2 || clip->fps <= 0.f) continue;
+					if (!v.visible || v.pose != "collapse" || v.alpha != 255.f || v.defeatProgress >= 0.f)
+						fail("defeated ally missing collapse " + ally.actorDefinitionId);
+					const int frame = animationFrame(*clip, v.elapsed);
+					if (ally.turnState == UnitTurnState::Defeated)
+					{
+						if (frame != clip->frames - 1) fail("fallen ally did not hold the final frame");
+						if (fallen.insert(v.unitId).second) preview("fallen_" + std::to_string(v.unitId));
+					}
+					else if (frame >= clip->frames / 2 && falling.insert(v.unitId).second)
+						preview("falling_" + std::to_string(v.unitId));
+				}
+			}
+		}
+		else if (!capturedDefeat && enemyDefeatEffect())
 		{
 			const float step = std::min(1.f / 60.f, enemyDefeatEffect()->duration / 20.f);
 			while (controller_.inputState() == BattleInputState::Animating && !capturedDefeat)
@@ -166,10 +197,12 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 			if (unit.team == Team::Player) session.unit(unit.id)->hp = session.unit(unit.id)->base.maxHp = 1;
 	const auto opening = controller_.opening();
 	const bool guided = !opening.skill.empty();
+	// A story battle can share the field terrain without being an NPC contact.
+	const bool contact = fieldOrigin() && !encounterEnemyInstanceIds().empty();
 	std::map<std::string, int> stats{ {"guidedOpening", guided}, {"heals", 0}, {"preferredCasts", 0},
 		{"survivors", 0}, {"partyHp", 0} };
 	// The optional field encounters run on a disposable save branch. Exercise stationary use by keyboard.
-	if (fieldOrigin() && !expectDefeat && !guided && controller_.inputState()==BattleInputState::FreeCursor)
+	if (contact && !expectDefeat && !guided && controller_.inputState()==BattleInputState::FreeCursor)
 	{
 		const auto& items = session.supplies();
 		const auto hp = std::find_if(items.begin(),items.end(),[](const auto& row){ return row.item.stat=="hp"; });
@@ -348,6 +381,8 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 			};
 			if (!expectDefeat)
 			{
+				if (!session.living(Team::Player))
+					fail("party defeated in round " + std::to_string(session.round()) + " on " + session.mapId());
 				for (const auto& visual : controller_.presentation().visuals())
 					if (visual.visible && session.unit(visual.unitId)->team == Team::Enemy)
 						fail("enemy still visible on victory screen " + session.mapId());
@@ -380,7 +415,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 					{
 						std::size_t capture = 0;
 						getenv_s(&capture,nullptr,0,"MAP_TOOL_CAPTURE_REWARDS");
-						if (capture && !fieldOrigin())
+						if (capture && !contact)
 						{
 							// Optional deterministic animation frames without changing the real-time clock.
 							for (int frame=0; frame<=48; ++frame)
@@ -399,7 +434,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 							preview("victory_level");
 						}
 						checkMisses();
-						if (fieldOrigin()) click(button, button);
+						if (contact) click(button, button);
 						else controller_.update(8.f,keys);
 						if (!active() || controller_.countingRewards()) fail("victory confirmation skipped results");
 					}
@@ -408,7 +443,7 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 				preview("victory");
 			}
 			checkMisses();
-			if (fieldOrigin())
+			if (contact)
 			{
 				keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::Interact)});
 				controller_.update(0.f, keys);
@@ -695,6 +730,8 @@ void FieldController::testClickFloor(Cell target, const StoryEvent* guard)
 // Distant events still exercise pathfinding when the test camera cannot see them.
 bool FieldController::testInteractionFocus(const StoryEvent& event)
 {
+	if (event.enterArea && std::find(markers_.begin(), markers_.end(), &event) != markers_.end())
+		fail("automatic area exposed an interaction marker " + event.id);
 	if (interior_ && event.door() && !event.stepOn)
 	{
 		const auto tile = event.point.tile;
@@ -939,6 +976,63 @@ void FieldMenu::testBagClick(sf::RenderWindow& window, const std::string& id)
 	fail("missing inventory action " + id);
 }
 
+void FieldMenu::testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw)
+{
+	if (!statusMember()) fail("missing party member in stat hover test");
+	const auto overview = [&] { return statusDetailLayout(pageRect(UiScreen::Status)); };
+	const auto initial = overview();
+	const auto points = statusMember()->availablePoints();
+	const int selected = statIndex_;
+	sf::View view(resources_.canvas * .5f, resources_.canvas);
+	view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
+	keys.reset();
+	const auto hover = [&](sf::FloatRect rect, const std::string& expected) {
+		const auto pixel = window.mapCoordsToPixel(rect.getCenter(), view);
+		trackPointer(pixel, window.getSize());
+		updateOpen(keys, resources_.status.hoverDelay + .01f);
+		const auto shown = overview();
+		if (hoverId_ != expected) fail("unexpected stat hover target " + expected);
+		if (expected.starts_with("combat:"))
+		{
+			const auto& lines = shown.tipContent.lines;
+			if (statusMember()->profile && (lines.empty() || !lines.back().total ||
+				std::any_of(lines.begin(), lines.end(), [](const auto& line) { return line.value.empty(); })))
+				fail("expected only contribution rows and final total for " + expected);
+		}
+		else if (expected.starts_with("basic:"))
+		{
+			const auto& tip = shown.tipContent;
+			if (shown.help != expected || shown.tip.position.x < rect.position.x+rect.size.x
+				|| !tip.visible || tip.limit() || tip.lines.front().text.empty()
+				|| tip.lines.front().text.starts_with("stat.") || !tip.lines.front().value.empty())
+				fail("missing or clipped basic stat help " + expected);
+			if ((expected == "basic:heart") != (tip.lines.size() == 1 && tip.lines.front().text == "???"))
+				fail("only the heart description should be hidden");
+		}
+		else if (shown.tip.size.x > 0.f || shown.tipContent.visible)
+			fail("unexpected tooltip on point button");
+		return pixel;
+	};
+	const auto lastRow = initial.basic.size() - 1;
+	const auto captureRow = statusMember()->heartUnlocked ? lastRow : std::min<std::size_t>(1, lastRow);
+	for (std::size_t i = 0; i < initial.basic.size(); ++i)
+	{
+		const auto pixel = hover(initial.basic[i], "basic:" + basicStatId(i));
+		if (i == captureRow) draw();
+		handleMouse(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, pixel}, window.getSize());
+		handleMouse(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, pixel}, window.getSize());
+		if (points > 0) hover(initial.statButtons.at(i), "spend:" + std::to_string(i));
+		if (!pinnedHelp_.empty() || allocation_ || statIndex_ != selected || statusMember()->availablePoints() != points)
+			fail("basic stat hover or row click changed selection, pinned help or spent a point");
+	}
+	trackPointer({-1,-1}, window.getSize());
+	if (overview().tipContent.visible) fail("basic stat help remained after pointer exit");
+	for (std::size_t i = 0; i < initial.combat.size(); ++i)
+		hover(initial.combat[i], "combat:" + resources_.status.combatStats[i]);
+	trackPointer({-1,-1}, window.getSize());
+	Log::info("stat breakdown, hover and point allocation checks passed");
+}
+
 void FieldMenu::testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw)
 {
 	const auto layout = bagLayout();
@@ -1136,6 +1230,8 @@ void Game::testStory(sf::RenderWindow& window)
 			|| npc->body.direction != (fixedFacing.empty() ? facing : fixedFacing))
 			fail("unexpected speaker pose " + e.id);
 	};
+	std::size_t captureMotion = 0;
+	getenv_s(&captureMotion, nullptr, 0, "MAP_TOOL_CAPTURE_MOTION");
 	const auto fieldPixels = [&] {
 		sf::Texture picture(window.getSize());
 		picture.update(window);
@@ -1246,10 +1342,16 @@ void Game::testStory(sf::RenderWindow& window)
 			const auto shortcut = KeyManager::keyFromName(style.switchKey);
 			if (!shortcut || !menu_.onShortcut(*shortcut, keys_)) fail("status member shortcut");
 			captureStatus("status_overview");
+			menu_.testStatHover(window, keys_, [&] { captureStatus("status_basic_hover"); });
+			auto spent = settings_.party;
+			for (auto& entry : spent) entry.allocatedPoints += static_cast<int>(entry.availablePoints());
+			menu_.setParty(spent);
+			menu_.testStatHover(window, keys_, [&] { captureStatus("status_basic_no_points"); });
+			menu_.setParty(settings_.party);
 			press(KeyAction::BattleCommandNext);
 			for (const auto& id : style.combatStats)
 			{
-				if (id == "attack" || id == "mpRegen") captureStatus("status_" + id);
+				if (id == "attack" || id == "resistance" || id == "mpRegen") captureStatus("status_" + id);
 				press(KeyAction::MoveDown);
 			}
 			captureStatus("status_trait");
@@ -1266,7 +1368,11 @@ void Game::testStory(sf::RenderWindow& window)
 			if (!menu_.onShortcut(*shortcut, keys_)) fail("return to growth recipient");
 			capturedStatus = true;
 		}
-		if (stat == "heart") press(KeyAction::MoveUp);
+		if (stat == "heart")
+		{
+			menu_.testStatHover(window, keys_, [&] { captureStatus("status_heart_hover"); });
+			press(KeyAction::MoveUp);
+		}
 		else
 		{
 			const auto& stats = menu_.uiResources().status.stats;
@@ -1718,7 +1824,35 @@ void Game::testStory(sf::RenderWindow& window)
 			const bool walkAcross = approachMode == "walk";
 			const bool keyboard = walkAcross || walkDoor || step.contains("talkFrom") || step.value("keyboard", false);
 			KeyAction key = KeyAction::Interact;
-			std::optional<Cell> firstStep;
+			std::optional<Cell> firstStep, areaLanding;
+			if (step.contains("enterPath"))
+			{
+				const auto path = step.at("enterPath").get<std::array<std::array<int, 2>, 3>>();
+				const Cell start{path[0][0],path[0][1]}, target{path[1][0],path[1][1]};
+				areaLanding = Cell{path[2][0],path[2][1]};
+				if (!it->enterArea || it->enterArea->contains(start) || !it->enterArea->contains(*areaLanding)
+					|| !service_.standable(start, service_.player())) fail("invalid entry path " + id);
+				service_.relocate(service_.player(), start);
+				keys_.reset();
+				updateField(0.f);
+				updateStory();
+				if (running_ || field_.dialogueOpen()) fail("area started before entry " + id);
+				if (step.value("preview", false))
+				{
+					window.clear();
+					field_.draw(window, menu_.uiResources().fieldStyle);
+					fieldPreview(id + "_trail");
+				}
+				if (walkAcross)
+				{
+					const auto d = target - start;
+					if ((!d.x) == (!d.y)) fail("walk test needs a straight path " + id);
+					key = d.x < 0 ? KeyAction::MoveLeft : d.x > 0 ? KeyAction::MoveRight
+						: d.y < 0 ? KeyAction::MoveUp : KeyAction::MoveDown;
+				}
+				else if (approachMode == "click") field_.testClickFloor(target);
+				else fail("missing entry path input " + id);
+			}
 			if (step.contains("crossing"))
 			{
 				const auto span = step.at("crossing").get<std::array<std::array<int, 2>, 2>>();
@@ -1873,15 +2007,55 @@ void Game::testStory(sf::RenderWindow& window)
 			std::size_t dialogueNumber = 0;
 			bool spoke = false;
 			std::size_t dialogueTick = 0;
-			int actionTick = 0;
+			int actionTick = 0, incomingTicks = 0;
+			const int incoming = step.value("incoming", 0);
+			const auto encounterOrigin = service_.playerCell();
+			std::vector<Cell> entranceTiles, landingTiles;
 			for (int tick = 0; tick < 600; ++tick)
 			{
 				updateAudio(.05f, 0.f, true);
-				if (hold && tick > 0) keys_.beginFrame();
+				if ((hold || (areaLanding && walkAcross && !entryCaptured)) && tick > 0) keys_.beginFrame();
 				else keys_.reset();
 				if (keyboard && tick == 0) keys_.handle(sf::Event::KeyPressed{ keys_.binding(key) });
 				if (mode_ == GameMode::Battle)
 				{
+					if (incoming)
+					{
+						if (incomingTicks < 2 || characters_.findByInstanceId("approach:0")
+							|| service_.playerCell() != encounterOrigin || dialogueNumber != 0)
+							fail("battle did not follow the silent field approach " + id);
+						const auto& spec = story_.battles.at(it->battle);
+						if (spec.fieldRadius)
+						{
+							const auto origin = battle_.fieldOrigin();
+							const auto& board = battle_.mapDefinition();
+							if (!origin || board.id != spec.arena || !board.fieldMovement || landingTiles.size() != spec.enemies.size())
+								fail("story battle lost its field map " + id);
+							std::size_t enemy = 0;
+							for (const auto& unit : battle_.session().units())
+							{
+								const Cell tile = *origin + unit.cell;
+								if (unit.team == Team::Enemy)
+								{
+									if (tile != landingTiles.at(enemy++)) fail("enemy moved during battle handoff " + id);
+								}
+								else
+								{
+									const auto* ally = unit.actorDefinitionId == settings_.characterId ? &characters_.actor(service_.player())
+										: characters_.findByInstanceId("follower:" + unit.actorDefinitionId);
+									if (!ally || tile != Cell{ally->x, ally->y}) fail("ally moved during battle handoff " + id);
+								}
+								if (board.tiles[unit.cell.y][unit.cell.x] != maps_.current().tiles[tile.y][tile.x])
+									fail("terrain changed under a story battle unit " + id);
+							}
+							if (enemy != landingTiles.size()) fail("missing enemy after field approach " + id);
+							Log::info("field formation preserved " + id + " board " + std::to_string(board.width) + "x"
+								+ std::to_string(board.height) + " enemies " + std::to_string(enemy));
+						}
+						incomingTicks = 0;
+						entranceTiles.clear();
+						landingTiles.clear();
+					}
 					if (firstStep && (service_.playerGliding() || service_.playerCell() != *firstStep || field_.dialogueOpen()))
 						fail("battle did not begin on entering the crossing " + id);
 					const auto previousView = window.getView();
@@ -1896,8 +2070,8 @@ void Game::testStory(sf::RenderWindow& window)
 					drawBattle(window);
 					if (previewShadows) fieldPreview(id + "_shadows");
 					battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
-					const auto snapshot = [&](const std::string& name) {
-						if (lose || !step.value("preview", false)) return;
+					const auto snapshot = [&](const std::string& name, bool knockout = false) {
+						if ((lose && !knockout) || !step.value("preview", false)) return;
 						const auto dir = projectDirectory().parent_path() / "tmp" / "story-preview";
 						fs::create_directories(dir);
 						sf::Texture frame(window.getSize());
@@ -1927,11 +2101,12 @@ void Game::testStory(sf::RenderWindow& window)
 						} while (field_.dialogueOpen());
 					}, [&](const std::string& name) {
 						// Refresh sprite hit testing after entry even when captures are disabled.
-						if (name != "opening" && (lose || !step.value("preview", false))) return;
+						const bool knockout = name.starts_with("falling_") || name.starts_with("fallen_") || name.starts_with("knockout_");
+						if (name != "opening" && ((lose && !knockout) || !step.value("preview", false))) return;
 						window.clear();
 						drawBattle(window);
 						battle_.drawHud(window, menu_.uiResources(), dialogueFont_, keys_);
-						snapshot(id + "_" + name);
+						snapshot(id + "_" + name, knockout);
 					});
 					const nlohmann::json entry = { {"route", route}, {"event", id}, {"defeat", lose},
 						{"preferSkill", preferred}, {"stats", stats} };
@@ -1986,7 +2161,16 @@ void Game::testStory(sf::RenderWindow& window)
 							updateStory();
 							if (running_ || mode_ == GameMode::Battle) fail("automatic retry after defeat " + id);
 						}
-						if (state_.flags != expectedFlags || !field_.testApproachStory(*it)) fail("cannot retry " + id);
+						if (state_.flags != expectedFlags) fail("unexpected progress on defeat " + id);
+						if (areaLanding)
+						{
+							keys_.reset();
+							updateStory();
+							if (running_ || field_.dialogueOpen()) fail("automatic area retry while idle " + id);
+							const auto path = step.at("enterPath").get<std::array<std::array<int, 2>, 3>>();
+							field_.testClickFloor({path[1][0], path[1][1]});
+						}
+						else if (!it->automatic && !field_.testApproachStory(*it)) fail("cannot retry " + id);
 						lose = false;
 						continue;
 					}
@@ -1995,13 +2179,48 @@ void Game::testStory(sf::RenderWindow& window)
 				{
 					if (field_.playingAction())
 					{
+						if (incoming && characters_.findByInstanceId("approach:0"))
+						{
+							const auto& enemies = story_.battles.at(it->battle).enemies;
+							if (incoming != static_cast<int>(enemies.size())) fail("wrong incoming count " + id);
+							std::vector<Cell> tiles;
+							for (int i = 0; i < incoming; ++i)
+							{
+								const auto* actor = characters_.findByInstanceId("approach:" + std::to_string(i));
+								if (!actor || actor->body.id != enemies[i]) fail("wrong incoming actor " + id);
+								const Cell tile{actor->x, actor->y};
+								if (!maps_.walkable(tile) || tile == encounterOrigin
+									|| std::find(tiles.begin(), tiles.end(), tile) != tiles.end())
+									fail("invalid enemy approach tile " + id);
+								tiles.push_back(tile);
+							}
+							landingTiles = tiles;
+							if (++incomingTicks == 1) entranceTiles = tiles;
+							if (incomingTicks == 44)
+								for (int i = 0; i < incoming; ++i)
+									if (manhattan(tiles[i], encounterOrigin) >= manhattan(entranceTiles[i], encounterOrigin))
+										fail("enemy did not approach " + id);
+							if (step.value("preview", false) && !lose && (incomingTicks == 26 || incomingTicks == 44))
+							{
+								window.clear();
+								field_.draw(window, menu_.uiResources().fieldStyle);
+								fieldPreview(id + (incomingTicks == 26 ? "_approach" : "_surround"));
+							}
+						}
 						// Pressing confirm while a command plays must not advance the next line.
 						keys_.handle(sf::Event::KeyPressed{ keys_.binding(KeyAction::Interact) });
-						if (++actionTick == 3)
+						++actionTick;
+						std::string shot;
+						if (actionTick == 3) shot = id + "_action_" + std::to_string(dialogueNumber);
+						if (dialogueNumber == 0 && step.contains("captureAction"))
+							shot = step.at("captureAction").value(std::to_string(actionTick), shot);
+						const bool record = captureMotion && dialogueNumber == 0 && step.contains("captureAction");
+						if (record || !shot.empty())
 						{
 							window.clear();
 							field_.draw(window, menu_.uiResources().fieldStyle);
-							fieldPreview(id + "_action_" + std::to_string(dialogueNumber));
+							if (!shot.empty()) fieldPreview(shot);
+							if (record) fieldPreview(id + "_motion_" + std::to_string(1000 + actionTick));
 						}
 					}
 					else if (field_.dialogueOpen())
@@ -2058,6 +2277,14 @@ void Game::testStory(sf::RenderWindow& window)
 					ended = true;
 					break;
 				}
+				if (areaLanding && !entryCaptured && running_ == it)
+				{
+					if (service_.playerGliding() || service_.playerCell() != *areaLanding)
+						fail("automatic event missed its landing " + id);
+					Log::info("automatic area entry " + id + " " + approachMode + " at "
+						+ std::to_string(areaLanding->x) + "," + std::to_string(areaLanding->y));
+					entryCaptured = true;
+				}
 				if (firstStep && !entryCaptured && service_.playerCell() == *firstStep
 					&& service_.playerGliding() && step.value("preview", false))
 				{
@@ -2093,6 +2320,16 @@ void Game::testStory(sf::RenderWindow& window)
 					field_.setShowFollowers(true);
 					if (std::equal(together.getPixelsPtr(), together.getPixelsPtr() + bytes, solo.getPixelsPtr()))
 						fail("follower visibility had no effect on the field");
+				}
+				if (step.contains("immediatePose") && state_.flags.contains(id))
+				{
+					const auto& player = characters_.actor(service_.player()).body;
+					if (!running_ || !running_->immediate || !field_.playingAction()
+						|| player.state != step.at("immediatePose").get<std::string>() || player.elapsed != 0.f)
+						fail("first field frame did not start the requested pose after " + id);
+					Log::info("immediate field pose " + player.state + " after " + id);
+					ended = true;
+					break;
 				}
 				if (running_ && running_ != it && !(running_->automatic && running_->id == arrival))
 					fail("unexpected event " + running_->id + " on route to " + id);
@@ -2261,7 +2498,7 @@ void Game::testStory(sf::RenderWindow& window)
 			}
 			window.clear();
 			field_.draw(window, menu_.uiResources().fieldStyle);
-			menu_.drawHud(window, maps_, {});
+			if (!field_.dialogueOpen()) menu_.drawHud(window, maps_, {});
 			if (step.contains("capture")) fieldPreview(step.at("capture").get<std::string>());
 			if (step.value("preview", false)) fieldPreview(std::to_string(state_.progress.history.size()));
 			if (step.contains("journal"))

@@ -387,6 +387,12 @@ void CharacterService::placeFollowers()
             const auto candidate = ahead + step;
             if (!maps_.canStep(ahead, candidate) || !standable(candidate, follower.instance)
                 || std::find(taken.begin(), taken.end(), candidate) != taken.end()) continue;
+            // Scenery can be walkable. Avoid placing a follower on a prop when loading a save.
+            if (std::any_of(characters_.actors().begin(), characters_.actors().end(), [&](const auto& actor) {
+                return actor.instanceId.starts_with("scene:") && actor.chapter == maps_.currentChapter()
+                    && actor.mapX == maps_.currentMapX() && actor.mapY == maps_.currentMapY()
+                    && candidate == Cell{actor.x, actor.y};
+            })) continue;
             tile = candidate;
             break;
         }
@@ -730,6 +736,7 @@ bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary, float d
         glide_.elapsed = 0.f;
         glide_.duration = duration > 0.f ? duration : 1.f / speed_;
         glide_.active = true;
+        glide_.stopOnLanding = false;
     }
     stepFollowers(before);
     const Cell arrived = playerCell();
@@ -768,7 +775,8 @@ void CharacterService::advancePlayer(float seconds, Cell desired, BoundaryMove b
         if (glide_.elapsed < glide_.duration) return;
         glide_.active = false;
         Cell next{};
-        if (pendingSet_)
+        if (glide_.stopOnLanding) clearPlayerInput();
+        else if (pendingSet_)
         {
             next = pending_;
             pendingSet_ = false;

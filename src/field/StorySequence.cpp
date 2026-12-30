@@ -59,6 +59,17 @@ bool FieldController::startAction(const StoryAction& step, bool returning)
 	if (step.kind == Kind::Camera || step.kind == Kind::Screen)
 	{
 		if (!beginVisual(play)) return skip("camera target not on this map: " + step.actor);
+		if (step.kind == Kind::Camera && step.seconds == 0.f)
+		{
+			advanceVisual(play);
+			return false;
+		}
+	}
+	else if (step.kind == Kind::Approach)
+	{
+		if (!beginApproach(play)) return skip("no route for incoming enemies");
+		// Ease out of the scripted close-up to the player's normal battle view.
+		beginVisual(play);
 	}
 	else if (step.kind != Kind::Wait)
 	{
@@ -86,10 +97,29 @@ bool FieldController::startAction(const StoryAction& step, bool returning)
 		}
 		if (step.kind == Kind::Pose)
 		{
-			if (!body.findAnimation(step.state, resolveLogicalFacing(body.direction).key))
+			const auto* clip = body.findAnimation(step.state, resolveLogicalFacing(body.direction).key);
+			if (!clip)
 				return skip("missing pose " + step.state + " for " + step.actor);
 			body.state = step.state;
 			body.elapsed = 0.f;
+			if (!step.target.empty())
+			{
+				if (clip->fps > 0.f && !clip->loop)
+					play.helperStart = static_cast<float>(clip->frames) / clip->fps;
+				const auto* helper = actionActor(step.target);
+				if (helper && std::abs(here.x - helper->x) + std::abs(here.y - helper->y) == 1)
+				{
+					const auto direction = facing(here - Cell{helper->x, helper->y});
+					const auto key = resolveLogicalFacing(direction).key;
+					if (helper->body.findAnimation("walk", key) && helper->body.findAnimation("idle", key))
+					{
+						play.helper = helper->instance;
+						directed_.insert(play.helper);
+						characters_.at(play.helper).idle(direction);
+					}
+				}
+				if (play.helper < 0) Log::warning(step.source + " missing adjacent pose helper: " + step.target);
+			}
 		}
 		if (step.kind == Kind::Move)
 		{
@@ -116,6 +146,79 @@ bool FieldController::startAction(const StoryAction& step, bool returning)
 	dialogueEffect_.clear();
 	dialogueBobSeconds_ = 0.f;
 	return true;
+}
+
+// Plan every route before spawning anyone. A different approach to the story
+// object (or loading an older save) can put an offset in a tree or off the map.
+bool FieldController::beginApproach(PlayingAction& play)
+{
+	const auto origin = service_.playerCell();
+	const auto& map = maps_.current();
+	auto freeTile = [&](Cell offset) -> std::optional<Cell> {
+		const Cell preferred{
+			static_cast<int>(std::clamp<long long>(static_cast<long long>(origin.x) + offset.x, 0, map.width - 1)),
+			static_cast<int>(std::clamp<long long>(static_cast<long long>(origin.y) + offset.y, 0, map.height - 1))};
+		for (int radius = 0; radius < std::max(map.width, map.height); ++radius)
+			for (int dy = -radius; dy <= radius; ++dy)
+				for (int dx = -radius; dx <= radius; ++dx)
+				{
+					if (std::max(std::abs(dx), std::abs(dy)) != radius) continue;
+					const Cell tile = preferred + Cell{dx, dy};
+					if (!service_.standable(tile, -1)) continue;
+					if (std::any_of(play.incoming.begin(), play.incoming.end(), [&](const IncomingActor& other) {
+						return tile == other.path.front() || tile == other.path.back();
+					})) continue;
+					if (std::any_of(characters_.actors().begin(), characters_.actors().end(), [&](const auto& actor) {
+						return service_.isFollower(actor.instance) && tile == Cell{actor.x, actor.y};
+					})) continue;
+					return tile;
+				}
+		return std::nullopt;
+	};
+	for (const auto& route : play.step.entrances)
+	{
+		const auto start = freeTile(route.start);
+		const auto stop = freeTile(route.stop);
+		if (!start || !stop) return false;
+		auto path = walkPath(*start, *stop, -1);
+		if (path.empty()) return false;
+		path.push_front(*start);
+		auto id = "approach:" + std::to_string(play.incoming.size());
+		if (characters_.hasInstanceId(id)) return false;
+		play.incoming.push_back({id, -1, std::move(path)});
+	}
+	for (std::size_t i = 0; i < play.incoming.size(); ++i)
+	{
+		auto& actor = play.incoming[i];
+		ActorSpawn spawn;
+		spawn.instanceId = actor.id;
+		spawn.chapter = maps_.currentChapter();
+		spawn.mapX = maps_.currentMapX();
+		spawn.mapY = maps_.currentMapY();
+		const auto start = actor.path.front();
+		actor.instance = characters_.appear(play.step.entrances[i].character, start.x, start.y, spawn);
+	}
+	advanceApproach(play);
+	return true;
+}
+
+void FieldController::advanceApproach(PlayingAction& play)
+{
+	for (std::size_t i = 0; i < play.incoming.size(); ++i)
+	{
+		auto& actor = play.incoming[i];
+		const auto& path = actor.path;
+		const float time = play.elapsed - play.step.entrances[i].delay;
+		const float distance = std::clamp(time / play.step.travel, 0.f, 1.f) * static_cast<float>(path.size() - 1);
+		actor.segment = std::min(static_cast<std::size_t>(distance), path.size() - 2);
+		actor.progress = distance - static_cast<float>(actor.segment);
+		const auto next = path[actor.segment + 1];
+		const auto direction = facing(time >= play.step.travel ? service_.playerCell() - next : next - path[actor.segment]);
+		auto& body = characters_.at(actor.instance);
+		if (body.direction != direction) body.idle(direction);
+		const auto tile = time <= 0.f ? path.front() : next;
+		characters_.move(actor.instance, tile.x, tile.y);
+	}
 }
 
 bool FieldController::beginActionStep()
@@ -150,6 +253,34 @@ bool FieldController::beginActionStep()
 // same foot position must determine both depth ordering and sprite placement.
 bool FieldController::actorSlide(int instance, float& x, float& y, float& along) const
 {
+	if (action_ && action_->helper == instance)
+	{
+		const auto& helper = characters_.actor(instance);
+		const auto& target = characters_.actor(action_->actor);
+		// Approach the near shoulder. From the foreground, step around to the
+		// same side of the screen, just behind the prone actor in draw order.
+		const Cell d{helper.x - target.x, helper.y - target.y};
+		const float side = (d.x - d.y) * .55f;
+		const float depth = d.x + d.y > 0 ? -.25f : -.55f;
+		along = action_->helperProgress;
+		const float ease = along * along * (3.f - 2.f * along);
+		x = std::lerp(float(helper.x), target.x + .5f * (depth + side), ease);
+		y = std::lerp(float(helper.y), target.y + .5f * (depth - side), ease);
+		return true;
+	}
+	if (action_ && action_->step.kind == Kind::Approach)
+	{
+		for (const auto& actor : action_->incoming)
+		{
+			if (actor.instance != instance) continue;
+			const auto start = actor.path[actor.segment];
+			const auto delta = actor.path[actor.segment + 1] - start;
+			along = actor.progress;
+			x = start.x + delta.x * along;
+			y = start.y + delta.y * along;
+			return true;
+		}
+	}
 	if (!action_ || action_->actor != instance || action_->step.kind != Kind::Move || instance == service_.player())
 		return service_.slide(instance, x, y, along);
 	const auto& actor = characters_.actor(instance);
@@ -161,6 +292,18 @@ bool FieldController::actorSlide(int instance, float& x, float& y, float& along)
 
 void FieldController::finishAction()
 {
+	// Keep actual landing cells in roster order, including any obstacle detours.
+	for (const auto& incoming : action_->incoming)
+	{
+		const auto& actor = characters_.actor(incoming.instance);
+		approachStops_.push_back({actor.x, actor.y});
+		characters_.dismissByInstanceId(incoming.id);
+	}
+	if (action_->helper >= 0)
+	{
+		auto& helper = characters_.at(action_->helper);
+		helper.idle(helper.direction);
+	}
 	const auto actor = action_->actor;
 	if (action_->step.kind == Kind::Move && actor == service_.player() && service_.playerGliding())
 		service_.advancePlayer(action_->step.seconds, {}, CharacterService::BoundaryMove::StayOnMap);
@@ -183,7 +326,21 @@ void FieldController::updateAction(float seconds)
 		characters_.advance(dt);
 		if (service_.playerGliding()) service_.advancePlayer(dt, {}, CharacterService::BoundaryMove::StayOnMap);
 		play.elapsed += dt;
-		if (play.step.kind == Kind::Camera || play.step.kind == Kind::Screen)
+		if (play.helper >= 0 && play.elapsed > play.helperStart)
+		{
+			// The final frame holds while the helper jumps, steps closer and settles.
+			const float remainingPose = play.step.seconds - play.helperStart;
+			const float t = (play.elapsed - play.helperStart) / remainingPose;
+			const float hop = std::min(t / .26f, 1.f);
+			play.helperLift = 12.f * 4.f * hop * (1.f - hop);
+			play.helperAlert = std::max(0.f, .56f - t) * remainingPose;
+			play.helperProgress = std::clamp((t - .26f) / .48f, 0.f, 1.f);
+			auto& helper = characters_.at(play.helper);
+			if (play.helperProgress > 0.f && play.helperProgress < 1.f) helper.walk(helper.direction);
+			else helper.idle(helper.direction);
+		}
+		if (play.step.kind == Kind::Approach) advanceApproach(play);
+		if (play.step.kind == Kind::Camera || play.step.kind == Kind::Screen || play.step.kind == Kind::Approach)
 			advanceVisual(play);
 		if (seconds < remaining) break;
 		seconds -= dt;

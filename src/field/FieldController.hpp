@@ -84,6 +84,7 @@ public:
 		const StoryEvent* interaction = nullptr, const std::string& actorInstance = {});
 	const std::string& audioMix() const noexcept { return audioMix_; }
 	void setStorySound(std::function<void(const std::string&)> play) { storySound_ = std::move(play); }
+	const std::vector<Cell>& approachStops() const noexcept { return approachStops_; }
 	bool playingAction() const noexcept { return action_.has_value(); }
 	bool blackingOut() const noexcept { return blackoutLeft_ > 0.f; }
 	bool showingCard() const noexcept { return card_.has_value(); }
@@ -283,6 +284,14 @@ private:
 	const StoryEvent* approaching_ = nullptr;
 	const StoryEvent* landingDoor_ = nullptr;
 	std::deque<StoryLine> storyLines_;
+	struct IncomingActor
+	{
+		std::string id;
+		int instance = -1;
+		std::deque<Cell> path;
+		std::size_t segment = 0;
+		float progress = 0.f;
+	};
 	struct PlayingAction
 	{
 		StoryAction step;
@@ -294,9 +303,16 @@ private:
 		float startZoom = 1.f;
 		StoryColor fromColor{};
 		std::deque<Cell> path;
+		std::vector<IncomingActor> incoming;
+		// The helper starts after the main clip finishes. Neither actor leaves their tile.
+		int helper = -1;
+		float helperStart = 0.f, helperLift = 0.f, helperAlert = 0.f, helperProgress = 0.f;
 	};
+	bool beginApproach(PlayingAction& play);
+	void advanceApproach(PlayingAction& play);
 	bool beginVisual(PlayingAction& play);
 	void advanceVisual(const PlayingAction& play);
+	std::vector<Cell> approachStops_;
 	std::optional<PlayingAction> action_;
 	std::optional<StoryAction> returnFollower_;
 	std::set<int> directed_;

@@ -48,7 +48,16 @@ struct StoryCard
 
 struct StoryAction
 {
-	enum class Kind { Wait, Face, Move, Pose, Hop, Sound, Audio, Camera, Screen };
+	enum class Kind { Wait, Face, Move, Pose, Hop, Sound, Audio, Camera, Screen, Approach };
+	// One route per battle enemy. Both endpoints are relative to the player's feet.
+	struct Entrance
+	{
+		Cell start, stop;
+		float delay = 0.f;
+		std::string character;
+	};
+	std::vector<Entrance> entrances;
+	float travel = 0.f;
 	Kind kind = Kind::Wait;
 	std::string actor;
 	std::string direction;
@@ -92,7 +101,18 @@ struct StoryEvent
 	std::vector<std::string> until;
 	bool repeat = false;
 	bool automatic = false;
+	bool immediate = false; // Start on the same frame a prerequisite finishes.
 	bool onEnter = false;
+	// Ground-only areas use inclusive tile bounds and have no interaction marker.
+	struct EntryArea
+	{
+		Cell first, last;
+		bool contains(Cell tile) const
+		{
+			return first.x <= tile.x && tile.x <= last.x && first.y <= tile.y && tile.y <= last.y;
+		}
+	};
+	std::optional<EntryArea> enterArea;
 	bool waitHere = false;
 	Cell boundaryStep{};
 	bool wholeEdge = false;
@@ -153,8 +173,10 @@ struct StoryEvent
 struct StoryBattle
 {
 	std::string arena;
+	int fieldRadius = 0;
 	float zoom = 1.f;
 	std::vector<std::string> enemies;
+	std::map<std::string, BattleStats> enemyCombat;
 	std::vector<std::string> allies;
 	BattleOpening opening;
 	std::vector<StoryLine> cast;

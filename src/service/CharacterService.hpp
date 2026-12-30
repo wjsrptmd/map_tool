@@ -46,6 +46,7 @@ public:
     // Turns the player to face an adjacent cell. No-op when not ortho-adjacent.
     void facePlayerToward(Cell target);
     bool playerGliding() const noexcept { return glide_.active; }
+    void stopOnLanding() noexcept { glide_.stopOnLanding = true; }
     // Every dialogueSetId used by the placements, without repeats.
     std::vector<std::string> dialogueSetIds() const;
     bool standable(Cell cell, int ignoredInstance) const;
@@ -154,6 +155,7 @@ private:
         float elapsed = 0.f;
         float duration = 0.f;
         bool active = false;
+        bool stopOnLanding = false;
     };
 
     MapManger& maps_;

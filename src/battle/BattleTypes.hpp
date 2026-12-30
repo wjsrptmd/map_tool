@@ -190,6 +190,7 @@ struct BattleParticipant
 	std::string instanceId;
 	std::optional<BattleCombatProfile> profile;
 	std::set<std::string> traitFlags;
+	std::optional<BattleStats> enemyStats;
 };
 
 struct EquippedTrait

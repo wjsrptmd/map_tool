@@ -14,6 +14,10 @@
 
 기존 원화와 게임 화면을 참고해 픽셀 밀도·광원·팔레트를 맞춘다. 교체 전 원본은 `resources/backup/`에 보관하고, 적용할 때는 이미지 크기와 투명 배경, 발 위치와 시트 배열을 확인한다.
 
+### 일러스트 화풍
+
+타이틀과 대화 초상화, 소지품 전신화, 이야기 삽화는 [1번 안](../resources/references/soft_anime_01/style_01.png)을 기준으로 그린다. 가는 윤곽선과 부드러운 파스텔 명암을 쓰고, 빛이 닿는 머리카락과 옷자락에는 따뜻한 색을 남긴다. 필드와 전투의 동작 시트, 지형과 오브젝트에는 아래의 별빛 도트 기준을 쓴다.
+
 ### 별빛 도트
 
 **《별의 마녀 루나》의 기본 화풍은 ‘01 별빛 루나 원안’을 따른 별빛 도트(Starlight Pixel Art)다.** 새 챕터에서도 캐릭터·몬스터·오브젝트·타일·실내 배경을 만들거나 고칠 때 이 기준을 적용한다. 포근한 동화풍 색감과 또렷한 사각 픽셀을 함께 유지한다.
@@ -27,7 +31,7 @@
 | 대상 | 그리는 기준 |
 |---|---|
 | 인물 | 큰 머리와 짧은 몸으로 약 2등신의 비율을 잡는다. 작은 화면에서도 눈과 실루엣이 또렷하게 보이도록 한다. 다른 인물과 몬스터는 고유한 체형·복장·색을 살린다. |
-| 빛과 색 | 위에서 받는 따뜻한 크림빛과 연보라·남색 계열의 차가운 그림자를 쓴다. 캐릭터는 소재마다 밝은 면·기본색·그림자의 세 단계를 중심으로 나눈다. 루나의 머리끝과 꼬리 아래에는 옅은 청록 반사광을, 별 장식에는 소량의 금빛을 둔다. |
+| 빛과 색 | 위에서 받는 따뜻한 크림빛과 연보라·남색 계열의 차가운 그림자를 쓴다. 캐릭터는 소재마다 밝은 면·기본색·그림자의 세 단계를 중심으로 나눈다. 루나의 머리끝에는 옅은 청록 반사광을, 별 장식에는 소량의 금빛을 둔다. 루나와 나루의 꼬리는 따뜻한 흰색과 옅은 회색 그림자를 쓴다. |
 | 윤곽과 질감 | 밝은 가장자리는 면의 색으로 마무리하고, 그늘과 겹치는 곳만 해당 소재의 짙은 색으로 구분한다. 검은 테두리, 흐린 경계, 거친 노이즈와 과한 발광을 피한다. 흰색 포커스 테두리는 게임에서 표시하므로 원화에 그리지 않는다. |
 | 지형과 건물 | 2:1 아이소메트릭 시점에서 타일 경사와 오브젝트의 바닥선을 맞춘다. 지면은 넓고 차분한 색면으로 묶고, 목재 이음새·돌 모서리·가구 아래의 그림자는 선명하게 남긴다. 배경이 흐려지거나 인물만 유독 진하게 튀지 않도록 한다. |
 
@@ -39,13 +43,14 @@
 
 ## 이미지 제작 기록
 
-그림을 새로 만들 때는 [현재 화풍](#별빛-도트), [캐릭터 기준](#캐릭터-제작)과 [게임에서 적용하는 색](#그림별-색상-설정)을 먼저 확인한다. 예전 생성 기록에는 이전 머리 모양과 파란 리본이 남아 있다. 현재 루나는 은백색 단발에 금색 네 갈래 별핀과 와인색 리본을 달고 진홍색 망토를 입는다.
+그림을 새로 만들 때는 [일러스트 화풍](#일러스트-화풍)과 [별빛 도트](#별빛-도트), [캐릭터 기준](#캐릭터-제작)과 [게임에서 적용하는 색](#그림별-색상-설정)을 먼저 확인한다. 예전 생성 기록에는 이전 머리 모양과 파란 리본이 남아 있다. 현재 루나는 은백색 단발에 금색 네 갈래 별핀과 와인색 리본을 달고 진홍색 망토를 입는다.
 
 | 작업 | 관련 제작 기록 |
 |---|---|
-| 루나의 현재 모습 | [진홍색 적용](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [필드와 전투의 눈매 A](../resources/references/luna_hairpins/field_eyes.imagegen.json) · [대화 표정 B](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [별핀 위치](../resources/references/luna_hairpins/field_ribbon.imagegen.json) · [지팡이 동작](../resources/references/luna_hairpins/ribbon_staff.imagegen.json) |
-| 타이틀과 대화 | [타이틀 원화](../resources/references/title_pixel_2/title.imagegen.json) · [동작 레이어](../resources/references/title_pixel_2/animation.imagegen.json) · [초상화](../resources/references/portraits/dialogue_portraits.imagegen.json) · [표정 시트](../resources/references/portraits/dialogue_expressions.imagegen.json) |
-| 1장 장면 | [전체 삽화](../resources/references/chapter1_illustrations/chapter1_illustrations.imagegen.json) · [지붕 위 나루](../resources/references/scene_rooftop/rooftop.imagegen.json) · [식어 가는 차](../resources/references/scene_wish/wish.imagegen.json) · [찻상](../resources/references/scene_wish/tea-packed.imagegen.json) · [지도와 낚싯줄](../resources/references/scene_pack/pack.imagegen.json) |
+| 루나의 현재 모습 | [진홍색 적용](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [루나와 나루의 필드 B안](../resources/references/soft_anime_01/field_look_b/installed.imagegen.json) · [전투 눈매 B](../resources/references/soft_anime_01/chapter1/creek_opening.png) · [대화 표정 B](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [별핀 위치](../resources/references/luna_hairpins/field_ribbon.imagegen.json) · [지팡이 동작](../resources/references/luna_hairpins/ribbon_staff.imagegen.json) |
+| 1번 안 일러스트 | [원화 시안](../resources/references/soft_anime_01/preview.imagegen.json) · [타이틀과 대화 표정](../resources/references/soft_anime_01/applied/installed.imagegen.json) · [1장 삽화와 소지품 전신화](../resources/references/soft_anime_01/chapter1/installed.imagegen.json) |
+| 이전 타이틀과 대화 | [타이틀 원화](../resources/references/title_pixel_2/title.imagegen.json) · [동작 레이어](../resources/references/title_pixel_2/animation.imagegen.json) · [초상화](../resources/references/portraits/dialogue_portraits.imagegen.json) · [표정 시트](../resources/references/portraits/dialogue_expressions.imagegen.json) |
+| 1장 이전 장면 | [전체 삽화](../resources/references/chapter1_illustrations/chapter1_illustrations.imagegen.json) · [지붕 위 나루](../resources/references/scene_rooftop/rooftop.imagegen.json) · [식어 가는 차](../resources/references/scene_wish/wish.imagegen.json) · [찻상](../resources/references/scene_wish/tea-packed.imagegen.json) · [지도와 낚싯줄](../resources/references/scene_pack/pack.imagegen.json) |
 | 필드와 실내 | [돌다리](../resources/references/field/creek_bridge.imagegen.json) · [낚시꾼](../resources/references/field/fishing.imagegen.json) · [루나의 집](../resources/references/interior_stairs/interior_stairs.luna_loft.imagegen.json) · [계단참](../resources/references/interior_stairs/interior_stairs.luna_passage.imagegen.json) · [2층 아치](../resources/references/interior_stairs/interior_stairs.luna_arch.imagegen.json) · [마을 두 집](../resources/references/interior_stairs/interior_stairs.village_arch.imagegen.json) |
 
 <details>
@@ -127,7 +132,8 @@
 | `trigger` | 필요한 정보와 제약 |
 |---|---|
 | `interact` | 기본값. `at`과 `label`을 지정한다. `actor`는 인물 ID, `hit`은 투영점 기준 확대 전 픽셀 `[왼쪽, 위, 너비, 높이]`다. |
-| `area` / `auto` | 각각 `at`에서 한 칸 이내 접근 또는 맵·조건 충족 시 실행한다. `area`에는 `label`도 필요하다. 두 방식 모두 반복할 수 없다. |
+| `area` | `at`과 `label`을 지정한다. 기본적으로 한 칸 이내로 접근하면 시작한다. 인물이 없는 사건에 `enterArea: [[x1, y1], [x2, y2]]`를 지정하면 두 모서리와 `at`을 포함하는 맵 안의 직사각형에 들어설 때 시작한다. 이 경우 별표나 클릭 대상은 없다. 반복할 수 없다. |
+| `auto` | 맵과 진행 조건을 충족하면 시작한다. 반복할 수 없다. |
 | `boundary` | `explicitExits: true`에서 `repeat: true`, 가장자리 `at`, 맞은편 같은 행·열의 `to.map`과 `to.at`을 지정한다. `wholeEdge: true`는 두 기준점이 정한 변의 통행 가능한 모든 쌍을 연다. 인물·클릭 영역·전투·효과음은 제외한다. `lines`는 아래 `requiresFollower` 조건이 있을 때만 허용한다. |
 | `door` | `repeat: true`, `at`, `label`, `hit`, `to`, `facing`이 필요하다. `facing`은 통과·도착 방향이다. `sound`는 선택 사항이며 인물·대사·전투는 제외한다. |
 
@@ -136,6 +142,7 @@
 - `door`에서 `hitPolygon`을 쓰면 클릭 영역을 `hit` 사각형 안의 볼록다각형으로 좁힐 수 있다. 문턱 투영점 기준으로 확대 전 픽셀 `[x, y]`를 화면상 시계 방향으로 3개 이상 나열한다. 마지막에 시작점을 반복하지 않는다.
 - `thresholdOffset`은 실내 현관 타일의 투영 중심에서 실제 표시 중심까지의 확대 전 픽셀 차이 `[x, y]`다. `resources/sources/chapter1/houses.py`의 `FRONT_STEPS`에 집별로 마지막 줄의 열, 바닥과 윗계단이 만나는 선의 중점, 클릭 윤곽을 둔다. 128×64 타일의 왼쪽 아래 변 중점 `[-32, 16]`을 문턱에 맞춘다. `hit`과 `hitPolygon`은 보정된 중심 기준으로 바닥 밖의 나무 계단만 감싼다.
 - 왕복 이동은 양방향을 등록한다. `repeat`는 이동·재대화·전투 회상에 쓰며 이력, 보상, 합류, 목표 변경을 남기지 않는다.
+- `trigger`가 `auto`인 사건에 `immediate`를 `true`로 지정하면, `after`에 지정한 선행 사건을 마치고 조건이 충족된 프레임에 바로 시작한다. `after`와 `lines`에 각각 한 항목 이상이 필요하다.
 - `lines`는 `text`와 선택 `speaker` 번역 키, `when/unless` 조건, `effect`를 담는다. 조건은 사건 ID 또는 선택 플래그를 가리킨다. 효과는 생략하거나 `stars`, `healing`, `pickup`, `blackout`, `threads` 중 하나를 쓴다. `objective`는 목표 키, `item`은 단서 ID다. `disguise`는 해당 인물의 첫 대사 전까지 표시할 `maps/interiors/` 기준 시트와 `frames/fps`를 받는다.
 - `scenes`는 `map`과 `when/unless` 조건에 따라 RGBA `tint`, 통행을 막지 않는 `actors`, 배치된 실내 배경 `backdrop`을 지정한다. 실내에서도 맵과 오브젝트 충돌은 유지한다.
 - `itemOption`은 `options` 두 개 중 `item`을 받을 선택의 번호(0 또는 1)다. 다른 쪽은 소지품에 추가하지 않는다. 두 선택 모두 사건 완료와 선택 플래그가 저장된다.
@@ -144,21 +151,22 @@
 - `partyFollows`가 켜진 장의 `boundary` 사건에 `requiresFollower`로 동료 ID를 지정할 수 있다. 동료가 합류하기 전이나 `waitHere`로 다른 곳에 있을 때 출구로 이동하면 현재 맵에 머물며 해당 사건의 `lines`를 보여 준다. 대사만 표시하므로 목표와 진행 기록은 바뀌지 않는다. 동행 중에는 동료 표시 옵션과 관계없이 원래의 이동 조건을 따른다.
 - `companions.members`는 시작 파티와 같은 형식이다. `join`으로 임시 합류하고 `invite`와 두 `options`로 동행을 묻는다. 선택은 `{id}.yes` 또는 `{id}.no`로 남긴다. `depart`는 약속한 임시 동료만 남기고 `rest`는 파티의 HP·MP를 채운다.
 - `events[].battle`은 `battles`의 키다. 회상 여부는 사건의 `events[].replay`에 지정한다. `battles.<키>`에는 `arena`와 참가 순서에 맞춘 `allies`, `enemies`를 넣는다. `zoom`은 필드 배율에 곱하는 선택값이다. 범위는 0.5~3이며 기본값은 1이다. 1장의 물슬라임전과 산늑대전에서는 `zoom`을 생략해 필드 배율을 그대로 유지한다. 전투의 `victory`는 승리 대사, `retry`는 패배 후 안내다. `retry`를 생략하면 `story.retry`를 보여 준다. `victory`와 `retry`에 빈 배열을 지정하면 결과 확인 후 대화창 없이 필드로 돌아간다. 양 진영 인원은 각 시작 칸 수 이하여야 한다.
-- 첫 행동을 자유롭게 두려면 `opening`을 생략한다. 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고, 원래 기술의 최소 거리부터 최대 거리까지 모두 포함하며 비용이 늘지 않는 다른 기술이어야 한다. [편성 처리 순서](code.md#기술-편성) · [1장 첫 주문](../resources/battles/balance.md#1장-기준-전투)
+- `battles.<키>.fieldRadius`를 지정하면 마지막 `approach` 동작이 끝난 시점의 필드에서 전장을 만든다. 1 이상의 정수로 플레이어를 중심으로 한 반경을 지정한다. 플레이어와 동료, 적은 필드에서 실제로 멈춘 칸에서 전투를 시작한다. 참가자가 반경을 벗어나면 포함될 때까지 늘리고 맵 가장자리에서는 잘라 낸다. 전투 ID와 난수는 기존 `arena`를 기준으로 유지한다.
+- `battles.<키>.enemyCombat`에는 해당 전투에서만 바꿀 적 능력치를 인물 ID별로 지정한다. `enemies`에 없는 ID는 허용하지 않는다. 같은 ID인 적은 모두 같은 설정을 적용한다. 수치 형식은 훈련장의 `combat`과 같다.
+- 첫 행동을 자유롭게 두려면 `opening`을 생략한다. 첫 행동을 지정하는 `opening`에는 `actor`, `skill`, `hint`와 선택 대사 `cast/afterCast`를 둔다. 첫 행동자가 처음부터 쓸 수 있는 기술이어야 한다. `replacement`는 원래 기술과 대상 진영이 같고, 원래 기술의 최소 거리부터 최대 거리까지 모두 포함하며 비용이 늘지 않는 다른 기술이어야 한다. [편성 처리 순서](code.md#기술-편성) · [1장 첫 주문](../resources/sources/chapter1/scenario.py)
 
 ### 공통 이벤트 연출
 
 게임은 `resources/maps/world/chapterN/story.json`의 사건별 `lines`를 위에서 아래로 재생한다. `text`가 있는 줄은 확인 입력을 기다린다. 같은 배열에 `action`을 넣으면 대화창을 잠시 걷고 자동으로 실행한다. 한 줄에 한 명령만 쓴다. 대사가 없는 사건도 만들 수 있다. 각 줄에 기존 `when`, `unless` 조건을 붙일 수 있다. 선택지는 조건을 통과한 마지막 대사에서 고르고 뒤에 남은 동작까지 끝낸 후 보상을 확정한다.
 
-아래는 나루가 바위 쪽으로 걸어간 뒤 루나를 돌아보는 예다. 좌표는 현재 맵의 타일 기준이다.
+나루가 먼저 기척을 듣고 고개를 돌리는 장면의 예다.
 
 ```json
 [
-  {"action": "move", "actor": "follower:00000121", "to": [14, 12], "seconds": 0.32},
-  {"action": "face", "actor": "follower:00000121", "target": "player"},
-  {"action": "wait", "seconds": 0.42},
-  {"speaker": "character.00000121.name", "text": "story.spark.30"},
-  {"action": "move", "actor": "follower:00000121", "to": "origin", "seconds": 0.25}
+  {"action": "audio", "mix": "windOnly"},
+  {"action": "face", "actor": "follower:00000121", "direction": "left"},
+  {"action": "wait", "seconds": 0.64},
+  {"speaker": "character.00000121.name", "text": "story.spark.20"}
 ]
 ```
 
@@ -166,15 +174,16 @@
 |---|---|
 | `face` | `actor`가 `direction` 방향을 보거나 `target` 인물을 바라본다. 둘 중 하나만 지정한다. |
 | `move` | `actor`가 `direction`으로 한 칸 걷거나 `to: [x, y]`까지 경로를 찾아간다. `seconds`는 한 칸에 걸리는 시간이다. `to: "origin"`은 독립 이동 중인 동료를 출발점으로 돌려보낸다. |
-| `pose` | `actor`의 캐릭터 리소스에서 현재 방향의 `state` 애니메이션을 처음부터 `seconds` 동안 재생한 후 대기 자세로 돌아간다. |
+| `pose` | `actor`의 캐릭터 리소스에서 현재 방향의 `state` 애니메이션을 처음부터 `seconds` 동안 재생한 후 대기 자세로 돌아간다. `helper`에 인접한 인물의 인스턴스 ID를 지정하면 주인공의 일회성 동작을 끝까지 재생한 뒤 남은 시간 동안 그 인물이 놀라며 다가온다. 두 동작을 합친 길이를 `seconds`로 지정한다. 실제 칸은 유지하며 동작이 끝나면 표시 위치도 돌아온다. |
 | `hop` | `actor`가 `seconds` 동안 제자리에서 뛰어오른다. `height`는 확대 전 픽셀 단위이며 0 초과 256 이하다. |
+| `approach` | 전투 사건의 마지막 명령으로 쓴다. `routes`는 `enemies`와 순서와 수가 같다. 각 경로의 `from`과 `to`는 플레이어 기준 상대 타일이다. 각자 `delay`초 후 출발해 `travel`초 동안 다가오며, 마지막 도착까지 포함한 전체 시간은 `seconds`다. `height`는 한 걸음에 뛰어오르는 높이(픽셀)다. |
 | `wait` | `seconds` 동안 기다린다. `illustration`에 챕터 기준 상대 경로를 지정하면 그림만 띄운다. |
 | `camera` | 필드 카메라의 중심과 배율을 조절하거나 원래 시점으로 돌아간다. [설정 예시](#맵과-이벤트-화면-연출) |
 | `screen` | `seconds` 동안 배경 화면에 `color` 색을 입힌다. 암전과 빛 번짐에 쓴다. |
 | `sound` | `cue`에 `resources/ui/ui_config.json`의 `audio`에 등록한 음원 키를 쓴다. 바로 다음 줄로 넘어간다. |
 | `audio` | `mix`에 [음악과 환경음 설정](#맵과-이벤트-음악)의 `cues` 키를 쓴다. `null`은 현재 대사의 음향 변경을 해제한다. |
 
-- `actor`와 `target`은 `player`(조작 캐릭터), `event`(현재 사건의 배우), 또는 맵에 있는 인스턴스 ID다. 동료는 `follower:인물ID`, 다른 사건 인물은 `story:사건ID`를 쓴다. `direction`은 `up`, `down`, `left`, `right` 중 하나다. `seconds`는 0 초과 60 이하의 초 단위 값이다.
+- `actor`와 `target`은 `player`(조작 캐릭터), `event`(현재 사건의 배우), 또는 맵에 있는 인스턴스 ID다. 동료는 `follower:인물ID`, 다른 사건 인물은 `story:사건ID`를 쓴다. `direction`은 `up`, `down`, `left`, `right` 중 하나다. `seconds`는 0 초과 60 이하의 초 단위 값이다. `camera`는 0도 허용한다. 이때 시점을 즉시 바꾸고 같은 프레임에서 다음 명령을 실행한다.
 - 이동은 경계와 출입문을 넘지 않는다. 막힌 길, 현장에 없는 인물, 없는 자세는 로그에 기록하고 다음 줄로 넘어간다. 동료가 따로 걸었으면 다른 인물이 이동하기 전이나 사건 종료 직전에 자동 복귀한다. 조작 캐릭터가 걸으면 동료가 뒤따른다.
 - 전투의 `opening.cast`와 `opening.afterCast`에서는 `wait`, `sound`, `audio`, `screen`을 쓴다. 전투가 끝난 뒤 필드에서 재생하는 `victory`와 `retry`에는 인물 동작도 넣을 수 있다. 문과 경계 이동은 기존 전환 규칙을 따른다.
 - 1장은 [staging.json](../resources/sources/chapter1/staging.json)에 사건 ID별로 명령을 모은다. 각 번역 키 아래 배열은 그 대사 직전에 삽입한다. `$end`는 마지막 대사 뒤를 뜻한다. 원본을 바꾼 뒤 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하고 게임을 다시 시작한다. 설치된 [story.json](../resources/maps/world/chapter1/story.json)을 직접 편집해 시험할 수도 있다. 이 경우 다음 설치에서 덮어쓰므로 유지할 내용은 제작 원본에도 반영한다.
@@ -278,7 +287,7 @@
 - `screen`은 `from`에서 `color`까지 바탕 화면을 물들인다. 시작색을 생략하면 현재 색에서 이어진다. 불투명도 255인 검정색으로 암전하고 `wait` 뒤에 불투명도 0으로 되돌릴 수 있다. 삽화를 유지하며 전환하려면 그 명령에도 `illustration`을 넣는다.
 - 두 명령은 `seconds` 동안 자동 재생한 뒤 다음 줄로 넘어간다. 결과는 다음 명령이 바꾸거나 대화가 끝날 때까지 유지한다. 연출 종료 뒤 플레이어의 배율 설정과 필드 색상이 복원된다.
 
-특정 대사 대신 장 제목이나 종료 화면을 띄우려면 `visuals.json`의 `cards`에 대사의 번역 키를 등록한다. 예를 들어 `"cards": {"story.road.9": {"heading": "story.opening.chapter", "title": "story.opening.title", "footer": "story.ending.end", "preset": "nightSky", "fade": 0.64}}`는 1장 마지막 줄에 밤하늘과 장 제목을 띄운다. `heading`, `title`, `footer`는 위·가운데·아래의 번역 키다. `title`을 생략하면 해당 대사의 번역을 쓰고, 위와 아래는 생략할 수 있다. `ink`와 `accent`는 제목과 장식의 RGBA 색상이다. `fade`는 등장 시간으로 0~30초, 기본값 0.6초다. 확인 입력으로 다음 줄에 넘어간다.
+특정 대사 대신 장 제목이나 종료 화면을 띄우려면 `visuals.json`의 `cards`에 대사의 번역 키를 등록한다. 예를 들어 `"cards": {"story.road.7": {"heading": "story.opening.chapter", "title": "story.opening.title", "footer": "story.ending.end", "preset": "nightSky", "fade": 0.64}}`는 1장 마지막 줄에 밤하늘과 장 제목을 띄운다. `heading`, `title`, `footer`는 위·가운데·아래의 번역 키다. `title`을 생략하면 해당 대사의 번역을 쓰고, 위와 아래는 생략할 수 있다. `ink`와 `accent`는 제목과 장식의 RGBA 색상이다. `fade`는 등장 시간으로 0~30초, 기본값 0.6초다. 확인 입력으로 다음 줄에 넘어간다.
 
 1장의 영구 변경은 [제작용 visuals.json](../resources/sources/chapter1/visuals.json)과 [대사별 staging.json](../resources/sources/chapter1/staging.json)에 반영하고 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행한다.
 
@@ -296,11 +305,11 @@
     "character.00000121.name": {
       "image": "dialogue/naru.png",
       "frames": {
-        "calm": [44, 0, 462, 456],
-        "happy": [524, 0, 462, 456]
+        "calm": [42, 0, 480, 480],
+        "happy": [522, 0, 480, 480]
       },
       "style": {
-        "expression": "calm", "speed": 43,
+        "speed": 43,
         "voice": "dialogue/pluck.wav", "volume": 23, "interval": 0.103
       }
     }
@@ -330,9 +339,13 @@
 | `emphasis` · `accent` | 언어 코드별로 강조할 구절을 배열에 넣는다. 번역문에 일치하는 모든 곳에 적용한다. 색상은 빨강·초록·파랑 순으로 각각 0~255다. |
 | `voice` · `volume` · `interval` | 챕터 기준 상대 경로의 짧은 말하기 효과음, UI 전체 음량에 대한 비율 0~100, 최소 재생 간격 0.03~2초다. 기본 음량은 30, 간격은 0.105초다. `voice: null`로 해당 줄을 무음 처리한다. |
 
-1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. 루나의 [여섯 표정](../resources/sources/chapter1/dialogue/luna.png)은 가로 462px, 세로 456px로 표시한다. 좌상단 x는 41, 521, 1019이고 y는 2와 514다. [표정 시트 제작 기록](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [필드와 머리 장식을 맞춘 기록](../resources/references/luna_hairpins/field_ribbon.imagegen.json)
+1장에서는 표정이나 동작, 삽화만으로 알 수 있는 정보는 해설로 반복하지 않는다. 화면에 보이지 않는 사건이나 시간의 흐름은 한두 문장으로 짧게 전한다. 사물 조사는 한 번에 읽히는 짧은 반응이나 글귀로 남긴다. 선택지, 획득 알림, 장 종료 화면은 그대로 유지한다.
 
-루나의 기본 표정은 [B안](../resources/references/luna_hairpins/calm_options.png)이다. 루비색 눈을 자연스럽게 뜨고 상대를 또렷이 바라본다. 눈썹에는 힘을 빼고 입은 짧게 다문다. 일상적인 질문과 농담에는 기본 표정을 유지한다. 기쁠 때는 눈을 감고 가볍게 웃고, 놀랄 때는 눈을 크게 뜨고 입을 살짝 벌린다. 쑥스러우면 옆을 보고 뺨을 옅게 붉힌다. 걱정할 때는 눈꼬리와 입꼬리가 처지고, 결의를 드러낼 때는 눈썹을 모으고 입을 꾹 다문다. 대사별 설정에서 표정을 생략하면 화자의 기본 표정을 쓴다. [게임 속 대화](../resources/references/luna_crimson/dialogue.png)
+대화창을 줄일 때는 [대본](../resources/sources/chapter1/dialogue.py)의 한국어와 영어를 함께 고친다. 삭제한 줄에 걸린 동작은 [연출](../resources/sources/chapter1/staging.json)의 다음 대사나 `$end`에 연결한다. 표정과 강조, 삽화 범위, 장 종료 카드, 전투 시전 전후 구분, 테스트 캡처 번호도 함께 확인한다.
+
+1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. [루나](../resources/sources/chapter1/dialogue/luna.png)와 [나루](../resources/sources/chapter1/dialogue/naru.png)의 투명 시트는 각각 1536×1024px이다. 윗줄은 기본·기쁨·놀람, 아랫줄은 쑥스러움·슬픔·화남 순서다. 윗줄과 아랫줄의 시작 y는 0과 512다. 루나는 x가 27, 525, 1020이고 한 표정이 477×477px이다. 나루는 x가 42, 522, 1002이고 한 표정이 480×480px이다. 표정을 생략한 대사에는 UI에 등록한 기본 원화를 표시한다.
+
+[루나](../resources/references/soft_anime_01/applied/dialogue_luna.png)는 루비색 눈을 자연스럽게 뜨고 상대를 또렷이 바라본다. 눈썹에는 힘을 빼고 입은 짧게 다문다. 일상적인 질문과 농담에는 기본 표정을 유지한다. 기쁠 때는 눈을 감고 가볍게 웃고, 놀랄 때는 눈을 크게 뜨고 입을 살짝 벌린다. 쑥스러우면 옆을 보고 뺨을 옅게 붉힌다. 걱정할 때는 눈꼬리와 입꼬리가 처지고, 결의를 드러낼 때는 눈썹을 모으고 입을 꾹 다문다. [나루의 쑥스러운 표정](../resources/references/soft_anime_01/applied/emotion_shy.png) · [나루의 화난 표정](../resources/references/soft_anime_01/applied/emotion_anger.png)
 
 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하면 다음 설치에도 변경이 유지된다. 실행본만 직접 편집했다면 설치 전에 제작용 파일에도 같은 내용을 반영한다.
 
@@ -342,7 +355,13 @@
 
 1장에서는 [illustrations.json](../resources/sources/chapter1/illustrations.json)에서 그림과 표시 구간을 함께 정한다. [대본의 번호](../story/chapter1_story.md#일러스트-목록)에 맞춰 [원본 폴더](../resources/sources/chapter1/illustrations/)에 한·영 공용 PNG를 넣는다. 그림은 1672×941을 기준으로 하며 중요한 손동작과 소품을 화면 위쪽 3분의 2에 배치했다. [초기 제작 기록](../resources/references/chapter1_illustrations/chapter1_illustrations.imagegen.json) · [별핀과 리본 적용 기록](../resources/references/luna_hairpins/field_ribbon.imagegen.json) · [이전 B안 제작 기록](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [이전 A안과 손끝 연출 제작 기록](../resources/references/luna_hairpins/c_curl.imagegen.json) · [이전 장면 제작 기록](../resources/references/luna_hairpins/chapter1.imagegen.json)
 
-[1장 연출 화면](../resources/references/luna_crimson/tea.png)에서 루나의 짧은 은백색 머리와 와인색 리본, 금색 네 갈래 별핀, 진홍색 망토의 크림색 테두리를 확인한다. 01에서는 검지 끝에 작은 불꽃을 피워 주전자를 데운다. 06에서는 같은 손끝을 찻잔 밑에 대지만 불씨가 생기지 않는다. 07의 두 장은 찻물 안쪽만 다르다. 물결이 잦아들면 찻잔에 루나의 별핀과 나루의 붉은 매듭이 또렷하게 비친다. 04·05는 루나의 소매에 색을 적용한다. 나루만 등장하는 00과 낯선 손이 나오는 09는 그대로 유지한다.
+[1장 연출 화면](../resources/references/soft_anime_01/chapter1/illustration_01.png)에서 루나의 짧은 은백색 머리와 와인색 리본, 금색 네 갈래 별핀, 진홍색 망토의 크림색 테두리를 확인한다. 01에서는 검지 끝에 작은 불꽃을 피워 주전자를 데운다. 06에서는 같은 손끝을 찻잔 밑에 대지만 불씨가 생기지 않는다. 두 번째 불꽃 주문인 `story.spark.7`부터 `story.spark.11`까지 06을 띄운다. 나루가 멋쩍게 웃는 `story.spark.12`는 필드에서 보여 준다.
+
+[04 별의 돌](../resources/sources/chapter1/illustrations/04.png)에서 루나와 나루는 나란히 쪼그려 앉아 각자 무릎에 두 손을 얹는다. 두 사람의 시선은 발끝보다 앞쪽, [대화창 바로 위에 놓인 돌](../resources/references/soft_anime_01/stone_pickup/stone_watch.png)에 모인다. 둘 다 손을 뻗지 않는다. [돌에서 풀린 금빛 실](../resources/sources/chapter1/illustrations/04_thread.png) 한 가닥이 스스로 뻗어 [루나의 왼손 끝](../resources/sources/chapter1/illustrations/04_touch.png)에 닿는다. 이때 04와 같은 구도로 돌아온다. [실이 닿는 손](../resources/references/soft_anime_01/stone_left_hand/visual_light.png)은 화면에서 두 손 중 오른쪽, 돌과 더 가까운 쪽이다. “저거…… 움직이지 않아?” 다음에는 해설 없이 “앗!”으로 이어진다. 나루와 쉴 때와 스승에게 당시 상황을 설명할 때도 이 순서를 따른다. [그림 제작 설정](../resources/references/soft_anime_01/stone_thread/installed.imagegen.json) · [구도 수정 기록](../resources/references/soft_anime_01/stone_pickup/installed.imagegen.json) · [왼손 접촉 장면 제작 기록](../resources/references/soft_anime_01/stone_left_hand/installed.imagegen.json)
+
+`04_touch`의 “앗!”을 닫는 순간 `wake`가 시작된다. `immediate`와 0초 카메라 전환을 사용해 첫 필드 프레임부터 루나가 1.5배 시점에서 무릎을 꿇고 옆으로 쓰러진다. 루나가 바닥에 완전히 쓰러진 다음 `helper`로 지정한 나루가 살짝 뛰어오르며 머리 위에 느낌표가 뜬다. 나루는 루나 쪽으로 반걸음 다가가서 암전까지 그 자리에 머문다. [앞모습](../resources/characters/00000001/sprites/collapse/front.png)과 [뒷모습](../resources/characters/00000001/sprites/collapse/back.png)은 각각 8프레임이다. 루나의 `collapse`를 초당 10프레임으로 한 번 재생한다. 루나가 쓰러지는 0.8초와 나루가 놀라 다가오는 0.85초를 합쳐 총 1.65초다. 화면을 완전히 검게 2초간 유지한 뒤 치유 일러스트를 0.28초에 걸쳐 밝힌다. 그림만 0.9초 더 보여 준 다음 루나의 “……나루야?”로 대화를 재개한다. [제작 설정](../resources/references/soft_anime_01/stone_collapse/installed.imagegen.json)과 [시트 제작 스크립트](../resources/characters/00000001/sources/collapse/Pack.ps1)를 함께 보관한다.
+
+[05 치유의 손길](../resources/sources/chapter1/illustrations/05.png)은 [1번 안](../resources/references/soft_anime_01/style_01.png)을 쓴다. 루나는 풀밭에 누워 양팔을 편안하게 굽히고 배 위에 두 손을 포갠다. 왼쪽에 무릎을 꿇은 나루는 상체를 세우고 팔꿈치를 몸 가까이 굽힌다. 두 손과 손가락을 가볍게 모아 루나의 상체 위에 띄운다. 두 손에서 흘러나온 초록빛이 루나의 상체를 감싼다. 두 사람의 손은 모두 대화창 위에 보인다. 원화에 진홍색 망토가 그려져 있으므로 추가로 색을 바꾸지 않는다. [게임 화면](../resources/references/chapter1_illustrations/healing/05_game.png)과 [생성 설정](../resources/references/chapter1_illustrations/healing/healing.imagegen.json)은 참고 자료로 보관한다. [00 지붕 위의 나루](../resources/references/soft_anime_01/chapter1/opening_peak.png)와 [09 낯선 손](../resources/sources/chapter1/illustrations/09.png)에도 같은 화풍을 쓴다. 03 소나무 숲은 원화를 보관하고 현재 대사에는 연결하지 않는다.
 
 | 항목 | 적용 방법 |
 |---|---|
@@ -354,13 +373,12 @@
 
 ```json
 [
-  {"file": "07_ripple.png", "from": "story.spark.40", "leadIn": 0.75},
-  {"file": "07.png", "from": "story.spark.41", "hold": 0.95},
-  {"file": "08.png", "after": "story.fall_cast.2", "hold": 1.35}
+  {"file": "06.png", "from": "story.spark.7", "through": "story.spark.11", "leadIn": 0.5},
+  {"file": "09.png", "from": "story.trace.4", "through": "story.trace.5", "leadIn": 0.5}
 ]
 ```
 
-07은 물결이 잦아들면서 두 얼굴이 보인다. 08은 첫 시전의 마지막 말과 실제 발사 사이에만 나온다. 09는 공터를 처음 조사할 때 나타난다. 11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
+09는 공터를 처음 조사할 때 나타난다. 11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
 
 - [스토리만 설치](#1장-제작과-확인)하면 원본 PNG와 구간 설정을 `resources/maps/world/chapter1/illustrations/`와 `story.json`에 반영한다. 실행 파일은 그대로 쓴다. 00과 01 사이의 오프닝 전환은 `opening.json`에서 설정한다.
 - 설치 시 파일 누락, 잘못된 대사 키, 서로 겹치거나 다른 사건이나 전투 단계에 걸친 범위를 검사한다. 카메라와 캐릭터 동작은 그림 구간 전후로 옮긴다. 기존 `dialogue.py`의 단일 행 지정 방식인 `|illustration=NN`도 쓸 수 있다. 같은 대사를 두 곳에 설정하면 설치가 중단된다.
@@ -719,7 +737,7 @@
 | `primary` | 기본값은 `none`이다. `strength`, `agility`, `vitality`, `endurance`, `intelligence`, `willpower` 중 하나를 쓸 수 있다. 공격 피해에 주 능력치를 따로 더하는 것은 구형 규칙에서만 적용한다. [현행 피해 계산](battle.md#명중부터-반격까지) |
 | `cost`, `range`, `radius`, `target` | `cost`는 시전당 MP 비용으로 0 이상의 정수다. 거리·반경과 시전자 포함 여부는 [기술 대상과 범위](#기술-대상과-범위)를 따른다. |
 | `cast` | 시전 시간(초). 생략하면 근접은 공격 모션의 타격 시점, 다른 두 방식은 0초를 쓴다. |
-| `launchFromNextCell` | 기본값은 `false`다. `true`는 자신을 대상으로 삼지 않는 `projectile` 기술에 쓰며 `range`가 2 이상이어야 한다. 가로와 세로 중 적어도 한 축에서 2칸 이상 떨어진 대상만 허용한다. 시전·비행 효과의 출발점은 시전자와 목표를 잇는 직선 위에서 시전자로부터 한 칸 떨어진 지점이다. [1장 주문](../resources/battles/skills.md#1장-기술과-현재-설정) |
+| `launchFromNextCell` | 기본값은 `false`다. `true`는 자신을 대상으로 삼지 않는 `projectile` 기술에 쓰며 `range`가 2 이상이어야 한다. 최소 사거리는 맨해튼 거리 2다. 상하좌우 한 칸은 제외하고 바로 대각선에 있는 대상은 허용한다. 시전·비행 효과의 출발점은 시전자와 목표를 잇는 직선 위에서 시전자로부터 한 칸 떨어진 지점이다. [1장 주문](../resources/battles/skills.md#1장-기술과-현재-설정) |
 | `travel`, `arcHeight`, `acceleration` | 투사체만 사용한다. 비행 시간(초)은 양수로 지정한다. 최대 곡사 높이(px)와 가속 정도(0~0.99)는 기본 0으로 직선 등속 이동한다. 명중은 시전과 비행 시간이 지난 시점이다. |
 | `visual` | 선택 사항이다. `battles/effects/{visual}/effect.json`을 불러온다. 같은 폴더를 여러 기술이 공유할 수 있다. |
 
@@ -751,12 +769,16 @@
 
 새 효과는 폴더에 `effect.json`과 PNG 시트를 함께 둔다. `layers`의 순서대로 그린다.
 
+- 기본 근접 공격은 [공통 명중 효과](../resources/battles/effects/basic_impact/effect.json)를 쓴다. [활](../resources/battles/effects/shaft/effect.json)과 두 지팡이는 `impactEffect`에 같은 효과의 폴더 이름을 지정한다. 화살의 비행, 지팡이의 궤적과 타격 정지는 개별 동작에 남긴다.
+- `impactEffect`는 같은 상위 폴더에 있는 명중 전용 효과의 `layers`, `duration`, `targetHeight`, `bounce`를 가져온다. 참조를 중첩하거나 명중 레이어를 중복으로 지정할 수 없다. 시전이나 비행 레이어가 없으면 참조하는 쪽의 `layers`는 생략할 수 있다. 기본 공격과 반격이 빗나가거나 대상이 면역이면 명중 효과와 타격 정지를 건너뛴다.
+
 - `phase`는 `cast`(시전), `flight`(비행), `impact`(명중 후) 중 하나다. 재생 시간이 없는 단계는 건너뛴다. `duration`은 명중 후 재생 시간으로 기본 0.38초다.
 - 각 레이어에 파일명 `image`와 한 프레임 안의 기준점 `anchor: [x, y]`를 지정한다. `frames`는 전체 프레임 수로 기본값은 1이다. `columns`는 한 행에 들어갈 수로 기본값은 전체 프레임 수다. 같은 크기의 프레임을 왼쪽에서 오른쪽으로 채우고 다음 줄로 넘어간다. 마지막 행의 남는 칸도 확보한다.
 - `at`은 `source`, `moving`, `target`을 지원한다. 시전·비행·명중 단계의 기본 위치가 각각 이 순서다. `sourceHeight`와 `targetHeight`는 발에서 위로 잰 기준 높이로 기본 44px, 36px이다. 바닥 효과는 `targetHeight`를 0으로 둔다.
 - `blend`는 기본 `alpha`, 발광용은 `add`다. 오른쪽을 향한 그림에 `orient: true`를 지정하면 비행 방향에 맞춰 회전한다. `stretch: true`는 오른쪽 끝을 기준점으로 둔 꼬리 그림을 시전자부터 현재 위치까지 늘린다.
 - `aboveBars`는 체력바 앞에 그릴지 결정한다. `lean`은 근접 기본 공격의 준비 동작에서 몸을 뒤로 빼는 거리 또는 전용 동작이 없는 시전자의 반동 크기다. `bounce`는 피격 동작이 없는 대상의 반동 거리다. 두 값은 칸 단위이며 기본값은 0이다.
-- [combat.json](../resources/config/combat.json)의 `basicMeleeVisuals`는 캐릭터 ID와 `battles/effects` 아래의 효과 폴더 이름을 연결한다. 근접 기본 공격과 반격에 사용하며, 생략한 캐릭터는 기존 연출을 유지한다. [루나](../resources/battles/effects/cinder_strike/effect.json)와 [나루](../resources/battles/effects/sprout_strike/effect.json)의 `hitStop`은 타격 순간 공격 동작을 멈추는 시간으로 각각 0.048초, 0.026초다. 설정 범위는 0~0.15초, 기본값은 0초다. 빗나감과 면역에는 일시 정지와 `impact` 효과를 적용하지 않는다.
+- `lunge`는 근접 기본 공격과 반격 때 스프라이트에 더하는 전진 거리다. 설정 범위는 0~1칸, 기본값은 0.27칸이다. 루나와 나루는 발 디딤이 그림에 들어 있어 `lean`과 `lunge`를 둘 다 0으로 둔다. 돌진 기술의 이동 거리는 별도로 정한다.
+- [combat.json](../resources/config/combat.json)의 `basicMeleeVisuals`는 캐릭터 ID와 `battles/effects` 아래의 효과 폴더 이름을 연결한다. 근접 기본 공격과 반격에 사용하며, 생략한 캐릭터는 기본 기술의 `visual`을 따른다. [루나](../resources/battles/effects/cinder_strike/effect.json)와 [나루](../resources/battles/effects/sprout_strike/effect.json)의 `hitStop`은 타격 순간 공격 동작을 멈추는 시간으로 각각 0.024초, 약 0.0167초다. 설정 범위는 0~0.15초, 기본값은 0초다. 빗나감과 면역에는 일시 정지와 `impact` 효과를 적용하지 않는다.
 
 이전 묶음의 개별 `projectile` 값은 제거하고 각 기술에 `mode`를 지정한다. 1장 [설치 원본](../resources/sources/chapter1/skills.json)과 [시트 내보내기 도구](../resources/sources/chapter1/BakeEffects.ps1)는 제작용이다. 게임은 배포된 설정과 시트만 읽는다. 다른 게임의 효과를 추가할 때 이 도구를 수정할 필요가 없다.
 
@@ -800,6 +822,8 @@
 | `entries.{캐릭터 ID}` | 전투 시작과 재도전 시 해당 캐릭터가 바라보는 방향의 전투 진입 동작에 맞춰 한 번 재생한다. 진입 동작이 없으면 생략한다. |
 | `basicMelee.{캐릭터 ID}.swing` | 근접 기본 공격과 반격에서 휘두르는 소리. `at`은 공격 시작부터 타격까지의 시간에 적용한다. |
 | `basicMelee.{캐릭터 ID}.hit` | 일반 피해가 발생한 순간의 타격음. 치명타는 기존 `reactions.critical`을 우선한다. 빗나감과 면역에는 타격음을 재생하지 않는다. |
+| `basicMelee.{캐릭터 ID}.hitLeadSeconds` | 한 파일 안에서 물어뜯는 소리처럼 실제 타격이 들리는 지점까지의 시간(초). 타격음 재생 시점을 이만큼 앞당기되 해당 공격 시작보다 빨리 재생하지 않는다. 생략하면 0초다. |
+| `basicMelee.{캐릭터 ID}.useHitOnCritical` | 켜면 치명타에도 해당 인물의 타격음을 한 번만 재생한다. 기본값은 꺼짐이다. |
 | `castLead` (선택) | 시전 동작에 준비 구간이 있을 때만 한 번 재생한다. `at`은 준비 구간에서의 비율이다. |
 | `skills.{id}.cast` | 공격 준비나 시전. 일반 근접 공격의 휘두르기와 활시위 소리도 이 단계에 있다. |
 | `skills.{id}.flight` | 투사체가 발사된 뒤부터 도착할 때까지. `projectile` 기술에만 지정한다. |
@@ -809,13 +833,13 @@
 
 루나의 [소환음](../resources/battles/sounds/staff_summon.wav)은 진입 동작 5장 중 두 번째 장에서 시작한다. 6fps에서 `5 / 6 × 0.2`는 약 0.17초다. 소리가 커지다가 네 번째 장에서 지팡이가 나타날 때 맑게 울린다. 진입음만 끄려면 해당 캐릭터의 `volume`을 0으로 두거나 항목을 지운다. 여러 캐릭터가 함께 등장하면 각자 동작의 길이를 기준으로 `at`을 계산한다. 루나와 나루는 같은 파일을 같은 시점에 소환음으로 써서 함께 등장해도 한 번만 울린다.
 
-루나와 나루는 [C5 시안](../resources/references/staff_hits/c_series/C5.wav)을 각각 양손용 `staff_heavy`와 한손용 `staff_light`로 나눠 쓴다. `basicMelee`에 등록한 캐릭터는 근접 기본 공격과 반격에서 전용 소리가 공통 기술음과 일반 피격음을 대체한다. 캐릭터 항목을 지우면 공통 설정으로 돌아간다. 항목을 유지하고 `swing` 또는 `hit`만 생략하면 해당 단계가 무음이 된다.
+루나와 나루는 [C5 시안](../resources/references/staff_hits/c_series/C5.wav)을 각각 양손용 `staff_heavy`와 한손용 `staff_light`로 나눠 쓴다. 루나와 나루의 `swing.at`은 각각 0.38과 0.43이다. 공격 시작 후 약 0.111초와 0.125초에 휘두르는 소리가 시작되고 두 사람 모두 약 0.292초에 타격음이 이어진다. `basicMelee`에 등록한 캐릭터는 근접 기본 공격과 반격에서 전용 소리가 공통 기술음과 일반 피격음을 대체한다. 캐릭터 항목을 지우면 공통 설정으로 돌아간다. 항목을 유지하고 `swing` 또는 `hit`만 생략하면 해당 단계가 무음이 된다. 산늑대(`00000123`)는 일반 공격과 반격이 명중할 때 [C안 물어뜯기](../resources/battles/sounds/wolf_bite.wav)를 한 번 재생한다. `hitLeadSeconds`를 0.175로 두어 달려들 때 으르렁거리는 소리가 시작되고, 타격 순간에 이가 맞물린다. 산늑대는 치명타에도 같은 소리를 쓴다. 빗나감과 면역에는 각각의 판정음만 사용한다.
 
 범위 공격은 한 번의 시전과 명중에 기술음과 반응음을 각각 한 번만 재생한다. 여러 결과가 섞이면 피해를 우선하고 치명타가 있으면 치명음을 쓴다. 반격은 반격자의 기본 공격 설정을 따른다. 소리 파일을 읽을 수 없으면 해당 경로를 로그에 남기고 나머지 연출을 계속한다.
 
 ### 몬스터 처치 연출
 
-[전투 설정](../resources/config/combat.json) 최상위의 `"enemyDefeatEffect": "stardust"`가 [별가루 설정](../resources/battles/effects/stardust/effect.json)을 선택한다. 폴더를 복사하고 이 값을 새 폴더 이름으로 바꾸면 다른 색과 속도를 시험할 수 있다. 본편과 훈련장을 다시 실행하면 반영된다. 항목을 생략하면 적도 아군처럼 0.18초 동안 서서히 사라진다.
+[전투 설정](../resources/config/combat.json) 최상위의 `"enemyDefeatEffect": "stardust"`가 [별가루 설정](../resources/battles/effects/stardust/effect.json)을 선택한다. 폴더를 복사하고 이 값을 새 폴더 이름으로 바꾸면 다른 색과 속도를 시험할 수 있다. 본편과 훈련장을 다시 실행하면 반영된다. 항목을 생략하면 적은 0.18초 동안 서서히 사라진다.
 
 `battles/effects/{enemyDefeatEffect}/effect.json`에는 아래 항목을 쓴다. 몬스터의 전투 시트에서 직접 입자 위치를 구하므로 별도 이미지가 필요 없다.
 
@@ -888,22 +912,24 @@
 
 `field_ui.json`의 `hover`에서 적·상호작용·이동 가능·이동 불가 타일의 강조 색을 각각 `enemy`, `interactable`, `walkable`, `blocked`로 설정한다. 투명도를 포함한 색상이나 공용 색상 키를 쓸 수 있다.
 
-**동료 상태창**　파티 목록에서 동료를 선택한다. `switchKey`(기본 Q) 또는 다음 동료의 초상화로 전환한다. 종합 능력치 항목이나 보유 특성 카드에 포인터를 올리면 설명이 열리고, 좌클릭하면 고정된다. 고정한 설명이 칸을 넘을 때만 스크롤바가 나타난다. 마우스 휠이나 스크롤바 드래그로 본문을 읽는다. 다른 항목을 선택하면 첫 줄부터 표시한다. 같은 항목을 다시 클릭하거나 × 또는 Esc로 고정을 푼다. 키보드는 Tab으로 종합 능력치에 진입하고 위아래로 항목을 고른다. 포인트가 남아 있을 때 Tab을 다시 누르면 투자로 돌아간다.
+**동료 상태창**　파티 목록에서 동료를 선택한다. `switchKey`(기본 Q) 또는 다음 동료의 초상화로 전환한다. 기본 능력치 행에는 이름과 현재 수치를 표시하고, 배분할 점수가 있을 때만 `+` 버튼을 둔다. 행에 마우스를 올리면 오른쪽에 `stat.<ID>.description`을 띄운다. 기력의 ‘최대 MP 증가’처럼 효과를 짧은 명사구로 적는다. 포인터를 행 밖이나 `+` 버튼으로 옮기면 설명을 닫는다. 행을 클릭해도 설명이 고정되거나 점수가 배분되지 않는다. 마음은 공개 후 현재 수치를 보여 주며 설명은 `???`로 표시한다.
+
+종합 능력치에 포인터를 올리면 수치의 구성 내역과 최종 계산 결과만 표시한다. 배분 내역은 ‘항마 0’처럼 능력치 이름 뒤에 투자한 점수를 적는다. 보유 특성 카드에는 특성 설명을 표시한다. 두 창 모두 좌클릭하면 고정된다. 고정한 설명이 칸을 넘을 때만 스크롤바가 나타난다. 마우스 휠이나 스크롤바 드래그로 본문을 읽는다. 다른 항목을 선택하면 첫 줄부터 표시한다. 같은 항목을 다시 클릭하거나 × 또는 Esc로 고정을 푼다. 키보드는 Tab으로 종합 능력치에 진입하고 위아래로 항목을 고른다. 포인트가 남아 있을 때 Tab을 다시 누르면 투자로 돌아간다.
 
 - `combatStats`에는 `attack`, `defense`, `magic`, `resistance`, `hpRegen`, `mpRegen` 중 표시할 항목을 순서대로 넣는다. 계산은 전투와 같은 규칙을 쓴다. 흰여우의 MP 재생 비율은 [traits.json](../resources/config/traits.json)의 `definitions.mana_regen.effect.mpPercent`로 정한다. [현재 회복량과 반올림](../resources/battles/balance.md#종족-특성과-마력재생)
 - `symbols`에는 탭·속성·특성별 아이콘 경로와 색을 둔다. `hoverDelay`는 초 단위 대기 시간, `traitHeight`는 카드 높이, `tooltipPadding`은 설명창 안쪽 여백이다. 특성 카드는 해당 특성만 설명한다. 여러 보정의 계산 과정은 종합 능력치에서 확인한다.
 - 장비 탭은 [소지품과 장비](#소지품과-장비)의 현재 착용 목록을 읽는다. 인벤토리 설정이 없는 리소스 묶음은 기존 `status.json`의 `equipment.<캐릭터 ID>`를 표시용으로 쓸 수 있다.
 - [가방 화면](../resources/ui/inventory.json)의 `window`는 창 크기다. `columnWidths`의 세 수는 왼쪽 캐릭터·능력치, 가운데 목록, 오른쪽 아이템 정보의 너비 비율이다. 1장은 `[574, 536, 402]`를 쓴다. `grid`는 [열 수, 행 수] 순이며 각 값은 1~8이다. 생략하면 `[5, 5]`이고 1장은 `[5, 6]`으로 한 페이지에 30칸이다. `detailIconSize`는 아이템 정보의 아이콘 크기다. `tabs`의 `all`은 전체, `weapon`·`armor`·`accessory`·`shoes`는 해당 `slot`, `consumable`은 소모품, `keyItem`은 사건 중요품을 표시한다. 왼쪽 장비 칸은 물품 정의에서 부위가 처음 나타나는 순서대로 만든다. 상단의 골드 아이콘은 공용 시트의 `coins`다.
 - 소지품 전신 일러스트는 [inventory.json](../resources/ui/inventory.json)의 `portraits.file`에 UI 폴더 기준 시트 경로를, `portraits.regions.<캐릭터 ID>`에 왼쪽 위부터 잰 픽셀 단위의 `[x, y, 너비, 높이]`를 지정한다. 지정한 영역이 없거나 읽을 수 없으면 해당 인물의 대화 초상화를 쓰고, 초상화도 없으면 대기 동작을 표시한다.
-- 1장은 [전신 원본](../resources/sources/chapter1/portraits/inventory.png)을 [소지품 전용 시트](../resources/ui/portraits/inventory.png)로 설치한다. [루나와 나루 비교](../resources/references/field_ui/fullbody_preview/inventory_pair.png) · [생성 기록](../resources/references/field_ui/fullbody_preview/fullbody.imagegen.json)
-- 소지품의 종합 능력치는 `status.json`의 `combatStats` 순서로 배치하고 이동과 속도를 추가한다. 설명은 상태창과 같은 `hoverDelay`와 `tooltipPadding`을 사용한다.
+- 1장은 [전신 원본](../resources/sources/chapter1/portraits/inventory.png)을 [소지품 전용 시트](../resources/ui/portraits/inventory.png)로 설치한다. [루나](../resources/references/soft_anime_01/chapter1/inventory_luna.png) · [나루](../resources/references/soft_anime_01/chapter1/inventory_naru.png) · [생성 기록](../resources/references/soft_anime_01/chapter1/installed.imagegen.json)
+- 소지품의 종합 능력치는 `status.json`의 `combatStats` 순서로 배치하고 이동과 속도를 추가한다. 수치 내역과 최종값은 상태창과 같은 형식으로 표시하며 `hoverDelay`와 `tooltipPadding`을 공유한다.
 
 `status.json`의 `effectKinds`에 기술 효과별 설명 키를 둔다. 개별 기술 설명을 기본 언어에서도 찾지 못하면 해당 효과의 설명을 사용한다. `strike`, `spell`, `cover`는 필수다. `heal`, `empower`, `expose`, `haste`, `slow`, `buff`, `debuff`, `cleanse`, `dispel`을 생략하면 해당 효과는 공통 미등록 문구를 쓴다.
 
 대화 초상화는 `field_ui.json`의 `dialogue.portraits`에 화자 이름 키와 이 파일 기준의 상대 경로로 등록한다. `portraitHeightTiles`는 기본 5.75칸이며 0이면 숨긴다. `portraitMaxWidthRatio`는 대화창 너비 대비 최대 폭(기본 0.25)이며 원본 비율을 유지한다. `portraitAlignment`는 남는 공간에서 왼쪽 0, 가운데 0.5, 오른쪽 1로 지정한다. 두 값 모두 0~1 범위다. 이름표가 초상화를 따라간다.
 
 - 1장은 `character.00000001.name`에 `portraits/luna.png`, `character.00000121.name`에 `portraits/naru.png`를 쓴다. 설치 원본은 `resources/sources/chapter1/portraits/`에 둔다.
-- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 눈높이를 맞춘다. 루나의 외형은 [채택 시안](../resources/references/luna_crimson/approved.png)와 [기본 초상화](../resources/sources/chapter1/portraits/luna.png)를 기준으로 한다. 짧은 은백색 머리의 끝이 볼과 목 옆에서 가볍게 뻗친다. 정면에서 보았을 때 화면 오른쪽 귀 아래에 금색 네 갈래 별핀으로 와인색 리본을 고정한다. 필드와 마찬가지로 대화, 타이틀, 스토리 일러스트에도 머리띠를 그리지 않는다. 기본 표정은 차분하고 또렷한 B안이다. 나루는 [루나의 대화 초상화](../resources/references/luna_crimson/dialogue.png)에 도트 크기와 선 굵기, 머리카락의 명암을 맞춘다. 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/field_ui/dialogue_luna.png) · [나루 대화 화면](../resources/references/field_ui/dialogue_naru.png) · [일러스트 생성 프롬프트](../resources/references/portraits/dialogue_portraits.imagegen.json)
+- 대화용 초상화는 중학생 또래의 정면 상반신을 그린다. 귀 끝까지 들어오는 1254×1254 투명 PNG에 두 사람의 눈높이와 선 굵기, 명암을 맞춘다. [루나](../resources/sources/chapter1/portraits/luna.png)는 짧은 은백색 머리와 루비색 눈을 지녔다. 화면 오른쪽 귀 아래에 금색 네 갈래 별핀으로 와인색 리본을 고정한다. 필드와 마찬가지로 대화, 타이틀, 스토리 일러스트에도 머리띠를 그리지 않는다. [나루](../resources/sources/chapter1/portraits/naru.png)는 호박색 눈과 바깥으로 뻗는 짧은 머리, 정수리의 둥글게 말린 머리카락과 두 개의 술이 달린 붉은 매듭을 살린다. 나루는 루나보다 조금 더 활짝 웃으며 말한다. 나루의 얼굴에는 주근깨를 넣지 않는다. [루나 대화 화면](../resources/references/soft_anime_01/applied/dialogue_luna.png) · [나루 대화 화면](../resources/references/soft_anime_01/applied/dialogue_naru.png) · [표정과 대사 연출](#표정과-대사-연출)
 
 `gem.showCorners`와 `gem.showAccent`는 기본으로 끄며 `gem.visible`을 끄면 보석 전체를 숨긴다. 필수 설정이 없으면 메뉴를 비활성화한다. 선택 아이콘과 음원은 누락돼도 텍스트와 무음으로 조작할 수 있어야 한다.
 
@@ -919,15 +945,15 @@
 - 시간은 새로시작을 누른 순간부터 초 단위로 센다. `fadeSeconds`는 첫 그림이 완전히 밝아지는 시점, `cardAt`은 장 제목을 띄우기 시작하는 시점, `revealAt`은 다음 그림을 여는 시점, `duration`은 첫 사건으로 넘어가는 시점이다. 앞에서부터 양수로 오름차순을 지킨다.
 - `cardFadeInSeconds`와 `cardFadeOutSeconds`는 장 제목이 나타나고 사라지는 데 걸리는 시간이다. 두 값은 양수이고 합이 `revealAt - cardAt` 이하여야 한다. 남은 시간 동안 제목을 선명하게 유지한다. 생략하면 각각 전체 제목 구간의 28%, 21%를 쓴다.
 - `nextImage`는 첫 대사 직전에 보여 줄 그림이다. `effect`는 첫 그림에 적용하는 프래그먼트 셰이더로 `texture`와 `seconds`를 받고 정점 색의 알파를 유지한다. `soundtrack`은 도입부 전체에 쓰는 곡으로 [배경음악의 사용 여부와 음량](code.md#사건과-저장)을 따른다. 셋 모두 생략할 수 있다. 효과를 쓸 수 없으면 원화를 그대로 보여 준다.
-- 1장은 `resources/sources/chapter1/opening.json`에서 00과 01을 연결한다. 1초에 밤 장면이 완전히 보인다. 5.9초부터 0.6초 동안 장 제목이 나타나고 1.1초간 유지된다. 7.6초부터 3초간 페이드아웃한 뒤 10.6초에 01이 밝아지기 시작한다. 11.8초에 첫 대사를 띄운다. `opening.frag`의 좌표는 1672×941 원화 기준이다. `opening.wav`는 그대로 설치한다. 음향을 바꿀 때만 NumPy가 설치된 환경에서 `python -B resources/sources/chapter1/opening_audio.py`로 다시 만든다. 오프닝 원본과 번역은 `python -B resources/sources/chapter1/install.py --story-only`로 설치한다.
+- 1장은 `resources/sources/chapter1/opening.json`에서 00과 01을 연결한다. 1초에 밤 장면이 완전히 보인다. 5.9초부터 0.6초 동안 장 제목이 나타나고 1.1초간 유지된다. 7.6초부터 3초간 페이드아웃한 뒤 10.6초에 01이 밝아지기 시작한다. 11.8초에 첫 대사를 띄운다. `opening.frag`의 좌표는 1672×941 원화 기준이다. 00에는 밤하늘의 고정된 별만 그린다. 2.84초부터 5.48초까지 셰이더가 별똥별과 꼬리를 그린다. `opening.wav`는 그대로 설치한다. 음향을 바꿀 때만 NumPy가 설치된 환경에서 `python -B resources/sources/chapter1/opening_audio.py`로 다시 만든다. 오프닝 원본과 번역은 `python -B resources/sources/chapter1/install.py --story-only`로 설치한다.
 
 ### 시작 화면
 
 - `ui/title.png`와 필드 메뉴가 있으면 타이틀을 연다. 배경이 없으면 필드에서 시작하고 `title_scene.json`이 없으면 정지 배경을 쓴다. 정지 배경에도 메뉴 설정을 적용하려면 `title_scene.json`에서 `animated`를 `false`로 지정한다.
 - `title_scene.json`의 선택 항목 `style`은 1768×1000 좌표를 사용한다. `logoCenter`, `logoSize`, `buttonOrigin`, `buttonSize`는 두 숫자의 배열이며 순서대로 로고 중심·최대 크기·첫 버튼 좌상단·버튼 크기다. `buttonStep`은 버튼 사이의 세로 이동량이며 버튼 높이 이상이어야 한다. 네 버튼이 모두 화면에 들어와야 한다.
 - `style`의 `fontSize`, `showStars`, `selectedStar`, `shadow`, `logoText`, `logoOutline`은 버튼 글자 크기, 버튼 별 장식 표시, 선택 별 색, 그림자, 대체 로고 글자와 테두리 색이다. `normal`과 `selected`에서 `top/bottom/edge/inset/accent/text`로 위쪽·아래쪽·테두리·안쪽 선·장식·문자 색을 지정한다. 기본 배치는 1장과 같다.
-- 1장 타이틀은 [2번 굵은 도트](../resources/references/scene_spark/spark-pixel-2.png) 스타일을 쓴다. [타이틀 원화](../resources/sources/chapter1/title_source.png) 속 루나는 화면 오른쪽에서 검지만 펴고 그 끝에 닿은 별을 바라본다. 머리끝과 리본, 망토가 바람에 흔들린다. 대화 초상화도 [같은 리본과 별핀을 단 모습](../resources/ui/portraits/luna.png)을 쓴다. [얼굴 수정 프롬프트](../resources/references/title_pixel_2/title.imagegen.json) · [게임 화면](../resources/references/title_pixel_2/in-game.png) · [이전 디자인의 8초 영상](../resources/references/title_pixel_2/title-motion.mp4) · [레이어 생성 프롬프트](../resources/references/title_pixel_2/animation.imagegen.json)
-- 1장에서는 1672×941 크기의 배경 `title.png`, 투명 인물 `title_actor.png`에 같은 크기의 반쯤 감은 눈 `title_blink_half.png`, 감은 눈 `title_blink_closed.png`를 같은 좌표에 맞춘다. 게임이 별과 반사광을 따로 그린다. 검지 끝에 별 아래쪽이 닿도록 중심을 `[910, 251]`, 반지름을 49, 반사광 위치를 `[911, 280]`으로 정한다. `bob`을 0으로 두어 별은 제자리에서 반짝인다.
+- 1장 [타이틀 원화](../resources/sources/chapter1/title_source.png)는 [1번 안](#일러스트-화풍)을 따른다. 루나는 화면 오른쪽에서 검지 끝에 닿은 별을 바라본다. 머리끝과 리본, 망토가 바람에 흔들린다. [기본 화면](../resources/references/soft_anime_01/applied/title.png) · [눈을 반쯤 감은 순간](../resources/references/soft_anime_01/applied/title_half.png) · [눈을 감은 순간](../resources/references/soft_anime_01/applied/title_blink.png)
+- 1장에서는 1672×941 크기의 원화를 정지 화면 `title.png`와 움직임을 적용하는 `title_actor.png`에 함께 쓴다. 같은 구도의 `title_blink_half.png`와 `title_blink_closed.png`에서 `blink.eyes`로 지정한 눈 부분만 덧그린다. 원화의 별에 반짝임과 입자가 맞도록 중심을 `[904, 252]`, 반지름을 49, 손끝 반사광 위치를 `[904, 279]`로 정한다. `bob`을 0으로 두어 별은 제자리에서 반짝인다.
 - `title_logo_{code}.png`는 투명 PNG다. 한국어는 ‘별의 마녀 / 루나’, 영어는 ‘Luna, / the Star Witch’ 두 줄로 이름을 크게 쓴다. 해당 언어 로고가 없으면 `ui.title.name`을 그린다.
 - `title_scene.json` 버전 1의 `periodSeconds`는 양수이며 기본 8초다. 1장은 한 주기에 별과 호흡이 두 번 반복된다. `star.enabled`를 끄거나 `star`를 빼면 별·입자·반사광이 함께 사라진다. 켤 때는 `center/reflection/radius/bob`을 둔다.
 - `wind`는 영역·고정점·끝점과 휘어짐을, `breathing`은 양 어깨·반경·상승량을 지정한다. `blink.eyes`에 눈 영역을 맞추고 `phases`(주기 비율)와 `starts`(초) 중 하나로 시점을 정한다. 1장은 20%·78.5% 지점에서 각각 0.19초간 깜빡인다.
@@ -941,31 +967,52 @@
 | 1장 인물 | 외형과 장비 |
 |---|---|
 | 루나 `00000001` | [은백색 단발과 와인색 리본, 금색 별핀](../resources/references/luna_crimson/approved.png), 루비색 눈, 진홍색 망토, 닫힌 갈색 옆가방 |
-| 나루 `00000121` | 바깥으로 뻗친 흰 단발, 호박색 눈, 붉은 리본, 청록 망토, 갈색 백팩 하나 |
+| 나루 `00000121` | 끝이 바깥으로 뻗친 흰 단발, 위로 말린 머리카락, 호박색 눈, 주황색 매듭 장식, 청록 망토, 갈색 백팩 하나 |
 
 루나와 나루는 작은 흰여우 귀와 꼬리 하나가 있다. 필드 대기 키는 두 사람 모두 귀 끝부터 부츠 밑까지 102픽셀이다. [시작 능력치](../resources/battles/balance.md#기본-능력치와-배분) · [직업과 기술](../resources/battles/balance.md#루나와-나루의-직업)
 
-루나는 [초기 스프라이트](../resources/characters/00000001/previews/luna_128.png)의 동작에 [현재 색상](#그림별-색상-설정)을 적용한다. [필드 대기와 걷기](../resources/characters/00000001/previews/luna_idle_walk.gif)는 빈손이다. 전투가 시작되면 [지팡이 소환](../resources/references/luna_128/ribbon_staff.gif)을 한 번 재생한다. 불빛이 붉은 수정 지팡이로 변하고 루나는 지팡이를 두 손으로 잡는다. 전투 대기(`battle_idle`), 이동(`battle_walk`), 피격(`battle_hurt`) 중에도 지팡이를 유지한다. 짧은 은백색 머리와 금색 네 갈래 별핀을 유지한다.
+루나는 [필드 대기와 걷기](../resources/references/soft_anime_01/pearl/motion.gif)에서 빈손이다. 전투가 시작되면 [지팡이 소환](../resources/references/luna_128/ribbon_staff.gif)을 한 번 재생한다. 불빛이 붉은 수정 지팡이로 변하고 루나는 지팡이를 두 손으로 잡는다. 전투 대기(`battle_idle`), 이동(`battle_walk`), 피격(`battle_hurt`) 중에도 지팡이를 유지한다. 짧은 은백색 머리와 금색 네 갈래 별핀을 유지한다.
 
 나루는 필드에서 빈손으로 다니고 전투 중에는 초록색 한손 지팡이를 든다. [원본과 시트 제작 스크립트](../resources/sources/chapter1/characters/00000121/sources/summon/Pack.ps1)는 각 동작의 손 위치를 기준으로 소환·대기·이동·피격 시트를 만든다. 실행하면 제작용 `sprites` 폴더가 갱신된다. 게임에 반영할 때는 이 네 폴더를 `resources/characters/00000121/sprites/`에도 복사한다.
 
+장비를 교체해도 전투 화면에서 루나와 나루가 드는 지팡이의 외형은 바뀌지 않는다. 공격 동작은 지팡이와 손을 한 프레임에 함께 그린다.
+
 [시전 동작 제작](../resources/sources/chapter1/BakeStaffStrikes.ps1) 시 `-LunaCast`는 [루나](../resources/sources/chapter1/BakeLunaCast.hpp), `-NaruCast`는 [나루](../resources/sources/chapter1/BakeNaruCast.hpp)의 `sprites/battle_cast`만 다시 만든다. `-Cast`는 두 사람의 시트를 모두 다시 만든다. 나루는 1장 제작 원본도 함께 갱신한다. 두 캐릭터 모두 주문 종류에 관계없이 각자의 시전 동작을 공유한다. 투사체는 `sourceHeight`로 출발 높이를 정하고, 대상에게 바로 나타나는 마법은 `at: "target"`과 `targetHeight`로 표시 위치를 정한다.
 
-루나와 나루의 근접 기본 공격은 [BakeStaffStrikes.ps1](../resources/sources/chapter1/BakeStaffStrikes.ps1)로 다시 만든다. [동작 설정](../resources/sources/chapter1/BakeStaffStrikes.cpp)의 앞뒤 자세와 손 좌표, 지팡이 각도를 조정한 뒤 실행하면 두 캐릭터의 `sprites/battle_basic_melee`와 나루의 제작용 시트, `cinder_strike`와 `sprout_strike`의 `glow.png` 및 `impact.png`가 갱신된다. 지팡이의 궤적은 공격 동작에 포함하며, 명중 섬광과 입자는 별도 시트로 만든다. 루나의 시트에는 `config/art_palettes.json`으로 전투 대기와 같은 색을 적용한다.
+루나의 양손 내려치기는 [BakeLunaOverhead.cjs](../resources/sources/chapter1/BakeLunaOverhead.cjs)와 [앞뒤 원본](../resources/characters/00000001/sources/overhead_body.png)을 사용한다. 원본에는 전투 색상이 이미 적용되어 있다. 프로젝트 루트에서 `node resources/sources/chapter1/BakeLunaOverhead.cjs tmp/luna-overhead`를 실행한다. FFmpeg가 PATH에 없으면 마지막 인수로 실행 파일 경로를 지정한다. [캐릭터 설정](../resources/characters/00000001/character.json)의 프레임별 기준점을 사용하므로 시트와 설정을 함께 확인한다. 검토한 `overhead_front.png`와 `overhead_back.png`를 [루나의 근접 공격 폴더](../resources/characters/00000001/sprites/battle_basic_melee/)에 넣는다.
 
-[초기 제작 원화](../resources/characters/00000001/sources/)와 [생성 기록](../resources/characters/00000001/sources/luna_128.imagegen.json)을 참고한다. [초기 설치본](../resources/backup/chapter1-20261225-015742/characters/00000001/)에는 `character.json`, 앞뒤 시트 8장, 미리보기 1장이 들어 있다. 루나의 필드와 전투에는 [눈매 비교](../resources/references/luna_128/field_eyes/comparison.png)에서 채택한 [A안](../resources/references/luna_128/field_eyes/A.png)을 쓴다. 필드 정면 대기에서 눈을 뜬 104개 프레임과 걷기 4개 프레임의 눈을 교체했다. 눈을 깜빡이는 9개 프레임과 뒷모습은 그대로 유지한다. [제작 기록](../resources/references/luna_hairpins/field_eyes.imagegen.json)에 걷기 프레임별 위치를 적었다.
+나루의 오른쪽 귀에서 왼팔 쪽으로 베는 한손 공격은 [BakeNaruSweep.cjs](../resources/sources/chapter1/BakeNaruSweep.cjs)로 만든다. 프로젝트 루트에서 `node resources/sources/chapter1/BakeNaruSweep.cjs tmp/naru-sweep`를 실행한다. `sweep_front.png`와 `sweep_back.png`는 [전투용](../resources/characters/00000121/sprites/battle_basic_melee/)과 [제작용](../resources/sources/chapter1/characters/00000121/sprites/battle_basic_melee/)에 함께 넣고, 양쪽 캐릭터 설정의 `battle_basic_melee`에 `sweep.json`의 프레임 수와 기준점을 사용한다.
+
+일반 공격의 명중 효과는 `node resources/sources/chapter1/BakeBasicImpact.cjs tmp/basic-impact`로 만든다. [생성 코드](../resources/sources/chapter1/BakeBasicImpact.cjs)가 내보낸 `effect.json`, `glow.png`, `impact.png` 세 파일을 [공통 명중 효과 폴더](../resources/battles/effects/basic_impact/)에 넣는다. 두 명령 모두 마지막 인수로 FFmpeg 경로를 지정할 수 있다. 무기 궤적은 캐릭터 시트에 들어 있으며 명중 효과는 대상 위치에서 0.30초 동안 재생한다.
+
+[초기 제작 원화](../resources/characters/00000001/sources/)와 [생성 기록](../resources/characters/00000001/sources/luna_128.imagegen.json)을 참고한다. [초기 설치본](../resources/backup/chapter1-20261225-015742/characters/00000001/)에는 `character.json`, 앞뒤 시트 8장, 미리보기 1장이 들어 있다.
+
+### 루나와 나루의 필드 B안
+
+[필드의 앞뒤 모습](../resources/references/soft_anime_01/field_look_b/poses.png)은 두 사람의 대화 일러스트를 기준으로 한다. 루나는 별핀과 와인색 리본, 나루는 주황색 매듭과 위로 말린 머리카락으로 구분한다. 루나는 가방을 앞에 메므로 [뒷모습](../resources/references/soft_anime_01/field_look_b/map_climb.png)에는 어깨에서 허리로 이어지는 사선 끈만 보인다. 나루의 등에는 갈색 백팩이 보인다. [소나무 숲](../resources/references/soft_anime_01/field_look_b/creek_entry.png) · [대화 중 앞뒤 모습](../resources/references/soft_anime_01/field_look_b/visual_ripple.png) · [제작 기록](../resources/references/soft_anime_01/field_look_b/installed.imagegen.json)
+
+[Pack.ps1](../resources/sources/chapter1/field_look_b/Pack.ps1)의 `-OutputDirectory`에 새 폴더를 지정한다. [FieldAtlas.cs](../resources/sources/chapter1/field_look_b/FieldAtlas.cs)는 대기용 몸체의 앞면은 `frontBase.png`, 뒷면은 루나의 경우 `backStrapBase.png`, 나루는 `backBase.png`에서 가져온다. `half.png`와 `closed.png`는 눈을 깜빡일 때 사용한다. 걷기는 `walkFront.png`와 `walkBack.png`에서 꼬리와 루나의 등 부분에 각각 `walkFrontBase.png`와 `walkBackBase.png`의 해당 부분을 덧댄 뒤 꼬리를 합친다.
+
+결과물에서 `00000001`과 `00000121`의 `sprites/idle`과 `sprites/walk`를 `resources/characters/`의 같은 경로에 설치한다. 나루는 `resources/sources/chapter1/characters/00000121/`에도 같은 시트와 `character.json`을 유지한다. 대기 시트의 발 기준점은 `[70, 124]`, 걷기는 `[64, 120]`이다. 눈 영역과 재생 간격은 아래 눈 깜빡임 표를 따른다.
+
+루나의 전투 눈매는 [이전 눈매 B안](../resources/references/luna_crimson/field_eyes_preview.png)을 유지한다. [이전 필드 눈매 제작 기록](../resources/references/luna_crimson/field_eyes_b/installed.imagegen.json)
 
 ### 그림별 색상 설정
 
-[색상표](../resources/config/art_palettes.json)는 선택 설정이다. 파일을 생략하면 모든 그림에 원래 색을 쓴다. [채택 시안](../resources/references/luna_crimson/approved.png) · [제작 기록](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [타이틀](../resources/references/luna_crimson/title.png) · [대화](../resources/references/luna_crimson/dialogue.png) · [전투](../resources/references/luna_crimson/battle.png)
+[색상표](../resources/config/art_palettes.json)는 선택 설정이다. 파일을 생략하면 모든 그림에 원래 색을 쓴다. [채택 시안](../resources/references/luna_crimson/approved.png) · [제작 기록](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [이전 타이틀](../resources/references/luna_crimson/title.png) · [이전 대화](../resources/references/luna_crimson/dialogue.png) · [전투](../resources/references/soft_anime_01/chapter1/creek_opening.png)
 
 - `version`은 1이다. `ramps`에서 `hue`에 원본 색상각의 구간을 0~360도 안에서 지정한다. 경계 안쪽 5도에서는 원래 색과 섞는다. `chroma`는 RGB 최댓값과 최솟값의 차이가 이 수치보다 작은 색에 적용 강도를 낮추는 기준이다. 기본값은 24다.
-- `stops`에는 [밝기, 빨강, 초록, 파랑]을 0~255 정수로 넣는다. 밝기는 RGB의 최댓값과 최솟값의 평균을 내림한 값이다. 첫 행은 0, 마지막은 255이며 사이 색은 선형 보간한다.
+- `stops`에는 [밝기, 빨강, 초록, 파랑]을 0~255 정수로 넣는다. 밝기는 RGB의 최댓값과 최솟값의 평균을 내림한 값이다. 첫 행은 0, 마지막은 255이며 사이 색은 선형 보간한다. `erase: true`를 쓸 때는 `stops`를 생략한다. 이 경우 선택한 색의 불투명도가 선택 강도에 비례해 줄어든다.
 - `textures[].files`에는 게임이 읽는 경로를 `resources/` 기준으로 한 번씩 등록한다. `grid`는 윤곽 좌표의 기준 너비와 높이다. 가로 시트에서 `frameWidth`를 실제 프레임 폭으로 지정하면 칸마다 같은 영역을 반복한다.
 - `regions`마다 `ramp`에 색상표 이름을 넣고 `polygon`에 [x1, y1, x2, y2, …] 순으로 꼭짓점을 넣는다. 윤곽을 생략하면 전체가 대상이다. 겹치면 뒤에 지정한 영역을 쓴다. 예를 들어 망토와 리본에는 진홍색을, 그 안의 눈동자와 수정에는 루비색을 쓴다. 배경이나 다른 인물과 색이 겹치는 삽화는 옷과 눈 등의 윤곽을 따로 지정한다. 구도가 바뀌면 윤곽을 검토하고 게임을 재실행한다.
-- 루나의 기본 초상화는 투명 PNG다. 필드와 전투의 동작 시트, 여섯 표정, 타이틀의 인물과 눈 깜빡임, 1장 삽화는 게임에서 색상을 적용하므로 원본 파일을 열면 이전 색이 보인다. 프레임 위치와 투명도는 유지한다.
+- 선택 항목 `colorLayers`의 키는 원본 시트 경로, 값은 같은 크기의 색상 레이어 경로다. 둘 다 `resources/` 기준이다. 영역별 색상 처리 후 레이어의 불투명도에 따라 RGB를 섞는다. 원본의 투명도와 프레임 위치는 유지한다.
+- 타이틀과 눈 깜빡임, 두 사람의 기본 초상화와 표정 시트, 소지품 전신화, 1장 삽화는 원화의 색을 그대로 쓴다. 루나의 전투 시트에는 진홍색과 루비색을 적용한다. 두 사람의 [필드](../resources/references/soft_anime_01/pearl/field.png)와 [전투](../resources/references/soft_anime_01/pearl/battle.png)에서 꼬리에 C안의 색을 입히고 걷기 윤곽선은 같은 인물과 방향의 대기 프레임에서 가져온다.
 
-[전투 원화](../resources/characters/00000001/sources/ribbon_staff/)와 [제작 기록](../resources/references/luna_hairpins/ribbon_staff.imagegen.json)을 함께 관리한다. [Pack.ps1](../resources/characters/00000001/sources/ribbon_staff/Pack.ps1)의 `-OutputDirectory`에 새 폴더를 지정하면 전투 시트 8장과 미리보기가 만들어진다. 전투 시작 자세와 눈매는 현재 필드 대기 시트에서 가져온다. 소환, 대기, 이동, 피격 중 눈을 뜨는 12개 프레임에는 같은 A안을 쓴다. 소환 중에 눈을 감는 동작과 대기 중 깜빡임, 피격 표정은 유지한다. 전투 이동은 [꼬리 레이어](../resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png)의 0번과 11번을 번갈아 쓴다. [절반 속도 미리보기](../resources/references/luna_128/ribbon_staff_slow.gif)에서 앞뒤 동작을 확인할 수 있다.
+[나루의 눈과 윤곽](../resources/sources/chapter1/NaruInk.cjs)은 필드 대기·걷기와 전투 소환·대기·이동·시전·피격의 색상 레이어, 사선 베기 제작에 함께 사용한다. 필드 정면의 눈은 전투와 같은 색을 쓰되 얼굴 비율과 걸음별 높이에 맞춰 그린다. 눈을 감거나 반쯤 감은 프레임은 원래 표정을 유지한다. 두 사람의 기본 공격 시트에는 이미 꼬리와 윤곽 색이 적용돼 있으므로 색상 레이어를 덧씌우지 않는다.
+
+시트를 교체하면 프로젝트 루트에서 `node resources/sources/chapter1/BakeFur.cjs 새폴더`로 [색상 레이어](../resources/config/pearl/)를 다시 만든다. FFmpeg 실행 파일 경로는 두 번째 인자로 지정할 수 있다. [생성 코드](../resources/sources/chapter1/BakeFur.cjs)가 만든 `config/pearl/`을 `resources/config/pearl/`에 두고 `colorLayers.json`의 항목을 `art_palettes.json`의 `colorLayers`에 반영한다. [C안 제작 기록](../resources/references/soft_anime_01/pearl/installed.imagegen.json)
+
+[전투 원화](../resources/characters/00000001/sources/ribbon_staff/)와 [제작 기록](../resources/references/luna_hairpins/ribbon_staff.imagegen.json)을 함께 관리한다. [Pack.ps1](../resources/characters/00000001/sources/ribbon_staff/Pack.ps1)의 `-OutputDirectory`에 새 폴더를 지정하면 전투 시트 8장과 미리보기가 만들어진다. 전투용으로 보관한 [이전 필드 시트](../resources/characters/00000001/sources/ribbon_staff/field_reference/)에서 B안의 눈을 가져와 소환·대기·이동·피격 시트를 만든다. 그다음 [BakeStaffStrikes.ps1](../resources/sources/chapter1/BakeStaffStrikes.ps1)을 `-LunaCast`로 실행해 주문 시전을 만들고 위의 양손 내려치기 제작 절차로 근접 공격을 만든다. 정면에서 눈을 뜬 50프레임에만 B안을 적용했다. 눈을 감는 동작과 뒷모습은 유지한다. 전투 이동은 [꼬리 레이어](../resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png)의 0번과 11번을 번갈아 쓴다. [현재 전투 화면](../resources/references/soft_anime_01/chapter1/creek_opening.png)과 [이전 동작 미리보기](../resources/references/luna_128/ribbon_staff_slow.gif)를 참고한다.
 
 <details>
 <summary>이전 A안 스프라이트 제작 자료</summary>
@@ -991,25 +1038,26 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | `battle_walk` (선택) | 4장, 8fps 반복 | (64, 120). 루나는 두 손, 나루는 한 손으로 지팡이를 잡고 걷는다. 전용 동작이 없는 방향에서는 일반 걷기를 쓴다. |
 | `battle_idle` | 4장, 4fps 반복 | (64, 120). 발을 고정하고 가볍게 호흡한다. |
 | `battle_cast` (선택) | 90장, 30fps 한 번 | (64, 120). 두 사람 모두 양발을 고정한다. 0.30~2.40초 동안 루나는 눈을 감고 처음의 비스듬한 지팡이 자세를 유지한다. 나루는 눈을 뜬 채 지팡이를 들어 올린다. 루나는 빨간 보석, 나루는 초록 보석만 밝아진다. |
-| `battle_basic_melee` (선택) | 11장, 루나 20fps·나루 22fps 한 번 | (64, 120). 근접 기본 공격과 반격에 사용한다. 여섯 번째 장에서 루나는 두 손으로 내려치고 나루는 한 손으로 휘두른다. |
+| `battle_basic_melee` (선택) | 루나·나루 71장 120fps, 한 번 재생 | 근접 기본 공격과 반격은 두 사람 모두 `frameAnchors`를 따른다. 36번째 장에서 타격한다. 루나는 양손으로 내려치고 나루는 한손으로 사선으로 벤다. |
+| `collapse` | 8장, 10fps 한 번 | (64, 120). [루나](../resources/characters/00000001/sprites/collapse/front.png)와 [나루](../resources/characters/00000121/sprites/collapse/front.png)는 전투에서 HP가 0이 되는 순간부터 쓰러지며 마지막 자세를 유지한다. 앞·뒤 두 방향을 준비한다. |
 | `battle_hurt` | 4장, 10fps 한 번 | (64, 120). 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
 
 **시전 발동 프레임**  `animations.battle_cast.front`와 `back`에 선택 항목 `releaseFrame`을 지정할 수 있다. 프레임 번호는 0부터 세며 허용값은 1 이상 `frames` 미만의 정수다. 지정한 방향은 `loop: false`와 양수 `fps`를 사용한다. [루나](../resources/characters/00000001/character.json)는 두 방향 모두 42번 프레임에서 발동한다. 파이어볼은 준비 1.10초와 시전 0.30초를 거쳐 1.40초에 발사된다. [나루](../resources/characters/00000121/character.json)는 양방향 모두 45번 프레임에서 발동한다. 치유의 손길은 준비 1.20초와 시전 0.30초를 거쳐 1.50초에 회복량을 반영한다. [시전 시간 계산](code.md#전투)
 
-**전투 진입** — 진입 특성이 없으면 `battle_enter`를 사용한다. 흰여우는 `character.json`에서 `animations.battle_summon`의 `front`와 `back`에 각 방향의 `image`, `frames`, `fps`, `loop: false`를 지정한다. 한 번 재생하는 시간은 기본 속도에서 `frames / fps`초다. 해당 방향의 동작을 생략하면 `battle_idle`로 시작한다. 루나의 소환 동작 첫 장은 필드 대기 자세의 발을 전투 기준점에 맞춘 것이다.
+**전투 진입** — 진입 특성이 없으면 `battle_enter`를 사용한다. 흰여우는 `character.json`에서 `animations.battle_summon`의 `front`와 `back`에 각 방향의 `image`, `frames`, `fps`, `loop: false`를 지정한다. 한 번 재생하는 시간은 기본 속도에서 `frames / fps`초다. 해당 방향의 동작을 생략하면 `battle_idle`로 시작한다. 루나의 소환 동작 첫 장은 전투용으로 보관한 이전 대기 자세의 발을 전투 기준점에 맞춘 것이다.
 
 **필드 대기 모션** — `character.json` 최상위의 선택 항목 `idlePlayback`은 모든 `idle` 방향에 적용한다. 각 방향은 `loop: true`와 양수 `fps`를 쓴다. `waitSeconds`는 대기 시간(초), `waitFrames`는 대기 중 한 번 재생할 구간, `motion`은 이어서 재생할 구간의 배열이다. 구간은 0부터 세어 양 끝을 포함한 `[첫 프레임, 마지막 프레임]`으로 적는다. 모든 구간은 시트 안에 있어야 하며 대기 시간은 `waitFrames`를 재생하기에 충분해야 한다.
 
 **꼬리** — 두 사람 모두 `waitFrames: [0, 0]`으로 쉰다. 10~13번으로 움직이기 시작하고 14~49번과 50~85번으로 한 번씩 왕복한다. 나루는 50~85번을 한 번 더 재생한다. 86~92번으로 돌아온 뒤 다시 대기한다.
 
-꼬리 뿌리를 고정하고 끝이 중간보다 약 2프레임 늦게 따라오게 한다. 앞에서는 몸 뒤로, 뒤에서는 허리 위로 지나가며 나루의 뿌리는 백팩 바로 아래에 둔다.
+[기존 꼬리 시트](../resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png)의 113장을 대기 시트의 같은 번호에 붙인다. 원본 크기를 유지하고 앞모습은 몸 뒤에, 뒷모습은 허리 위에 그린다. 꼬리 위치는 프레임 왼쪽 위를 기준으로 루나 `(0, 0)`, 나루 `(1, 3)`이다. 걷기는 0번과 11번을 번갈아 쓰며 루나는 `(-6, -3)`과 `(-6, -5)`, 나루는 `(-5, 0)`과 `(-5, -1)`에 놓는다. [C안 대기·걷기](../resources/references/soft_anime_01/pearl/motion.gif) · [고화질 영상](../resources/references/soft_anime_01/pearl/motion.mp4)
 
 **눈 깜빡임** — `animations.idle.front.blink`에서 앞모습의 눈을 지정한다. `rect`는 기준 프레임 안의 불투명한 영역 `[x, y, 너비, 높이]`다. 두 사람 모두 같은 시트의 0번에서 뜬 눈(`open`), 105번에서 반쯤 감은 눈(`half`), 104번에서 감은 눈(`closed`)을 가져온다. 모든 자세에서 눈 위치가 일치해야 한다.
 
 | 인물 | 눈 영역 | 9초 주기 내 시작 시각(`starts`) | 한 번의 길이(`duration`) |
 |---|---|---|---|
-| 루나 | `[49, 53, 36, 14]` | 1.6초, 4.8초, 7.6초 | 0.20초 |
-| 나루 | `[50, 55, 32, 11]` | 0.8초, 2.8초, 5.8초, 8.4초 | 0.16초 |
+| 루나 | `[53, 55, 32, 10]` | 1.6초, 4.8초, 7.6초 | 0.20초 |
+| 나루 | `[53, 55, 32, 10]` | 0.8초, 2.8초, 5.8초, 8.4초 | 0.16초 |
 
 `periodSeconds`와 `duration`은 양수다. `starts`에는 한 주기 안에서 겹치지 않고 끝나는 시작 시각을 초 단위로 한 개 이상 오름차순으로 넣는다.
 
@@ -1028,24 +1076,26 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | `wish` → `pack` | 샘물 언덕 집에서 루나 혼자 시작한다. 꽃창 골목 또는 빵집 광장을 지나 강가 나루터의 돌다리를 건넌다. 별바라기 언덕 파란 지붕 집에서 탁자 밑 꼬리를 조사한다. 첫 대사에 나루가 나타나며 합류와 지도 지급은 한 번뿐이다. |
 | `pack` → `uphill` | 나루와 함께 별바라기 언덕 동쪽으로 나간다. 첫 오르막 → 연못 공터 → 솔숲 오르막을 지나 소나무 숲에 처음 들어갈 때 `uphill` 대화가 시작된다. |
 | `creek` → `pine` → `ridge` | 물슬라임 둘을 물리치면 그을린 솔가지를 얻는다. `pine`이 자동으로 완료되고 소나무를 조사하지 않아도 동쪽 능선으로 갈 수 있다. `stone`에서 황금빛 돌을 조사할 때 대사가 재개된다. |
-| `stone` → `wake` → `spark` | 금빛 실이 루나의 손에 닿는다. 나루가 치료한 뒤 무늬가 사라진 돌을 손수건에 싸서 챙긴다. 차를 데우려 해도 불꽃이 나오지 않는다. |
-| `fall` | 산늑대 둘과 싸운다. `opening.skill`과 `opening.replacement`의 연결은 [첫 주문과 승패별 결과](../resources/battles/balance.md#1장-기준-전투)를 기준으로 검수한다. |
+| `stone` → `wake` → `spark` | 두 사람이 돌을 지켜보는 사이 금빛 실 한 가닥이 루나의 손끝에 닿는다. 나루가 치료한 뒤 무늬가 사라진 돌을 손수건에 싸서 챙긴다. 돌을 챙기자마자 나루가 차를 권한다. 불꽃 주문에 실패한 루나가 입학시험을 걱정하자 나루는 스승께 여쭤보자고 한다. 늑대의 기척이 들리면 마지막 대사(`story.spark.22`)에 맞춰 루나가 나루보다 한 칸 앞으로 나선다. |
+| `fall` | `spark`의 마지막 대사 직후 `auto`로 시작한다. 돌을 발견한 자리에서 산늑대 세 마리가 접근하면 같은 세 마리와 전투에 들어간다. 패배 후 재도전은 안내를 확인하면 시작한다. 서쪽 산길은 전투가 끝난 뒤 내려간다. |
 | `descent` → `tea` → `home` → `letter` | 하산 후 빵집 광장 스승의 집에서 등잔을 확인하고 소개장을 받는다. `wake`와 `letter`에서 두 사람의 HP·MP를 모두 회복한다. |
 | `morning` → `road` | 다음 날 샘물 언덕에서 만나 강가 나루터 남쪽 길로 왕도를 향해 떠난다. 다음 목적지 ‘물안개 나루’를 표시하면 1장이 끝난다. |
 
 - **뒷산으로 가는 길** — [첫 오르막](../resources/references/field/trail_lower.png)(`2_6.map`)은 0단에서 6단까지 올라간다. [연못 공터](../resources/references/field/trail_pond.png)(`2_5.map`)는 6단의 평지다. [솔숲 오르막](../resources/references/field/trail_upper.png)(`2_7.map`)은 6단에서 12단까지 올라 소나무 숲 서쪽으로 이어진다. 두 칸 폭의 흙길은 경계에서도 높이를 유지한다. [지형 원본](../resources/sources/chapter1/village.py)과 [왕복 연결](../resources/sources/chapter1/scenario.py)의 `mountain_links`를 함께 확인한다. 나루가 동행하지 않으면 언덕에서 “나루와 함께 가자…”가 나온다.
 - **[하산과 복원](../resources/references/field/trail_descent.png)** — 옛 소나무의 `tea` 뒤에는 같은 길을 거꾸로 내려온다. 별바라기 언덕에 도착하면 `home`이 스승 방문 목표를 한 번 설정한다. 산길 세 맵의 [수첩 안내](../resources/sources/chapter1/directions.json)는 등산과 하산을 구별한다. 방향키와 끝 칸 클릭으로 오가는 여덟 경계 이동은 저장 이력에 남지 않는다. 지형과 경사를 처음 설치할 때는 전체 설치 명령을 쓴다.
 - **개울 돌다리** — 소나무 숲의 개울은 맵 위아래 끝까지 이어진다. `world.py`의 `CREEK_SPAN`은 폭 한 칸인 돌다리의 두 칸 `[11, 14]`와 `[12, 14]`를 지정한다. 동서로만 열리는 타일 `00000601` 위에 [돌다리](../resources/sources/chapter1/objects/00000160/bridge.png)를 놓는다. [생성 기록](../resources/references/field/creek_bridge.imagegen.json)에 원화와 배율을 남긴다. 첫 칸에서 두 번째 칸을 지키는 [고정 물슬라임](../resources/characters/00000124/bridge.json)과 대사 없이 전투를 시작한다. `creek` 사건의 표시용 캐릭터 `00000137`은 물슬라임의 대기 그림만 공유한다. 전장 `ch1_creek`에서도 다리로만 건널 수 있다. 승리 후 다리를 자유롭게 왕복한다. 승패에 관계없이 전투 전후 대사는 없다.
-- **다리 건너 공터** — [숲 배치](../resources/sources/chapter1/world.py)의 `FOREST_SLIMES`는 두 무리의 필드 인스턴스와 위치, 전투 인원수를 지정한다. [설치 스크립트](../resources/sources/chapter1/install.py)는 `--story-only`에서도 [배치 파일](../resources/maps/world/chapter1/character_placements.json)에 두 인스턴스를 갱신한다. `party[].count`에는 필드에 보이는 한 마리도 포함한다. `ch1_creek_bank`는 `[19, 9]`에서 시작하며 전투에 2마리가 나온다. `ch1_creek_grove`는 `[19, 18]`에서 시작하며 3마리가 나온다. [물슬라임 원본](../resources/sources/chapter1/characters/00000124/character.json)의 `move.radius`와 `aggro.radius`는 모두 5다. 다리 위에서는 배회 중인 두 마리의 발견 범위에 들어가지 않는다.
+- **다리 건너 공터** — [숲 배치](../resources/sources/chapter1/world.py)의 `FOREST_SLIMES`는 두 무리의 필드 인스턴스와 위치, 전투 인원수를 지정한다. [설치 스크립트](../resources/sources/chapter1/install.py)는 `--story-only`에서도 [배치 파일](../resources/maps/world/chapter1/character_placements.json)에 두 인스턴스를 갱신한다. `party[].count`에는 필드에 보이는 한 마리도 포함한다. `ch1_creek_bank`는 `[19, 9]`에서 시작하며 전투에 2마리가 나온다. `ch1_creek_grove`는 `[19, 18]`에서 시작하며 3마리가 나온다. [물슬라임 원본](../resources/sources/chapter1/characters/00000124/character.json)의 `move.radius`와 `aggro.radius`는 모두 5다. 배회 속도(`move.speed`)는 초당 1.6칸이다. 플레이어를 발견하면 0.5초간 멈춘 뒤 초당 2.4칸(`aggro.speed`)으로 추격한다. 다리 위에서는 배회 중인 두 마리의 발견 범위에 들어가지 않는다.
 - [물슬라임 설정](../resources/characters/00000124/character.json)의 `isEnemy: true`는 접촉 전투를 켜고 `respawnOnMapReentry: true`는 맵 재진입 시 같은 자리에 다시 등장하게 한다. `battleRadius`는 필드 전투 반경을 지정하는 1 이상의 정수다. 물슬라임은 3칸을 사용한다. 생략하면 게임 공통 반경을 따른다.
-- **능선 왕복** — 개울 전투와 `pine`이 끝나면 고목 옆 흙길이 숲 동쪽 끝 `[39, 10]`과 `[39, 11]`에서 능선 서쪽 `[0, 10]`과 `[0, 11]`로 이어진다. 위쪽 칸은 `ridge_again`, 아래쪽은 `ridge_again_lower`다. 길을 따라 걸으면 첫 진입 시 `ridge`가 자동으로 완료된다. 이름표와 별표는 표시하지 않는다. 능선에서 오른쪽 아래로 길을 따라가 `[17, 12]`의 황금빛 돌을 조사하면 `stone`에 이어 `wake`에서 별의 돌을 얻는다.
+- **능선 왕복** — 개울 전투와 `pine`이 끝나면 고목 옆 흙길이 숲 동쪽 끝 `[39, 10]`과 `[39, 11]`에서 능선 서쪽 `[0, 10]`과 `[0, 11]`로 이어진다. 위쪽 칸은 `ridge_again`, 아래쪽은 `ridge_again_lower`다. 길을 따라 걸으면 첫 진입 시 `ridge`가 자동으로 완료된다. 이름표와 별표는 표시하지 않는다. 오른쪽 아래로 난 흙길을 따라 갈림길을 지나면 물가의 두 바위 사이 `[26, 13]`에 황금빛 돌이 있다. 돌을 조사하면 `stone`에 이어 `wake`에서 별의 돌을 얻는다.
+- **별의 돌 발견** — 능선 입장과 발견 전 재진입 때 소나무 숲의 음악 `trail`(90)을 이어 가고 환경음은 능선의 바람으로 바꾼다. 황금빛 돌을 조사해 `stone` 사건이 시작되면 `star`(62)로 전환한다. 발견 후 능선의 기본곡은 `star`(84)다. `wake`에서 무늬가 사라진 조약돌과 카메라 모두 발견 좌표를 사용한다. 황금빛 돌(`00000130`), 무늬가 사라진 돌(`00000132`), 빈자리(`00000138`)는 [같은 원본](../resources/sources/chapter1/characters/00000130/sprites/front.png)을 쓴다. 크기는 128×128px, 기준점은 [64, 80]이다. [그림별 색상 설정](#그림별-색상-설정)에서 금빛이 사라질 때 중앙의 돌을 회보라색으로 바꾸고 반짝임을 지운다. 돌을 챙기면 중앙만 흙색으로 바뀌고 [둘레 자갈과 흙자국](../resources/references/soft_anime_01/stone_pickup/hollow.png)은 그대로 남는다. 빈자리는 걸어서 지나갈 수 있다.
 - 돌아갈 때는 산늑대전 전까지 `ridge_back`, 승리 후에는 `descent_again`을 사용한다. 아래쪽 칸은 각각 `_lower`를 붙인다. 산늑대전 승리 후 처음 숲에 돌아오면 `descent`가 자동으로 완료된다. 반복 이동은 진행 목표와 보상을 바꾸지 않는다.
 - **주민과 선택 사건** — 마을 어귀의 버섯꾼과 꽃창 골목 아주머니는 자유롭게 만날 수 있다. 올라갈 때 연못 공터에는 당근이 없다. 소나무 숲을 지나 늑대전에서 승리한 뒤(`fall`) 별바라기 언덕에 돌아오기 전(`home`)까지 [연못 공터 서쪽](../resources/references/field/trail_carrot.png) `[0, 13]`에서 당근을 한 번 뽑을 수 있다. 먹으면 소모되고 안 먹으면 소지품에 남는다. 두 선택 모두 뽑은 자리에서 서쪽으로 넘어가면 숨은 공터(`1_5.map`)가 나온다. 당근을 지나쳐도 하산할 수 있다. 1장에는 흰토끼 수인이 등장하지 않는다.
 - **별의 흔적** — 공터의 갈라진 바위를 처음 조사할 때 `trace`가 기억과 [추가 능력치 보상](../resources/battles/balance.md#경험치와-강화-비용)을 준다. 기억을 본 경우에만 스승에게 바위 이야기를 한다.
+- **산늑대전**　`ch1_fall`은 `fieldRadius: 5`로 별의 돌을 발견한 자리 주변 11×11칸을 사용한다. 루나와 나루, 세 마리의 산늑대는 직전 필드에서 서 있던 칸을 유지한다. 흙길과 물가, 나무, 바위, 빈 돌자리도 이어진다. [시나리오](../resources/sources/chapter1/scenario.py)의 `fall.enemyCombat`에서 이 전투의 산늑대만 최대 HP 22, 이동력 3, 방어력 2로 지정한다. 루나의 “파이어볼!” 직후 전장 위에서 바로 별똥별이 날아간다. 첫 주문을 맞은 한 마리도 살아남는다. 일행이 시작 위치를 지키면 첫 턴에 세 마리가 동시에 공격할 수 없다. 승리하면 세 마리의 경험치를 한 번에 지급한다. 기본 산늑대와 훈련장의 최대 HP는 30이다.
 - **전투 검수** — `fireball`, `meteor`, `touch`의 비용·사거리·이동 제약은 [루나와 나루의 기술](../resources/battles/skills.md#1장-기술과-현재-설정), 개울 보상과 산늑대전 뒤 마음의 공개 시점은 [1장 기준 전투](../resources/battles/balance.md#1장-기준-전투)를 따른다.
 - **맵과 집** — 마을 네 구역과 별바라기 언덕은 각각 24×20칸이다. 이끼 지붕 집 아홉 채와 금색 별이 있는 파란 지붕 집 한 채를 구분한다. 실내 맵 좌표와 오브젝트 ID는 저장 호환을 위해 유지한다. 탁자와 흰 꼬리는 클릭 영역을 공유하고 꼬리는 24장·9fps로 반복한다.
 - **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·양봉가), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·빵집·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 지도·지구본·망원경·모형 돛단배의 클릭 영역과 흰색 테두리를 새 그림에 맞춘다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 중앙 러그는 유지하고 현관은 매트 없이 나무 계단만 둔다.
-- **야외 돌계단** — 루나·낚시꾼·스승·나무 조각가·지도 할아버지 집 앞은 `yard.png`에 돌계단만 얹는다. 길과 풀은 마을 지형에서 그린다. 실내 원화와 돌계단의 집별 위치는 `sampleImages/world2x/starlight-world/village-detail/`의 원본과 `imagegen.json`에 남긴다.
+- **야외 돌계단** — 루나·낚시꾼·스승·나무 조각가 집 앞은 `yard.png`로 돌계단을 표시한다. 별바라기 언덕의 [파란 지붕 집](../resources/sources/chapter1/objects/00000110/info.json)은 `groundImage`를 생략해 흙길 단차에 돌계단을 그리지 않는다. 문 바로 앞의 작은 발판은 집 그림에 포함된다. 길과 풀은 마을 지형에서 그린다. 실내 원화와 돌계단의 집별 위치는 `sampleImages/world2x/starlight-world/village-detail/`의 원본과 `imagegen.json`에 남긴다.
 - **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. [houses.py](../resources/sources/chapter1/houses.py)의 `Flight`에 1층 계단 오브젝트와 길이, 발 위치 보정값, 클릭 윤곽과 꼭대기 좌표를 지정한다. `Upstairs.up`은 1층에서 올라가는 칸이자 2층에서 돌아오는 칸이다. 세 집 모두 `[0, 1]`의 계단참에서 계단 아래쪽을 바라본다. `Upstairs.down`은 2층 출입구다. 1층 배경과 계단은 서로 다른 오브젝트로 설치한다.
   - **루나의 집** — [1층](../resources/references/interior_stairs/luna_passage/luna_ground.png) 현관 옆에 파란 커튼 창문이 있다. 계단과 아래 책장은 `00000154`(388×386px, 기준점 `[304, 98]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸 올라가면 2층으로 이동한다. 계단참 뒤에는 짧은 연결 마루를 그려 두고 머리 위 공간을 비운다. [2층](../resources/references/interior_stairs/luna_arch/luna_upstairs.png) 별 장식 아래에 침대가 있고 [망원경](../resources/references/interior_stairs/luna_arch/luna_telescope.png)은 `[3, 5]`에서 조사한다. [방 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_loft.imagegen.json) · [연결 마루 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_passage.imagegen.json) · [계단 이동](../resources/references/interior_stairs/luna_passage/luna_climb.png)
   - **지도 할아버지의 집** — [1층](../resources/references/interior_stairs/village_arch/map_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/map_climb.png)과 아래 책장은 `00000158`(450×426px, 기준점 `[387, 61]`)에 묶인다. `[0, 6]`에서 `[0, 1]`까지 다섯 칸을 오른다. 오른쪽 서랍장 위의 [벽 지도](../resources/references/interior_stairs/village_arch/wall_map.png)는 `[3, 2]`, [지구본](../resources/references/interior_stairs/village_arch/globe.png)은 `[5, 2]`에서 조사한다. [2층](../resources/references/interior_stairs/village_arch/map_upstairs.png)의 [세계 지도](../resources/references/interior_stairs/village_arch/world_map.png) 옆에 아치형 입구가 있다.

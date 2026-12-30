@@ -64,6 +64,7 @@ StoryAction readAction(const json& row, const std::string& path, bool onBattlefi
 		fields.insert("seconds");
 		if (!row.at("seconds").is_number()) fail("seconds must be numeric");
 		a.seconds = row.at("seconds").get<float>();
+		if (a.kind == Kind::Camera && a.seconds == 0.f) return; // An instant cut consumes no frame.
 		if (!(a.seconds > 0.f && a.seconds <= 60.f)) fail("seconds must be in (0,60]");
 	};
 	if (name == "wait")
@@ -109,6 +110,26 @@ StoryAction readAction(const json& row, const std::string& path, bool onBattlefi
 		a.kind = Kind::Audio;
 		if (!row.at("mix").is_null()) a.cue = text("mix");
 	}
+	else if (name == "approach")
+	{
+		if (onBattlefield) fail("approach requires a field battle event");
+		fields.insert({"routes", "travel", "height"});
+		a.kind = Kind::Approach;
+		duration();
+		a.travel = row.at("travel").get<float>();
+		a.height = row.value("height", 0.f);
+		if (!(a.travel > 0.f && a.travel <= a.seconds && a.height >= 0.f && a.height <= 256.f))
+			fail("invalid approach timing or height");
+		const auto& routes = row.at("routes");
+		if (!routes.is_array() || routes.empty()) fail("approach needs routes");
+		for (const auto& route : routes)
+		{
+			StoryAction::Entrance entry{cell(route.at("from")), cell(route.at("to")), route.value("delay", 0.f)};
+			if (entry.start == entry.stop || entry.stop == Cell{} || entry.delay < 0.f || entry.delay + a.travel > a.seconds)
+				fail("invalid approach route");
+			a.entrances.push_back(entry);
+		}
+	}
 	else if (name == "sound")
 	{
 		a.kind = Kind::Sound;
@@ -145,7 +166,15 @@ StoryAction readAction(const json& row, const std::string& path, bool onBattlefi
 				}
 			}
 		}
-		if (a.kind == Kind::Pose) a.state = text("state");
+		if (a.kind == Kind::Pose)
+		{
+			a.state = text("state");
+			if (row.contains("helper"))
+			{
+				a.target = text("helper");
+				if (a.target == a.actor) fail("a pose helper must be a different actor");
+			}
+		}
 		if (a.kind == Kind::Hop)
 		{
 			fields.insert("height");
@@ -270,6 +299,13 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				context = "battle " + id;
 				auto& b = battles[id];
 				b.arena = row.at("arena").get<std::string>();
+				if (row.contains("fieldRadius"))
+				{
+					const auto& radius = row.at("fieldRadius");
+					if (!radius.is_number_integer() || radius < 1 || radius > std::numeric_limits<int>::max())
+						fail("invalid story battle fieldRadius");
+					b.fieldRadius = radius.get<int>();
+				}
 				b.zoom = row.value("zoom", 1.f);
 				if (b.zoom < .5f || b.zoom > 3.f) fail("invalid story battle zoom");
 				b.allies = row.at("allies").get<Ids>();
@@ -279,6 +315,19 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					|| b.enemies.size() > arena.enemySpawns.size()) fail("invalid spawn count");
 				for (const auto& ally : b.allies) profile(ally);
 				for (const auto& enemy : b.enemies) characters.character(enemy);
+				if (row.contains("enemyCombat"))
+				{
+					const auto& overrides = row.at("enemyCombat");
+					if (!overrides.is_object()) fail("enemyCombat requires an object keyed by enemy ID");
+					for (const auto& [enemy, stats] : overrides.items())
+					{
+						if (std::find(b.enemies.begin(), b.enemies.end(), enemy) == b.enemies.end())
+							fail("enemyCombat references a missing enemy " + enemy);
+						auto base = battleStatsFor(Team::Enemy, enemy);
+						overrideBattleStats(base, stats, context + ".enemyCombat." + enemy);
+						b.enemyCombat.emplace(enemy, base);
+					}
+				}
 				if (row.contains("opening"))
 				{
 					const auto& opening = row.at("opening");
@@ -337,7 +386,25 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				e.actor = row.value("actor", "");
 				if (!e.actor.empty()) characters.character(e.actor);
 			}
+			if (row.contains("enterArea"))
+			{
+				const auto& rect = row.at("enterArea");
+				if (!e.onEnter || !e.actor.empty() || !rect.is_array() || rect.size() != 2)
+					fail("enterArea requires an area trigger without an actor and two tile coordinates");
+				const StoryEvent::EntryArea area{cell(rect[0]), cell(rect[1])};
+				const auto& bounds = maps.chapterMaps();
+				const auto map = std::find_if(bounds.begin(), bounds.end(), [&](const MapBounds& m) {
+					return m.x == e.point.map.x && m.y == e.point.map.y;
+				});
+				if (map == bounds.end() || area.first.x < 0 || area.first.y < 0 || area.last.x >= map->width
+					|| area.last.y >= map->height || !area.contains(e.point.tile))
+					fail("enterArea must lie inside the map and include the event tile");
+				e.enterArea = area;
+			}
 			e.lines = lines(row.value("lines", json::array()), context, context + ".lines");
+			e.immediate = row.value("immediate", false);
+			if (e.immediate && (!e.automatic || e.after.empty() || e.lines.empty()))
+				fail("immediate requires an automatic scene with prerequisites and lines");
 			if (row.contains("to")) e.destination = readPoint(row.at("to"), maps, e.wholeEdge);
 			if (row.contains("hit"))
 			{
@@ -510,6 +577,16 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			for (const auto& id : e.after) if (!flags.contains(id)) fail("unknown prerequisite " + id);
 			for (const auto& id : e.until) if (!flags.contains(id)) fail("unknown exclusion " + id);
 			validateLines("event " + e.id + ".lines", e.lines);
+			for (auto& line : e.lines)
+			{
+				if (!line.action || line.action->kind != StoryAction::Kind::Approach) continue;
+				if (e.battle.empty() || &line != &e.lines.back())
+					fail("approach must be the last command before a battle");
+				auto& routes = line.action->entrances;
+				const auto& enemies = battles.at(e.battle).enemies;
+				if (routes.size() != enemies.size()) fail("expected one approach route per enemy");
+				for (std::size_t i = 0; i < routes.size(); ++i) routes[i].character = enemies[i];
+			}
 			const auto checkFieldActions = [&](const std::vector<StoryLine>& sequence) {
 				for (const auto& line : sequence)
 				{
@@ -532,6 +609,10 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			if (!e.battle.empty())
 			{
 				const auto& battle = battles.at(e.battle);
+				if (battle.fieldRadius && (e.lines.empty() || !e.lines.back().action
+					|| e.lines.back().action->kind != StoryAction::Kind::Approach
+					|| !e.lines.back().when.empty() || !e.lines.back().unless.empty()))
+					fail("fieldRadius needs an unconditional approach before the battle");
 				checkFieldActions(battle.victory);
 				checkFieldActions(battle.retry);
 			}

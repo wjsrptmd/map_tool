@@ -2,7 +2,6 @@
 #include "BattleBoard.hpp"
 #include "BattleSkills.hpp"
 #include <algorithm>
-#include <cstdlib>
 
 namespace maptool
 {
@@ -14,10 +13,9 @@ int BattleTargeting::range(const BattleUnit& caster, const SkillDefinition& skil
 
 bool BattleTargeting::inAttackRange(Cell origin, Cell target, const SkillDefinition& skill, const BattleUnit& caster) noexcept
 {
-	// The inner boundary includes diagonals. The outer limit stays a Manhattan radius.
-	const Cell delta = target - origin;
-	return std::max(std::abs(delta.x), std::abs(delta.y)) >= skill.minimumRange()
-		&& manhattan(origin, target) <= range(caster, skill);
+	// An adjacent diagonal is two steps for both ends of the range.
+	const int distance = manhattan(origin, target);
+	return distance >= skill.minimumRange() && distance <= range(caster, skill);
 }
 
 bool BattleTargeting::canCounter(Cell origin, const BattleUnit& recipient, int remainingHp) noexcept

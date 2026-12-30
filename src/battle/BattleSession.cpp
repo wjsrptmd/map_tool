@@ -287,7 +287,9 @@ BattleSession BattleSession::makeEncounter(
 			? ("enemy_" + std::to_string(i))
 			: enemy.instanceId;
 		BattleUnit spawned = makeUnit(
-			session.nextId_++, Team::Enemy, map.enemySpawns[i], battleStatsFor(Team::Enemy, enemy.actorDefinitionId), instance, enemy.actorDefinitionId);
+			session.nextId_++, Team::Enemy, map.enemySpawns[i],
+			enemy.enemyStats ? *enemy.enemyStats : battleStatsFor(Team::Enemy, enemy.actorDefinitionId),
+			instance, enemy.actorDefinitionId);
 		spawned.instanceId = enemy.instanceId;
 		spawned.skills = combatSkillsFor(enemy.actorDefinitionId);
 		configure(spawned, enemy);
@@ -1089,7 +1091,8 @@ void BattleSession::runSelfTests()
 	struct ShotCase { Cell delta; std::optional<Cell> facing; };
 	for (const auto& shot : std::vector<ShotCase>{
 		{{1,0}, {}}, {{-1,0}, {}}, {{0,1}, {}}, {{0,-1}, {}},
-		{{1,1}, {}}, {{1,-1}, {}}, {{-1,1}, {}}, {{-1,-1}, {}}, {{3,2}, {}},
+		{{1,1}, Cell{1,0}}, {{1,-1}, Cell{1,0}}, {{-1,1}, Cell{-1,0}}, {{-1,-1}, Cell{-1,0}},
+		{{3,2}, {}},
 		{{2,0}, Cell{1,0}}, {{-2,0}, Cell{-1,0}}, {{0,4}, Cell{0,1}}, {{0,-2}, Cell{0,-1}},
 		{{-1,2}, Cell{0,1}}, {{-2,-2}, Cell{-1,0}}, {{2,-1}, Cell{1,0}} })
 	{
@@ -1127,20 +1130,20 @@ void BattleSession::runSelfTests()
 		caster.skills = { "test_forward" };
 		caster.mp = 6;
 		session.unit(3)->cell = { 3, 2 };
-		session.unit(4)->cell = { 4, 3 };
+		session.unit(4)->cell = { 3, 3 };
 		session.board_ = BattleBoard(8, 8, 1);
 		session.rebuildOccupancy();
 		session.beginBattle();
 		const Cell destination{ 2, 3 };
-		const std::vector<BattleUnitId> legal{ 4 };
+		const std::vector<BattleUnitId> legal{ 3 };
 		expect(session.skillTargets(1, "test_forward").size() == 2
 			&& session.skillTargets(1, "test_forward", destination) == legal, "plan range from destination");
 		expect(session.execute(MoveCommand{ 1, destination }).ok
 			&& session.skillTargets(1, "test_forward") == legal, "range updates after moving");
-		expect(!session.execute(SkillCommand{ 1, 3, "test_forward" }).ok && caster.mp == 6
-			&& caster.turnState == UnitTurnState::Moved, "adjacent diagonal preserves the moved unit's action");
-		const auto shot = session.execute(SkillCommand{ 1, 4, "test_forward" });
-		expect(shot.ok && shot.motion.launchDelta == Cell{ 2, 0 } && caster.mp == 3, "cast two tiles away after moving");
+		expect(!session.execute(SkillCommand{ 1, 4, "test_forward" }).ok && caster.mp == 6
+			&& caster.turnState == UnitTurnState::Moved, "adjacent orthogonal target preserves the moved unit's action");
+		const auto shot = session.execute(SkillCommand{ 1, 3, "test_forward" });
+		expect(shot.ok && shot.motion.launchDelta == Cell{ 1, -1 } && caster.mp == 3, "cast at an adjacent diagonal after moving");
 	}
 	{
 		auto session = makeTestBattle();

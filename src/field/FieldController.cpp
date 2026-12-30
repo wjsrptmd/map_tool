@@ -614,8 +614,18 @@ namespace maptool
 		const auto& animation = disguise ? *disguise : body.animation(pose, facing.key);
 		float along = 0.f;
 		const bool sliding = actorSlide(actor.instance, tileX, tileY, along);
+		const bool assisting = action_ && action_->helper == actor.instance;
 		int frame = animationFrame(animation, body.elapsed);
-		if (sliding && !actor.player && actor.body.movement && animation.frames > 0)
+		const bool bounding = sliding && action_ && action_->step.kind == StoryAction::Kind::Approach
+			&& std::any_of(action_->incoming.begin(), action_->incoming.end(),
+				[&](const auto& a) { return a.instance == actor.instance && along > 0.f && along < 1.f; });
+		if (bounding && animation.frames > 0)
+		{
+			// Match the crouch of the idle cycle to push-off and landing.
+			frame = (animation.frames / 2 + static_cast<int>(along * animation.frames)) % animation.frames;
+		}
+		else if (sliding && animation.frames > 0 &&
+			((assisting && pose == "walk") || (!assisting && !actor.player && actor.body.movement)))
 		{
 			frame = static_cast<int>(along * static_cast<float>(animation.frames));
 			if (frame >= animation.frames) frame = animation.frames - 1;
@@ -632,13 +642,13 @@ namespace maptool
 		sprite.setOrigin(layout.origin(animation.anchorForFrame(frame, body.anchor)));
 		sprite.setScale(layout.scale(!disguise && facing.mirrored, zoom));
 		sprite.setPosition({ screenX, screenY });
-		float lift = 0.f;
-		if (action_ && action_->actor == actor.instance && action_->step.kind == StoryAction::Kind::Hop)
+		float lift = assisting ? action_->helperLift : 0.f;
+		if (bounding || (action_ && action_->actor == actor.instance && action_->step.kind == StoryAction::Kind::Hop))
 		{
-			const float t = action_->elapsed / action_->step.seconds;
+			const float t = bounding ? along : action_->elapsed / action_->step.seconds;
 			lift = 4.f * t * (1.f - t) * action_->step.height;
-			sprite.move({ 0.f, -std::round(lift * zoom) });
 		}
+		if (lift > 0.f) sprite.move({ 0.f, -std::round(lift * zoom) });
 		if (dialogueEffect_ == "pickup" && actor.instanceId == dialogueActor_)
 		{
 			// Keep collision until the choice is committed, but lift the item off its tile immediately.
@@ -672,7 +682,7 @@ namespace maptool
 			drawFocus(out, sprite, found->second);
 		}
 
-		const float alert = service_.alertMarkRemaining(actor.instanceId);
+		const float alert = assisting ? action_->helperAlert : service_.alertMarkRemaining(actor.instanceId);
 		if (alert > 0.f)
 		{
 			const unsigned size = 18;
@@ -686,7 +696,7 @@ namespace maptool
 			bang.setScale({ pop, pop });
 			bang.setPosition({
 				std::round(screenX - (bounds.size.x * 0.5f + bounds.position.x) * pop),
-				std::round(screenY - (body.anchor.y + 12.f) * zoom - bob - (bounds.size.y + bounds.position.y) * pop)
+				std::round(screenY - (body.anchor.y + 12.f + lift) * zoom - bob - (bounds.size.y + bounds.position.y) * pop)
 			});
 			out.draw(bang);
 		}
@@ -1970,6 +1980,7 @@ void main()
 		const StoryEvent* interaction, const std::string& actorInstance)
 	{
 		clearPlayerInput();
+		approachStops_.clear();
 		if (interaction && interaction->boundary()) ignoreHeldMove_ = true;
 		clearHover();
 		storyLines_.clear();

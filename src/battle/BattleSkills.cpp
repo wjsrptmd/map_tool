@@ -336,28 +336,43 @@ void readExperience(const std::filesystem::path& file, GrowthRules& rules)
 	}
 }
 
-std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& directory)
+std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& directory, bool impactOnly = false)
 {
 	const auto path = directory / "effect.json";
 	std::ifstream input(path);
 	if (!input) throw std::runtime_error("missing effect " + path.generic_string());
 	const auto root = json::parse(input);
 	const auto field = path.generic_string();
-	requireKeys(root, { "aboveBars", "duration", "lean", "bounce", "hitStop", "sourceHeight", "targetHeight", "layers" }, field);
+	requireKeys(root, { "aboveBars", "duration", "lean", "lunge", "bounce", "hitStop", "sourceHeight", "targetHeight", "layers", "impactEffect" }, field);
 	auto result = std::make_shared<AttackVisual>();
+	// A shared target burst leaves flight, wind-up, lunge and contact hold
+	// with the individual attack. The referenced effect must be self-contained.
+	const bool shared = root.contains("impactEffect");
+	if (shared)
+	{
+		if (impactOnly) throw std::runtime_error(field + ".impactEffect cannot be nested");
+		const auto name = fileName(root.at("impactEffect"), field + ".impactEffect");
+		const auto impact = readVisual(directory.parent_path() / name, true);
+		result->layers = impact->layers;
+		result->duration = impact->duration;
+		result->targetHeight = impact->targetHeight;
+		result->bounce = impact->bounce;
+	}
 	result->aboveBars = root.value("aboveBars", false);
-	result->duration = number(root, "duration", .38f, 60.f, field);
+	result->duration = number(root, "duration", result->duration, 60.f, field);
 	result->lean = number(root, "lean", 0.f, 1.f, field);
-	result->bounce = number(root, "bounce", 0.f, 1.f, field);
+	result->lunge = number(root, "lunge", result->lunge, 1.f, field);
+	result->bounce = number(root, "bounce", result->bounce, 1.f, field);
 	result->hitStop = number(root, "hitStop", 0.f, .15f, field);
 	result->sourceHeight = number(root, "sourceHeight", 44.f, 4096.f, field);
-	result->targetHeight = number(root, "targetHeight", 36.f, 4096.f, field);
-	const auto& layers = root.at("layers");
-	if (!layers.is_array() || layers.empty() || result->duration <= 0.f)
+	result->targetHeight = number(root, "targetHeight", result->targetHeight, 4096.f, field);
+	const auto layers = root.value("layers", json::array());
+	if (!layers.is_array() || (!shared && layers.empty()) || result->duration <= 0.f)
 		throw std::runtime_error(field + " requires layers and a positive duration");
-	for (const auto& row : layers)
+	for (std::size_t i = 0; i < layers.size(); ++i)
 	{
-		const auto key = field + ".layers[" + std::to_string(result->layers.size()) + "]";
+		const auto& row = layers.at(i);
+		const auto key = field + ".layers[" + std::to_string(i) + "]";
 		requireKeys(row, { "phase", "image", "anchor", "frames", "columns", "blend", "at", "orient", "stretch" }, key);
 		EffectLayer layer;
 		const auto phase = row.at("phase").get<std::string>();
@@ -365,6 +380,8 @@ std::shared_ptr<const AttackVisual> readVisual(const std::filesystem::path& dire
 		else if (phase == "flight") layer.phase = EffectPhase::Flight;
 		else if (phase == "impact") layer.phase = EffectPhase::Impact;
 		else throw std::runtime_error(key + ".phase is unknown");
+		if (impactOnly && phase != "impact") throw std::runtime_error(key + " shared effect must be impact only");
+		if (shared && phase == "impact") throw std::runtime_error(key + " duplicates the shared impact");
 		const auto at = row.value("at", phase == "cast" ? "source" : phase == "flight" ? "moving" : "target");
 		if (at == "source") layer.at = EffectAnchor::Source;
 		else if (at == "moving") layer.at = EffectAnchor::Moving;
@@ -438,9 +455,14 @@ void readBattleSounds(const std::filesystem::path& file, CombatConfig& combat)
 		{
 			if (actor.empty()) throw std::runtime_error(field + ".basicMelee requires a character ID");
 			const auto key = field + ".basicMelee." + actor;
-			requireKeys(row, {"swing", "hit"}, key);
+			requireKeys(row, {"swing", "hit", "hitLeadSeconds", "useHitOnCritical"}, key);
+			if (row.contains("useHitOnCritical") && !row.at("useHitOnCritical").is_boolean())
+				throw std::runtime_error(key + ".useHitOnCritical must be boolean");
+			if (!row.contains("hit") && (row.contains("hitLeadSeconds") || row.value("useHitOnCritical", false)))
+				throw std::runtime_error(key + ".hit required for hit settings");
 			sounds.basicMelee.emplace(actor, BasicMeleeSounds{
-				readSound(row, "swing", directory, key), readSound(row, "hit", directory, key)});
+				readSound(row, "swing", directory, key), readSound(row, "hit", directory, key),
+				number(row, "hitLeadSeconds", 0.f, 5.f, key), row.value("useHitOnCritical", false)});
 		}
 	}
 	if (root.contains("reactions"))

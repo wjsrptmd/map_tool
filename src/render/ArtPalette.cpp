@@ -25,6 +25,7 @@ sf::Color blend(sf::Color a, sf::Color b, float weight)
 struct Ramp
 {
 	int from, to, chroma;
+	bool erase;
 	std::array<sf::Color, 256> colors;
 
 	explicit Ramp(const json& data)
@@ -35,6 +36,12 @@ struct Ramp
 		chroma = data.value("chroma", 24);
 		if (from < 0 || to > 360 || from >= to || chroma < 1 || chroma > 255)
 			throw std::runtime_error("invalid hue interval or chroma");
+		erase = data.value("erase", false);
+		if (erase)
+		{
+			if (data.contains("stops")) throw std::runtime_error("erase and palette stops are mutually exclusive");
+			return;
+		}
 		int previous = -1;
 		for (const auto& row : data.at("stops"))
 		{
@@ -63,6 +70,11 @@ struct Ramp
 		if (hue < from || hue > to) return source;
 		// Soften the selection near grey and at the edges of the hue range.
 		const float strength = std::min({1.f, float(range)/chroma, (hue-from)/5.f, (to-hue)/5.f});
+		if (erase)
+		{
+			source.a = static_cast<std::uint8_t>(std::lround(source.a * (1.f - strength)));
+			return source;
+		}
 		return blend(source, colors[(low+high)/2], strength);
 	}
 };
@@ -77,8 +89,31 @@ struct Material
 {
 	int frameWidth = 0;
 	std::vector<Region> regions;
+	Path colorLayer;
 
 	void apply(sf::Image& image) const
+	{
+		if (!regions.empty()) applyRamps(image);
+		if (colorLayer.empty()) return;
+
+		// A registered layer can follow moving parts across frames. Its alpha
+		// controls the tint only; coverage always comes from the sprite.
+		const sf::Image layer(colorLayer);
+		const auto size = image.getSize();
+		if (layer.getSize() != size)
+			throw std::runtime_error("palette layer size mismatch: " + colorLayer.generic_string());
+		const auto* pixel = layer.getPixelsPtr();
+		for (unsigned y = 0; y < size.y; ++y)
+			for (unsigned x = 0; x < size.x; ++x, pixel += 4)
+			{
+				if (pixel[3] == 0) continue;
+				const auto base = image.getPixel({x,y});
+				if (base.a)
+					image.setPixel({x,y},blend(base,{pixel[0],pixel[1],pixel[2]},pixel[3]/255.f));
+			}
+	}
+
+	void applyRamps(sf::Image& image) const
 	{
 		const auto size = sf::Vector2i(image.getSize());
 		const int width = frameWidth ? frameWidth : size.x;
@@ -121,6 +156,14 @@ struct Material
 		}
 	}
 };
+
+Path palettePath(const Path& root, const std::string& name)
+{
+	const Path path(std::u8string(name.begin(),name.end()));
+	if (path.empty() || path.has_root_path() || std::find(path.begin(),path.end(),"..") != path.end())
+		throw std::runtime_error("invalid palette path " + name);
+	return (root/path).lexically_normal();
+}
 
 struct Palettes
 {
@@ -165,10 +208,19 @@ struct Palettes
 				for (const auto& entry : row.at("files"))
 				{
 					const auto& name = entry.get_ref<const std::string&>();
-					const Path path(std::u8string(name.begin(),name.end()));
-					if (path.empty() || path.has_root_path() || std::find(path.begin(),path.end(),"..") != path.end() ||
-						!materials.emplace((root/path).lexically_normal(),material).second)
-						throw std::runtime_error("invalid or duplicate texture " + path.generic_string());
+					if (!materials.emplace(palettePath(root,name),material).second)
+						throw std::runtime_error("duplicate texture " + name);
+				}
+			}
+			if (data.contains("colorLayers"))
+			{
+				const auto& layers = data.at("colorLayers");
+				if (!layers.is_object()) throw std::runtime_error("expected a texture to color layer mapping");
+				for (const auto& [name,entry] : layers.items())
+				{
+					auto& layer = materials[palettePath(root,name)].colorLayer;
+					if (!layer.empty()) throw std::runtime_error("duplicate palette layer for " + name);
+					layer = palettePath(root,entry.get_ref<const std::string&>());
 				}
 			}
 		}

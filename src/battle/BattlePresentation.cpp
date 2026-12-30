@@ -22,6 +22,14 @@ float clipSeconds(const Animation* animation, float fallback)
 		? static_cast<float>(animation->frames) / animation->fps : fallback;
 }
 
+// A non-looping ally clip replaces the hit recovery and holds on its last frame.
+float collapseSeconds(BattleCharacterAssets& assets, const BattleUnit& unit, const std::string& direction)
+{
+	if (unit.team != Team::Player) return 0.f;
+	const auto* clip = assets.findAnimation(unit.actorDefinitionId, "collapse", resolveLogicalFacing(direction).key);
+	return clip && !clip->loop ? clipSeconds(clip, 0.f) : 0.f;
+}
+
 float recoil(float progress)
 {
 	return 1.f - std::clamp(progress, 0.f, 1.f);
@@ -91,9 +99,12 @@ void BattlePresentation::syncFromSession(const BattleSession& session)
 		visual.visualX = static_cast<float>(unit->cell.x);
 		visual.visualY = static_cast<float>(unit->cell.y);
 		visual.elevation = static_cast<float>(session.board().at(unit->cell).elevation);
-		visual.direction = unit->direction;
-		visual.pose = "battle_idle";
-		visual.elapsed = idleElapsed_;
+		const bool defeated = unit->turnState == UnitTurnState::Defeated;
+		// Preserve the direction of the lethal blow when the pending action commits.
+		if (!defeated || visual.pose != "collapse") visual.direction = unit->direction;
+		const float fallen = defeated ? collapseSeconds(assets_, *unit, visual.direction) : 0.f;
+		visual.pose = fallen > 0.f ? "collapse" : "battle_idle";
+		visual.elapsed = fallen > 0.f ? fallen : idleElapsed_;
 		visual.offsetX = 0.f;
 		visual.offsetY = 0.f;
 		visual.squash = 0.f;
@@ -108,7 +119,7 @@ void BattlePresentation::syncFromSession(const BattleSession& session)
 		visual.statusTag.clear();
 		visual.statusResult = BattleEvent::StatusResult::None;
 		visual.popupRise = 0.f;
-		visual.visible = unit->turnState != UnitTurnState::Defeated;
+		visual.visible = !defeated || fallen > 0.f;
 	}
 }
 
@@ -128,7 +139,7 @@ float BattlePresentation::showEntry(const BattleSession& session, float elapsed)
 	float remaining = 0.f;
 	for (auto& visual : visuals_)
 	{
-		if (!visual.visible) continue;
+		if (!visual.visible || visual.hp <= 0) continue;
 		const auto& unit = *session.unit(visual.unitId);
 		const auto* clip = assets_.findAnimation(unit.actorDefinitionId, unit.entryAnimation, visual.direction);
 		if (!clip || clip->fps <= 0.f) continue;
@@ -186,7 +197,7 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		{
 			// A short floating recovery amount. No attack, spell or hit reaction.
 			const auto label = event.type == BattleEventType::ItemHp ? HitLabel::ItemHp : HitLabel::ItemMp;
-			hits_.push_back({event.source,event.target.value(),event.value,{},nullptr,false,0.f,false,
+			hits_.push_back({event.source,event.target.value(),event.value,{},nullptr,false,0.f,false,false,
 				duration,duration,duration,duration+.65f,{},true,true,false,label,{},BattleEvent::StatusResult::None});
 			duration += .65f;
 			continue;
@@ -209,17 +220,20 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		const bool defeated = i + 1 < action.events.size() && action.events[i + 1].type == BattleEventType::Defeated
 			&& action.events[i + 1].target == event.target;
 		const auto* defeat = defeated && target->team == Team::Enemy ? enemyDefeatEffect() : nullptr;
-		const float defeatDuration = defeat ? defeat->duration : defeated ? kDefeatFadeSeconds : 0.f;
-		if (event.statusResult == Outcome::Tick)
+		const bool tick = event.statusResult == Outcome::Tick;
+		const auto reaction = tick ? target->direction : battleDirection(source->cell - target->cell);
+		const float fall = defeated ? collapseSeconds(assets_, *target, reaction) : 0.f;
+		const float defeatDuration = defeat ? defeat->duration : defeated && fall == 0.f ? kDefeatFadeSeconds : 0.f;
+		if (tick)
 		{
 			// Turn damage follows the resolved action without an attack or a facing change.
-			hits_.push_back({source->id, target->id, event.value, {}, nullptr, false, defeatDuration, defeat != nullptr,
+			hits_.push_back({source->id, target->id, event.value, {}, nullptr, false, defeatDuration, defeat != nullptr, fall > 0.f,
 				duration, duration, duration, duration + .46f, {}, true, false, false, label, event.statusTag, event.statusResult});
-			duration += .46f + defeatDuration;
+			duration += std::max(.46f + defeatDuration, fall);
 			continue;
 		}
 		const Cell direction = target->cell - source->cell;
-		const auto reactionFacing = resolveLogicalFacing(battleDirection(source->cell - target->cell));
+		const auto reactionFacing = resolveLogicalFacing(reaction);
 		// One cast can affect several units at once. A counter starts only after the whole group.
 		const bool primary = hits_.empty() || hits_.front().source == event.source;
 		const bool secondary = primary && !hits_.empty();
@@ -229,7 +243,8 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		const auto facing = resolveLogicalFacing(source == target ? source->direction :
 			battleDirection(motion.launchDelta.value_or(direction)));
 		// Only the initiating spell can use the staff clip. A counter is always a basic strike.
-		const bool basicMelee = motion.mode == AttackMode::Melee && (!primary || action.skillId == source->base.basicAttack);
+		const bool basicAttack = !primary || action.skillId == source->base.basicAttack;
+		const bool basicMelee = basicAttack && motion.mode == AttackMode::Melee;
 		if (basicMelee)
 			if (auto visual = basicMeleeVisualFor(source->actorDefinitionId)) motion.visual = std::move(visual);
 		const bool tryCast = primary && spell && !basicMelee;
@@ -260,11 +275,11 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 			? lead + cast + (attackSeconds - contact) : std::max(attackSeconds, cast));
 		const float recovery = motion.visual ? motion.visual->duration : .38f;
 		const float hurtEnd = impact + std::max(recovery, clipSeconds(hurt, kFallbackHurtSeconds));
-		const float end = std::max(attackEnd, hurtEnd + defeatDuration);
+		const float end = std::max({attackEnd, hurtEnd + defeatDuration, impact + fall});
 
 		hits_.push_back({ source->id, target->id, event.value, direction, attack ? pose : nullptr, hurt != nullptr,
-			defeatDuration, defeat != nullptr, start, impact, attackEnd, hurtEnd, motion, secondary, healing, i == 0 && action.dash, label,
-			event.statusTag, event.statusResult, hitStop, basicMelee, casting ? contact : -1.f, lead });
+			defeatDuration, defeat != nullptr, fall > 0.f, start, impact, attackEnd, hurtEnd, motion, secondary, healing, i == 0 && action.dash, label,
+			event.statusTag, event.statusResult, hitStop, basicAttack, casting ? contact : -1.f, lead });
 		duration = std::max(duration, end);
 	}
 	scheduleSounds(session, action, sounds);
@@ -328,16 +343,21 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 		}
 		// Use the same attack classification as the animation, including a counter's own attacker.
 		const auto* normalHit = &bank.hit;
+		float hitTime = hit.impact;
+		bool useCritical = critical && bank.critical.has_value();
 		if (!tick)
 		{
 			if (hit.castLead > 0.f) queueSound(bank.castLead, hit.start, hit.castLead);
 			const auto& attacker = *session.unit(hit.source);
 			const auto& id = i == 0 ? action.skillId : attacker.base.basicAttack;
-			const auto melee = hit.basicMelee ? bank.basicMelee.find(attacker.actorDefinitionId) : bank.basicMelee.end();
+			const auto melee = hit.basicMelee() ? bank.basicMelee.find(attacker.actorDefinitionId) : bank.basicMelee.end();
 			if (melee != bank.basicMelee.end())
 			{
 				queueSound(melee->second.swing, hit.start, hit.impact - hit.start);
 				normalHit = &melee->second.hit;
+				if (melee->second.useHitOnCritical) useCritical = false;
+				// A single cue can contain both the growl and the bite. Never start it before this attack.
+				hitTime = std::max(hit.start, hit.impact - melee->second.hitLeadSeconds);
 			}
 			else if (const auto it = bank.skills.find(id); it != bank.skills.end())
 			{
@@ -348,7 +368,11 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 			}
 		}
 		if (damaged)
-			queueSound(tick && bank.tick ? bank.tick : critical && bank.critical ? bank.critical : *normalHit, hit.impact, recovery);
+		{
+			if (tick && bank.tick) queueSound(bank.tick, hit.impact, recovery);
+			else if (useCritical) queueSound(bank.critical, hit.impact, recovery);
+			else queueSound(*normalHit, hitTime, recovery);
+		}
 		else if (!landed)
 			queueSound(immune ? bank.immune : resisted ? bank.resisted : bank.miss, hit.impact, recovery);
 		i = end;
@@ -383,7 +407,7 @@ void BattlePresentation::showAction(float elapsed)
 		const bool missed = hit.label == HitLabel::Miss || hit.label == HitLabel::Immune;
 		// Hold only the weapon at contact. Sparks, sound and damage all start on the actual hit frame.
 		const float held = std::clamp(elapsed - hit.impact, 0.f, hit.hitStop);
-		const bool whiff = hit.basicMelee && missed && elapsed >= hit.impact;
+		const bool whiff = hit.basicAttack && missed && elapsed >= hit.impact;
 		const bool casting = hit.castRelease >= 0.f;
 		if (!hit.secondary && visual && !whiff && age >= hit.castLead && elapsed < hit.impact + visual->duration)
 		{
@@ -440,7 +464,8 @@ void BattlePresentation::showAction(float elapsed)
 					stride = t * t * (3.f - 2.f * t);
 					pull = visual->lean * std::sin(reach * 3.14159265f);
 				}
-				const float lunge = (hit.dash ? 0.56f : 0.27f) * stride - pull;
+				const float advance = hit.basicMelee() && visual ? visual->lunge : 0.27f;
+				const float lunge = (hit.dash ? 0.56f : advance) * stride - pull;
 				source->offsetX = dx * lunge;
 				source->offsetY = dy * lunge;
 			}
@@ -462,6 +487,12 @@ void BattlePresentation::showAction(float elapsed)
 		if (hit.healing || missed) continue;
 		if (hit.statusResult != BattleEvent::StatusResult::Tick)
 			target->direction = battleDirection({ -hit.direction.x, -hit.direction.y });
+		if (hit.collapse)
+		{
+			target->pose = "collapse";
+			target->elapsed = hurtElapsed;
+			continue;
+		}
 		if (hit.hurtSprite && (elapsed < hit.hurtEnd || hit.defeatDuration > 0.f))
 		{
 			target->pose = "battle_hurt";

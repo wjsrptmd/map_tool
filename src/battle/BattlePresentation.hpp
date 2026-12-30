@@ -78,6 +78,7 @@ private:
 		bool hurtSprite;
 		float defeatDuration;
 		bool dissolve;
+		bool collapse;
 		float start;
 		float impact;
 		float attackEnd;
@@ -90,9 +91,11 @@ private:
 		std::string statusTag;
 		BattleEvent::StatusResult statusResult;
 		float hitStop = 0.f;
-		bool basicMelee = false;
+		bool basicAttack = false;
 		float castRelease = -1.f; // Contact in clip seconds.
 		float castLead = 0.f; // Posing before the skill's cast effect starts.
+
+		bool basicMelee() const noexcept { return basicAttack && motion.mode == AttackMode::Melee; }
 	};
 
 	void syncFromSession(const BattleSession& session);

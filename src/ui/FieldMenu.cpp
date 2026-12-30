@@ -811,7 +811,21 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 		buildRows(layout.combat,x+columnW+resources_.sectionGap,static_cast<int>(style.combatStats.size()));
 		layout.help = !pinnedHelp_.empty() ? pinnedHelp_ : !keyHelp_.empty() ? keyHelp_
 			: helpTime_ >= style.hoverDelay && dismissedHelp_ != hoverId_ ? hoverId_ : "";
-		if (layout.help.starts_with("combat:"))
+		if (layout.help.starts_with("basic:") && space>0.f)
+		{
+			// Keep the hovered row and its value visible. Cover whole rows in the other column.
+			const float step = layout.combat.front().size.y;
+			const float height = std::min(space, 3.f*step);
+			for (std::size_t i=0; i<layout.basic.size(); ++i)
+			{
+				if (layout.help != "basic:"+basicStatId(i)) continue;
+				const float top = layout.basic[i].getCenter().y-rowY-height*.5f;
+				const float offset = std::clamp(std::round(top/step)*step, 0.f, space-height);
+				layout.tip = {{layout.combat.front().position.x,rowY+offset},{columnW,height}};
+				break;
+			}
+		}
+		else if (layout.help.starts_with("combat:"))
 			layout.tip = {{x,layout.contentTop},{columnW,space+40.f}};
 		for (std::size_t i=0;i<layout.cards.size();++i)
 		{
@@ -884,14 +898,19 @@ int FieldMenu::statCount() const
 	return static_cast<int>(resources_.status.stats.size()) + (member && member->heartUnlocked ? 1 : 0);
 }
 
+std::string FieldMenu::basicStatId(std::size_t index) const
+{
+	const auto& stats = resources_.status.stats;
+	return index < stats.size() ? stats[index].id : "heart";
+}
+
 void FieldMenu::requestPoint(int index)
 {
 	const auto* member = statusMember();
 	if (!member || !statusDetail_ || !statusTabIs("stats") || member->availablePoints() <= 0
 		|| allocation_ || index < 0 || index >= statCount()) return;
 	statIndex_ = index;
-	const auto& stats = resources_.status.stats;
-	allocation_.emplace(member->id, index < static_cast<int>(stats.size()) ? stats[index].id : "heart");
+	allocation_.emplace(member->id, basicStatId(index));
 	resources_.play("confirm");
 }
 
@@ -1678,7 +1697,7 @@ void FieldMenu::useSelected()
 
 void FieldMenu::activate(const std::string& id)
 {
-	if (id.starts_with("bagStat:")) return;
+	if (id.starts_with("bagStat:") || id.starts_with("basic:")) return;
 	if (bagPage())
 	{
 		showAppliedGear_ = false;
@@ -2692,7 +2711,10 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 			const auto layout = statusDetailLayout(panel);
 			for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
 				add("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
-			for (int i = 0; i < static_cast<int>(layout.statButtons.size()); ++i)
+			for (std::size_t i=0; i<layout.basic.size(); ++i)
+				add("basic:"+basicStatId(i), layout.basic[i]);
+			// Hit testing prefers the last match, so + remains a separate action.
+			for (std::size_t i=0; i<layout.statButtons.size(); ++i)
 				add("spend:" + std::to_string(i), layout.statButtons[i]);
 			if (party_.size()>1) add("switchMember",layout.switchMember);
 			if (statusTabIs("stats"))
