@@ -66,6 +66,7 @@ public:
 	bool transitioning() const { return doorFadeOut_ || doorOpacity_ > 0.f; }
 	bool readyToEnter() const { return doorFadeOut_ && doorOpacity_ >= 1.f; }
 	void finishDoorFade();
+	void drawBattleLighting(sf::RenderTarget& target) const;
 	void setSceneTint(sf::Color tint) { sceneTint_ = tint; }
 	void setMapVisuals(const Atmosphere& atmosphere, bool fallback)
 	{
@@ -275,7 +276,7 @@ private:
 	std::vector<const StoryEvent*> floorFeatures_;
 	sf::Color sceneTint_ = sf::Color::Transparent;
 	Atmosphere mapAtmosphere_;
-	std::optional<Atmosphere> eventAtmosphere_;
+	std::optional<Atmosphere> eventAtmosphere_, deferredAtmosphere_;
 	double atmosphereSeconds_ = 0.0;
 	bool worldFallback_ = false;
 	std::optional<FieldCameraState> shotCamera_;

@@ -78,7 +78,6 @@ struct UiStatus
 	int rowsPerPage = 4;
 	float nameWidth = 210.f;
 	float gaugeHeight = 12.f;
-	sf::Vector2f detailButton{ 148.f, 58.f };
 	sf::Vector2f footerButton{ 188.f, 58.f };
 	float skillListWidth = 520.f;
 	float skillRowHeight = 64.f;

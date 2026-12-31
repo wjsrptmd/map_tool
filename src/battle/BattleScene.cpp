@@ -29,6 +29,8 @@ BattleScene::BattleScene(CharacterManager& characters, const MapManger& maps)
 void BattleScene::loadAudio(const UiResources& ui)
 {
 	controller_.setSoundPlayer({});
+	fieldSounds_.clear();
+	effectsVolume_ = 0.f;
 	voices_.clear();
 	if (!ui.audio) return;
 	const auto load = [&](const std::optional<BattleSound>& cue) {
@@ -71,21 +73,54 @@ void BattleScene::loadAudio(const UiResources& ui)
 	if (const auto* defeat = enemyDefeatEffect()) load(defeat->sound);
 	Log::info("loaded battle sounds " + std::to_string(voices_.size()));
 	effectsVolume_ = ui.effectsVolume();
-	controller_.setSoundPlayer([this](const BattleSound& cue) {
-		if (effectsVolume_ <= 0.f) return;
-		const auto it = voices_.find(cue.file);
-		if (it == voices_.end()) return;
-		auto& voice = it->second;
-		voice.gain = cue.volume / 100.f;
-		voice.sound.setVolume(effectsVolume_ * voice.gain);
-		voice.sound.play();
-	});
+	controller_.setSoundPlayer([this](const BattleSound& cue) { playEffect(cue); });
+}
+
+void BattleScene::playEffect(const BattleSound& cue)
+{
+	if (effectsVolume_ <= 0.f) return;
+	const auto it = voices_.find(cue.file);
+	if (it == voices_.end()) return;
+	auto& voice = it->second;
+	voice.gain = cue.volume / 100.f;
+	voice.sound.setVolume(effectsVolume_ * voice.gain);
+	voice.sound.play();
+}
+
+void BattleScene::queueFieldSkill(const std::string& id)
+{
+	fieldSounds_.clear();
+	fieldSoundTime_ = 0.f;
+	const auto* skill = findSkillDefinition(id);
+	if (!skill || effectsVolume_ <= 0.f) return;
+	// There is no character wind-up in the picker. Start at the spell's cast phase.
+	const auto& motion = skill->motion;
+	const float impact = std::max(0.f,motion.cast) + motion.travel;
+	const float recovery = motion.visual ? motion.visual->duration : .38f;
+	fieldSounds_.skill(battleSounds(),id,motion,0.f,impact,recovery,true);
+}
+
+void BattleScene::queueFieldItem(const std::string& id)
+{
+	fieldSounds_.clear();
+	fieldSoundTime_ = 0.f;
+	if (effectsVolume_ > 0.f) fieldSounds_.item(battleSounds(),id,0.f);
+}
+
+void BattleScene::updateFieldSounds(float seconds)
+{
+	if (seconds <= 0.f || fieldSounds_.empty()) return;
+	const float previous = fieldSoundTime_;
+	fieldSoundTime_ += seconds * speed_;
+	fieldSounds_.play(previous,fieldSoundTime_,[this](const BattleSound& cue) { playEffect(cue); });
+	if (fieldSounds_.finished(fieldSoundTime_)) fieldSounds_.clear();
 }
 
 void BattleScene::setEffectsVolume(float volume)
 {
 	if (effectsVolume_ == volume) return;
 	effectsVolume_ = volume;
+	if (volume <= 0.f) fieldSounds_.clear();
 	for (auto& [file, voice] : voices_)
 	{
 		if (voice.sound.getStatus() == sf::SoundSource::Status::Stopped) continue;
@@ -367,6 +402,7 @@ void BattleScene::runAnimationSelfTests(const std::string& lead, const std::stri
 
 void BattleScene::leave()
 {
+	fieldSounds_.clear();
 	for (auto& [file, voice] : voices_)
 		if (voice.sound.getStatus() != sf::SoundSource::Status::Stopped) voice.sound.stop();
 	cancelPrimary();

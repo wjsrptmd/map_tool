@@ -27,6 +27,9 @@ public:
 	void setSpeed(float speed);
 	void loadAudio(const UiResources& ui);
 	void setEffectsVolume(float volume);
+	void queueFieldSkill(const std::string& id);
+	void queueFieldItem(const std::string& id);
+	void updateFieldSounds(float seconds);
 	void setOpening(const BattleOpening& opening) { controller_.setOpening(opening); }
 	OpeningCue takeOpeningCue() noexcept { return controller_.takeOpeningCue(); }
 	float speed() const noexcept { return speed_; }
@@ -66,6 +69,7 @@ public:
 		const UiResources& ui, const ObjectShadows* shadows, const ShadowSettings& settings);
 	void drawHud(sf::RenderTarget& target, const UiResources& ui, const sf::Font& fallback, const KeyManager& keys);
 	void leave();
+	void testFieldSounds(const std::string& item = {}, const std::string& skill = {});
 	void runAnimationSelfTests(const std::string& lead, const std::string& opponent);
 	std::map<std::string, int> playTestEncounter(const sf::RenderWindow& window, const UiResources& ui,
 		bool expectDefeat, const std::string& preferSkill,
@@ -98,6 +102,9 @@ private:
 		float gain = 1.f;
 	};
 	std::map<std::filesystem::path, Voice> voices_;
+	void playEffect(const BattleSound& cue);
+	ActionSounds fieldSounds_;
+	float fieldSoundTime_ = 0.f;
 	float effectsVolume_ = 0.f;
 	float speed_ = 1.f;
 	bool pressing_ = false;

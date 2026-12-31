@@ -35,6 +35,14 @@ StoryPoint readPoint(const json& row, const MapManger& maps, bool edgeAnchor = f
 	fail("unreachable story point " + row.at("map").dump() + " " + row.at("at").dump());
 }
 
+void checkProperties(const json& row, std::initializer_list<std::string_view> names)
+{
+	if (!row.is_object()) fail("expected object");
+	for (const auto& entry : row.items())
+		if (std::find(names.begin(), names.end(), entry.key()) == names.end())
+			fail("unknown property " + entry.key());
+}
+
 StoryColor rgba(const json& value)
 {
 	if (!value.is_array() || value.size() != 4) fail("expected RGBA");
@@ -228,6 +236,7 @@ bool StoryEvent::insideHitPolygon(float x, float y) const
 
 bool StoryState::available(const StoryEvent& e) const
 {
+	if (e.historyOnly) return false;
 	const auto done = [&](const auto& id) { return flags.contains(id); };
 	return (e.repeat || !done(e.id)) && std::all_of(e.after.begin(), e.after.end(), done)
 		&& std::none_of(e.until.begin(), e.until.end(), done);
@@ -375,7 +384,9 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			}
 			e.stepOn = row.value("stepOn", false);
 			if (e.stepOn && trigger != "door") fail("stepOn requires a door");
-			e.automatic = trigger == "auto";
+			e.historyOnly = trigger == "history";
+			e.automatic = trigger == "auto" || e.historyOnly;
+			if (e.historyOnly) checkProperties(row, {"id","map","after","until","trigger","objective","lines"});
 			e.onEnter = trigger == "area";
 			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door" && trigger != "boundary") fail("unknown trigger");
 			e.point.map = cell(row.at("map"));
@@ -665,13 +676,7 @@ void Story::loadVisuals(const std::filesystem::path& path, const MapManger& maps
 	try
 	{
 		const auto data = json::parse(std::ifstream(path));
-		const auto fields = [](const json& row, std::initializer_list<std::string_view> names) {
-			if (!row.is_object()) fail("expected object");
-			for (const auto& entry : row.items())
-				if (std::find(names.begin(), names.end(), entry.key()) == names.end())
-					fail("unknown property " + entry.key());
-		};
-		fields(data, {"version", "missingIllustration", "presets", "maps", "events", "cards"});
+		checkProperties(data, {"version", "missingIllustration", "presets", "maps", "events", "cards"});
 		if (data.at("version") != 1) fail("unsupported version");
 		const auto fallback = data.value("missingIllustration", "placeholder");
 		if (fallback != "placeholder" && fallback != "world") fail("invalid missingIllustration");
@@ -683,13 +688,16 @@ void Story::loadVisuals(const std::filesystem::path& path, const MapManger& maps
 		{
 			context = "presets." + name;
 			if (name.empty()) fail("empty preset name");
-			fields(row, {"top", "bottom", "particles"});
+			checkProperties(row, {"top", "bottom", "particles", "artTint", "battleTint", "afterBlack"});
 			auto& preset = presets[name];
+			if (row.contains("artTint")) preset.artTint = rgba(row.at("artTint"));
+			if (row.contains("battleTint")) preset.battleTint = rgba(row.at("battleTint"));
+			preset.afterBlack = row.value("afterBlack",false);
 			if (row.contains("top")) preset.top = rgba(row.at("top"));
 			if (row.contains("bottom")) preset.bottom = rgba(row.at("bottom"));
 			if (!row.contains("particles")) continue;
 			const auto& p = row.at("particles");
-			fields(p, {"color", "count", "velocity", "size", "sway", "glint"});
+			checkProperties(p, {"color", "count", "velocity", "size", "sway", "glint"});
 			preset.color = rgba(p.at("color"));
 			if (!p.at("count").is_number_integer() || p.at("count") < 0 || p.at("count") > 256)
 				fail("particle count must be in [0,256]");
@@ -715,7 +723,7 @@ void Story::loadVisuals(const std::filesystem::path& path, const MapManger& maps
 		for (const auto& [index, row] : rules.items())
 		{
 			context = "maps[" + index + "]";
-			fields(row, {"map", "when", "unless", "preset"});
+			checkProperties(row, {"map", "when", "unless", "preset"});
 			auto& scene = scenes.emplace_back();
 			scene.map = cell(row.at("map"));
 			if (std::none_of(maps.chapterMaps().begin(), maps.chapterMaps().end(), [&](const MapBounds& m) {
@@ -743,7 +751,7 @@ void Story::loadVisuals(const std::filesystem::path& path, const MapManger& maps
 		for (const auto& [key, row] : cards.items())
 		{
 			context = "cards." + key;
-			fields(row, {"heading", "title", "footer", "preset", "accent", "ink", "fade"});
+			checkProperties(row, {"heading", "title", "footer", "preset", "accent", "ink", "fade"});
 			StoryCard card;
 			card.heading = row.value("heading", "");
 			card.title = row.value("title", key);
@@ -864,7 +872,14 @@ StoryState Story::restoreHistory(const StoryProgress& progress, Cell savedMap) c
 		const auto it = std::find_if(events.begin(), events.end(), [&](const auto& e) { return e.id == step.id; });
 		if (it == events.end() || it->repeat) fail("unknown saved story event " + step.id);
 		checkRoute(it->point.map);
-		commit(result, *it, step.option);
+		if (it->historyOnly)
+		{
+			// Validate original prerequisites and objective without exposing the event in play.
+			auto legacy = *it;
+			legacy.historyOnly = false;
+			commit(result, legacy, step.option);
+		}
+		else commit(result, *it, step.option);
 		current = it->destination ? it->destination->map : it->point.map;
 	}
 	checkRoute(savedMap);

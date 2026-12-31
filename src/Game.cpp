@@ -256,15 +256,33 @@ void Game::restoreSave(const SaveRecord& record)
 
 void Game::applyPartyEdits()
 {
+	if (const auto heal = menu_.takeFieldHeal())
+	{
+		if (heal->apply(state_.party, state_.flags))
+		{
+			settings_.party = state_.party;
+			menu_.showRecovery(settings_.party, heal->target, heal->skill, heal->caster);
+			battle_.queueFieldSkill(heal->skill);
+		}
+		return;
+	}
 	if (const auto change = menu_.takeItemRequest())
 	{
 		const auto& [index, id] = *change;
 		if (index < state_.party.size() && catalog_.apply(bag_, state_.party[index], id))
 		{
 			settings_.party = state_.party;
-			menu_.setParty(settings_.party);
+			if (catalog_.get(id).equipment())
+			{
+				menu_.setParty(settings_.party);
+				menu_.playSound("confirm");
+			}
+			else
+			{
+				menu_.showRecovery(settings_.party, index, id);
+				battle_.queueFieldItem(id);
+			}
 			menu_.setInventory(catalog_, bag_);
-			menu_.playSound("confirm");
 		}
 		return;
 	}
@@ -489,6 +507,7 @@ void Game::drawBattle(sf::RenderTarget& target)
 		shadows = &*arenaShadows_;
 	}
 	battle_.draw(target, origin, metrics, menu_.uiResources(), shadows, settings);
+	if (battle_.fieldOrigin()) field_.drawBattleLighting(target);
 }
 
 std::shared_ptr<const BattleMapDefinition> Game::storyFieldMap(const StoryBattle& battle) const
@@ -1163,6 +1182,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				field_.clearHover();
 			}
 			applyPartyEdits();
+			battle_.updateFieldSounds(deltaSeconds);
 			bool restored = false;
 			if (const auto request = menu_.takeSaveRequest())
 				restored = handleSaveRequest(*request);

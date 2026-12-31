@@ -1,6 +1,7 @@
 #pragma once
 #include "BattleSkills.hpp"
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,25 @@ struct BattleUnitVisualState
 	float popupRise = 0.f;
 };
 
+// Combat and field recovery share cue ordering, phase offsets and duplicate suppression.
+class ActionSounds
+{
+public:
+	static constexpr float itemSeconds = 0.65f;
+	void clear() { cues_.clear(); }
+	bool empty() const { return cues_.empty(); }
+	bool finished(float elapsed) const { return cues_.empty() || cues_.back().time <= elapsed; }
+	void add(const std::optional<BattleSound>& sound, float start, float duration);
+	void item(const BattleSounds& bank, const std::string& id, float start);
+	void skill(const BattleSounds& bank, const std::string& id, const AttackMotion& motion,
+		float start, float impact, float recovery, bool landed);
+	void play(float previous, float elapsed, const std::function<void(const BattleSound&)>& play) const;
+
+private:
+	struct TimedSound { float time; BattleSound sound; };
+	std::vector<TimedSound> cues_;
+};
+
 // Per-unit screen state. Semantic battle_idle checks go through BattleCharacterAssets.
 class BattlePresentation
 {
@@ -58,7 +78,10 @@ public:
 	float showEntry(const BattleSession& session, float elapsed);
 	void showMovement(const BattleSession& session, BattleUnitId unit, const std::vector<Cell>& path, float progress, float elapsed);
 	float prepareAction(const BattleSession& session, const CommandResult& action, const BattleSounds& sounds = battleSounds());
-	void playSounds(float previous, float elapsed, const std::function<void(const BattleSound&)>& play) const;
+	void playSounds(float previous, float elapsed, const std::function<void(const BattleSound&)>& play) const
+	{
+		sounds_.play(previous,elapsed,play);
+	}
 	void showAction(float elapsed);
 	void clear();
 
@@ -105,9 +128,7 @@ private:
 	BattleCharacterAssets& assets_;
 	std::vector<BattleUnitVisualState> visuals_;
 	std::vector<HitCue> hits_;
-	struct TimedSound { float time; BattleSound sound; };
-	std::vector<TimedSound> sounds_;
-	void queueSound(const std::optional<BattleSound>& sound, float start, float duration);
+	ActionSounds sounds_;
 	void scheduleSounds(const BattleSession& session, const CommandResult& action, const BattleSounds& sounds);
 	std::optional<AttackPlayback> effect_;
 	float idleElapsed_ = 0.f;

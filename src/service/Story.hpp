@@ -33,6 +33,8 @@ using StoryColor = std::array<std::uint8_t, 4>;
 struct Atmosphere
 {
 	StoryColor top{}, bottom{}, color{};
+	StoryColor artTint{}, battleTint{};
+	bool afterBlack = false;
 	int count = 0;
 	float dx = 0.f, dy = 0.f, sway = 0.f, size = 2.f;
 	bool glint = false;
@@ -101,6 +103,7 @@ struct StoryEvent
 	std::vector<std::string> until;
 	bool repeat = false;
 	bool automatic = false;
+	bool historyOnly = false; // Retired steps can still appear in an older save.
 	bool immediate = false; // Start on the same frame a prerequisite finishes.
 	bool onEnter = false;
 	// Ground-only areas use inclusive tile bounds and have no interaction marker.

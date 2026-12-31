@@ -1988,7 +1988,11 @@ void main()
 		directed_.clear();
 		audioMix_.clear();
 		resetShot();
-		if (interaction) eventAtmosphere_ = interaction->atmosphere;
+		if (interaction && interaction->atmosphere)
+		{
+			if (interaction->atmosphere->afterBlack) deferredAtmosphere_ = interaction->atmosphere;
+			else eventAtmosphere_ = interaction->atmosphere;
+		}
 		for (const auto& line : lines)
 			if (state.visible(line)) storyLines_.push_back(line);
 		dialogueActor_ = interaction && !interaction->actor.empty() ? interaction->actorInstanceId() : actorInstance;
@@ -2308,6 +2312,13 @@ void main()
 				art.setScale({ fit, fit });
 				art.setPosition((design - pixels * fit) * .5f);
 				out.draw(art);
+				const auto& tint = (eventAtmosphere_ ? *eventAtmosphere_ : mapAtmosphere_).artTint;
+				if (tint[3])
+				{
+					sf::RectangleShape shade(design);
+					shade.setFillColor({tint[0],tint[1],tint[2],tint[3]});
+					out.draw(shade);
+				}
 			}
 			else
 			{

@@ -150,7 +150,7 @@ float BattlePresentation::showEntry(const BattleSession& session, float elapsed)
 		{
 			const auto& entries = battleSounds().entries;
 			if (const auto it = entries.find(unit.actorDefinitionId); it != entries.end())
-				queueSound(it->second, 0.f, duration);
+				sounds_.add(it->second, 0.f, duration);
 		}
 		visual.pose = unit.entryAnimation;
 		visual.elapsed = elapsed;
@@ -198,8 +198,8 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 			// A short floating recovery amount. No attack, spell or hit reaction.
 			const auto label = event.type == BattleEventType::ItemHp ? HitLabel::ItemHp : HitLabel::ItemMp;
 			hits_.push_back({event.source,event.target.value(),event.value,{},nullptr,false,0.f,false,false,
-				duration,duration,duration,duration+.65f,{},true,true,false,label,{},BattleEvent::StatusResult::None});
-			duration += .65f;
+				duration,duration,duration,duration+ActionSounds::itemSeconds,{},true,true,false,label,{},BattleEvent::StatusResult::None});
+			duration += ActionSounds::itemSeconds;
 			continue;
 		}
 		const bool healing = event.type == BattleEventType::Healed || event.type == BattleEventType::Applied;
@@ -286,15 +286,39 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 	return hits_.empty() ? kOtherActionSeconds : duration;
 }
 
-void BattlePresentation::queueSound(const std::optional<BattleSound>& sound, float start, float duration)
+void ActionSounds::add(const std::optional<BattleSound>& sound, float start, float duration)
 {
 	if (!sound || sound->volume <= 0.f) return;
 	const float time = start + duration * sound->at;
-	for (const auto& cue : sounds_)
+	for (const auto& cue : cues_)
 		if (cue.sound.file == sound->file && std::abs(cue.time - time) < .001f) return;
-	const auto pos = std::upper_bound(sounds_.begin(), sounds_.end(), time,
+	const auto pos = std::upper_bound(cues_.begin(), cues_.end(), time,
 		[](float t, const TimedSound& cue) { return t < cue.time; });
-	sounds_.insert(pos, TimedSound{time, *sound});
+	cues_.insert(pos, TimedSound{time, *sound});
+}
+
+void ActionSounds::item(const BattleSounds& bank, const std::string& id, float start)
+{
+	if (const auto cue = bank.items.find(id); cue != bank.items.end())
+		add(cue->second,start,itemSeconds);
+}
+
+void ActionSounds::skill(const BattleSounds& bank, const std::string& id, const AttackMotion& motion,
+	float start, float impact, float recovery, bool landed)
+{
+	const auto it = bank.skills.find(id);
+	if (it == bank.skills.end()) return;
+	add(it->second.cast,start,std::max(0.f,motion.cast));
+	if (motion.travel > 0.f) add(it->second.flight,impact - motion.travel,motion.travel);
+	if (landed) add(it->second.impact,impact,recovery);
+}
+
+void ActionSounds::play(float previous, float elapsed, const std::function<void(const BattleSound&)>& play) const
+{
+	if (!play || elapsed <= previous) return;
+	// An update may cross several phases, including the final frame before victory.
+	for (const auto& cue : cues_)
+		if ((cue.time > previous || previous == 0.f) && cue.time <= elapsed) play(cue.sound);
 }
 
 void BattlePresentation::scheduleSounds(const BattleSession& session, const CommandResult& action, const BattleSounds& bank)
@@ -307,8 +331,8 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 		if (const auto it = bank.skills.find(action.skillId); it != bank.skills.end())
 		{
 			const float cast = std::clamp(action.motion.cast, 0.f, kOtherActionSeconds);
-			queueSound(it->second.cast, 0.f, cast);
-			queueSound(it->second.impact, cast, kOtherActionSeconds - cast);
+			sounds_.add(it->second.cast, 0.f, cast);
+			sounds_.add(it->second.impact, cast, kOtherActionSeconds - cast);
 		}
 	}
 	for (std::size_t i = 0; i < hits_.size();)
@@ -316,8 +340,7 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 		const auto& hit = hits_[i];
 		if (hit.label == HitLabel::ItemHp || hit.label == HitLabel::ItemMp)
 		{
-			if (const auto cue = bank.items.find(action.itemId); cue != bank.items.end())
-				queueSound(cue->second, hit.impact, hit.hurtEnd - hit.impact);
+			sounds_.item(bank,action.itemId,hit.impact);
 			++i;
 			continue;
 		}
@@ -332,7 +355,7 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 		{
 			const auto& target = hits_[j];
 			if (target.dissolve)
-				queueSound(enemyDefeatEffect()->sound, target.hurtEnd, target.defeatDuration);
+				sounds_.add(enemyDefeatEffect()->sound, target.hurtEnd, target.defeatDuration);
 			if (target.label == HitLabel::Miss) continue;
 			if (target.label == HitLabel::Immune) { immune = true; continue; }
 			if (target.label == HitLabel::Resisted) { resisted = true; continue; }
@@ -347,44 +370,30 @@ void BattlePresentation::scheduleSounds(const BattleSession& session, const Comm
 		bool useCritical = critical && bank.critical.has_value();
 		if (!tick)
 		{
-			if (hit.castLead > 0.f) queueSound(bank.castLead, hit.start, hit.castLead);
+			if (hit.castLead > 0.f) sounds_.add(bank.castLead, hit.start, hit.castLead);
 			const auto& attacker = *session.unit(hit.source);
 			const auto& id = i == 0 ? action.skillId : attacker.base.basicAttack;
 			const auto melee = hit.basicMelee() ? bank.basicMelee.find(attacker.actorDefinitionId) : bank.basicMelee.end();
 			if (melee != bank.basicMelee.end())
 			{
-				queueSound(melee->second.swing, hit.start, hit.impact - hit.start);
+				sounds_.add(melee->second.swing, hit.start, hit.impact - hit.start);
 				normalHit = &melee->second.hit;
 				if (melee->second.useHitOnCritical) useCritical = false;
 				// A single cue can contain both the growl and the bite. Never start it before this attack.
 				hitTime = std::max(hit.start, hit.impact - melee->second.hitLeadSeconds);
 			}
-			else if (const auto it = bank.skills.find(id); it != bank.skills.end())
-			{
-				const float launch = hit.impact - hit.motion.travel;
-				queueSound(it->second.cast, hit.start + hit.castLead, hit.motion.cast);
-				if (hit.motion.travel > 0.f) queueSound(it->second.flight, launch, hit.motion.travel);
-				if (landed) queueSound(it->second.impact, hit.impact, recovery);
-			}
+			else sounds_.skill(bank,id,hit.motion,hit.start + hit.castLead,hit.impact,recovery,landed);
 		}
 		if (damaged)
 		{
-			if (tick && bank.tick) queueSound(bank.tick, hit.impact, recovery);
-			else if (useCritical) queueSound(bank.critical, hit.impact, recovery);
-			else queueSound(*normalHit, hitTime, recovery);
+			if (tick && bank.tick) sounds_.add(bank.tick, hit.impact, recovery);
+			else if (useCritical) sounds_.add(bank.critical, hit.impact, recovery);
+			else sounds_.add(*normalHit, hitTime, recovery);
 		}
 		else if (!landed)
-			queueSound(immune ? bank.immune : resisted ? bank.resisted : bank.miss, hit.impact, recovery);
+			sounds_.add(immune ? bank.immune : resisted ? bank.resisted : bank.miss, hit.impact, recovery);
 		i = end;
 	}
-}
-
-void BattlePresentation::playSounds(float previous, float elapsed, const std::function<void(const BattleSound&)>& play) const
-{
-	if (!play || elapsed <= previous) return;
-	// An update may cross several phases, including the final frame before victory.
-	for (const auto& cue : sounds_)
-		if ((cue.time > previous || previous == 0.f) && cue.time <= elapsed) play(cue.sound);
 }
 
 void BattlePresentation::showAction(float elapsed)

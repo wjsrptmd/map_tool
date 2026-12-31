@@ -3,6 +3,7 @@
 #include "BattleTraits.hpp"
 #include "BattleElements.hpp"
 #include <filesystem>
+#include <set>
 #include <array>
 #include <unordered_map>
 
@@ -89,4 +90,14 @@ struct BattleRules
 
 std::shared_ptr<const BattleRules> loadBattleRules(const std::filesystem::path& directory, bool training);
 void refreshPartyLimits(PartyMember& member);
+BattleUnit partyBattleUnit(const PartyMember& member, const std::set<std::string>& flags);
+
+struct FieldHeal
+{
+	std::size_t caster;
+	std::string skill;
+	std::size_t target;
+	int amount(const std::vector<PartyMember>& party, const std::set<std::string>& flags) const;
+	bool apply(std::vector<PartyMember>& party, const std::set<std::string>& flags) const;
+};
 }

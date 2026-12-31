@@ -19,12 +19,25 @@ float wrap(float x, float width)
 }
 }
 
+void FieldController::drawBattleLighting(sf::RenderTarget& target) const
+{
+	// Tint the battlefield before drawing the HUD, regardless of the current battle zoom.
+	const auto& tint = mapAtmosphere_.battleTint;
+	if (!tint[3]) return;
+	const auto& view = target.getView();
+	sf::RectangleShape shade(view.getSize());
+	shade.setPosition(view.getCenter() - view.getSize() * .5f);
+	shade.setFillColor(color(tint));
+	target.draw(shade);
+}
+
 void FieldController::resetShot()
 {
 	shotCamera_.reset();
 	view_.setShotZoom(0.f);
 	screenColor_ = {};
 	eventAtmosphere_.reset();
+	deferredAtmosphere_.reset();
 	card_.reset();
 }
 
@@ -37,6 +50,11 @@ bool FieldController::beginVisual(PlayingAction& play)
 		if (!play.fromColor[3])
 			std::copy_n(step.color.begin(), 3, play.fromColor.begin());
 		screenColor_ = play.fromColor;
+		if (deferredAtmosphere_ && screenColor_[3] == 255)
+		{
+			eventAtmosphere_ = deferredAtmosphere_;
+			deferredAtmosphere_.reset();
+		}
 		return true;
 	}
 

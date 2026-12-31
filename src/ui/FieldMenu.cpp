@@ -405,6 +405,7 @@ void FieldMenu::setParty(std::vector<PartyMember> party)
 {
 	resetStatusHelp();
 	traitPage_ = 0;
+	choosingHeal_.reset();
 	party_ = std::move(party);
 	if (bagMember_ >= party_.size()) bagMember_ = 0;
 }
@@ -554,8 +555,6 @@ FieldMenu::StatusListLayout FieldMenu::statusListLayout(sf::FloatRect panel) con
 	const float gap = resources_.rowGap;
 	const float x = panel.position.x + resources_.padding;
 	const float width = panel.size.x - resources_.padding * 2.f;
-	const float buttonW = resources_.status.detailButton.x;
-	const float buttonH = resources_.status.detailButton.y;
 	const int count = static_cast<int>(party_.size());
 	for (int i = 0; i < page; ++i)
 	{
@@ -564,10 +563,6 @@ FieldMenu::StatusListLayout FieldMenu::statusListLayout(sf::FloatRect panel) con
 		StatusRowGeom row;
 		row.index = index;
 		row.row = { { x, top + static_cast<float>(i) * (rowH + gap) }, { width, rowH } };
-		row.button = {
-			{ x + width - buttonW, row.row.position.y + (rowH - buttonH) * 0.5f },
-			resources_.status.detailButton
-		};
 		row.rule = i > 0;
 		layout.rows.push_back(row);
 	}
@@ -581,27 +576,15 @@ FieldMenu::StatusListLayout FieldMenu::statusListLayout(sf::FloatRect panel) con
 
 BattleUnit FieldMenu::statusUnit(const PartyMember& member) const
 {
-	BattleUnit unit;
-	unit.actorDefinitionId = member.id;
-	unit.growth = member.growth;
-	unit.classId = member.classId;
-	unit.base = battleStatsFor(Team::Player, member.id);
-	unit.attributes = BattleSession::profileFrom(member).attributes;
-	unit.base.maxHp = member.maxHp;
-	unit.base.maxMp = member.maxMp;
-	unit.mpRegen = member.mpRegen;
+	auto unit = partyBattleUnit(member,statusFlags_);
 	if (const auto rules = battleTactics().rules)
-	{
-		rules->apply(unit);
-		rules->traits.equip(unit,statusFlags_);
 		std::erase_if(unit.traits,[&](const auto& slot){ return rules->traits.definitionFor(slot).hidden; });
-	}
-	applyEquipment(unit.base, member.gear);
 	return unit;
 }
 
 void FieldMenu::resetStatusHelp()
 {
+	statusKeyFocus_ = false;
 	hoverId_.clear();
 	pinnedHelp_.clear();
 	helpScroll_ = 0;
@@ -693,6 +676,109 @@ void FieldMenu::requestUpgrade()
 	if (!option.canUpgrade(statusMember()->growth)) return;
 	upgrade_.emplace(listIndex_, option);
 	resources_.play("confirm");
+}
+
+const SkillDefinition* FieldMenu::selectedHeal() const
+{
+	if (screen_ != UiScreen::Status || !statusDetail_ || !statusSkillsTab() || openingRequired_
+		|| !replacingWith_.empty() || !statusMember()) return nullptr;
+	const auto entries = statusEntries();
+	if (skillIndex_ < 0 || skillIndex_ >= static_cast<int>(entries.size())) return nullptr;
+	const auto& member = *statusMember();
+	const auto* skill = actorSkill(member.id,entries[skillIndex_],member.growth);
+	return skill && skill->effect == SkillEffect::Heal ? skill : nullptr;
+}
+
+bool FieldMenu::canRecover(std::size_t target) const
+{
+	if (!choosingHeal_ || target >= party_.size()) return false;
+	const auto& selection = *choosingHeal_;
+	if (selection.caster)
+		return FieldHeal{*selection.caster,selection.id,target}.amount(party_,statusFlags_) > 0;
+	return catalog_ && catalog_->action(bag_,party_[target],catalog_->get(selection.id)) == ItemAction::Use;
+}
+
+void FieldMenu::chooseHealTarget(bool keyboard, const std::string& item)
+{
+	if (party_.empty() || choosingHeal_ || healRequest_ || itemRequest_) return;
+	if (item.empty())
+	{
+		const auto* skill = selectedHeal();
+		if (!skill) return;
+		choosingHeal_ = HealSelection{skill->id,static_cast<std::size_t>(listIndex_)};
+	}
+	else
+	{
+		// Reuse the party list without losing the inventory tab, page or selected stack.
+		choosingHeal_ = HealSelection{item,std::nullopt};
+		rememberPage();
+		screen_ = UiScreen::Status;
+		listIndex_ = static_cast<int>(bagMember_);
+		listScroll_ = 0;
+	}
+	statusDetail_ = false;
+	for (std::size_t i = 0; i < party_.size(); ++i)
+	{
+		if (canRecover(i)) { listIndex_ = static_cast<int>(i); break; }
+	}
+	resetStatusHelp();
+	statusKeyFocus_ = keyboard;
+	refreshSelection();
+	armed_.clear();
+	stopRepeat();
+	resources_.play("confirm");
+}
+
+void FieldMenu::finishHeal(int target)
+{
+	if (!choosingHeal_) return;
+	const auto& selection = *choosingHeal_;
+	if (target >= 0)
+	{
+		const auto index = static_cast<std::size_t>(target);
+		if (healRequest_ || itemRequest_ || selection.animating() || !canRecover(index)) return;
+		if (selection.caster) healRequest_ = FieldHeal{*selection.caster,selection.id,index};
+		else itemRequest_.emplace(index,selection.id);
+		listIndex_ = target;
+		refreshSelection();
+		stopRepeat();
+		return;
+	}
+	resources_.play("back");
+	const auto caster = selection.caster;
+	choosingHeal_.reset();
+	if (caster)
+	{
+		listIndex_ = static_cast<int>(*caster);
+		refreshSelection();
+		statusDetail_ = true;
+	}
+	else
+	{
+		screen_ = UiScreen::Inventory;
+		restorePage(pageId(screen_));
+	}
+	resetStatusHelp();
+	armed_.clear();
+	stopRepeat();
+}
+
+void FieldMenu::showRecovery(const std::vector<PartyMember>& party, std::size_t target,
+	const std::string& id, std::optional<std::size_t> caster)
+{
+	if (!choosingHeal_ || choosingHeal_->caster != caster || choosingHeal_->id != id)
+	{
+		setParty(party);
+		return;
+	}
+	// Only animate the actual change, including partial restores near the cap.
+	auto& selection = *choosingHeal_;
+	selection.target = target;
+	selection.hpGain = party.at(target).hp - party_.at(target).hp;
+	selection.mpGain = std::max(0,party.at(target).mp - party_.at(target).mp);
+	selection.spent = caster ? party_.at(*caster).mp - party.at(*caster).mp : 0;
+	selection.elapsed = 0.f;
+	party_ = party;
 }
 
 void FieldMenu::editSkills(int shift)
@@ -852,15 +938,18 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 			const float left = layout.info.position.x + 20.f;
 			const float span = layout.info.size.x - 40.f;
 			const float y = contentBottom - 72.f;
-			const float third = (span - 2.f * resources_.buttonGap) / 3.f;
 			const bool sortable = statusSkillsTab() && replacingWith_.empty() && member && member->equippedSkills.size() > 1
 				&& skillIndex_ < static_cast<int>(member->equippedSkills.size());
-			if (sortable)
-			{
-				layout.earlier = {{left,y},{third,54.f}};
-				layout.later = {{left + third + resources_.buttonGap,y},{third,54.f}};
-			}
-			layout.equip = {{sortable ? left + span - third : left,y},{sortable ? third : span,54.f}};
+			const bool usable = selectedHeal() != nullptr;
+			const int buttons = 1 + (sortable ? 2 : 0) + (usable ? 1 : 0);
+			const float width = (span - (buttons - 1) * resources_.buttonGap) / buttons;
+			int button = 0;
+			const auto nextButton = [&]() -> sf::FloatRect {
+				return {{left + button++ * (width + resources_.buttonGap),y},{width,54.f}};
+			};
+			if (sortable) { layout.earlier = nextButton(); layout.later = nextButton(); }
+			if (usable) layout.fieldUse = nextButton();
+			layout.equip = nextButton();
 		}
 	}
 	const float rowH = resources_.status.skillRowHeight;
@@ -918,6 +1007,7 @@ void FieldMenu::openStatusDetail(int index)
 {
 	if (screen_ != UiScreen::Status) return;
 	if (index < 0 || index >= static_cast<int>(party_.size())) return;
+	if (choosingHeal_) { finishHeal(index); return; }
 	listIndex_ = index;
 	refreshSelection();
 	statusDetail_ = true;
@@ -1216,8 +1306,10 @@ void FieldMenu::trackPointer(sf::Vector2i pixel, sf::Vector2u window)
 	if (rootMenu() && menuSlideProgress_ < 1.f) return;
 	const auto point = designPoint(pixel, window);
 	const auto id = point ? hitId(*point) : std::string{};
+	if (screen_ == UiScreen::Status && !statusDetail_ && statusKeyFocus_ && id == hoverId_) return;
 	if (id != hoverId_)
 	{
+		statusKeyFocus_ = false;
 		helpTime_ = 0.f;
 		dismissedHelp_.clear();
 		keyHelp_.clear();
@@ -1356,6 +1448,7 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 		returnTo_ = UiScreen::Closed;
 	}
 	if (fromField) returnTo_ = UiScreen::Closed;
+	choosingHeal_.reset();
 	statusDetail_ = false;
 	statusTab_ = 0;
 	skillIndex_ = 0;
@@ -1396,6 +1489,7 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 void FieldMenu::closeLayer()
 {
 	if (openingRequired_) return;
+	if (choosingHeal_) { finishHeal(-1); return; }
 	if (!replacingWith_.empty())
 	{
 		const auto previous = std::exchange(replacingWith_, {});
@@ -1467,6 +1561,7 @@ void FieldMenu::confirmCurrent()
 		const auto items = visibleItems();
 		const auto found = std::find_if(items.begin(), items.end(), [&](const UiMenuItem* item) { return item->id == selectedId_; });
 		if (found != items.end()) activate("item:" + (*found)->id);
+		if (screen_ == UiScreen::Status) statusKeyFocus_ = true;
 		return;
 	}
 	if (screen_ == UiScreen::Status)
@@ -1500,7 +1595,7 @@ void FieldMenu::confirmCurrent()
 		else startKeyCapture(keySettingsRow_);
 		return;
 	}
-	useSelected();
+	useSelected(true);
 }
 
 void FieldMenu::moveSelection(int delta)
@@ -1567,6 +1662,7 @@ void FieldMenu::moveSelection(int delta)
 		if (skillIndex_ != before) playMove("skill:" + std::to_string(skillIndex_));
 		return;
 	}
+	if (screen_ == UiScreen::Status && !statusDetail_) statusKeyFocus_ = true;
 	const int before = listIndex_;
 	listIndex_ += delta;
 	refreshSelection();
@@ -1636,7 +1732,7 @@ void FieldMenu::clickGear(const std::string& target)
 	gearClickClock_.restart();
 }
 
-void FieldMenu::useSelected()
+void FieldMenu::useSelected(bool keyboard)
 {
 	gearClickTarget_.clear();
 	if (bagPage())
@@ -1645,12 +1741,18 @@ void FieldMenu::useSelected()
 		if (bagMember_ >= party_.size() || listIndex_ < 0 || listIndex_ >= static_cast<int>(rows.size())) return;
 		const auto& selected = *rows[listIndex_];
 		if (selected.key) return;
-		const auto action = catalog_->action(bag_, party_[bagMember_], catalog_->get(selected.id));
-		if (action == ItemAction::Use || action == ItemAction::Equip || action == ItemAction::Remove)
+		const auto& def = catalog_->get(selected.id);
+		if (!def.equipment())
+		{
+			chooseHealTarget(keyboard,selected.id);
+			return;
+		}
+		const auto action = catalog_->action(bag_, party_[bagMember_], def);
+		if (action == ItemAction::Equip || action == ItemAction::Remove)
 		{
 			itemRequest_.emplace(bagMember_, selected.id);
 			// Show actual stats after committing until the next selection.
-			showAppliedGear_ = action != ItemAction::Use;
+			showAppliedGear_ = true;
 		}
 		return;
 	}
@@ -1734,6 +1836,7 @@ void FieldMenu::activate(const std::string& id)
 		return;
 	}
 	if (id == "upgrade") { requestUpgrade(); return; }
+	if (id == "fieldUse") { chooseHealTarget(); return; }
 	if (id == "equip") { editSkills(); return; }
 	if (id == "earlier" || id == "later") { editSkills(id == "earlier" ? -1 : 1); return; }
 	if (!replacingWith_.empty() && (id == "switchMember" || id.starts_with("stab:"))) return;
@@ -1999,6 +2102,12 @@ bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
 	if (!replacingWith_.empty()) return false;
 	if (!available() || confirmation_ != Confirmation::None || screen_ == UiScreen::KeySettings) return false;
+	if (key == sf::Keyboard::Key::H && selectedHeal() && !shortcutBlocked(key,keys,std::nullopt)
+		&& keys.binding(KeyAction::BattleCommandNext) != key)
+	{
+		chooseHealTarget(true);
+		return true;
+	}
 	if (bagPage() && party_.size()>1 && key == KeyManager::keyFromName(resources_.status.switchKey)
 		&& !shortcutBlocked(key,keys,std::nullopt))
 	{
@@ -2022,6 +2131,12 @@ bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 	if (screen_ == UiScreen::Closed)
 	{
 		openPage(item->id, true);
+		if (screen_ == UiScreen::Status) statusKeyFocus_ = true;
+		return true;
+	}
+	if (choosingHeal_ && !choosingHeal_->caster && screenFor(item->id) == UiScreen::Inventory)
+	{
+		closeLayer();
 		return true;
 	}
 	if (screen_ == screenFor(item->id))
@@ -2032,6 +2147,7 @@ bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 	}
 	const bool fromField = returnTo_ == UiScreen::Closed && screen_ != UiScreen::Menu;
 	openPage(item->id, fromField && screen_ == UiScreen::Closed);
+	if (screen_ == UiScreen::Status) statusKeyFocus_ = true;
 	return true;
 }
 
@@ -2081,8 +2197,15 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		return;
 	}
 	if (!isOpen() || capturingKey_) return;
+	if (choosingHeal_ && choosingHeal_->animating())
+		choosingHeal_->elapsed = std::min(HealSelection::duration, choosingHeal_->elapsed + seconds);
 	if ((screen_ == UiScreen::Status && statusDetail_) || bagPage()) helpTime_ += seconds;
-	if (keys.pressed(KeyAction::Cancel)) { closeLayer(); return; }
+	if (keys.pressed(KeyAction::Cancel))
+	{
+		closeLayer();
+		if (screen_ == UiScreen::Status && !statusDetail_) statusKeyFocus_ = true;
+		return;
+	}
 	if (screen_ == UiScreen::Status && statusDetail_ && statusSkillsTab() && keys.pressed(KeyAction::BattleCommandNext))
 	{
 		editSkills(1);
@@ -2703,7 +2826,7 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		if (!statusDetail_)
 		{
 			const auto layout = statusListLayout(panel);
-			for (const auto& row : layout.rows) add("detail:" + std::to_string(row.index), row.row);
+			for (const auto& row : layout.rows) add("detail:" + std::to_string(row.index), row.bounds());
 			add("pageBack", layout.footer);
 		}
 		else
@@ -2735,6 +2858,7 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 			{
 				for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 					add("skill:" + std::to_string(skillScroll_ + i), layout.skillRows[static_cast<std::size_t>(i)]);
+				if (layout.fieldUse.size.x > 0) add("fieldUse",layout.fieldUse);
 				if (layout.equip.size.x > 0) add(statusTabIs("growth") ? "upgrade" : "equip",layout.equip);
 				if (layout.earlier.size.x > 0)
 				{
@@ -3082,6 +3206,14 @@ void FieldMenu::runStatusSelfTest()
 		party_ = { profile("a", "warrior", 1, 1, 0, 0), profile("b", "archer", 1, 2, 0, 0), profile("c", "wizard", 1, 3, 0, 0) };
 		const auto three = statusListLayout(pageRect(UiScreen::Status));
 		expect(three.rows.size() == 3 && rules() == 2 && !three.rows.front().rule && three.rows.back().rule, "dividers sit only between rows");
+		for (const auto& row : three.rows)
+		{
+			const auto box = row.bounds();
+			const auto id = "detail:" + std::to_string(row.index);
+			expect(hitId(box.position + sf::Vector2f{3.f,box.size.y*.5f}) == id &&
+				hitId(box.position + sf::Vector2f{box.size.x-3.f,box.size.y*.5f}) == id,
+				"whole party row opens details");
+		}
 
 		std::vector<PartyMember> many;
 		for (int i = 0; i < 6; ++i)

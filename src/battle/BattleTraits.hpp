@@ -19,7 +19,7 @@ struct TraitDefinition
 	int priority = 0, uses = 0;
 	bool perRound = false, hidden = false;
 	int power = 0, damagePercent = 0, accuracy = 0, critical = 0, healing = 0;
-	int hpPercent = 0, mpPercent = 0, mpBoost = 0, terrainDiscount = 0;
+	int hpPercent = 0, mpPercent = 0, mpBoost = 0, terrainDiscount = 0, move = 0;
 	std::string element;
 	int dealtPercent = 0, receivedPercent = 0;
 	int statusAccuracy = 0, statusResistance = 0;

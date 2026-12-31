@@ -272,7 +272,7 @@ struct BattleUnit
 	bool defending = false;
 	int shield = 0; // Battle-local absorption; only the stronger shield is kept.
 	int countersUsed = 0; // Legacy packs only.
-	int rangeBonus = 0, magicBonus = 0, evasionBonus = 0, criticalDamageBonus = 0;
+	int traitMove = 0, rangeBonus = 0, magicBonus = 0, evasionBonus = 0, criticalDamageBonus = 0;
 	StatusModifiers statusModifiers;
 	std::map<std::string, StatusEffect> statuses;
 	bool skipsTurn() const noexcept

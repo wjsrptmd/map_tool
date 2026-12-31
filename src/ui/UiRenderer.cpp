@@ -375,7 +375,7 @@ std::string traitText(const std::string& id, const TraitDefinition& d)
 		{"damagePercent",std::to_string(d.damagePercent)}, {"movement",movement},
 		{"dealtPercent",std::to_string(d.dealtPercent)}, {"receivedPercent",std::to_string(d.receivedPercent)},
 		{"hpPercent",std::to_string(d.hpPercent)}, {"mpPercent",std::to_string(d.mpPercent)},
-		{"mpBoost",std::to_string(d.mpBoost)}, {"terrainDiscount",std::to_string(d.terrainDiscount)},
+		{"mpBoost",std::to_string(d.mpBoost)}, {"terrainDiscount",std::to_string(d.terrainDiscount)}, {"move",std::to_string(d.move)},
 		{"power",std::to_string(d.power)}, {"healing",std::to_string(d.healing)},
 		{"statusAccuracy",std::to_string(d.statusAccuracy)}, {"statusResistance",std::to_string(d.statusResistance)},
 		{"uses",std::to_string(d.uses)}, {"targetHpMax",std::to_string(d.targetHpMax)},
@@ -1364,6 +1364,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 	{
 		const auto& box = layout.result;
 		const auto& rewards = battle.rewards();
+		const auto expInk = color("battleMp",gaugeStyle.mp);
 		const auto caption = [](const std::string& id) { return localizedText("battle.result."+id); };
 		const float cx = box.getCenter().x, top = box.position.y, width = box.size.x;
 		const float clock = battle.rewardTime();
@@ -1422,7 +1423,7 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 					levelBox,view.flash>.36f ? ink : gold);
 				drawUiStar(out,levelBox.position+sf::Vector2f{0,levelBox.size.y*.5f},(5.f+8.f*view.flash)*scale,gold);
 			}
-			alignedText(rect(604,10,span-624,44),"+"+std::to_string(view.earned)+" EXP",static_cast<unsigned>(29*scale),gold,true);
+			alignedText(rect(604,10,span-624,44),"+"+std::to_string(view.earned)+" EXP",static_cast<unsigned>(29*scale),expInk,true);
 			const auto track = rect(146,66,barWidth,18);
 			const float fraction = view.threshold ? std::clamp(float(view.exp)/view.threshold,0.f,1.f) : 1.f;
 			const float fill = track.size.x*fraction;
@@ -1430,13 +1431,12 @@ void BattleRenderer::drawHud(sf::RenderTarget& out, const BattleController& batt
 			outline(track,1.f,command.disabledEdge,1.f);
 			if (fill>=1.f)
 			{
-				const auto base = levels ? gold : buffInk;
-				drawGradient(out,{track.position,{fill,track.size.y}},base,base*gaugeStyle.bottomTint);
+				drawGradient(out,{track.position,{fill,track.size.y}},expInk,expInk*gaugeStyle.bottomTint);
 				drawGradient(out,{track.position,{fill,4.f*scale}},gaugeStyle.highlight,sf::Color::Transparent);
 				if (battle.countingRewards()) drawUiStar(out,track.position+sf::Vector2f{fill,track.size.y*.5f},10.f*scale,ink);
 			}
 			if (view.flash>0.f)
-				drawGradient(out,track,{255,237,153,static_cast<std::uint8_t>(view.flash*205)},sf::Color::Transparent);
+				drawGradient(out,track,{expInk.r,expInk.g,expInk.b,static_cast<std::uint8_t>(view.flash*205)},sf::Color::Transparent);
 			const auto line = view.threshold ? std::to_string(view.exp)+" / "+std::to_string(view.threshold)+" EXP" : caption("max");
 			alignedText(rect(146,93,294,38),line,small,muted);
 			if (levels)
@@ -2139,11 +2139,15 @@ StatBreakdown describeStat(const std::string& id, const BattleUnit& unit, const 
 			result.rows.emplace_back(tokenFill(statusText("base"),{{"name",result.title}}),std::to_string(move));
 			const int extra = rules ? rules->movementBonus(unit.attributes.investedAgility) : 0;
 			if (extra) result.rows.emplace_back(localizedText("stat.agi.name"),"+"+std::to_string(extra));
+			if (rules && unit.traitMove)
+				for (const auto& slot : unit.traits)
+					if (const int bonus = rules->traits.definitionFor(slot).move)
+						result.rows.emplace_back(localizedText("trait."+slot.id+".name"),"+"+std::to_string(bonus));
 			if (unit.base.move!=move+extra)
 				result.rows.emplace_back(statusText("tabs.gear"),"+"+std::to_string(unit.base.move-move-extra));
 		}
 		else result.rows.emplace_back(localizedText("stat.agi.name"),std::to_string(unit.attributes.agility));
-		result.value = result.sum = std::to_string(id=="move" ? unit.base.move : unit.base.agility);
+		result.value = result.sum = std::to_string(id=="move" ? unit.movement() : unit.base.agility);
 		return result;
 	}
 	if (id == "hpRegen" || id == "mpRegen")
@@ -2348,17 +2352,16 @@ void FieldMenu::drawOverview(sf::RenderTarget& target, const PartyMember& member
 			drawRule(target,ui,row.position.x,row.position.x+row.size.x,row.position.y+row.size.y);
 			if (hoverId_==help) drawButtonHover(target,ui,row);
 		}
-		const auto color = id=="hpRegen" ? ui.color("hp").sf() : id=="mpRegen" ? ui.color("mp").sf() : ink;
 		auto info = describeStat(id,unit,rules.get(),member.profile);
 		row.position.x += 14.f;
 		row.size.x -= 28.f;
 		drawLeftText(target,font,info.title,ui.fontSmall,row,selected?gold:ink);
 		const float center = row.position.y+row.size.y*.5f;
-		rightText(row,info.value,ui.fontSmall,color);
+		rightText(row,info.value,ui.fontSmall,ink);
 		if (selected)
 		{
 			statTitle = std::move(info.title);
-			accent = color==ink ? gold : color;
+			accent = gold;
 			anchor = {layout.combat[i].position.x,center};
 		}
 	}
@@ -2457,14 +2460,19 @@ void FieldMenu::drawStatusHelp(sf::RenderTarget& target, const StatusDetailLayou
 }
 
 bool FieldMenu::drawMemberPortrait(sf::RenderTarget& target, CharacterManager& characters,
-	const std::string& id, sf::FloatRect rect) const
+	const std::string& id, sf::FloatRect rect, bool disabled) const
 {
 	sf::FloatRect border = rect;
 	border.position.x -= 6.f;
 	border.position.y -= 6.f;
 	border.size.x += 12.f;
 	border.size.y += 12.f;
-	drawPanel(target, resources_, "key", border);
+	if (disabled)
+	{
+		const FieldUiStyle::Panel frame{{43,43,46},{30,30,33},{107,109,115},6.f};
+		drawUiFrame(target,frame,border,frame.cut,frame.trim,1.f);
+	}
+	else drawPanel(target, resources_, "key", border);
 	if (!characters.contains(id)) return false;
 	const auto& character = characters.character(id);
 	const auto* animation = character.findAnimation(resources_.status.animation, resources_.status.direction);
@@ -2487,6 +2495,7 @@ bool FieldMenu::drawMemberPortrait(sf::RenderTarget& target, CharacterManager& c
 	}
 	sf::Sprite sprite(texture);
 	sprite.setTextureRect(crop);
+	if (disabled) sprite.setColor({255,255,255,125});
 	sprite.setPosition(snap(rect.position));
 	const float scale = std::min(rect.size.x / static_cast<float>(crop.size.x), rect.size.y / static_cast<float>(crop.size.y));
 	sprite.setScale({ scale, scale });
@@ -2586,6 +2595,9 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 		auto clone = bag_;
 		if (catalog_->apply(clone,change,def->id)) projected = statusUnit(change).base;
 	}
+	const auto gearValue = [&](const BattleStats& stats, const std::string& stat) {
+		return stat=="move" ? equipmentStat(stats,stat) + current.traitMove : equipmentStat(stats,stat);
+	};
 	const auto deltaColor = [&](int before,int after) {
 		return after>before ? ui.color("battleMp").sf() : after<before ? ui.color("battleDebuff").sf() : muted;
 	};
@@ -2707,11 +2719,10 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 			if (id=="hpRegen" || id=="mpRegen")
 			{
 				value = describeStat(id,current,rules.get(),member->profile).value;
-				color = id=="hpRegen" ? mint : blue;
 			}
 			else
 			{
-				const auto amount = [&](const BattleStats& b) { return id=="speed" ? b.agility : equipmentStat(b,id); };
+				const auto amount = [&](const BattleStats& b) { return id=="speed" ? b.agility : gearValue(b,id); };
 				const int before = amount(current.base), after = amount(projected);
 				value = std::to_string(after);
 				if (before!=after)
@@ -2770,7 +2781,7 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 			auto shown = current;
 			shown.base = projected;
 			layoutStatusHelp(help,shown,member->profile);
-			const auto accent = id=="hp" || id=="hpRegen" ? mint : id=="mp" || id=="mpRegen" ? blue : gold;
+			const auto accent = id=="hp" ? mint : id=="mp" ? blue : gold;
 			drawStatusHelp(target,help,statTitleFor(id),accent,row.getCenter());
 			break;
 		}
@@ -2858,7 +2869,8 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 		text(title,{{x,bodyBottom+offset},{w*.39f,44.f}},ui.fontHint,muted);
 		text(value,{{x+w*.4f,bodyBottom+offset},{w*.6f,44.f}},25,color,2);
 	};
-	const bool enabled = action==ItemAction::Use || action==ItemAction::Equip || action==ItemAction::Remove;
+	// A consumable targets the whole party, independent of the bag portrait.
+	const bool enabled = !gear || action==ItemAction::Equip || action==ItemAction::Remove;
 	const auto worn = gear ? bag_.equipped(member->id,def->slot) : std::string{};
 	const bool twoStats = compare && !worn.empty() && catalog_->get(worn).stat!=def->stat;
 	const bool onlyEffect = gear && !compare && action!=ItemAction::InUse;
@@ -2872,7 +2884,7 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 		if (compare)
 		{
 			const auto delta = [&](const std::string& stat, float offset) {
-				const int a = equipmentStat(current.base,stat), b = equipmentStat(projected,stat);
+				const int a = gearValue(current.base,stat), b = gearValue(projected,stat);
 				const auto value = itemStatName(stat)+"   "+std::to_string(a)+" → "+std::to_string(b);
 				detail(offset,label("onEquip"),value,deltaColor(a,b));
 			};
@@ -2884,15 +2896,61 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 	}
 	else
 	{
-		caption = label(enabled ? "use" : action==ItemAction::Full ? "full" : "unavailable");
+		caption = label("use");
 		const bool hp = def->stat=="hp";
 		const int currentValue = hp ? member->hp : member->mp, maximum = hp ? member->maxHp : member->maxMp;
 		const int gain = def->recoverable(currentValue,maximum);
 		auto value = itemStatName(def->stat)+"   "+std::to_string(currentValue);
 		if (gain) value += " → "+std::to_string(currentValue+gain);
-		detail(64.f,label("onUse"),value+" / "+std::to_string(maximum),effectColor);
+		detail(64.f,name(member->id),value+" / "+std::to_string(maximum),effectColor);
 	}
 	button("action",layout.action,caption,enabled,enabled);
+}
+
+namespace
+{
+constexpr sf::Color healGain{145,255,184};
+constexpr sf::Color healMana{150,206,255};
+constexpr sf::Color inactiveInk{165,167,174};
+constexpr sf::Color inactiveBar{132,135,143};
+
+enum class RowFocus { Party, Recovery, Disabled };
+
+void drawRowFocus(sf::RenderTarget& target, sf::FloatRect row, RowFocus focus, float flash)
+{
+	auto frame = FieldUiStyle::Panel{{62,51,37},{42,36,31},{237,191,108},12.f};
+	if (focus == RowFocus::Recovery) frame = {{36,53,45},{32,43,39},{120,224,160},12.f};
+	if (focus == RowFocus::Disabled) frame = {{53,54,58},{39,40,44},{141,144,152},12.f};
+	const auto light = static_cast<std::uint8_t>(flash * 24.f);
+	frame.top += sf::Color{static_cast<std::uint8_t>(light/2),light,light,0};
+	drawUiFrame(target,frame,row,frame.cut,frame.trim,2.f);
+}
+
+void drawHealSparkles(sf::RenderTarget& target, const sf::FloatRect& row, float elapsed)
+{
+	constexpr float x[] = {0.04f,0.17f,0.42f,0.67f,0.86f,0.94f};
+	for (int i = 0; i < 6; ++i)
+	{
+		const float t = (elapsed - (i%3)*0.08f) / 0.66f;
+		if (t <= 0.f || t >= 1.f) continue;
+		const float brightness = std::min(t/0.36f,(1.f-t)/0.64f);
+		auto tint = healGain;
+		tint.a = static_cast<std::uint8_t>(210.f * brightness);
+		const float y = row.size.y * ((i%2 ? 0.29f : 0.87f) - 0.2f*t);
+		drawUiStar(target,row.position + sf::Vector2f{row.size.x*x[i],y},2.f+4.f*brightness,tint);
+	}
+}
+
+void drawHealChange(sf::RenderTarget& target, const sf::Font& font, sf::FloatRect slot,
+	int delta, float progress, sf::Color tint)
+{
+	const float fadeIn = std::min(1.f,progress / 0.14f);
+	const float fadeOut = std::min(1.f,(1.f-progress) / 0.33f);
+	tint.a = static_cast<std::uint8_t>(255.f * fadeIn * fadeOut);
+	slot.position.y += 4.f + 8.f * (fadeOut - fadeIn);
+	slot.size.y = 32.f;
+	drawCenteredText(target,font,(delta > 0 ? "+" : "") + std::to_string(delta),26,slot,tint);
+}
 }
 
 void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& characters, sf::FloatRect panel, const KeyManager& keys) const
@@ -2924,7 +2982,16 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 
 	if (!statusDetail_)
 	{
-		drawHeading(target, panel, resources_.status.title);
+		const auto* selection = choosingHeal_ ? &*choosingHeal_ : nullptr;
+		const auto* caster = selection && selection->caster ? &party_.at(*selection->caster) : nullptr;
+		const auto* heal = caster ? actorSkill(caster->id,selection->id,caster->growth) : nullptr;
+		const auto* item = selection && !caster ? &catalog_->get(selection->id) : nullptr;
+		const auto* effect = selection && selection->animating() ? selection : nullptr;
+		const float fillProgress = effect ? std::min(1.f,effect->elapsed / HealSelection::fillTime) : 1.f;
+		const float remaining = (1.f-fillProgress) * (1.f-fillProgress) * (1.f-fillProgress);
+		const float flash = std::min(fillProgress / 0.3f, (1.f-fillProgress) / 0.7f);
+		const auto source = item ? localizedText("item."+item->id+".name") : heal ? skillDisplayName(heal->id) : "";
+		drawHeading(target,panel,selection ? source+"   ·   "+statusText("healTarget") : resources_.status.title);
 		const auto layout = statusListLayout(panel);
 		if (party_.empty())
 			drawEmptyPage(target, resources_, screen_, panel, panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap,
@@ -2937,10 +3004,22 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				drawRule(target, resources_, row.row.position.x, row.row.position.x + row.row.size.x,
 					row.row.position.y - resources_.rowGap * 0.5f);
 			}
-			const auto& member = party_[static_cast<std::size_t>(row.index)];
+			const auto index = static_cast<std::size_t>(row.index);
+			const auto& member = party_[index];
+			const bool gaining = effect && effect->target == index;
+			const bool paying = effect && effect->caster == index;
+			const bool focused = effect ? gaining : row.index == listIndex_ &&
+				(statusKeyFocus_ || hoverId_ == "detail:" + std::to_string(row.index));
+			const bool disabled = selection && focused && !effect && !canRecover(index);
+			const auto labelInk = disabled ? inactiveInk : muted;
+			if (focused)
+			{
+				const auto focus = !selection ? RowFocus::Party : disabled ? RowFocus::Disabled : RowFocus::Recovery;
+				drawRowFocus(target,row.bounds(),focus,flash);
+			}
 			const float portrait = resources_.status.portraitSize;
 			const sf::FloatRect face{ { row.row.position.x, row.row.position.y + (row.row.size.y - portrait) * 0.5f }, { portrait, portrait } };
-			if (!paintPortrait(member.id, face))
+			if (!drawMemberPortrait(target,characters,member.id,face,disabled))
 				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontSmall), face.position, muted);
 			const float nameX = face.position.x + portrait + resources_.sectionGap;
 			const float nameY = face.position.y + 8.f;
@@ -2948,13 +3027,14 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 			unsigned titleSize = resources_.fontBody;
 			while (titleSize > 15 && textWidth(resources_.font(),title,titleSize) > resources_.status.nameWidth-12.f) --titleSize;
 			drawLeftText(target, resources_.font(), title, titleSize,
-				{{nameX,nameY},{resources_.status.nameWidth-12.f,36.f}}, row.index == listIndex_ ? gold : ink);
+				{{nameX,nameY},{resources_.status.nameWidth-12.f,36.f}}, disabled ? inactiveInk : focused ? gold : ink);
 			drawText(target, resources_.font(), ellipsis(resources_.font(), classLabel(member), static_cast<unsigned>(resources_.fontSmall), resources_.status.nameWidth),
-				static_cast<unsigned>(resources_.fontSmall), { nameX, nameY + 40.f }, muted);
+				static_cast<unsigned>(resources_.fontSmall), { nameX, nameY + 40.f }, labelInk);
 			const float gaugesX = nameX + resources_.status.nameWidth;
-			const float gaugesW = std::max(0.f, row.button.position.x - resources_.sectionGap - gaugesX);
-			const float slot = gaugesW / static_cast<float>(gauges);
-			const float barW = std::max(0.f, slot - 18.f);
+			constexpr float gaugeGap = 18.f;
+			const float right = row.row.position.x + row.row.size.x;
+			const float slot = std::max(0.f, right - gaugesX + gaugeGap) / static_cast<float>(gauges);
+			const float barW = std::max(0.f, slot - gaugeGap);
 			const float gaugeY = row.row.position.y + (row.row.size.y - (resources_.fontSmall + resources_.status.gaugeHeight + 10.f)) * 0.5f;
 			for (int i = 0; i < static_cast<int>(resources_.status.gauges.size()); ++i)
 			{
@@ -2963,11 +3043,24 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				int current = 0;
 				int maximum = 0;
 				const bool known = memberPool(member, gauge.id, current, maximum);
+				const bool mana = gauge.id == "mp";
+				const int delta = mana ? (gaining ? effect->mpGain : 0) - (paying ? effect->spent : 0)
+					: gaining && gauge.id == "hp" ? effect->hpGain : 0;
+				const auto gainColor = mana ? healMana : healGain;
+				const float displayed = current - delta * remaining;
+				if (delta)
+				{
+					current = static_cast<int>(std::lround(displayed));
+					drawHealChange(target,resources_.font(),{{x,row.row.position.y},{barW,0.f}},delta,
+						effect->elapsed / HealSelection::duration,gainColor);
+				}
 				const bool capped = known && gauge.id == "exp" && !maximum;
 				const auto value = capped ? statusText("growth.expMax") : poolText(known, current, maximum);
-				drawText(target, resources_.font(), gauge.label, static_cast<unsigned>(resources_.fontSmall), { x, gaugeY }, muted);
+				drawText(target, resources_.font(), gauge.label, static_cast<unsigned>(resources_.fontSmall), { x, gaugeY }, labelInk);
 				const float valueW = textWidth(resources_.font(), value, static_cast<unsigned>(resources_.fontSmall));
-				drawText(target, resources_.font(), value, static_cast<unsigned>(resources_.fontSmall), { x + std::max(0.f, barW - valueW), gaugeY }, known ? ink : muted);
+				const auto valueInk = disabled || !known ? labelInk : delta > 0 ? gainColor : ink;
+				drawText(target, resources_.font(), value, static_cast<unsigned>(resources_.fontSmall),
+					{ x + std::max(0.f, barW - valueW), gaugeY }, valueInk);
 				if (barW > 0.f)
 				{
 					const sf::FloatRect bar{ { x, gaugeY + resources_.fontSmall + 6.f }, { barW, resources_.status.gaugeHeight } };
@@ -2975,18 +3068,46 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 					back.setPosition(snap(bar.position));
 					back.setFillColor(resources_.color("gaugeBack").sf());
 					target.draw(back);
-					const float ratio = capped ? 1.f : gaugeRatio(known, current, maximum);
+					const float ratio = delta && maximum > 0 ? std::clamp(displayed / maximum,0.f,1.f) :
+						capped ? 1.f : gaugeRatio(known, current, maximum);
 					if (ratio > 0.f)
 					{
-						const auto color = resources_.color(gauge.color).sf();
+						const auto color = disabled ? inactiveBar : delta > 0 ? gainColor : resources_.color(gauge.color).sf();
 						const sf::FloatRect fill{ snap(bar.position), { bar.size.x * ratio, bar.size.y } };
+						if (delta > 0 && flash > 0.f)
+						{
+							auto glow = gainColor;
+							glow.a = static_cast<std::uint8_t>(95.f * flash);
+							const sf::Vector2f edge{0.f,8.f};
+							drawGradient(target,{fill.position-edge,{fill.size.x,edge.y}},sf::Color::Transparent,glow);
+							drawGradient(target,{fill.position+sf::Vector2f{0.f,fill.size.y},{fill.size.x,edge.y}},glow,sf::Color::Transparent);
+						}
 						drawGradient(target, fill, color, color * resources_.fieldStyle.gaugeBottom);
 						drawGradient(target, { fill.position, { fill.size.x, std::min(fill.size.y, resources_.ruleWidth) } },
 							resources_.fieldStyle.gaugeHighlight, sf::Color::Transparent);
 					}
 				}
 			}
-			drawFooter(row.button, labelOf(resources_.status.labels, "detail"), "detail:" + std::to_string(row.index), row.index == listIndex_);
+			if (gaining) drawHealSparkles(target,row.row,effect->elapsed);
+		}
+		if (item || heal)
+		{
+			std::string info;
+			if (item)
+			{
+				const auto owned = tokenFill(localizedText("ui.inventory.labels.owned"),
+					{{"count",std::to_string(bag_.count(item->id))}});
+				info = owned + "     ·     " + itemEffect(*item);
+			}
+			else
+			{
+				const int displayedMp = caster->mp + (effect ? static_cast<int>(std::lround(effect->spent * remaining)) : 0);
+				info = memberName(caster->id) + "    MP " + std::to_string(displayedMp) + "/" +
+					std::to_string(caster->maxMp) + "     ·     " + statusText("growth.cost") + " " + std::to_string(heal->cost);
+			}
+			drawLeftText(target,resources_.font(),info,resources_.fontSmall,
+				{{panel.position.x + resources_.padding,layout.footer.position.y},
+				{panel.size.x - layout.footer.size.x - resources_.padding*3,layout.footer.size.y}},ink);
 		}
 		drawFooter(layout.footer, labelOf(resources_.status.labels, "back"), "pageBack");
 		return;
@@ -3252,7 +3373,9 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				drawFooter(layout.earlier,statusText("earlier"),"earlier");
 				drawFooter(layout.later,statusText("later"),"later");
 			}
-			drawFooter(layout.equip,statusText(command),"equip",true);
+			const bool usable = layout.fieldUse.size.x > 0;
+			if (usable) drawFooter(layout.fieldUse,statusText("fieldUse"),"fieldUse",true);
+			drawFooter(layout.equip,statusText(command),"equip",!usable);
 			const auto* skill = actorSkill(member->id, skillId, member->growth);
 			float lineY = layout.info.position.y + 20.f;
 			const float textX = layout.info.position.x + 24.f;

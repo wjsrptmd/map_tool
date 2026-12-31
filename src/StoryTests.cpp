@@ -961,19 +961,20 @@ void FieldController::testStorySequence(KeyManager& keys)
 	Log::info("story action order, input, timing and completion passed");
 }
 
-void FieldMenu::testBagClick(sf::RenderWindow& window, const std::string& id)
+sf::Vector2i FieldMenu::testHitPoint(sf::RenderWindow& window, const std::string& id) const
 {
 	sf::View view(resources_.canvas * .5f, resources_.canvas);
 	view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
 	for (const auto& hit : hits(menuData()))
-	{
-		if (hit.id != id) continue;
-		const auto point = window.mapCoordsToPixel(hit.rect.getCenter(), view);
-		handleMouse(sf::Event::MouseButtonPressed{ sf::Mouse::Button::Left, point }, window.getSize());
-		handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, point }, window.getSize());
-		return;
-	}
-	fail("missing inventory action " + id);
+		if (hit.id == id) return window.mapCoordsToPixel(hit.rect.getCenter(), view);
+	fail("missing menu action " + id);
+}
+
+void FieldMenu::testBagClick(sf::RenderWindow& window, const std::string& id)
+{
+	const auto point = testHitPoint(window,id);
+	handleMouse(sf::Event::MouseButtonPressed{ sf::Mouse::Button::Left, point }, window.getSize());
+	handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, point }, window.getSize());
 }
 
 void FieldMenu::testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw)
@@ -1129,6 +1130,31 @@ static void testVictoryLoot(const std::filesystem::path& folder)
 	reject(row["items"]["b"]["chancePercent"],"50%");
 	reject(row["items"]["b"]["count"],0);
 	Log::info("victory loot odds, individual rolls, gold, limits and legacy settings passed");
+}
+
+void BattleScene::testFieldSounds(const std::string& item, const std::string& skill)
+{
+	using Cue = std::pair<std::filesystem::path,float>;
+	std::vector<Cue> expected, heard;
+	const auto& bank = battleSounds();
+	const auto expectCue = [&](const std::optional<BattleSound>& cue) {
+		if (cue && cue->volume > 0.f && effectsVolume_ > 0.f) expected.emplace_back(cue->file,cue->volume);
+	};
+	if (const auto it = bank.items.find(item); it != bank.items.end()) expectCue(it->second);
+	if (const auto it = bank.skills.find(skill); it != bank.skills.end())
+	{
+		expectCue(it->second.cast);
+		if (findSkillDefinition(skill)->motion.travel > 0.f) expectCue(it->second.flight);
+		expectCue(it->second.impact);
+	}
+	const auto record = [&](const BattleSound& cue) { heard.emplace_back(cue.file,cue.volume); };
+	fieldSounds_.play(0.f,.01f,record);
+	fieldSounds_.play(.01f,120.f,record);
+	if (heard != expected) fail("field cue sequence or volume differs from battle " + item + skill);
+	updateFieldSounds(.01f / speed_);
+	updateFieldSounds(120.f / speed_);
+	if (!fieldSounds_.empty()) fail("field recovery sound queued twice");
+	if (!heard.empty()) Log::info("field recovery cues matched " + item + skill + " " + std::to_string(heard.size()));
 }
 
 void Game::testStory(sf::RenderWindow& window)
@@ -1498,6 +1524,7 @@ void Game::testStory(sf::RenderWindow& window)
 		first.hp = first.maxHp-7;
 		first.mp = first.maxMp-2;
 		state_.party[1].hp = state_.party[1].maxHp;
+		state_.party[1].mp = state_.party[1].maxMp;
 		settings_.party = state_.party;
 		menu_.setParty(settings_.party);
 		keys_.reset();
@@ -1513,17 +1540,51 @@ void Game::testStory(sf::RenderWindow& window)
 		click("list:0");
 		click("list:0");
 		if (beforeDouble!=bag_ || first.hp==first.maxHp) fail("double click consumed a supply");
-		click("bagMember");
+		const auto hoverTarget = [&](int index) {
+			menu_.trackPointer(menu_.testHitPoint(window,"detail:"+std::to_string(index)),window.getSize());
+		};
+		click("bagMember"); // The displayed member is full. The other member can still use the stack.
 		press(KeyAction::Interact);
-		if (bag_ != *snapshot.inventory) fail("wasted full HP item");
-		cycle();
+		hoverTarget(1);
+		draw("inventory_hp_disabled");
+		click("detail:1");
+		press(KeyAction::Cancel);
+		battle_.testFieldSounds();
+		if (bag_ != *snapshot.inventory || first.hp!=first.maxHp-7) fail("full or cancelled HP item");
 		click("action");
+		hoverTarget(0);
+		draw("inventory_hp_target");
+		click("detail:0");
+		battle_.testFieldSounds(heal);
 		if (settings_.party.front().hp != first.maxHp || bag_.count(heal)!=snapshot.inventory->count(heal)-1)
 			fail("incorrect inventory healing");
+		menu_.updateOpen(keys_,.32f);
+		draw("inventory_hp_apply");
+		menu_.updateOpen(keys_,1.5f);
+		click("detail:0");
+		battle_.testFieldSounds();
+		if (bag_.count(heal)!=snapshot.inventory->count(heal)-1) fail("reused item on full HP");
+		click("pageBack");
+		cycle();
 		press(KeyAction::MoveRight);
 		press(KeyAction::Interact);
+		draw("inventory_mp_target");
+		press(KeyAction::MoveDown);
+		draw("inventory_mp_disabled");
+		press(KeyAction::Interact);
+		battle_.testFieldSounds();
+		if (bag_.count(mana)!=snapshot.inventory->count(mana) || first.mp!=first.maxMp-2)
+			fail("wasted full MP item");
+		press(KeyAction::MoveUp);
+		press(KeyAction::Interact);
+		battle_.testFieldSounds(mana);
 		if (settings_.party.front().mp!=first.maxMp || bag_.count(mana)!=snapshot.inventory->count(mana)-1)
 			fail("incorrect inventory mana");
+		menu_.updateOpen(keys_,.32f);
+		draw("inventory_mp_apply");
+		press(KeyAction::Cancel);
+		if (first.mp!=first.maxMp || bag_.count(mana)!=snapshot.inventory->count(mana)-1)
+			fail("exit during animation changed the recovery");
 		const auto& tabs = menu_.uiResources().inventory.tabs;
 		const auto tab = [&](const std::string& key) {
 			const auto found = std::find_if(tabs.begin(),tabs.end(),[&](const auto& t){return t.id==key;});
@@ -1625,8 +1686,37 @@ void Game::testStory(sf::RenderWindow& window)
 		try { SuppressFailLog suppress; restoreSave(malformed); }
 		catch (const std::exception&) { rejected = true; }
 		if (!rejected || bag_.equipped(ally,slot)!=spare) fail("invalid bag replaced current party");
+		// Use two copies without leaving the picker, then try a third on a still-injured member.
+		bag_.counts[heal] = 2;
+		state_.party[0].hp = state_.party[0].maxHp - 1;
+		state_.party[1].hp = 1;
+		settings_.party = state_.party;
+		menu_.setParty(settings_.party);
+		menu_.setInventory(catalog_,bag_);
+		open(KeyAction::Inventory);
+		tab("consumable");
+		click("list:0");
+		click("action");
+		click("detail:0");
+		click("detail:1");
+		if (bag_.count(heal)!=1 || state_.party[1].hp!=1) fail("duplicate item during animation");
+		menu_.updateOpen(keys_,1.5f);
+		click("detail:1");
+		battle_.testFieldSounds(heal);
+		const int hpAfter = state_.party[1].hp;
+		if (bag_.count(heal)!=0 || hpAfter<=1) fail("last copy not applied to second target");
+		menu_.updateOpen(keys_,2.f);
+		hoverTarget(1);
+		draw("inventory_hp_empty");
+		click("detail:1");
+		battle_.testFieldSounds();
+		if (state_.party[1].hp!=hpAfter || bag_.count(heal)!=0) fail("consumed from empty stack");
+		click("pageBack");
+		draw("inventory_after_last");
+		tab("all");
+		press(KeyAction::Cancel);
 		restoreSave(snapshot);
-		Log::info("inventory kits, keyboard, double click, recovery, independent slots and legacy save tests passed");
+		Log::info("inventory kits, keyboard, double click, HP/MP picker, empty stack, slots and legacy save tests passed");
 	};
 
 	const auto checkRewards = [&](Inventory remaining, const std::string& keyItem) {
@@ -2568,6 +2658,145 @@ void Game::testStory(sf::RenderWindow& window)
 	// Exercise the installed resources with a temporary high-level party, outside the balance checks.
 	const auto snapshot = captureSave();
 	const auto& tabs = menu_.uiResources().status.tabs;
+	// Exercise the same selection, MP cost, HP cap and save path as the field menu.
+	const auto skillTab = std::find_if(tabs.begin(),tabs.end(),[](const auto& tab){ return tab.id=="skills"; });
+	for (std::size_t i=0; i<state_.party.size() && skillTab!=tabs.end(); ++i)
+	{
+		auto& caster = state_.party[i];
+		if (!caster.profile || caster.maxHp < 2) continue;
+		const auto& skills = caster.equippedSkills;
+		const auto healing = std::find_if(skills.begin(),skills.end(),[&](const auto& id) {
+			const auto* def = actorSkill(caster.id,id,caster.growth);
+			return def && def->effect==SkillEffect::Heal && def->cost<=caster.maxMp;
+		});
+		if (healing == skills.end()) continue;
+		const auto* def = actorSkill(caster.id,*healing,caster.growth);
+		const auto j = (i+1)%state_.party.size();
+		auto& ally = state_.party[j];
+		if (!ally.profile || ally.maxHp<2) continue;
+		FieldHeal use{i,*healing,j};
+		const auto unit = partyBattleUnit(caster,state_.flags);
+		if (unit.movement() != unit.base.move + unit.traitMove) fail("passive movement missing");
+		ally.hp = ally.maxHp;
+		caster.mp = caster.maxMp;
+		if (use.apply(state_.party,state_.flags) || caster.mp!=caster.maxMp) fail("healed full HP");
+		ally.hp = 0;
+		if (use.apply(state_.party,state_.flags) || caster.mp!=caster.maxMp) fail("revived with a healing skill");
+		ally.hp = 1;
+		if (def->cost)
+		{
+			caster.mp = def->cost-1;
+			if (use.apply(state_.party,state_.flags) || caster.mp!=def->cost-1 || ally.hp!=1)
+				fail("field healing ignored MP");
+		}
+		caster.mp = caster.maxMp;
+		caster.hp = caster.maxHp - 1;
+		if (!FieldHeal{i,*healing,i}.apply(state_.party,state_.flags) ||
+			caster.hp!=caster.maxHp || caster.mp!=caster.maxMp-def->cost) fail("field self heal");
+		caster.mp = caster.maxMp;
+		const int missing = std::min(11,use.amount(state_.party,state_.flags));
+		ally.hp = ally.maxHp - missing;
+		const int hpBefore = ally.hp;
+		// Stay above half HP so the first-aid bonus does not change between setup and cast.
+		caster.hp = caster.maxHp - std::min(16,(caster.maxHp-1)/2);
+		const int selfGain = FieldHeal{i,*healing,i}.amount(state_.party,state_.flags);
+		caster.hp = caster.maxHp - selfGain;
+		settings_.party = state_.party;
+		menu_.setParty(settings_.party);
+		const int gain = use.amount(state_.party,state_.flags);
+		const auto click = [&](const std::string& id) {
+			menu_.trackPointer(menu_.testHitPoint(window,id),window.getSize());
+			menu_.testBagClick(window,id);
+			applyPartyEdits();
+		};
+		const auto preview = [&](const std::string& name) {
+			window.clear();
+			field_.draw(window,menu_.uiResources().fieldStyle);
+			menu_.draw(window,maps_,characters_,settings_.characterId,keys_);
+			fieldPreview(name);
+		};
+		if (!menu_.onShortcut(keys_.binding(KeyAction::Status),keys_)) fail("field heal status shortcut");
+		menu_.trackPointer(menu_.testHitPoint(window,"detail:"+std::to_string(i)),window.getSize());
+		preview("party_hover");
+		menu_.trackPointer({0,0},window.getSize());
+		preview("party_leave");
+		click("detail:"+std::to_string(i));
+		click("stab:"+std::to_string(skillTab-tabs.begin()));
+		click("skill:"+std::to_string(healing-skills.begin()));
+		if (menu_.testHitPoint(window,"fieldUse").x >= menu_.testHitPoint(window,"equip").x)
+			fail("field use must precede equip");
+		preview("field_heal_skill");
+		click("fieldUse");
+		preview("field_heal_target");
+		menu_.trackPointer(menu_.testHitPoint(window,"detail:"+std::to_string(j)),window.getSize());
+		preview("field_heal_hover");
+		menu_.trackPointer({0,0},window.getSize());
+		preview("field_heal_leave");
+		click("pageBack");
+		battle_.testFieldSounds();
+		if (caster.mp!=caster.maxMp || ally.hp!=hpBefore) fail("cancelled field heal spent resources");
+		bool remapped = false;
+		for (int key=0; key<static_cast<int>(KeyAction::Count); ++key)
+			remapped |= keys_.binding(static_cast<KeyAction>(key))==sf::Keyboard::Key::H;
+		if (remapped) click("fieldUse");
+		else if (!menu_.onShortcut(sf::Keyboard::Key::H,keys_)) fail("field heal shortcut");
+		click("detail:"+std::to_string(j));
+		battle_.testFieldSounds({},*healing);
+		if (gain<=0 || caster.mp!=caster.maxMp-def->cost || ally.hp!=hpBefore+gain || ally.hp!=ally.maxHp
+			|| settings_.party[i].mp!=caster.mp || settings_.party[j].hp!=ally.hp)
+			fail("field heal target, cost or preview");
+		keys_.reset();
+		menu_.updateOpen(keys_,0.32f);
+		preview("field_heal_apply");
+		click("detail:"+std::to_string(i));
+		battle_.testFieldSounds();
+		if (caster.mp!=caster.maxMp-def->cost || caster.hp!=caster.maxHp-selfGain)
+			fail("second heal accepted during animation");
+		menu_.updateOpen(keys_,1.5f);
+		menu_.trackPointer(menu_.testHitPoint(window,"detail:"+std::to_string(j)),window.getSize());
+		preview("field_heal_complete");
+		if (caster.mp>=def->cost && selfGain>0)
+		{
+			click("detail:"+std::to_string(i));
+			battle_.testFieldSounds({},*healing);
+			if (caster.hp!=caster.maxHp || caster.mp!=caster.maxMp-2*def->cost)
+				fail("could not self heal in the same picker");
+			menu_.updateOpen(keys_,0.32f);
+			preview("field_heal_self");
+			menu_.trackPointer({0,0},window.getSize());
+			menu_.updateOpen(keys_,3.f);
+			preview("field_heal_full");
+			click("detail:"+std::to_string(j));
+			click("detail:"+std::to_string(i));
+			battle_.testFieldSounds();
+			if (caster.mp!=caster.maxMp-2*def->cost || ally.hp!=ally.maxHp || caster.hp!=caster.maxHp)
+				fail("reselecting full allies spent MP");
+		}
+		click("pageBack");
+		click("toList");
+		click("pageBack");
+		if (menu_.isOpen()) fail("field healing did not close");
+		roundTrip();
+		restoreSave(snapshot);
+		Log::info("field healing: retained picker, sequential heals, full, KO, insufficient MP, cancel, save passed");
+		break;
+	}
+	for (const auto& retired : story_.events)
+	{
+		if (!retired.historyOnly) continue;
+		auto old = state_.progress;
+		const auto step = std::find_if(old.history.begin(),old.history.end(),[&](const auto& entry) {
+			return !retired.after.empty() && entry.id == retired.after.back();
+		});
+		if (step == old.history.end()) continue;
+		if (state_.flags.contains(retired.id)) fail("retired event fired during play " + retired.id);
+		old.history.erase(step + 1,old.history.end());
+		old.history.push_back({retired.id,-1});
+		old.objective = retired.objective;
+		const auto restored = story_.restoreHistory(old,retired.point.map);
+		if (!restored.flags.contains(retired.id) || restored.available(retired)) fail("retired event restore");
+		Log::info("retired story history restored: " + retired.id);
+	}
 	const auto growthTab = std::find_if(tabs.begin(), tabs.end(), [](const auto& tab) { return tab.id == "growth"; });
 	if (!state_.party.empty() && growthTab != tabs.end())
 	{
@@ -2591,7 +2820,8 @@ void Game::testStory(sf::RenderWindow& window)
 		menu_.setParty(settings_.party);
 		if (!menu_.onShortcut(keys_.binding(KeyAction::Status),keys_)) fail("growth shortcut");
 		preview("growth_list");
-		press(KeyAction::Interact);
+		// The status list remembers the previous caster, who may not be the leader.
+		menu_.testBagClick(window,"detail:0");
 		for (auto it = tabs.begin(); it != growthTab; ++it) press(KeyAction::MoveRight);
 		bool skill = false, trait = false;
 		for (const auto& item : options)

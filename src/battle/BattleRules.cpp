@@ -1,5 +1,6 @@
 #include "BattleRules.hpp"
 #include "BattleSkills.hpp"
+#include "BattleResolver.hpp"
 #include "BattleSession.hpp"
 #include "../model/PartyMember.hpp"
 #include "../util/Log.hpp"
@@ -87,7 +88,7 @@ int BattleUnit::stat(BattleStat key) const noexcept
 	case BattleStat::Magic: initial = std::int64_t(base.magic) + magicBonus; break;
 	case BattleStat::Resistance: initial = base.resistance; break;
 	case BattleStat::Agility: initial = attributes.agility; break;
-	case BattleStat::Move: initial = base.move; break;
+	case BattleStat::Move: initial = std::int64_t(base.move) + traitMove; break;
 	case BattleStat::Evasion: initial = std::int64_t(base.evasion) + evasionBonus; break;
 	case BattleStat::Critical: initial = base.critical; break;
 	case BattleStat::StatusResistance: initial = base.statusResistance; break;
@@ -416,6 +417,55 @@ void BattleRules::apply(BattleUnit& unit) const
 	unit.base = derive(base, contributions(unit.actorDefinitionId,unit.attributes));
 	unit.hp = std::min(unit.hp, unit.base.maxHp);
 	unit.mp = std::min(unit.mp, unit.base.maxMp);
+}
+
+BattleUnit partyBattleUnit(const PartyMember& member, const std::set<std::string>& flags)
+{
+	BattleUnit unit;
+	unit.team = Team::Player;
+	unit.actorDefinitionId = member.id;
+	unit.growth = member.growth;
+	unit.classId = member.classId;
+	unit.base = battleStatsFor(Team::Player, member.id);
+	unit.attributes = BattleSession::profileFrom(member).attributes;
+	unit.base.maxHp = member.maxHp;
+	unit.base.maxMp = member.maxMp;
+	unit.hp = member.hp;
+	unit.mp = member.mp;
+	unit.mpRegen = member.mpRegen;
+	if (const auto rules = battleTactics().rules)
+	{
+		rules->apply(unit);
+		rules->traits.equip(unit,flags);
+	}
+	applyEquipment(unit.base, member.gear);
+	return unit;
+}
+
+int FieldHeal::amount(const std::vector<PartyMember>& party, const std::set<std::string>& flags) const
+{
+	if (caster >= party.size() || target >= party.size()) return 0;
+	const auto& from = party[caster];
+	const auto& to = party[target];
+	if (!from.profile || !to.profile || from.hp <= 0 || to.hp <= 0 || to.hp >= to.maxHp) return 0;
+	if (std::find(from.skills.begin(), from.skills.end(), skill) == from.skills.end()) return 0;
+	const auto* def = actorSkill(from.id, skill, from.growth);
+	if (!def || def->effect != SkillEffect::Heal || from.mp < def->cost) return 0;
+	auto healer = partyBattleUnit(from,flags);
+	healer.id = static_cast<BattleUnitId>(caster + 1);
+	auto ally = caster == target ? healer : partyBattleUnit(to,flags);
+	ally.id = static_cast<BattleUnitId>(target + 1);
+	return std::min(to.maxHp - to.hp, BattleResolver::healing(battleTactics(),healer,ally,*def));
+}
+
+bool FieldHeal::apply(std::vector<PartyMember>& party, const std::set<std::string>& flags) const
+{
+	const int hp = amount(party,flags);
+	if (hp <= 0) return false;
+	auto& from = party[caster];
+	from.mp -= actorSkill(from.id, skill, from.growth)->cost;
+	party[target].hp += hp;
+	return true;
 }
 
 void refreshPartyLimits(PartyMember& member)

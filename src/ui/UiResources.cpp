@@ -557,7 +557,6 @@ bool UiResources::load(const sf::Font& fallback)
 		status.rowsPerPage = statusJson.at("rowsPerPage").get<int>();
 		status.nameWidth = statusJson.at("nameWidth").get<float>();
 		status.gaugeHeight = statusJson.at("gaugeHeight").get<float>();
-		status.detailButton = size2(statusJson.at("detailButton"), "status.detailButton");
 		status.footerButton = size2(statusJson.at("footerButton"), "status.footerButton");
 		status.skillListWidth = statusJson.at("skillListWidth").get<float>();
 		status.skillRowHeight = statusJson.at("skillRowHeight").get<float>();
@@ -594,7 +593,7 @@ bool UiResources::load(const sf::Font& fallback)
 			}
 		if (!(status.window.x > 0.f) || !(status.window.y > 0.f) || status.portraitSize <= 0.f || status.detailPortrait <= 0.f
 			|| status.rowHeight <= 0.f || status.rowsPerPage <= 0 || status.nameWidth <= 0.f || status.gaugeHeight <= 0.f
-			|| status.detailButton.x <= 0.f || status.detailButton.y <= 0.f || status.footerButton.x <= 0.f || status.footerButton.y <= 0.f
+			|| status.footerButton.x <= 0.f || status.footerButton.y <= 0.f
 			|| status.skillListWidth <= 0.f || status.skillRowHeight <= 0.f || status.skillsPerPage <= 0 || status.columns <= 0)
 			throw std::runtime_error("status metrics");
 		std::unordered_set<std::string> gaugeIds;
@@ -643,7 +642,7 @@ bool UiResources::load(const sf::Font& fallback)
 			if (!status.primary.contains(key)) throw std::runtime_error(std::string("status.primary.") + key);
 		for (const char* key : { "strike", "spell", "cover" })
 			if (!status.effectKinds.contains(key)) throw std::runtime_error(std::string("status.effectKinds.") + key);
-		for (const char* key : { "detail", "back", "toList", "empty", "emptySkills", "emptyGear", "pool", "skillCost", "costLine", "rangeLine", "primaryLine", "resourceLine", "regenLine", "memberTitle" })
+		for (const char* key : { "back", "toList", "empty", "emptySkills", "emptyGear", "pool", "skillCost", "costLine", "rangeLine", "primaryLine", "resourceLine", "regenLine", "memberTitle" })
 			if (!status.labels.contains(key)) throw std::runtime_error(std::string("status.labels.") + key);
 		auto simple = [&](const std::string& id, UiSimplePage& out) {
 			json page = loadPage(id);

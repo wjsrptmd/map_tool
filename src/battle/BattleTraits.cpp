@@ -104,9 +104,10 @@ TraitDefinition parseTrait(const Json& row)
 		else
 		{
 			d.trigger = TraitTrigger::Movement;
-			keys(effect, {"terrainDiscount"}, "effect");
+			keys(effect, {"terrainDiscount","move"}, "effect");
+			d.move = number(effect,"move",0,100);
 			d.terrainDiscount = number(effect,"terrainDiscount",1,100);
-			if (!d.terrainDiscount) fail("missing terrainDiscount");
+			if (!d.terrainDiscount && !d.move) fail("empty movement effect");
 		}
 	}
 	else if (trigger == "lethal")
@@ -311,7 +312,7 @@ int BattleTraits::terrainDiscount(const BattleUnit& unit) const
 void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, const Json* overrides) const
 {
 	unit.traits.clear();
-	unit.rangeBonus = unit.magicBonus = unit.evasionBonus = unit.criticalDamageBonus = 0;
+	unit.traitMove = unit.rangeBonus = unit.magicBonus = unit.evasionBonus = unit.criticalDamageBonus = 0;
 	unit.entryAnimation = "battle_enter";
 	if (!enabled) return;
 	TraitSlots slot;
@@ -338,9 +339,10 @@ void BattleTraits::equip(BattleUnit& unit, const std::set<std::string>& flags, c
 			hasEntry = true;
 		}
 		unit.traits.push_back({id,source,0,origin,1 + unit.growth.spentRanks(true, id)});
+		const auto& bonus = definitionFor(unit.traits.back());
+		if (def->second.trigger == TraitTrigger::Movement) unit.traitMove += bonus.move;
 		if (def->second.trigger == TraitTrigger::Passive)
 		{
-			const auto& bonus = definitionFor(unit.traits.back());
 			unit.rangeBonus += bonus.basicRange;
 			unit.magicBonus += bonus.magic;
 			unit.evasionBonus += bonus.evasion;

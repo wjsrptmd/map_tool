@@ -3,6 +3,7 @@
 #include "UiResources.hpp"
 #include "WindowPlacement.hpp"
 #include "../battle/BattleSkills.hpp"
+#include "../battle/BattleRules.hpp"
 #include "../model/PartyMember.hpp"
 #include "../model/Localization.hpp"
 #include "../manager/KeyManager.hpp"
@@ -87,8 +88,11 @@ public:
 	explicit FieldMenu(FieldController& field) : field_(field) { stopRepeat(); }
 	bool load(const sf::Font& fallback, bool useLanguageFont);
 	void setParty(std::vector<PartyMember> party);
+	void showRecovery(const std::vector<PartyMember>& party, std::size_t target, const std::string& id,
+		std::optional<std::size_t> caster = std::nullopt);
 	void setStory(const StoryState& state, const std::string& journal);
 	void setInventory(const ItemCatalog& catalog, const Inventory& bag);
+	auto takeFieldHeal() { return std::exchange(healRequest_,std::nullopt); }
 	auto takeItemRequest() { return std::exchange(itemRequest_, std::nullopt); }
 	using Allocation = std::pair<std::string, std::string>;
 	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
@@ -133,6 +137,7 @@ public:
 	void runStatusSelfTest();
 	void runSettingsSelfTest(sf::RenderWindow& window, const std::filesystem::path& resources);
 	void runLanguageSelfTest();
+	sf::Vector2i testHitPoint(sf::RenderWindow& window, const std::string& id) const;
 	void testBagClick(sf::RenderWindow& window, const std::string& id);
 	void testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
@@ -156,7 +161,16 @@ private:
 	ConfirmationLayout confirmationLayout() const;
 	struct MenuRow { sf::FloatRect rect; std::string id; bool rule = false; };
 	struct MenuGeom { sf::FloatRect panel; std::vector<MenuRow> rows; sf::FloatRect footer; bool hasFooter = false; };
-	struct StatusRowGeom { sf::FloatRect row; sf::FloatRect button; bool rule = false; int index = 0; };
+	struct StatusRowGeom
+	{
+		sf::FloatRect row;
+		bool rule = false;
+		int index = 0;
+		sf::FloatRect bounds() const
+		{
+			return {{row.position.x-15.f,row.position.y},{row.size.x+30.f,row.size.y}};
+		}
+	};
 	struct StatusListLayout { std::vector<StatusRowGeom> rows; sf::FloatRect footer; };
 	struct StatusHelpLayout
 	{
@@ -174,7 +188,7 @@ private:
 		sf::FloatRect skills;
 		sf::FloatRect info;
 		std::vector<sf::FloatRect> skillRows;
-		sf::FloatRect equip, earlier, later, skillHeader;
+		sf::FloatRect equip, earlier, later, fieldUse, skillHeader;
 		std::vector<sf::FloatRect> statButtons;
 		std::vector<sf::FloatRect> basic, combat, cards;
 		std::vector<EquippedTrait> traits;
@@ -238,6 +252,10 @@ private:
 	bool statusTabIs(std::string_view id) const;
 	std::vector<std::string> statusEntries() const;
 	void editSkills(int shift = 0);
+	const SkillDefinition* selectedHeal() const;
+	void chooseHealTarget(bool keyboard = false, const std::string& item = {});
+	bool canRecover(std::size_t target) const;
+	void finishHeal(int target);
 	void focusSkill(int index);
 	int skillPageSize() const;
 	void resetStatusHelp();
@@ -279,7 +297,7 @@ private:
 	void confirmCurrent();
 	void moveSelection(int delta);
 	void changeTab(int delta);
-	void useSelected();
+	void useSelected(bool keyboard = false);
 	void refreshSelection();
 	std::vector<const UiItem*> tabItems() const;
 	std::vector<const UiItem*> equipmentItems() const;
@@ -367,7 +385,7 @@ private:
 	BagLayout bagLayout() const;
 	void drawBag(sf::RenderTarget& target, CharacterManager& characters) const;
 	bool drawMemberPortrait(sf::RenderTarget& target, CharacterManager& characters,
-		const std::string& id, sf::FloatRect rect) const;
+		const std::string& id, sf::FloatRect rect, bool disabled = false) const;
 	const Live& menuData() const { return previewLoaded_ ? preview_ : story_; }
 	bool previewLoaded_ = false;
 	std::vector<PartyMember> party_;
@@ -378,11 +396,25 @@ private:
 	float helpTime_ = 0.f;
 	int traitPage_ = 0;
 	bool statusDetail_ = false;
+	bool statusKeyFocus_ = false;
 	int statusTab_ = 0;
 	int statIndex_ = 0;
 	std::optional<Allocation> allocation_;
 	std::optional<std::pair<std::size_t, GrowthOption>> upgrade_;
 	std::optional<LoadoutChange> loadoutChange_;
+	struct HealSelection
+	{
+		std::string id;
+		std::optional<std::size_t> caster; // Consumables have no caster.
+		std::size_t target = 0;
+		static constexpr float fillTime = 0.74f;
+		static constexpr float duration = fillTime + 0.62f;
+		float elapsed = duration;
+		int hpGain = 0, mpGain = 0, spent = 0;
+		bool animating() const { return elapsed < duration; }
+	};
+	std::optional<HealSelection> choosingHeal_;
+	std::optional<FieldHeal> healRequest_;
 	std::string replacingWith_;
 	bool openingRequired_ = false;
 	std::optional<int> openingSlot_;
