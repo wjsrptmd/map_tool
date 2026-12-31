@@ -13,6 +13,11 @@ namespace
 {
 constexpr int maxCount = 9999;
 
+bool validGold(const nlohmann::json& value)
+{
+	return value.is_number_integer() && value >= 0 && value <= std::numeric_limits<int>::max();
+}
+
 int quantity(const nlohmann::json& value)
 {
 	if (!value.is_number_integer() || value < 1 || value > maxCount)
@@ -110,8 +115,7 @@ void from_json(const nlohmann::json& in, Inventory& bag)
 	if (in.contains("gold"))
 	{
 		const auto& value = in.at("gold");
-		if (!value.is_number_integer() || value < 0 || value > std::numeric_limits<int>::max())
-			throw std::runtime_error("invalid gold balance");
+		if (!validGold(value)) throw std::runtime_error("invalid gold balance");
 		next.gold = value.get<int>();
 	}
 	for (const auto& [id, amount] : counts.items())
@@ -177,8 +181,7 @@ void ItemCatalog::load(const std::filesystem::path& file)
 					if (drops.contains("gold"))
 					{
 						const auto& value = drops.at("gold");
-						if (!value.is_number_integer() || value < 0 || value > std::numeric_limits<int>::max())
-							fail("invalid victoryDrops gold for " + foe);
+						if (!validGold(value)) fail("invalid victoryDrops gold for " + foe);
 						rule.gold = value.get<int>();
 					}
 					if (!drops.contains("items")) continue;
@@ -207,6 +210,12 @@ void ItemCatalog::load(const std::filesystem::path& file)
 		{
 			if (member.empty() || !kit.at("equip").is_array() || !kit.at("bag").is_object()) fail("invalid starting kit");
 			auto& start = kits_[member];
+			if (kit.contains("gold"))
+			{
+				const auto& value = kit.at("gold");
+				if (!validGold(value)) fail("invalid starting." + member + ".gold");
+				start.gold = value.get<int>();
+			}
 			for (const auto& id : kit.at("equip"))
 			{
 				const auto& item = get(id.get<std::string>());
@@ -220,6 +229,12 @@ void ItemCatalog::load(const std::filesystem::path& file)
 			if (!item.owner.empty() && !kits_.contains(item.owner)) fail("unknown owner for " + item.id);
 	}
 	catch (const std::exception& e) { fail(std::string("config/inventory.json: ") + e.what()); }
+}
+
+int ItemCatalog::startingGold(const std::string& leader) const
+{
+	const auto kit = kits_.find(leader);
+	return kit == kits_.end() ? 0 : kit->second.gold;
 }
 
 VictoryLoot ItemCatalog::awardDrops(Inventory& bag, const std::vector<std::string>& foes, std::mt19937_64& rng) const

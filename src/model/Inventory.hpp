@@ -74,6 +74,7 @@ public:
 	const std::vector<ItemDefinition>& items() const { return items_; }
 	VictoryLoot awardDrops(Inventory& bag, const std::vector<std::string>& foes, std::mt19937_64& rng) const;
 	int battleRange() const { return battleRange_; }
+	int startingGold(const std::string& leader) const;
 	const ItemDefinition& get(const std::string& id) const;
 	void sync(Inventory& bag, std::vector<PartyMember>& party) const;
 	ItemAction action(const Inventory& bag, const PartyMember& member, const ItemDefinition& item) const;
@@ -84,6 +85,7 @@ private:
 	std::vector<ItemDefinition> items_;
 	struct Kit
 	{
+		int gold = 0; // Only the initial leader sets the shared balance at new game.
 		std::map<std::string, std::string> equipment;
 		std::map<std::string, int> supplies;
 	};

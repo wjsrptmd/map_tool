@@ -1435,7 +1435,7 @@ static void testVictoryLoot(const std::filesystem::path& folder)
 	// Isolate the drop rules from the campaign's current balance and from combat RNG.
 	const auto file = folder / "loot-test.json";
 	auto data = nlohmann::json::parse(R"({
-		"version":1, "starting":{},
+		"version":1, "starting":{"lead":{"equip":[],"bag":{},"gold":23},"ally":{"equip":[],"bag":{}}},
 		"items":[{"id":"a","icon":"a","stat":"hp","amount":1},{"id":"b","icon":"b","stat":"mp","amount":1}],
 		"victoryDrops":{
 			"fixed":{"gold":7,"items":{"a":{"count":2,"chancePercent":100},"b":{"count":1,"chancePercent":0}}},
@@ -1449,6 +1449,8 @@ static void testVictoryLoot(const std::filesystem::path& folder)
 	};
 	ItemCatalog catalog;
 	load(catalog);
+	if (catalog.startingGold("lead") != 23 || catalog.startingGold("ally") || catalog.startingGold("missing"))
+		fail("incorrect starting gold for leader");
 	std::mt19937_64 rng(42);
 	const auto start = rng;
 	Inventory bag;
@@ -1481,6 +1483,10 @@ static void testVictoryLoot(const std::filesystem::path& folder)
 		field = good;
 		if (!failed) fail("invalid loot setting accepted");
 	};
+	auto& purse = data["starting"]["lead"]["gold"];
+	reject(purse,-1);
+	reject(purse,1.5);
+	reject(purse,2147483648LL);
 	auto& row = data["victoryDrops"]["roll"];
 	reject(row["gold"],-1);
 	reject(row["gold"],1.5);
@@ -1532,6 +1538,8 @@ void Game::testStory(sf::RenderWindow& window)
 	struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{ folder };
 	testTrades();
 	testVictoryLoot(folder);
+	if (bag_.gold != catalog_.startingGold(settings_.characterId)) fail("incorrect new-game balance");
+	Log::info("new game starting gold for " + settings_.characterId + ": " + std::to_string(bag_.gold));
 	menu_.runSettingsSelfTest(window, folder / "resources");
 	field_.testStorySequence(keys_);
 	fs::create_directories(folder / "resources" / "config");
@@ -1933,9 +1941,12 @@ void Game::testStory(sf::RenderWindow& window)
 		};
 		const auto click = [&](const std::string& id) { menu_.testBagClick(window,id); applyPartyEdits(); };
 		auto legacy = snapshot;
+		legacy.inventory->gold = 0;
+		restoreSave(legacy);
+		if (bag_.gold != 0) fail("repaid starting gold to an empty purse");
 		legacy.inventory.reset();
 		restoreSave(legacy);
-		if (bag_ != starting) fail("legacy save missing kit or reapplied drops");
+		if (bag_ != starting || bag_.gold != 0) fail("legacy save missing kit or reapplied gold or drops");
 		restoreSave(snapshot);
 		if (bag_ != *snapshot.inventory) fail("saved inventory changed after victory");
 		auto& first = state_.party.front();

@@ -134,6 +134,7 @@ void Game::openChapter(const GameSettings& settings)
 				if (std::none_of(catalog_.items().begin(), catalog_.items().end(), [&](const auto& i){ return i.id == offer.item; }))
 					fail("story.json event " + event.id + " shop: item missing from config/inventory.json: " + offer.item);
 	bag_ = {};
+	bag_.gold = catalog_.startingGold(settings.characterId);
 	catalog_.sync(bag_, state_.party);
 	settings_.party = state_.party;
 	refreshStory();

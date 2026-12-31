@@ -104,7 +104,7 @@
 | `party[].skillOrder` | 기술 탭에서 동료별로 정한 순서대로 미장착 기술을 포함한 기술 ID를 저장한다. 이전 기록은 장착 기술을 슬롯 순서로 먼저 표시한다. 목록에 없는 새 기술은 뒤에 붙이고 중복되거나 사라진 항목은 건너뛴다. 전투 편성은 `equippedSkills`에서 별도로 읽는다. |
 | `inventory.counts` | 장착분을 포함한 공용 보유 수량이다. 0개인 항목은 생략한다. `inventory`가 없는 구버전 저장에서는 복원된 파티에 [시작 물품](#소지품과-장비)을 지급한다. |
 | `inventory.loadouts` | 캐릭터 ID별로 부위와 장비 ID를 연결한다. 빈 객체도 시작 물품을 받은 기록이다. 물품에 `previousSlot`이 있으면 해당 이전 부위에 저장한 장비를 현재 `slot`으로 옮긴다. 다른 부위의 불일치와 한 부위에 둘 이상 장착되는 기록은 거부한다. 장비로 오른 능력치는 별도 저장하지 않는다. |
-| `inventory.gold` | 공용 골드 잔액이다. 0~2,147,483,647 범위의 정수만 허용한다. 새 게임과 이 항목이 없는 이전 저장본은 0으로 시작한다. |
+| `inventory.gold` | 공용 골드 잔액이다. 0~2,147,483,647 범위의 정수만 허용한다. 저장본에 이 항목이 없으면 0으로 복원한다. |
 | `party[].growth` | `level`은 레벨, `exp`는 현재 레벨에서 쌓은 경험치, `sp`는 잔액, `earnedStatPoints`는 레벨업으로 지급한 누적 능력치 점수다. |
 | `growth.skills`, `growth.traits` | 기술·특성 ID별로 투자한 단계 수를 기록한다. 각 값은 1~4이며 투자하지 않은 항목은 생략한다. |
 | `growth.skillCosts` | 투자한 기술 ID마다 실제로 지불한 SP를 단계 순으로 담는다. 배열 길이는 해당 기술의 투자 단계 수와 같다. |
@@ -423,6 +423,7 @@
 | 승리 보상 | 선택 항목 `victoryDrops`에 몬스터 ID별로 한 마리당 `gold`와 `items`를 지정한다. `gold`는 0~2,147,483,647 사이 정수이며 생략하면 0이다. `items`를 생략하면 골드만 준다. |
 | 드롭 설정 | `victoryDrops.{몬스터 ID}.items.{아이템 ID}`에 `count`와 `chancePercent`를 함께 적는다. `count`는 1~9,999 사이 정수이며 `chancePercent`는 0~100 사이 숫자다. `37.5`는 37.5%다. 아이템 ID는 최상위 `items`에 등록해야 한다. 이전 형식인 `"00000124": { "water": 1 }`은 확률 100%, 골드 0으로 읽는다. 사건 중요품은 사건의 `item`으로만 지정한다. |
 | 장비 | `slot`은 착용 부위다. 1장은 `weapon`, `armor`, `accessory`, `shoes`를 쓴다. `owner`를 지정하면 해당 캐릭터만 착용할 수 있다. `stat`은 `attack`, `defense`, `magic`, `resistance`, `move`, `evasion`, `critical`, `statusResistance` 중 하나이며 `amount`만큼 더한다. 마지막 세 값의 단위는 %p다. |
+| 시작 골드 | 새 게임에서 주인공의 `starting.{캐릭터 ID}.gold`를 파티 공용 잔액으로 설정한다. 0~2,147,483,647 사이 정수이며 생략하면 0이다. 동료 합류와 저장 복원 시에는 지급하지 않는다. |
 | 지급 | `starting.{캐릭터 ID}.equip`에는 부위별 장비 ID를 하나씩 넣고 `bag`에는 추가 물품별 수량을 적는다. 장착분은 보유 수량에 자동으로 포함된다. 지급할 물품이 없는 동료는 `equip`에 빈 배열, `bag`에 빈 객체를 둔다. 수량과 `amount`의 범위는 1~9999다. |
 | 아이콘 | `icon`은 [필드 공용 시트](../resources/ui/ui_config.json) 또는 [소지품 시트](../resources/ui/inventory.json)의 영역 이름이다. 중요품은 사건의 `item` ID와 같은 영역을 사용한다. [원본](../resources/sources/chapter1/inventory_icons.json)의 각 그림을 24×24 칸 가운데 놓고 상하좌우에 외곽선을 한 픽셀 둘러 [시트](../resources/ui/icons/gear.png)에 순서대로 배치한다. |
 
@@ -446,7 +447,7 @@
 - 게임 화면 비교 · [바닥과 계산대](../resources/references/soft_anime_01/honey_shop/refit/interior.png) · [처음 가구를 놓았을 때](../resources/references/soft_anime_01/honey_shop/fixtures/interior.png) · [꿀단지 팻말](../resources/references/soft_anime_01/honey_shop/fox/sign_honey_in.png) · [빵집 팻말](../resources/references/soft_anime_01/honey_shop/fox/sign_bakery_in.png)
 - [가방 설정](../resources/ui/inventory.json)의 `shop.window`는 창 크기, `shop.listWidth`는 왼쪽 열 너비, `shop.rows`는 페이지당 상품 수(1~8)다. 창은 캔버스 안에 들어오고 행 간격과 오른쪽 가격 영역을 확보해야 한다. [한국어](../resources/locales/ko/ui.json)와 [영어](../resources/locales/en/ui.json)의 `ui.shop.*`에 조작 안내와 거래 결과가 있다. [입력과 거래 처리](code.md#필드-메뉴와-언어)
 
-[구매](../resources/references/soft_anime_01/honey_shop/fox/shop_buy.png) · [구매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_confirm.png) · [구매 결과](../resources/references/soft_anime_01/honey_shop/fox/shop_bought.png) · [판매](../resources/references/soft_anime_01/honey_shop/fox/shop_sell.png) · [판매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_confirm.png) · [판매할 물건이 없을 때](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_empty.png) · [골드 부족](../resources/references/soft_anime_01/honey_shop/fox/shop_empty_purse.png). 거래 예시에는 검사용 잔액을 사용했다. 새 게임의 시작 골드는 그대로 0이다.
+[구매](../resources/references/soft_anime_01/honey_shop/fox/shop_buy.png) · [구매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_confirm.png) · [구매 결과](../resources/references/soft_anime_01/honey_shop/fox/shop_bought.png) · [판매](../resources/references/soft_anime_01/honey_shop/fox/shop_sell.png) · [판매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_confirm.png) · [판매할 물건이 없을 때](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_empty.png) · [골드 부족](../resources/references/soft_anime_01/honey_shop/fox/shop_empty_purse.png). 거래 예시에는 검사용 잔액을 사용했다. 루나로 새 게임을 시작하면 [시작 소지품 설정](../resources/config/inventory.json)에 따라 10골드를 가진다.
 
 ### 전투 기술 편성
 
