@@ -31,6 +31,7 @@ enum class UiScreen
 	Closed,
 	Menu,
 	Inventory,
+	Shop,
 	Status,
 	Equipment,
 	Journal,
@@ -94,6 +95,9 @@ public:
 		std::optional<std::size_t> caster = std::nullopt);
 	void setStory(const StoryState& state, const std::string& journal);
 	void setInventory(const ItemCatalog& catalog, const Inventory& bag);
+	void openShop(const StoryEvent& event);
+	auto takeTrade() { return std::exchange(shop_.pending, std::nullopt); }
+	void finishTrade(const Trade& trade, bool done);
 	auto takeFieldHeal() { return std::exchange(healRequest_,std::nullopt); }
 	auto takeItemRequest() { return std::exchange(itemRequest_, std::nullopt); }
 	using Allocation = std::pair<std::string, std::string>;
@@ -147,6 +151,7 @@ public:
 	void runLanguageSelfTest();
 	sf::Vector2i testHitPoint(sf::RenderWindow& window, const std::string& id) const;
 	void testBagClick(sf::RenderWindow& window, const std::string& id);
+	void testShopRows() const;
 	void testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testTraitOrder(sf::RenderWindow& window, const std::function<void(const std::string&)>& capture);
 	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
@@ -437,6 +442,27 @@ private:
 	Live story_;
 	const ItemCatalog* catalog_ = nullptr;
 	Inventory bag_;
+	struct ShopState
+	{
+		const StoryEvent* event = nullptr;
+		int index = 0, quantity = 1;
+		bool selling = false, confirming = false;
+		std::optional<Trade> pending;
+		std::string receipt;
+		std::vector<const ShopOffer*> offers;
+		const ShopOffer& offer() const { return *offers.at(index); }
+	} shop_;
+	struct ShopLayout
+	{
+		sf::FloatRect welcome, buy, sell, previous, next, detail, minus, quantity, plus, maximum, action, cancel, accept;
+		int first = 0;
+		std::vector<sf::FloatRect> rows;
+	};
+	void refreshShopOffers();
+	ShopLayout shopLayout() const;
+	void shopAction(const std::string& id);
+	void updateShop(const KeyManager& keys, float seconds);
+	void drawShop(sf::RenderTarget& target, CharacterManager& characters, const KeyManager& keys) const;
 	std::size_t bagMember_ = 0;
 	std::string gearClickTarget_;
 	sf::Clock gearClickClock_;

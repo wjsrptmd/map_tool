@@ -47,6 +47,7 @@
 
 | 작업 | 관련 제작 기록 |
 |---|---|
+| 꿀단지 잡화점과 마을 빵집 | [이전한 상점과 흰여우 주인](../resources/references/soft_anime_01/honey_shop/fox/market.imagegen.json) · [가구와 팻말](../resources/references/soft_anime_01/honey_shop/fixtures/fixtures.imagegen.json) · [꿀 아이콘](../resources/references/soft_anime_01/honey_shop/stock/honey.imagegen.json) · [실내와 팻말](#잡화점) |
 | 월드맵 배경 | [생성 기록](../resources/references/field_ui/chapter1_world_map/world_map.imagegen.json) · [흰여우 마을 표시 예시](../resources/references/field_ui/chapter1_world_visits/map_route_4_world.png) |
 | 루나의 현재 모습 | [진홍색 적용](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [루나와 나루의 필드 B안](../resources/references/soft_anime_01/field_look_b/installed.imagegen.json) · [전투 눈매 B](../resources/references/soft_anime_01/chapter1/creek_opening.png) · [대화 표정 B](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [별핀 위치](../resources/references/luna_hairpins/field_ribbon.imagegen.json) · [지팡이 동작](../resources/references/luna_hairpins/ribbon_staff.imagegen.json) |
 | 1번 안 일러스트 | [원화 시안](../resources/references/soft_anime_01/preview.imagegen.json) · [타이틀과 대화 표정](../resources/references/soft_anime_01/applied/installed.imagegen.json) · [1장 삽화와 소지품 전신화](../resources/references/soft_anime_01/chapter1/installed.imagegen.json) |
@@ -152,7 +153,7 @@
 
 - 마을 집 10채의 현관에는 [04 나뭇잎 사이로](../resources/references/house_sounds/index.html)를 쓴다. 입장 시 `doorOpen`(`door_open.wav`)으로 잎새 소리가 잦아들고, 퇴장 시 `doorClose`(`door_close.wav`)로 바람 소리가 선명해진다. 두 음원은 각각 0.55초다. [효과음 모음](../resources/references/house_sounds/all_10.wav)에서 후보 10개의 입장음과 퇴장음을 차례로 들을 수 있다. 계단 이동과 층 전환은 무음이다. 계단 이벤트에는 `stairs.stepSound`와 `sound`를 지정하지 않는다. WAV 원본은 `resources/sources/chapter1/interiors/`, 게임에서 읽는 경로는 `resources/ui/sounds/`이다.
 - `focus.object`에 해당 맵의 오브젝트 ID를 지정하면 마우스를 올렸을 때 불투명한 부분의 바깥에 흰색 테두리가 생긴다. 분할 건물은 `focus.part`로 대상 파트를 지정한다. 문이나 벽 장식처럼 그림에 포함된 부분은 `focus.path`에 원본 이미지 왼쪽 위 기준의 확대 전 좌표 `[x, y]`를 3개 이상 순서대로 넣는다. 이 윤곽은 클릭과 이동 판정에 영향을 주지 않는다.
-- `door`에서 `hitPolygon`을 쓰면 클릭 영역을 `hit` 사각형 안의 볼록다각형으로 좁힐 수 있다. 문턱 투영점 기준으로 확대 전 픽셀 `[x, y]`를 화면상 시계 방향으로 3개 이상 나열한다. 마지막에 시작점을 반복하지 않는다.
+- `door` 또는 [상점 사건](#잡화점)에서 `hitPolygon`을 쓰면 클릭 영역을 `hit` 사각형 안의 볼록다각형으로 좁힐 수 있다. 문턱이나 주인의 발 위치를 기준으로 확대 전 픽셀 `[x, y]`를 화면상 시계 방향으로 3개 이상 나열한다. 마지막에 시작점을 반복하지 않는다.
 - `thresholdOffset`은 실내 현관 타일의 투영 중심에서 실제 표시 중심까지의 확대 전 픽셀 차이 `[x, y]`다. `resources/sources/chapter1/houses.py`의 `FRONT_STEPS`에 집별로 마지막 줄의 열, 바닥과 윗계단이 만나는 선의 중점, 클릭 윤곽을 둔다. 128×64 타일의 왼쪽 아래 변 중점 `[-32, 16]`을 문턱에 맞춘다. `hit`과 `hitPolygon`은 보정된 중심 기준으로 바닥 밖의 나무 계단만 감싼다.
 - 왕복 이동은 양방향을 등록한다. `repeat`는 이동·재대화·전투 회상에 쓰며 이력, 보상, 합류, 목표 변경을 남기지 않는다.
 - `trigger`가 `auto`인 사건에 `immediate`를 `true`로 지정하면, `after`에 지정한 선행 사건을 마치고 조건이 충족된 프레임에 바로 시작한다. `after`와 `lines`에 각각 한 항목 이상이 필요하다.
@@ -426,6 +427,26 @@
 | 아이콘 | `icon`은 [필드 공용 시트](../resources/ui/ui_config.json) 또는 [소지품 시트](../resources/ui/inventory.json)의 영역 이름이다. 중요품은 사건의 `item` ID와 같은 영역을 사용한다. [원본](../resources/sources/chapter1/inventory_icons.json)의 각 그림을 24×24 칸 가운데 놓고 상하좌우에 외곽선을 한 픽셀 둘러 [시트](../resources/ui/icons/gear.png)에 순서대로 배치한다. |
 
 시작 장비와 전투 수치는 [1장 장비 효과](../resources/battles/balance.md#시작-장비-효과), 저장 호환성은 [저장 파일 형식](#저장-파일-형식)을 따른다.
+
+### 잡화점
+
+[1장 원본](../resources/sources/chapter1/scenario.py)의 `honey_shop`은 빵집 광장 북서쪽의 [꿀단지 잡화점](../resources/references/soft_anime_01/honey_shop/fox/house_honey.png)이다. [마을 빵집](../resources/references/soft_anime_01/honey_shop/fox/house_bakery.png)은 남동쪽에 있다. [집별 자료](../resources/sources/chapter1/houses.py)의 이름을 팻말·문·지도·거래창에서 함께 사용한다. [두 건물의 외관](../resources/references/soft_anime_01/honey_shop/fox/market.png) · [챕터 지도](../resources/references/soft_anime_01/honey_shop/fox/map_route_1.png)
+
+- 잡화점은 건물 165(4×3칸)와 실내 167(9×9칸), 빵집은 건물 166(2×2칸)과 실내 168(7×7칸)을 쓴다. 큰 집의 맵은 `[5, 4]`, 작은 집은 `[10, 4]`로 유지한다. `FRONT_STEPS`의 문턱은 각 계단의 위치와 크기를 따른다. 출입과 조사 사건 ID는 가게를 따른다.
+- [흰여우 수인 주인](../resources/characters/00000139/character.json)은 기존 인물 ID를 유지한다. [원화](../resources/sources/chapter1/characters/00000139/idle.png)를 앞뒤 대기 그림으로 나누고 [주민 윤곽선 설정](../resources/sources/chapter1/actor_ink.json)을 적용한다. 필드와 거래창은 같은 인물 자료를 읽는다. [이전 모습과 비교](../resources/references/soft_anime_01/honey_shop/fox/keeper.png) · [건물과 주인 제작 기록](../resources/references/soft_anime_01/honey_shop/fox/market.imagegen.json)
+
+- [챕터 사건](#챕터-사건)에서 `trigger`가 `interact`인 반복 사건에 `actor`와 `shop`을 지정한다. 이동·전투·선택지는 함께 지정할 수 없다. 주인의 이름표는 사건의 `label`, 가게 이름과 첫 인사는 `shop.title`과 `shop.greeting`에 적은 번역 키를 쓴다.
+- `shop.stock`은 한 개 이상의 상품을 진열 순서대로 담는다. 각 행의 `item`은 [소지품](#소지품과-장비)에 등록한 고유 ID다. 같은 가게에서 ID를 중복할 수 없다. 플레이어 기준으로 `buy`는 한 개를 살 때 내는 골드, `sell`은 한 개를 팔 때 받는 골드다. 둘 다 1~2,147,483,647 정수이며 판매가는 구매가 이하다. 등록한 상품만 사고팔 수 있다. 재입고를 기다릴 필요는 없다.
+- 꿀(`honey`)은 [회복량과 아이콘](../resources/config/inventory.json)을 지정한 소모품이다. HP를 30 회복하며 이 가게에서는 15골드에 사고 7골드에 판다. [그림 원본](../resources/sources/chapter1/shop_fixtures/honey.png) · [아이콘 제작 기록](../resources/references/soft_anime_01/honey_shop/stock/honey.imagegen.json) · [판매 목록 처리](code.md#필드-메뉴와-언어)
+- [집별 설정](../resources/sources/chapter1/houses.py)의 `SHOP_SIGNS`는 잡화점과 빵집의 그림 팻말을 각 문 사건의 `signHit`에 연결한다. `[왼쪽, 위, 너비, 높이]`는 문 앞 타일을 기준으로 한 월드 픽셀이다. 건물의 `renderParts`에 별도 `sign.png`를 겹쳐 그린다. 별도의 칸을 막지 않는다. `signHit`가 있으면 [팻말 위에 마우스를 올렸을 때](../resources/references/soft_anime_01/honey_shop/fox/hover.png)만 해당 사건의 `label`을 보여준다. `signHit`가 없을 때는 `signOffset`으로 실내 주인처럼 항상 보이는 이름표의 중심까지 월드 픽셀 거리 `[x, y]`를 지정할 수 있다.
+- `shop.customerAt`은 계산대 앞에서 거래할 손님 타일이다. 생략하면 주인 옆으로 다가간다. 계산대는 주인 사건의 `hit`, `hitPolygon`, `focus`를 사용한다. `shop.displacedTiles`에는 배치 변경으로 막혔거나 출구에 닿지 못하는 과거 저장 칸만 기록한다. 해당 칸에서 불러올 때만 손님 자리로 옮긴다.
+- [실내 배치](../resources/sources/chapter1/world.py)는 `HONEY_FIXTURES`의 계산대(162), 상품 진열대(163), 작은 빵 매대(164)를 충돌이 있는 오브젝트로 설치한다. [이미지 원본](../resources/sources/chapter1/shop_fixtures/)에서 다시 내보낼 때는 Node.js와 sharp로 [bake.cjs](../resources/sources/chapter1/shop_fixtures/bake.cjs)를 실행하고 [1장 설치](#1장-제작과-확인)를 따른다.
+- [바닥과 계산대 제작 기록](../resources/references/soft_anime_01/honey_shop/refit/refit.imagegen.json) · 잡화점 실내(167)는 장식 매트를 걷어낸 나무 바닥을 쓴다. 계산대는 앞면과 옆면을 타일의 두 축에 맞춘다. 254×218 픽셀에 기준점은 `[127, 156]`이며 사건의 클릭 영역은 [현재 계산대](../resources/references/soft_anime_01/honey_shop/fox/focus_honey_shop.png)의 윤곽을 따른다.
+- [입구 왼쪽 1번 시안](../resources/references/soft_anime_01/honey_shop/refit/posts_entrance.png)의 원목 팻말을 [잡화점과 빵집](../resources/references/soft_anime_01/honey_shop/fox/market.png)에 세웠다. 두 팻말은 51×65 픽셀이며 각각 꿀단지와 빵 그림을 쓴다. 판과 기둥을 누르면 같은 건물의 문으로 이동한다. [그림 원본과 제작 기록](../resources/references/soft_anime_01/honey_shop/stakes/posts.imagegen.json)
+- 게임 화면 비교 · [바닥과 계산대](../resources/references/soft_anime_01/honey_shop/refit/interior.png) · [처음 가구를 놓았을 때](../resources/references/soft_anime_01/honey_shop/fixtures/interior.png) · [꿀단지 팻말](../resources/references/soft_anime_01/honey_shop/fox/sign_honey_in.png) · [빵집 팻말](../resources/references/soft_anime_01/honey_shop/fox/sign_bakery_in.png)
+- [가방 설정](../resources/ui/inventory.json)의 `shop.window`는 창 크기, `shop.listWidth`는 왼쪽 열 너비, `shop.rows`는 페이지당 상품 수(1~8)다. 창은 캔버스 안에 들어오고 행 간격과 오른쪽 가격 영역을 확보해야 한다. [한국어](../resources/locales/ko/ui.json)와 [영어](../resources/locales/en/ui.json)의 `ui.shop.*`에 조작 안내와 거래 결과가 있다. [입력과 거래 처리](code.md#필드-메뉴와-언어)
+
+[구매](../resources/references/soft_anime_01/honey_shop/fox/shop_buy.png) · [구매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_confirm.png) · [구매 결과](../resources/references/soft_anime_01/honey_shop/fox/shop_bought.png) · [판매](../resources/references/soft_anime_01/honey_shop/fox/shop_sell.png) · [판매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_confirm.png) · [판매할 물건이 없을 때](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_empty.png) · [골드 부족](../resources/references/soft_anime_01/honey_shop/fox/shop_empty_purse.png). 거래 예시에는 검사용 잔액을 사용했다. 새 게임의 시작 골드는 그대로 0이다.
 
 ### 전투 기술 편성
 
@@ -1068,7 +1089,7 @@
 
 [제작 설정](../resources/sources/chapter1/actor_ink.json)의 `groups`에서 캐릭터 ID와 색상표를 연결한다. `palettes`는 그늘색·햇빛을 받은 색·원래 색의 반영 비율·내부 명암 강도, `strength`는 특정 시트의 보정 강도를 정한다. [제작 도구](../resources/sources/chapter1/BakeActorInk.cjs)는 등록된 인물의 모든 동작과 방향을 읽고, 다리와 숲의 물슬라임처럼 같은 파일을 쓰는 경우 레이어를 한 번만 만든다.
 
-시트나 제작 설정을 바꾼 뒤 Node.js와 `pngjs` 7을 준비하고 프로젝트 루트에서 `node resources/sources/chapter1/BakeActorInk.cjs 새폴더`를 실행한다. 결과의 `config/ink/`를 [게임용 색상 레이어](../resources/config/ink/)에 복사하고 `colorLayers.json` 항목을 [색상표](../resources/config/art_palettes.json)의 `colorLayers`에 병합한다. 다른 레이어는 유지한다. 1장 기준 주민 12종과 몬스터 4종의 시트 66개, 227프레임에서 원본 크기와 투명도, 동작별 기준점이 유지되는지 확인한다.
+시트나 제작 설정을 바꾼 뒤 Node.js와 `pngjs` 7을 준비하고 프로젝트 루트에서 `node resources/sources/chapter1/BakeActorInk.cjs 새폴더`를 실행한다. 결과의 `config/ink/`를 [게임용 색상 레이어](../resources/config/ink/)에 복사하고 `colorLayers.json` 항목을 [색상표](../resources/config/art_palettes.json)의 `colorLayers`에 병합한다. 다른 레이어는 유지한다. 1장 기준 주민 13종과 몬스터 4종의 시트 76개, 301프레임에서 원본 크기와 투명도, 동작별 기준점이 유지되는지 확인한다.
 
 <details>
 <summary>이전 A안 스프라이트 제작 자료</summary>
@@ -1095,8 +1116,17 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | `battle_idle` | 4장, 4fps 반복 | (64, 120). 발을 고정하고 가볍게 호흡한다. |
 | `battle_cast` (선택) | 90장, 30fps 한 번 | (64, 120). 두 사람 모두 양발을 고정한다. 0.30~2.40초 동안 루나는 눈을 감고 처음의 비스듬한 지팡이 자세를 유지한다. 나루는 눈을 뜬 채 지팡이를 들어 올린다. 루나는 빨간 보석, 나루는 초록 보석만 밝아진다. |
 | `battle_basic_melee` (선택) | 루나·나루 71장 120fps, 한 번 재생 | 근접 기본 공격과 반격은 두 사람 모두 `frameAnchors`를 따른다. 36번째 장에서 타격한다. 루나는 양손으로 내려치고 나루는 한손으로 사선으로 벤다. |
+| `battle_attack` (선택) | 산늑대·물슬라임 14장, 25fps 한 번 | 두 몬스터의 기본 공격과 반격은 8번째 장(0.28초)에서 타격한다. 도약과 착지는 `frameAnchors`를 따르고 전투 칸은 그대로 유지한다. |
 | `collapse` | 8장, 10fps 한 번 | (64, 120). [루나](../resources/characters/00000001/sprites/collapse/front.png)와 [나루](../resources/characters/00000121/sprites/collapse/front.png)는 전투에서 HP가 0이 되는 순간부터 쓰러지며 마지막 자세를 유지한다. 앞·뒤 두 방향을 준비한다. |
-| `battle_hurt` | 4장, 10fps 한 번 | (64, 120). 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
+| `battle_hurt` | 4장, 10fps 한 번 | 기본 (64, 120). 산늑대와 물슬라임은 `frameAnchors`를 따른다. 움찔 → 최대 반동 → 중심 회복 → 대기 복귀를 담는다. 수치·효과·쓰러짐은 넣지 않는다. |
+
+**산늑대와 물슬라임의 전투 동작**
+
+[산늑대](../resources/characters/00000123/character.json)는 몸을 낮춘 뒤 앞발을 뻗으며 물어뜯는다. 맞으면 귀를 눕히고 눈을 감으며 뒤로 물러난다. [물슬라임](../resources/characters/00000124/character.json)은 몸을 압축한 뒤 뛰어올라 부딪힌다. 맞으면 납작해졌다가 물방울을 흩뿌리며 위로 튕긴다. 각 방향의 공격 첫 장과 마지막 장, 피격 마지막 장은 전투 대기 첫 장과 같다. 앞뒤 시트와 좌우 반전으로 네 방향을 표현한다.
+
+[동작 설정](../resources/sources/chapter1/monster_actions.json)의 `channels` 순서대로 각 프레임의 값을 기록한다. [제작 도구](../resources/sources/chapter1/BakeMonsterActions.cjs)는 두 몬스터의 전투 대기 시트에서 부위별로 동작을 만들고 128×128 칸에 배치한다. Node.js와 `pngjs` 7을 준비하고 프로젝트 루트에서 `node resources/sources/chapter1/BakeMonsterActions.cjs 새폴더`를 실행한다. 결과의 `characters/`에서 두 몬스터의 `character.json`, `sprites/battle_attack/`, `sprites/battle_hurt/`를 [1장 원본](../resources/sources/chapter1/characters/)과 [게임용 캐릭터](../resources/characters/)에 같은 구조로 복사한다. 위의 ‘주민과 몬스터의 윤곽’ 절차로 색상 레이어를 다시 만든다.
+
+비교 GIF는 명중 시점을 맞춰 위에 기존 동작, 아래에 전용 동작을 배치했다. [전투](../resources/references/soft_anime_01/monster_actions/duel.gif) · [앞모습](../resources/references/soft_anime_01/monster_actions/attacks.gif) · [앞모습 0.5배속](../resources/references/soft_anime_01/monster_actions/attacks-slow.gif) · [뒷모습](../resources/references/soft_anime_01/monster_actions/rear.gif)
 
 **시전 발동 프레임**  `animations.battle_cast.front`와 `back`에 선택 항목 `releaseFrame`을 지정할 수 있다. 프레임 번호는 0부터 세며 허용값은 1 이상 `frames` 미만의 정수다. 지정한 방향은 `loop: false`와 양수 `fps`를 사용한다. [루나](../resources/characters/00000001/character.json)는 두 방향 모두 42번 프레임에서 발동한다. 파이어볼은 준비 1.10초와 시전 0.30초를 거쳐 1.40초에 발사된다. [나루](../resources/characters/00000121/character.json)는 양방향 모두 45번 프레임에서 발동한다. 치유의 손길은 준비 1.20초와 시전 0.30초를 거쳐 1.50초에 회복량을 반영한다. [시전 시간 계산](code.md#전투)
 
@@ -1128,6 +1158,8 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 - [배치 원본](../resources/sources/chapter2/harbor.json)에 야외 크기, 8채의 건물, 동굴 2곳, 지형, 길과 발견 영역이 있다. 72×72 야외와 모래길, 건물 내부 9개 맵, 동굴을 합쳐 맵 13개다. 야외 지점 13곳, 실내 9곳, 동굴 2곳을 개별 기록한다.
 - [지형 생성](../resources/sources/chapter2/landscape.py)은 물·길·경사·충돌을 대조하고 각 출입구와 상호작용 지점의 접근을 확인한다. [사건](../resources/sources/chapter2/tide.py), [지형과 소품](../resources/sources/chapter2/sprites.py), [꿈 장면 원본](../resources/sources/chapter2/dream.py)은 별도 관리한다.
 - 루트에서 `python -B resources/sources/chapter2/install.py`를 실행한다. [설치기](../resources/sources/chapter2/install.py)는 공용 캐릭터와 1장 실내의 문 판정·계단 높이·가구를 이용해 [설치본](../resources/maps/world/chapter2/)과 프로필, 한영 번역을 만든다. 변경되는 기존 리소스만 백업한다. 실행 중에는 설치본을 읽는다.
+
+나루의 파도 빵집과 꿀벌집은 기존 건물 126과 122를 쓴다. [배치 원본](../resources/sources/chapter2/harbor.json)의 `shopfronts`는 두 건물의 실내 맵, 부지 기준점, 문과 팻말의 클릭 영역, 출구를 지정한다. `roomObjects`에는 배경부터 `[오브젝트 번호, x, y]` 순서로 가구를 나열한다. [1장 상점](#잡화점)을 이전한 뒤에도 나루의 두 건물과 주민 자리는 유지된다.
 
 지도 설정은 [프로필 지도 파일](../resources/ui/profiles/mist-ferry/map.json)을 따른다.
 
@@ -1173,7 +1205,7 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 - **산늑대전 승리 대화**　[대본](../resources/sources/chapter1/dialogue.py)의 `fall_win`에서 루나와 나루는 평소 뒷산에 없던 늑대가 나타난 것을 이상하게 여기고 숲으로 내려간다. 늑대가 나타난 이유는 2장에서 밝힌다.
 - **전투 검수** — `fireball`, `meteor`, `touch`의 비용·사거리·이동 제약은 [루나와 나루의 기술](../resources/battles/skills.md#1장-기술과-현재-설정), 개울 보상과 산늑대전 뒤 마음의 공개 시점은 [1장 기준 전투](../resources/battles/balance.md#1장-기준-전투)를 따른다.
 - **맵과 집** — 마을 네 구역과 별바라기 언덕은 각각 24×20칸이다. 이끼 지붕 집 아홉 채와 금색 별이 있는 파란 지붕 집 한 채를 구분한다. 실내 맵 좌표와 오브젝트 ID는 저장 호환을 위해 유지한다. 탁자와 흰 꼬리는 클릭 영역을 공유하고 꼬리는 24장·9fps로 반복한다.
-- **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·양봉가), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·빵집·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 지도·지구본·망원경·모형 돛단배의 클릭 영역과 흰색 테두리를 새 그림에 맞춘다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 중앙 러그는 유지하고 현관은 매트 없이 나무 계단만 둔다.
+- **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·빵집), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·잡화점·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 지도·지구본·망원경·모형 돛단배의 클릭 영역과 흰색 테두리를 새 그림에 맞춘다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 잡화점은 나무 마루를 쓰고 나머지 방은 기존 러그를 유지한다. 현관은 매트 없이 나무 계단만 둔다.
 - **야외 돌계단** — 루나·낚시꾼·스승·나무 조각가 집 앞은 `yard.png`로 돌계단을 표시한다. 별바라기 언덕의 [파란 지붕 집](../resources/sources/chapter1/objects/00000110/info.json)은 `groundImage`를 생략해 흙길 단차에 돌계단을 그리지 않는다. 문 바로 앞의 작은 발판은 집 그림에 포함된다. 길과 풀은 마을 지형에서 그린다. 실내 원화와 돌계단의 집별 위치는 `sampleImages/world2x/starlight-world/village-detail/`의 원본과 `imagegen.json`에 남긴다.
 - **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. [houses.py](../resources/sources/chapter1/houses.py)의 `Flight`에 1층 계단 오브젝트와 길이, 발 위치 보정값, 클릭 윤곽과 꼭대기 좌표를 지정한다. `Upstairs.up`은 1층에서 올라가는 칸이자 2층에서 돌아오는 칸이다. 세 집 모두 `[0, 1]`의 계단참에서 계단 아래쪽을 바라본다. `Upstairs.down`은 2층 출입구다. 1층 배경과 계단은 서로 다른 오브젝트로 설치한다.
   - **루나의 집** — [1층](../resources/references/interior_stairs/luna_passage/luna_ground.png) 현관 옆에 파란 커튼 창문이 있다. 계단과 아래 책장은 `00000154`(388×386px, 기준점 `[304, 98]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸 올라가면 2층으로 이동한다. 계단참 뒤에는 짧은 연결 마루를 그려 두고 머리 위 공간을 비운다. [2층](../resources/references/interior_stairs/luna_arch/luna_upstairs.png) 별 장식 아래에 침대가 있고 [망원경](../resources/references/interior_stairs/luna_arch/luna_telescope.png)은 `[3, 5]`에서 조사한다. [방 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_loft.imagegen.json) · [연결 마루 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_passage.imagegen.json) · [계단 이동](../resources/references/interior_stairs/luna_passage/luna_climb.png)

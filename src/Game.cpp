@@ -128,6 +128,11 @@ void Game::openChapter(const GameSettings& settings)
 	field_.delivery().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps_.currentChapter())), story_);
 	state_ = story_.initial;
 	catalog_.load(projectDirectory() / "config" / "inventory.json");
+	for (const auto& event : story_.events)
+		if (event.shop)
+			for (const auto& offer : event.shop->stock)
+				if (std::none_of(catalog_.items().begin(), catalog_.items().end(), [&](const auto& i){ return i.id == offer.item; }))
+					fail("story.json event " + event.id + " shop: item missing from config/inventory.json: " + offer.item);
 	bag_ = {};
 	catalog_.sync(bag_, state_.party);
 	settings_.party = state_.party;
@@ -228,7 +233,24 @@ void Game::restoreSave(const SaveRecord& record)
 	maps.bind(objects);
 	maps.loadChapter(record.summary.chapter);
 	objects.loadChapter(record.summary.chapter, maps.chapterMaps());
-	service.restorePlayer(record);
+	// The shop interior may enclose former floor tiles behind a counter.
+	// Migrate only the listed positions. All other saves still use the original checks.
+	auto arrival = record.tile;
+	for (const auto& event : story_.events)
+	{
+		if (!event.shop || !event.shop->customerAt || event.point.map != record.worldMap) continue;
+		const auto& displaced = event.shop->displacedTiles;
+		if (std::find(displaced.begin(), displaced.end(), arrival) == displaced.end()) continue;
+		arrival = *event.shop->customerAt;
+		break;
+	}
+	if (arrival == record.tile) service.restorePlayer(record);
+	else
+	{
+		auto relocated = record;
+		relocated.tile = arrival;
+		service.restorePlayer(relocated);
+	}
 	for (const auto& id : service.dialogueSetIds()) dialogues.load(id);
 	maps.follow(camera_.focus(maps, service.playerCell()));
 	std::optional<WorldAudio> restoredAudio;
@@ -266,6 +288,12 @@ void Game::restoreSave(const SaveRecord& record)
 
 void Game::applyPartyEdits()
 {
+	if (const auto trade = menu_.takeTrade())
+	{
+		const bool done = bag_.trade(*trade);
+		menu_.setInventory(catalog_, bag_);
+		menu_.finishTrade(*trade, done);
+	}
 	if (auto change = menu_.takeTraitOrder())
 	{
 		auto& member = state_.party.at(change->first);
@@ -491,7 +519,7 @@ void Game::refreshStory()
 		ActorSpawn actor;
 		actor.instanceId = event.actorInstanceId();
 		actor.collision = true;
-		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible);
+		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible, event.shop.has_value());
 	}
 	// Resolve required companions after all waitHere events have removed their actors.
 	for (const auto& event : story_.events)
@@ -812,6 +840,14 @@ void Game::updateStory()
 	running_ = nullptr;
 	mode_ = GameMode::Field;
 	refreshStory();
+
+	if (finished->shop)
+	{
+		field_.clearPlayerInput();
+		field_.clearHover();
+		menu_.openShop(*finished);
+		return;
+	}
 
 	// Start the next shot after updating scenery, before an idle frame or HUD can appear.
 	for (const auto& next : story_.events)
@@ -1234,7 +1270,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 				mode_ = field_.dialogueOpen() ? GameMode::Dialogue : GameMode::Field;
 				// Closing a defeat notice or regular conversation must not also activate a nearby event.
 				if (!wasTalking || running_) updateStory();
-				if (mode_ == GameMode::Field)
+				if (mode_ == GameMode::Field && !menu_.isOpen())
 				{
 					if (const auto contact = field_.pollBattleContact())
 						startContactBattle(*contact);

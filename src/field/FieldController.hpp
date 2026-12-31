@@ -80,6 +80,7 @@ public:
 	void testSlopePicking() const;
 	void testClickFloor(Cell target, const StoryEvent* guard = nullptr);
 	bool testInteractionFocus(const StoryEvent& event);
+	bool testSignHover(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const StoryEvent* interaction = nullptr, const std::string& actorInstance = {});
@@ -185,6 +186,8 @@ private:
 	const Animation* disguiseFor(const CharacterManager::Actor& actor) const;
 	const CharacterManager::Actor* storyActor(const StoryEvent& event) const;
 	sf::Vector2f storyFoot(const StoryEvent& event) const;
+	sf::FloatRect signBounds(const StoryEvent& event) const;
+	std::optional<sf::FloatRect> storySign(const StoryEvent& event) const;
 	sf::FloatRect storyBounds(const StoryEvent& event) const;
 	const StoryEvent* hotspotAt(sf::Vector2f point) const;
 	bool approachStory(const StoryEvent& event);

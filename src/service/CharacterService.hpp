@@ -33,7 +33,7 @@ public:
     void clearPlayerInput();
     void arrive(Cell cell);
     void advanceNpcs(float seconds, int waitingForPlayer = -1);
-    void syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible);
+    void syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible, bool allowAdjacent = false);
     void syncFollowers(const std::vector<std::string>& ids);
     bool isFollower(int instance) const noexcept;
     bool slide(int instance, float& x, float& y, float& along) const;

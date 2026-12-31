@@ -61,6 +61,41 @@ std::string Inventory::equipped(const std::string& member, const std::string& sl
 	return entry == it->second.end() ? std::string{} : entry->second;
 }
 
+int Inventory::spare(const std::string& id) const
+{
+	int n = count(id);
+	// Absent companions still own the gear in their saved loadouts.
+	for (const auto& [member, slots] : loadouts)
+		for (const auto& [slot, equippedId] : slots)
+			if (equippedId == id) --n;
+	return std::max(0, n);
+}
+
+int Inventory::tradeLimit(const ShopOffer& offer, bool selling) const
+{
+	if (offer.buy <= 0 || offer.sell <= 0 || offer.sell > offer.buy) return 0;
+	if (selling) return std::min(spare(offer.item), (std::numeric_limits<int>::max() - gold) / offer.sell);
+	return std::min(maxCount - count(offer.item), gold / offer.buy);
+}
+
+bool Inventory::trade(const Trade& request)
+{
+	const auto& [offer, selling, n] = request;
+	// Check both balances before multiplication. The save format excludes empty stacks.
+	if (n <= 0 || n > tradeLimit(offer, selling)) return false;
+	if (selling)
+	{
+		if ((counts.at(offer.item) -= n) == 0) counts.erase(offer.item);
+		gold += n * offer.sell;
+	}
+	else
+	{
+		counts[offer.item] += n;
+		gold -= n * offer.buy;
+	}
+	return true;
+}
+
 void to_json(nlohmann::json& out, const Inventory& bag)
 {
 	out = {{"counts", bag.counts}, {"loadouts", bag.loadouts}, {"gold", bag.gold}};
@@ -272,8 +307,7 @@ void ItemCatalog::sync(Inventory& bag, std::vector<PartyMember>& party) const
 
 ItemAction ItemCatalog::action(const Inventory& bag, const PartyMember& member, const ItemDefinition& item) const
 {
-	int spare = bag.count(item.id);
-	if (!member.profile || spare <= 0) return ItemAction::Unavailable;
+	if (!member.profile || bag.count(item.id) <= 0) return ItemAction::Unavailable;
 	if (!item.equipment())
 	{
 		const bool full = item.stat == "hp" ? member.hp >= member.maxHp : member.mp >= member.maxMp;
@@ -281,9 +315,7 @@ ItemAction ItemCatalog::action(const Inventory& bag, const PartyMember& member, 
 	}
 	if (!bag.loadouts.contains(member.id) || (!item.owner.empty() && item.owner != member.id)) return ItemAction::Restricted;
 	if (bag.equipped(member.id, item.slot) == item.id) return ItemAction::Remove;
-	for (const auto& [owner, slots] : bag.loadouts)
-		if (const auto it = slots.find(item.slot); it != slots.end() && it->second == item.id) --spare;
-	return spare > 0 ? ItemAction::Equip : ItemAction::InUse;
+	return bag.spare(item.id) > 0 ? ItemAction::Equip : ItemAction::InUse;
 }
 
 bool ItemCatalog::apply(Inventory& bag, PartyMember& member, const std::string& id) const

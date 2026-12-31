@@ -397,6 +397,11 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				e.actor = row.value("actor", "");
 				if (!e.actor.empty()) characters.character(e.actor);
 			}
+			if (row.contains("signOffset"))
+			{
+				if (e.label.empty()) fail("signOffset requires an interaction label");
+				e.signOffset = cell(row.at("signOffset"));
+			}
 			if (row.contains("enterArea"))
 			{
 				const auto& rect = row.at("enterArea");
@@ -417,13 +422,18 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			if (e.immediate && (!e.automatic || e.after.empty() || e.lines.empty()))
 				fail("immediate requires an automatic scene with prerequisites and lines");
 			if (row.contains("to")) e.destination = readPoint(row.at("to"), maps, e.wholeEdge);
-			if (row.contains("hit"))
-			{
-				const auto& hit = row.at("hit");
+			const auto interactionRect = [&](const char* key) {
+				const auto& hit = row.at(key);
 				if (!hit.is_array() || hit.size() != 4 || e.automatic || e.onEnter) fail("invalid interaction rectangle");
 				const auto rect = hit.get<std::array<int, 4>>();
 				if (rect[2] <= 0 || rect[3] <= 0) fail("empty interaction rectangle");
-				e.hit = rect;
+				return rect;
+			};
+			if (row.contains("hit")) e.hit = interactionRect("hit");
+			if (row.contains("signHit"))
+			{
+				if (trigger != "door" || !e.hit) fail("signHit requires a door with a hit rectangle");
+				e.signHit = interactionRect("signHit");
 			}
 			if (row.contains("focus"))
 			{
@@ -442,8 +452,8 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			if (row.contains("hitPolygon"))
 			{
 				const auto& outline = row.at("hitPolygon");
-				if (trigger != "door" || !e.hit || !outline.is_array() || outline.size() < 3)
-					fail("hitPolygon needs a door, hit rectangle and at least three points");
+				if ((trigger != "door" && !row.contains("shop")) || !e.hit || !outline.is_array() || outline.size() < 3)
+					fail("hitPolygon needs a door or shop, hit rectangle and at least three points");
 				const auto [left, top, width, height] = *e.hit;
 				for (const auto& vertex : outline)
 				{
@@ -548,6 +558,58 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 				if (!e.lines.empty() && e.requiresFollower.empty())
 					fail("boundary dialogue requires a follower condition");
 				e.boundaryStep = maps.boundaryStep(e.point.map, e.point.tile, e.destination->map, e.destination->tile);
+			}
+			if (row.contains("shop"))
+			{
+				if (trigger != "interact" || !e.repeat || e.actor.empty() || e.destination || !e.battle.empty() || e.hasChoice())
+					fail("shop requires a repeatable merchant interaction without travel, combat or choices");
+				const auto& data = row.at("shop");
+				checkProperties(data, {"title", "greeting", "stock", "customerAt", "displacedTiles"});
+				auto& shop = e.shop.emplace();
+				if (data.contains("customerAt"))
+				{
+					shop.customerAt = readPoint(json{{"map",row.at("map")}, {"at",data.at("customerAt")}}, maps).tile;
+					if (*shop.customerAt == e.point.tile) fail("merchant and customer share a tile");
+				}
+				if (data.contains("displacedTiles"))
+				{
+					if (!shop.customerAt || !data.at("displacedTiles").is_array())
+						fail("displacedTiles requires a list of former floor tiles and customerAt");
+					const auto& bounds = maps.chapterMaps();
+					const auto map = std::find_if(bounds.begin(), bounds.end(), [&](const MapBounds& m) {
+						return m.x == e.point.map.x && m.y == e.point.map.y;
+					});
+					for (const auto& tile : data.at("displacedTiles"))
+					{
+						const Cell former = cell(tile);
+						if (map == bounds.end() || former.x < 0 || former.y < 0
+							|| former.x >= map->width || former.y >= map->height || former == *shop.customerAt)
+							fail("invalid displaced tile");
+						shop.displacedTiles.push_back(former);
+					}
+				}
+				shop.title = data.at("title").get<std::string>();
+				shop.greeting = data.at("greeting").get<std::string>();
+				const auto& stock = data.at("stock");
+				if (shop.title.empty() || shop.greeting.empty() || !stock.is_array() || stock.empty())
+					fail("shop requires a title, greeting and nonempty stock");
+				std::set<std::string> items;
+				for (const auto& entry : stock)
+				{
+					checkProperties(entry, {"item", "buy", "sell"});
+					auto& offer = shop.stock.emplace_back();
+					offer.item = entry.at("item").get<std::string>();
+					if (offer.item.empty() || !items.insert(offer.item).second) fail("duplicate or empty shop item " + offer.item);
+					const auto price = [&](const char* key) {
+						const auto& v = entry.at(key);
+						if (!v.is_number_integer() || v < 1 || v > std::numeric_limits<int>::max())
+							fail("invalid shop price " + offer.item + "." + key);
+						return v.get<int>();
+					};
+					offer.buy = price("buy");
+					offer.sell = price("sell");
+					if (offer.sell > offer.buy) fail("shop sell price exceeds purchase price for " + offer.item);
+				}
 			}
 			if (e.repeat && (e.automatic || e.onEnter || !e.join.empty() || !e.invite.empty() || e.depart
 				|| !e.item.empty() || !e.objective.empty() || (!e.battle.empty() && !e.replay)))

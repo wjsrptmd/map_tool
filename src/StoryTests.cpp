@@ -797,8 +797,47 @@ bool FieldController::testInteractionFocus(const StoryEvent& event)
 	return true;
 }
 
+bool FieldController::testSignHover(const StoryEvent& event)
+{
+	if (!event.signHit) return false;
+	clearHover();
+	if (storySign(event)) fail("post label visible without a pointer " + event.id);
+	const auto post = signBounds(event);
+	const auto center = post.getCenter();
+	if (!view_.playArea().contains(center)) return false;
+	const auto size = sf::Vector2u(view_.designSize());
+	onMouseMove(sf::Vector2i(center), size);
+	const auto tooltip = storySign(event);
+	if (!tooltip || tooltip->contains(center) || hotspotAt(center) != &event)
+		fail("missing or misplaced post label " + event.id);
+	onMouseMove(sf::Vector2i(tooltip->getCenter()), size);
+	if (storySign(event)) fail("post label remained after leaving the sign " + event.id);
+	onMouseMove(sf::Vector2i(center), size);
+	return true;
+}
+
 bool FieldController::testApproachStory(const StoryEvent& event)
 {
+	if (event.signHit)
+	{
+		const auto center = signBounds(event).getCenter();
+		if (view_.playArea().contains(center))
+		{
+			onMousePress(sf::Mouse::Button::Left, sf::Vector2i(center), sf::Vector2u(view_.designSize()));
+			if (approaching_ != &event) fail("post did not select " + event.id);
+			clearPlayerInput();
+			clearHover();
+			Log::info("post click passed " + event.id);
+		}
+	}
+	if (const auto sign = storySign(event); !event.signHit && sign)
+	{
+		onMousePress(sf::Mouse::Button::Left,sf::Vector2i(sign->getCenter()),sf::Vector2u(view_.designSize()));
+		if (approaching_ != &event) fail("sign did not select " + event.id);
+		clearPlayerInput();
+		clearHover();
+		Log::info("clickable sign passed " + event.id);
+	}
 	if (event.stairs)
 	{
 		const auto& stairs = *event.stairs;
@@ -819,7 +858,7 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 	{
 		const auto box = storyBounds(event);
 		point = box.position + box.size * .5f;
-		if (!event.hitPolygon.empty())
+		if (event.door() && !event.hitPolygon.empty())
 		{
 			sf::Vector2f center{};
 			for (const auto vertex : event.hitPolygon)
@@ -977,6 +1016,23 @@ sf::Vector2i FieldMenu::testHitPoint(sf::RenderWindow& window, const std::string
 	for (const auto& hit : hits(menuData()))
 		if (hit.id == id) return window.mapCoordsToPixel(hit.rect.getCenter(), view);
 	fail("missing menu action " + id);
+}
+
+void FieldMenu::testShopRows() const
+{
+	if (screen_ != UiScreen::Shop || !shop_.selling) fail("expected the sell tab");
+	std::size_t n = 0;
+	for (const auto& offer : shop_.event->shop->stock)
+	{
+		if (!bag_.spare(offer.item)) continue;
+		if (n >= shop_.offers.size() || shop_.offers[n++] != &offer) fail("incorrect item on sell tab");
+	}
+	if (n != shop_.offers.size() || (n && shop_.index >= static_cast<int>(n)))
+		fail("stale entry on sell tab");
+	if (!n)
+		for (const auto& hit : hits(menuData()))
+			if (hit.id != "back" && hit.id != "shopBuy" && hit.id != "shopSell")
+				fail("empty sell tab exposes a trade action");
 }
 
 void FieldMenu::testBagClick(sf::RenderWindow& window, const std::string& id)
@@ -1342,6 +1398,38 @@ void FieldMenu::testJournal(const std::string& expected, const std::function<voi
 	listScroll_ = oldScroll;
 }
 
+static void testTrades()
+{
+	const ShopOffer offer{"sample",8,3};
+	Inventory bag;
+	const auto reject = [&](bool selling, int count) {
+		const auto before = bag;
+		if (bag.trade({offer,selling,count}) || bag != before) fail("invalid trade changed inventory");
+	};
+	reject(true,1);
+	reject(false,1);
+	bag.gold = 16;
+	reject(false,0);
+	reject(false,-1);
+	reject(false,INT32_MAX);
+	if (!bag.trade({offer,false,2}) || bag.gold || bag.count(offer.item)!=2) fail("exact-price purchase");
+	bag.loadouts["absent"]["slot"] = offer.item;
+	reject(true,2);
+	if (!bag.trade({offer,true,1}) || bag.gold!=3 || bag.count(offer.item)!=1) fail("sell spare");
+	reject(true,1);
+	bag.loadouts.clear();
+	bag.gold = INT32_MAX - 2;
+	reject(true,1);
+	--bag.gold;
+	if (!bag.trade({offer,true,1}) || bag.gold!=INT32_MAX || bag.counts.contains(offer.item))
+		fail("last sale at the gold limit");
+	bag.counts[offer.item] = 9998;
+	reject(false,2);
+	if (!bag.trade({offer,false,1})) fail("last stack slot");
+	reject(false,1);
+	Log::info("shop balances, worn equipment and stack boundaries passed");
+}
+
 static void testVictoryLoot(const std::filesystem::path& folder)
 {
 	// Isolate the drop rules from the campaign's current balance and from combat RNG.
@@ -1442,6 +1530,7 @@ void Game::testStory(sf::RenderWindow& window)
 		+ "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	if (!fs::create_directory(folder)) fail("cannot isolate story saves");
 	struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{ folder };
+	testTrades();
 	testVictoryLoot(folder);
 	menu_.runSettingsSelfTest(window, folder / "resources");
 	field_.testStorySequence(keys_);
@@ -2256,6 +2345,138 @@ void Game::testStory(sf::RenderWindow& window)
 		});
 		report["worldMaps"][name] = menu_.testWorldMapLabels();
 	};
+	const auto checkShop = [&](const StoryEvent& event, bool exercise) {
+		if (!menu_.isOpen()) fail("merchant did not open shop " + event.id);
+		if (event.shop->customerAt && service_.playerCell() != *event.shop->customerAt)
+			fail("wrong side of the shop counter " + event.id);
+		const auto press = [&](KeyAction action) {
+			keys_.reset();
+			keys_.handle(sf::Event::KeyPressed{keys_.binding(action)});
+			menu_.updateOpen(keys_,0.f);
+			applyPartyEdits();
+			keys_.reset();
+		};
+		const auto click = [&](const std::string& id) {
+			menu_.testBagClick(window,id);
+			applyPartyEdits();
+		};
+		const auto capture = [&](const std::string& name) {
+			window.clear();
+			field_.draw(window,menu_.uiResources().fieldStyle);
+			menu_.draw(window,maps_,characters_,settings_.characterId,keys_);
+			fieldPreview(name);
+			window.display();
+		};
+		if (!exercise)
+		{
+			click("back");
+			if (menu_.isOpen()) fail("shop did not close");
+			return;
+		}
+		const auto original = bag_;
+		const auto& offer = event.shop->stock.front();
+		// Use an isolated test balance so this also works before the first victory.
+		if (offer.buy > INT32_MAX/8) fail("checkShop needs an affordable first item");
+		bag_.gold = 0;
+		menu_.setInventory(catalog_,bag_);
+		click("shopAction");
+		if (bag_.gold || bag_.counts!=original.counts) fail("unfunded purchase");
+		capture("shop_empty_purse");
+		bag_.gold = 8*offer.buy;
+		menu_.setInventory(catalog_,bag_);
+		const auto start = bag_;
+		press(KeyAction::MoveDown);
+		press(KeyAction::MoveUp);
+		click("shopMax");
+		press(KeyAction::Interact);
+		press(KeyAction::Cancel);
+		if (!menu_.isOpen() || bag_!=start) fail("cancelled purchase");
+		click("shopRow:0");
+		press(KeyAction::MoveRight);
+		capture("shop_buy");
+		click("shopAction");
+		capture("shop_confirm");
+		if (bag_!=start) fail("purchase before confirmation");
+		click("shopAccept");
+		if (bag_.gold!=start.gold-2*offer.buy || bag_.count(offer.item)!=start.count(offer.item)+2)
+			fail("shop purchase totals");
+		capture("shop_bought");
+		click("shopSell");
+		menu_.testShopRows();
+		press(KeyAction::BattleCommandNext);
+		press(KeyAction::BattleCommandNext);
+		capture("shop_sell");
+		press(KeyAction::Interact);
+		capture("shop_sell_confirm");
+		press(KeyAction::Interact);
+		if (bag_.gold!=start.gold-2*offer.buy+offer.sell || bag_.count(offer.item)!=start.count(offer.item)+1)
+			fail("shop sale totals");
+		menu_.testShopRows();
+		const auto& def = catalog_.get(offer.item);
+		if (!def.equipment())
+		{
+			auto member = state_.party.front();
+			auto trial = bag_;
+			auto& value = def.stat == "hp" ? member.hp : member.mp;
+			const int cap = def.stat == "hp" ? member.maxHp : member.maxMp;
+			value = def.stat == "hp" ? 1 : 0;
+			const int expected = std::min(cap, value + def.amount);
+			if (cap > value && (!catalog_.apply(trial,member,def.id) || value != expected
+				|| trial.count(def.id) != bag_.count(def.id)-1))
+				fail("purchased consumable did not restore its stat");
+		}
+		const auto traded = bag_;
+		bag_ = {};
+		bag_.counts[offer.item] = 1;
+		for (const auto& entry : event.shop->stock)
+		{
+			const auto& gear = catalog_.get(entry.item);
+			if (!gear.equipment() || gear.id == offer.item) continue;
+			bag_.loadouts["absent"][gear.slot] = gear.id;
+			bag_.counts[gear.id] = 1;
+			break;
+		}
+		menu_.setInventory(catalog_,bag_);
+		menu_.testShopRows();
+		click("shopAction");
+		click("shopAccept");
+		if (bag_.gold != offer.sell || bag_.count(offer.item)) fail("last sale");
+		menu_.testShopRows();
+		capture("shop_sell_empty");
+		press(KeyAction::MoveDown);
+		press(KeyAction::Interact);
+		press(KeyAction::Interact);
+		if (bag_.gold != offer.sell || bag_.count(offer.item)) fail("empty sell list changed balance");
+		click("shopBuy");
+		bag_ = traded;
+		menu_.setInventory(catalog_,bag_);
+		Log::info("sell tab, equipped copies, final sale and consumable checks passed " + event.id);
+		press(KeyAction::Cancel);
+		if (menu_.isOpen()) fail("shop should close directly to the field");
+		roundTrip();
+		const auto purchased = captureSave();
+		auto previous = purchased;
+		for (const auto tile : event.shop->displacedTiles)
+		{
+			previous.tile = tile;
+			restoreSave(previous);
+			if (service_.playerCell() != *event.shop->customerAt || bag_.gold != purchased.inventory->gold)
+				fail("old shop floor position was not restored at the counter " + event.id);
+		}
+		previous.tile = event.point.tile;
+		restoreSave(previous);
+		if (service_.playerCell() == previous.tile)
+		{
+			if (manhattan(field_.storyTile(event), previous.tile) != 1)
+				fail("merchant did not move beside the saved player");
+		}
+		else if (service_.playerCell() != event.shop->customerAt || field_.storyTile(event) != event.point.tile)
+			fail("player and merchant on the wrong side of the counter");
+		restoreSave(purchased);
+		bag_ = original;
+		menu_.setInventory(catalog_,bag_);
+		Log::info("shop purchase, cancellation, sale and save round-trip passed " + event.id);
+	};
 	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
 		for (const auto& step : steps)
@@ -2479,6 +2700,14 @@ void Game::testStory(sf::RenderWindow& window)
 				for (int y = top + 2; y <= base.y; ++y) clickStep({base.x, y});
 				for (int y = base.y - 1; y > top; --y) clickStep({base.x, y});
 				Log::info("individual stair clicks passed " + id);
+			}
+			if (field_.testSignHover(*it))
+			{
+				window.clear();
+				field_.draw(window, menu_.uiResources().fieldStyle);
+				fieldPreview("sign_" + id);
+				field_.clearHover();
+				Log::info("post hover and leave passed " + id);
 			}
 			if (field_.testInteractionFocus(*it))
 			{
@@ -2879,16 +3108,18 @@ void Game::testStory(sf::RenderWindow& window)
 					field_.draw(window, menu_.uiResources().fieldStyle);
 					fieldPreview("disguise_" + id);
 				}
-				const bool repeated = it->repeat && !field_.dialogueOpen() && !service_.playerGliding() && !field_.transitioning()
+				const bool repeated = it->repeat && (!it->shop || menu_.isOpen()) && !field_.dialogueOpen() && !service_.playerGliding() && !field_.transitioning()
 					&& (it->destination ? storyMap_ == it->destination->map && service_.playerCell() == it->destination->tile
 						: (it->lines.empty() || spoke)
-							&& manhattan(service_.playerCell(), field_.storyTile(*it)) <= 1);
+							&& (it->shop && it->shop->customerAt ? service_.playerCell() == *it->shop->customerAt
+								: manhattan(service_.playerCell(), field_.storyTile(*it)) <= 1));
 				if (!running_ && (state_.flags.contains(id) || repeated))
 				{
 					ended = true;
 					break;
 				}
 			}
+			if (it->shop) checkShop(*it,step.value("checkShop",false));
 			if (midStep) fail("missing in-motion save test " + id);
 			if (!ended || lose || (it->repeat && expectedFlags != state_.flags)) fail("story step did not finish " + id);
 			if (!it->battle.empty())

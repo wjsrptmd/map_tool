@@ -1,5 +1,6 @@
 #pragma once
 #include "../model/PartyMember.hpp"
+#include "../model/Inventory.hpp"
 #include "../model/Character.hpp"
 #include "../battle/BattleTypes.hpp"
 #include "../manager/MapManger.hpp"
@@ -95,8 +96,18 @@ struct StoryPoint
 	Cell tile;
 };
 
+struct StoryShop
+{
+	std::string title, greeting;
+	std::vector<ShopOffer> stock;
+	std::optional<Cell> customerAt; // Fixed service position for merchants behind a counter.
+	std::vector<Cell> displacedTiles; // Former floor tiles blocked or enclosed by new fixtures.
+};
+
 struct StoryEvent
 {
+	std::optional<StoryShop> shop;
+	std::optional<Cell> signOffset; // World pixels from the interaction point to its label.
 	std::optional<Atmosphere> atmosphere;
 	std::string id;
 	std::vector<std::string> after;
@@ -123,6 +134,7 @@ struct StoryEvent
 	bool boundary() const { return boundaryStep != Cell{}; }
 	// Clickable area in sprite pixels relative to the interaction tile.
 	std::optional<std::array<int, 4>> hit;
+	std::optional<std::array<int, 4>> signHit; // Physical sign relative to the door's foot.
 	// Optional clockwise outline in the same local pixel coordinates as hit.
 	std::vector<Cell> hitPolygon;
 	// Optional visual selection, independent of the approach tile and click area.

@@ -53,6 +53,12 @@ struct UiMenuItem
 
 struct UiInventory
 {
+	struct ShopLayout
+	{
+		sf::Vector2f window{ 1392.f, 860.f };
+		float listWidth = 664.f;
+		int rows = 5;
+	} shop;
 	sf::Vector2f window{ 1344.f, 748.f };
 	struct Tab { std::string id; std::string label; float minWidth = 0.f; };
 	std::vector<Tab> tabs;

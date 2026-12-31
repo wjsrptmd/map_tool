@@ -190,6 +190,7 @@ sf::View FieldMenu::menuView(sf::Vector2u window) const
 sf::FloatRect FieldMenu::pageRect(UiScreen screen) const
 {
 	sf::Vector2f size = resources_.inventory.window;
+	if (screen == UiScreen::Shop) size = resources_.inventory.shop.window;
 	if (screen == UiScreen::Status) size = resources_.status.window;
 	else if (screen == UiScreen::Equipment && !bagPage()) size = resources_.equipment.window;
 	else if (screen == UiScreen::Journal) size = resources_.journal.window;
@@ -328,6 +329,7 @@ void FieldMenu::setInventory(const ItemCatalog& catalog, const Inventory& bag)
 	gearClickTarget_.clear();
 	catalog_ = &catalog;
 	bag_ = bag;
+	if (screen_ == UiScreen::Shop && shop_.selling) refreshShopOffers();
 	std::erase_if(story_.items, [](const UiItem& item) { return !item.key; });
 	for (const auto& def : catalog.items())
 	{
@@ -341,6 +343,154 @@ void FieldMenu::setInventory(const ItemCatalog& catalog, const Inventory& bag)
 		row.description = "item." + def.id + ".description";
 	}
 	if (bagPage()) refreshSelection();
+}
+
+void FieldMenu::openShop(const StoryEvent& event)
+{
+	if (!available() || !catalog_ || !event.shop) return;
+	shop_ = {};
+	shop_.event = &event;
+	refreshShopOffers();
+	screen_ = UiScreen::Shop;
+	returnTo_ = UiScreen::Closed;
+	confirmation_ = Confirmation::None;
+	armed_.clear();
+	hoverId_.clear();
+	lastMoveId_.clear();
+	stopRepeat();
+	resources_.play("open");
+}
+
+void FieldMenu::refreshShopOffers()
+{
+	auto& s = shop_;
+	const auto* selected = s.offers.empty() ? nullptr : &s.offer();
+	s.offers.clear();
+	for (const auto& offer : s.event->shop->stock)
+	{
+		// A merchant can buy only items it quotes. All saved loadouts reserve their copies.
+		if (!s.selling || bag_.spare(offer.item) > 0) s.offers.push_back(&offer);
+	}
+	const auto found = std::find(s.offers.begin(), s.offers.end(), selected);
+	if (found != s.offers.end()) s.index = static_cast<int>(found - s.offers.begin());
+	else s.index = std::min(s.index, std::max(0, static_cast<int>(s.offers.size()) - 1));
+	s.confirming = false;
+	s.quantity = 1;
+}
+
+FieldMenu::ShopLayout FieldMenu::shopLayout() const
+{
+	const auto& ui = resources_;
+	const auto& style = ui.inventory.shop;
+	const auto panel = pageRect(UiScreen::Shop);
+	const float x = panel.position.x + ui.padding, end = panel.position.x + panel.size.x - ui.padding;
+	const float top = panel.position.y + ui.padding + ui.titleHeight + ui.titleGap;
+	const float bottom = panel.position.y + panel.size.y - ui.padding - 46.f;
+	const float y = top + 122.f;
+	const float w = style.listWidth;
+	const float right = x + w + ui.iconGap;
+	ShopLayout s;
+	s.welcome = {{x, top}, {end-x, 104.f}};
+	s.buy = {{x, y}, {(w-10.f)*.5f, 58.f}};
+	s.sell = {{x+(w+10.f)*.5f, y}, s.buy.size};
+	const int count = static_cast<int>(shop_.offers.size());
+	const bool pages = count > style.rows;
+	s.first = shop_.index / style.rows * style.rows;
+	const float listTop = y+108.f;
+	const float stride = (bottom-listTop-(pages ? 50.f : 0.f)+8.f)/style.rows;
+	for (int i=0; i<style.rows && i+s.first<count; ++i)
+		s.rows.push_back({{x, listTop + i*stride}, {w, stride-8.f}});
+	if (pages)
+	{
+		s.previous = {{x,bottom-42.f},{120.f,42.f}};
+		s.next = {{x+w-120.f,bottom-42.f},s.previous.size};
+	}
+	s.detail = {{right,y},{end-right,bottom-y}};
+	const float inset = 24.f;
+	const float base = bottom-inset-66.f;
+	s.action = {{right+inset,base},{s.detail.size.x-2.f*inset,66.f}};
+	s.cancel = {s.action.position,{s.action.size.x*.37f,66.f}};
+	const float accept = right+inset+s.cancel.size.x+12.f;
+	s.accept = {{accept,base},{end-accept-inset,66.f}};
+	const float qty = base-182.f;
+	s.maximum = {{end-inset-100.f,qty},{100.f,52.f}};
+	s.plus = {{s.maximum.position.x-62.f,qty},{52.f,52.f}};
+	s.quantity = {{s.plus.position.x-101.f,qty},{94.f,52.f}};
+	s.minus = {{s.quantity.position.x-59.f,qty},s.plus.size};
+	return s;
+}
+
+void FieldMenu::finishTrade(const Trade& trade, bool done)
+{
+	shop_.confirming = false;
+	shop_.quantity = 1;
+	shop_.receipt = done ? fill(localizedText(trade.selling ? "ui.shop.sold" : "ui.shop.bought"),
+		{{"item",localizedText("item."+trade.offer.item+".name")},{"count",std::to_string(trade.quantity)},
+		 {"total",std::to_string(trade.quantity * (trade.selling ? trade.offer.sell : trade.offer.buy))}})
+		: localizedText("ui.shop.changed");
+	resources_.play(done ? "confirm" : "back");
+}
+
+void FieldMenu::shopAction(const std::string& id)
+{
+	auto& s = shop_;
+	if (s.pending) return;
+	if (id=="back" || id=="shopCancel") { closeLayer(); return; }
+	if (s.confirming)
+	{
+		if (id=="shopAccept") s.pending = Trade{s.offer(),s.selling,s.quantity};
+		return;
+	}
+	if (id=="shopBuy" || id=="shopSell")
+	{
+		s.selling = id=="shopSell";
+		refreshShopOffers();
+		s.receipt.clear();
+		resources_.play("move");
+		return;
+	}
+	if (s.offers.empty()) return;
+	const int max = bag_.tradeLimit(s.offer(), s.selling);
+	const int count = static_cast<int>(s.offers.size());
+	const int rows = resources_.inventory.shop.rows;
+	if (id=="shopAction")
+	{
+		if (max < s.quantity) { resources_.play("back"); return; }
+		s.confirming = true;
+		resources_.play("confirm");
+	}
+	else if (id=="shopMore" || id=="shopLess" || id=="shopMax")
+	{
+		const int n = id=="shopMax" ? max : s.quantity + (id=="shopMore" ? 1 : -1);
+		if (n < 1 || n > max || n==s.quantity) return;
+		s.quantity = n;
+		resources_.play("move");
+	}
+	else
+	{
+		if (id=="shopUp") s.index = (s.index+count-1)%count;
+		else if (id=="shopDown") s.index = (s.index+1)%count;
+		else if (id=="shopNext") s.index = (s.index/rows+1)*rows<count ? (s.index/rows+1)*rows : 0;
+		else if (id=="shopPrev") s.index = (s.index/rows ? s.index/rows-1 : (count-1)/rows)*rows;
+		else if (id.starts_with("shopRow:")) s.index = std::clamp(readIndex(id,8),0,count-1);
+		else return;
+		s.quantity = 1;
+		resources_.play("move");
+	}
+	s.receipt.clear();
+}
+
+void FieldMenu::updateShop(const KeyManager& keys, float seconds)
+{
+	if (keys.pressed(KeyAction::Interact)) shopAction(shop_.confirming ? "shopAccept" : "shopAction");
+	else if (!shop_.confirming)
+	{
+		if (keys.pressed(KeyAction::BattleCommandNext)) shopAction(shop_.selling ? "shopBuy" : "shopSell");
+		else if (stepped(keys,KeyAction::MoveUp,seconds)) shopAction("shopUp");
+		else if (stepped(keys,KeyAction::MoveDown,seconds)) shopAction("shopDown");
+		else if (stepped(keys,KeyAction::MoveLeft,seconds)) shopAction("shopLess");
+		else if (stepped(keys,KeyAction::MoveRight,seconds)) shopAction("shopMore");
+	}
 }
 
 bool FieldMenu::bagPage() const
@@ -1971,6 +2121,18 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 
 void FieldMenu::closeLayer()
 {
+	if (screen_ == UiScreen::Shop)
+	{
+		if (shop_.pending) return;
+		if (shop_.confirming)
+		{
+			shop_.confirming = false;
+			armed_.clear();
+			resources_.play("back");
+			return;
+		}
+		shop_ = {};
+	}
 	if (orderEdit_) { finishOrderEdit(false); return; }
 	if (openingRequired_) return;
 	if (choosingHeal_) { finishHeal(-1); return; }
@@ -2284,6 +2446,7 @@ void FieldMenu::useSelected(bool keyboard)
 
 void FieldMenu::activate(const std::string& id)
 {
+	if (screen_ == UiScreen::Shop) { shopAction(id); return; }
 	if (screen_ == UiScreen::Map && (id == "mapLocal" || id == "mapWorld"))
 	{
 		if (id == "mapLocal" && !panorama_.world) panorama_.center = panorama_.home;
@@ -2611,6 +2774,7 @@ bool FieldMenu::tryOpenFromKeys(const KeyManager& keys)
 
 bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
+	if (screen_ == UiScreen::Shop) return false;
 	if (orderEdit_ || !replacingWith_.empty()) return false;
 	if (!available() || confirmation_ != Confirmation::None || screen_ == UiScreen::KeySettings) return false;
 	if (key == sf::Keyboard::Key::H && selectedHeal() && !shortcutBlocked(key,keys,std::nullopt)
@@ -2717,6 +2881,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		if (screen_ == UiScreen::Status && !statusDetail_) statusKeyFocus_ = true;
 		return;
 	}
+	if (screen_ == UiScreen::Shop) { updateShop(keys,seconds); return; }
 	if (screen_ == UiScreen::Map && !panorama_.sheets.empty())
 	{
 		if (hasWorldMap() && (keys.pressed(KeyAction::BattleCommandNext) || keys.pressed(KeyAction::Interact)))
@@ -3114,6 +3279,12 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	}
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
+		if (screen_ == UiScreen::Shop)
+		{
+			if (wheel->wheel == sf::Mouse::Wheel::Vertical && wheel->delta != 0.f)
+				shopAction(wheel->delta > 0.f ? "shopUp" : "shopDown");
+			return true;
+		}
 		if (orderEdit_)
 		{
 			if (wheel->wheel == sf::Mouse::Wheel::Vertical && wheel->delta != 0.f)
@@ -3308,6 +3479,27 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 	}
 	const auto panel = pageRect(screen_);
 	add("back", headingBackRect(panel, headingBackLabel()));
+	if (screen_ == UiScreen::Shop)
+	{
+		const auto s = shopLayout();
+		if (shop_.confirming)
+		{
+			add("shopCancel", s.cancel);
+			add("shopAccept", s.accept);
+			return list;
+		}
+		add("shopBuy",s.buy);
+		add("shopSell",s.sell);
+		if (shop_.offers.empty()) return list;
+		for (int i=0; i<static_cast<int>(s.rows.size()); ++i)
+			add("shopRow:"+std::to_string(s.first+i),s.rows[i]);
+		if (s.previous.size.x > 0.f) { add("shopPrev",s.previous); add("shopNext",s.next); }
+		add("shopLess",s.minus);
+		add("shopMore",s.plus);
+		add("shopMax",s.maximum);
+		add("shopAction",s.action);
+		return list;
+	}
 	if (screen_ == UiScreen::Map && !panorama_.sheets.empty())
 	{
 		add("mapLocal", mapScaleTab(panel,false));

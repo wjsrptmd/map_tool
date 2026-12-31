@@ -587,6 +587,20 @@ bool UiResources::load(const sf::Font& fallback)
 		};
 		const json inventoryJson = loadPage("inventory");
 		inventory.window = size2(inventoryJson.at("window"), "inventory.window");
+		if (inventoryJson.contains("shop"))
+		{
+			const auto& config = inventoryJson.at("shop");
+			auto& shop = inventory.shop;
+			shop.window = size2(config.at("window"), "inventory.shop.window");
+			shop.listWidth = config.at("listWidth").get<float>();
+			shop.rows = config.at("rows").get<int>();
+			const float width = shop.window.x - 2.f * padding - iconGap;
+			const float body = shop.window.y - 2.f * padding - titleHeight - titleGap;
+			if (shop.window.x > canvas.x || shop.window.y > canvas.y || body < 680.f
+				|| shop.listWidth < 540.f || width - shop.listWidth < 550.f || !config.at("rows").is_number_integer()
+				|| shop.rows < 1 || shop.rows > 8 || (body - 292.f) / shop.rows < 70.f)
+				throw std::runtime_error("inventory.shop invalid window, listWidth or rows");
+		}
 		if (inventoryJson.contains("columnWidths"))
 		{
 			const auto& widths = inventoryJson.at("columnWidths");

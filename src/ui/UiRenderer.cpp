@@ -913,6 +913,7 @@ void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vec
 
 std::string FieldMenu::headingBackLabel() const
 {
+	if (screen_==UiScreen::Shop && shop_.confirming) return localizedText("ui.shop.cancel");
 	return labelOf(resources_.labels, "close");
 }
 
@@ -952,7 +953,7 @@ void FieldMenu::drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const
 	drawLeftText(target, font, shown, heading, { { x, top }, { end - x, ui.backSize.y } }, gold);
 	drawUiStar(target, { mark, middle }, theme.starRadius, gold);
 	drawRule(target, ui, mark + theme.starRadius, end, middle);
-	if (bagPage())
+	if (bagPage() || screen_ == UiScreen::Shop)
 	{
 		const auto value = goldAmount(bag_.gold);
 		const auto caption = localizedText("ui.inventory.labels.gold");
@@ -1067,7 +1068,11 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 	{
 		const auto panel = pageRect(screen_);
 		drawPanel(target, resources_, "window", panel);
-		if (screen_ == UiScreen::Status)
+		if (screen_ == UiScreen::Shop)
+		{
+			drawShop(target,characters,keys);
+		}
+		else if (screen_ == UiScreen::Status)
 		{
 			drawStatus(target, characters, panel, keys);
 		}
@@ -2903,6 +2908,155 @@ std::string itemEffect(const ItemDefinition& item)
 	return tokenFill(localizedText(item.equipment() ? "ui.inventory.labels.bonus" : "ui.inventory.labels.effectRestore"),
 		{{"stat",itemStatName(item.stat)}, {"amount",std::to_string(item.amount)}});
 }
+}
+
+void FieldMenu::drawShop(sf::RenderTarget& target, CharacterManager& characters, const KeyManager& keys) const
+{
+	const auto& ui = resources_;
+	const auto& font = ui.font();
+	const auto& s = shop_;
+	const auto& shop = *s.event->shop;
+	const auto panel = pageRect(UiScreen::Shop);
+	const auto box = shopLayout();
+	const auto ink = ui.color("ink").sf(), gold = ui.color("gold").sf(), muted = ui.color("muted").sf();
+	const auto accent = ui.color("hp").sf(), blue = ui.color("mp").sf(), selected = selectedText(ui);
+	const auto label = [](const std::string& key) { return localizedText("ui.shop."+key); };
+	const auto name = [](const std::string& id) { return localizedText("item."+id+".name",id); };
+	const auto money = [](int value) { return goldAmount(value)+" G"; };
+	const auto text = [&](const std::string& value, sf::FloatRect rect, unsigned size, sf::Color color, int align=0) {
+		while (size>16 && textWidth(font,value,size)>rect.size.x) --size;
+		if (align==1) { drawCenteredText(target,font,ellipsis(font,value,size,rect.size.x),size,rect,color); return; }
+		if (align==2) rect.position.x += std::max(0.f, rect.size.x-textWidth(font,value,size));
+		drawLeftText(target,font,value,size,rect,color);
+	};
+	const auto button = [&](const std::string& id, sf::FloatRect rect, const std::string& title, bool active=false, bool enabled=true) {
+		drawPanel(target,ui,enabled ? active ? "selected" : "button" : "inset",rect);
+		if (enabled && hoverId_==id) drawButtonHover(target,ui,rect);
+		text(title,{{rect.position.x+8.f,rect.position.y},{rect.size.x-16.f,rect.size.y}},ui.fontSmall,
+			!enabled ? muted : active ? selected : ink,1);
+	};
+	drawHeading(target,panel,localizedText(shop.title));
+	drawPanel(target,ui,"inset",box.welcome);
+	const auto at = box.welcome.position;
+	drawMemberPortrait(target,characters,s.event->actor,{{at.x+20.f,at.y+15.f},{74.f,74.f}});
+	const float lineWidth = box.welcome.size.x-148.f;
+	text(localizedText(s.event->label),{{at.x+116.f,at.y+10.f},{lineWidth,36.f}},ui.fontHint,gold);
+	button("shopBuy",box.buy,label("buy"),!s.selling);
+	button("shopSell",box.sell,label("sell"),s.selling);
+	const float left = box.buy.position.x, width = ui.inventory.shop.listWidth;
+	const float head = box.buy.position.y + box.buy.size.y;
+	auto message = s.receipt.empty() ? (s.selling ? label("sellPrompt") : localizedText(shop.greeting)) : s.receipt;
+	if (s.offers.empty())
+	{
+		text(s.receipt.empty() ? label("emptyPrompt") : s.receipt,
+			{{at.x+116.f,at.y+43.f},{lineWidth,50.f}},ui.fontSmall,s.receipt.empty() ? ink : accent);
+		const float top = head + 18.f;
+		const sf::FloatRect empty{{left,top},{box.welcome.size.x,box.detail.position.y+box.detail.size.y-top}};
+		drawPanel(target,ui,"inset",empty);
+		const auto center = empty.getCenter();
+		drawIcon(target,ui,"inventory",{{center.x-32.f,center.y-106.f},{64.f,64.f}},gold);
+		text(label("empty"),{{left,center.y-18.f},{empty.size.x,54.f}},ui.fontHeading,gold,1);
+		text(label("emptyHint"),{{left,center.y+44.f},{empty.size.x,44.f}},ui.fontSmall,muted,1);
+		return;
+	}
+	const auto& offer = s.offer();
+	const auto& item = catalog_->get(offer.item);
+	const int limit = bag_.tradeLimit(offer,s.selling);
+	const bool allowed = limit >= s.quantity;
+	const int unit = s.selling ? offer.sell : offer.buy;
+	const int total = unit * s.quantity;
+	if (s.confirming)
+		message = fill(label(s.selling ? "askSell" : "askBuy"),
+			{{"item",name(item.id)},{"count",std::to_string(s.quantity)},{"total",goldAmount(total)}});
+	text(message,{{at.x+116.f,at.y+43.f},{lineWidth,50.f}},ui.fontSmall,s.receipt.empty() ? ink : accent);
+
+	text(label(s.selling ? "bag" : "item"),{{left+24.f,head},{width-310.f,48.f}},ui.fontHint,s.selling ? gold : muted);
+	text(label(s.selling ? "spare" : "owned"),{{left+width-296.f,head},{144.f,48.f}},ui.fontHint,muted,1);
+	text(label("price"),{{left+width-154.f,head},{132.f,48.f}},ui.fontHint,muted,2);
+	for (int row=0; row<static_cast<int>(box.rows.size()); ++row)
+	{
+		const auto& rect = box.rows[row];
+		const int i = box.first + row;
+		const auto& entry = *s.offers.at(i);
+		const bool active = i==s.index;
+		const bool enabled = bag_.tradeLimit(entry,s.selling)>0;
+		drawPanel(target,ui,active ? "selected" : "button",rect);
+		if (!s.confirming && hoverId_=="shopRow:"+std::to_string(i)) drawButtonHover(target,ui,rect);
+		const float mid = rect.getCenter().y;
+		const float side = std::min(60.f,rect.size.y-8.f);
+		const auto tone = active ? selected : ink;
+		drawIcon(target,ui,catalog_->get(entry.item).icon,{{left+18.f,mid-side*.5f},{side,side}},tone);
+		text(name(entry.item),{{left+94.f,mid-25.f},{width-390.f,50.f}},ui.fontSmall,tone);
+		const int count = s.selling ? bag_.spare(entry.item) : bag_.count(entry.item);
+		text(std::to_string(count),{{left+width-296.f,mid-25.f},{144.f,50.f}},ui.fontSmall,tone,1);
+		text(money(s.selling ? entry.sell : entry.buy),{{left+width-154.f,mid-25.f},{132.f,50.f}},ui.fontSmall,
+			active ? selected : enabled ? gold : muted,2);
+	}
+	if (box.previous.size.x > 0.f)
+	{
+		button("shopPrev",box.previous,"<");
+		button("shopNext",box.next,">");
+		const int capacity = ui.inventory.shop.rows;
+		const int pages = (static_cast<int>(s.offers.size()) + capacity-1) / capacity;
+		text(std::to_string(box.first/capacity+1)+" / "+std::to_string(pages),
+			{{left,box.previous.position.y},{width,42.f}},ui.fontHint,gold,1);
+	}
+
+	drawPanel(target,ui,"inset",box.detail);
+	const float x=box.action.position.x, y=box.detail.position.y+24.f, w=box.action.size.x;
+	drawPanel(target,ui,"key",{{x,y},{120.f,120.f}});
+	drawIcon(target,ui,item.icon,{{x+12.f,y+12.f},{96.f,96.f}},ink);
+	text(name(item.id),{{x+148.f,y+7.f},{w-148.f,52.f}},ui.fontHeading,gold);
+	text(itemEffect(item),{{x+148.f,y+60.f},{w-148.f,49.f}},ui.fontSmall,
+		item.equipment() ? ink : item.stat=="hp" ? accent : blue);
+	const float qty = box.quantity.position.y;
+	const auto lines = wrapText(font,localizedText("item."+item.id+".description"),ui.fontSmall,w,true);
+	const float descriptionEnd = qty - (s.selling ? 70.f : 20.f);
+	for (int i=0; i<static_cast<int>(lines.size()) && y+175.f+34.f*i<=descriptionEnd; ++i)
+		text(lines[i],{{x,y+140.f+34.f*i},{w,34.f}},ui.fontSmall,ink);
+	if (s.selling)
+	{
+		const int spare = bag_.spare(offer.item);
+		text(label("remaining"),{{x,qty-68.f},{w*.6f,42.f}},ui.fontHint,muted);
+		text(std::to_string(spare)+"  →  "+std::to_string(spare-s.quantity),
+			{{x+w*.6f,qty-68.f},{w*.4f,42.f}},ui.fontBody,ink,2);
+	}
+	drawRule(target,ui,x,x+w,qty-18.f);
+	text(label(s.selling ? "sellQty" : "quantity"),{{x,qty},{box.minus.position.x-x-8.f,52.f}},ui.fontSmall,muted);
+	button("shopLess",box.minus,"-",false,!s.confirming && s.quantity>1);
+	drawPanel(target,ui,"key",box.quantity);
+	text(std::to_string(s.quantity),box.quantity,ui.fontBody,ink,1);
+	button("shopMore",box.plus,"+",false,!s.confirming && s.quantity<limit);
+	button("shopMax",box.maximum,label("max"),false,!s.confirming && s.quantity<limit);
+	const auto line = [&](float offset, const std::string& title, const std::string& value, sf::Color color) {
+		text(title,{{x,qty+offset},{w*.45f,44.f}},ui.fontHint,muted);
+		text(value,{{x+w*.45f,qty+offset},{w*.55f,44.f}},ui.fontSmall,color,2);
+	};
+	line(69.f,label(s.selling ? "totalSell" : "totalBuy"),s.selling ? "+"+money(total) : money(total),gold);
+	line(115.f,label("balance"),allowed ? money(bag_.gold+(s.selling ? total : -total)) : "—",s.selling ? accent : ink);
+	if (s.confirming)
+	{
+		button("shopCancel",box.cancel,label("cancel"));
+		button("shopAccept",box.accept,label(s.selling ? "confirmSell" : "confirmBuy"),true);
+	}
+	else
+	{
+		std::string action = s.selling ? "sellNow" : "buyNow";
+		if (!allowed)
+		{
+			if (!s.selling) action = bag_.gold < offer.buy ? "insufficient" : "full";
+			else action = !bag_.count(item.id) ? "noStock" : !bag_.spare(item.id) ? "equipped" : "goldLimit";
+		}
+		button("shopAction",box.action,label(action),true,allowed);
+	}
+	const auto key = [&](KeyAction action) {
+		const auto code = KeyManager::keyName(keys.binding(action));
+		return ui.keyLabels.contains(code) ? ui.keyLabels.at(code) : code;
+	};
+	const auto hint = fill(label(s.confirming ? "confirmKeys" : "keys"),
+		{{"tab",key(KeyAction::BattleCommandNext)},{"up",key(KeyAction::MoveUp)},{"down",key(KeyAction::MoveDown)},
+		 {"left",key(KeyAction::MoveLeft)},{"right",key(KeyAction::MoveRight)},{"ok",key(KeyAction::Interact)},{"back",key(KeyAction::Cancel)}});
+	text(hint,{{left,box.detail.position.y+box.detail.size.y+9.f},{box.welcome.size.x,42.f}},ui.fontHint,muted,1);
 }
 
 void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) const

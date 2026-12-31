@@ -2025,6 +2025,45 @@ void main()
 		return view_.designFromWorld(standingPoint(x, y), currentCamera());
 	}
 
+	sf::FloatRect FieldController::signBounds(const StoryEvent& event) const
+	{
+		const auto [x, y, w, h] = event.signHit.value();
+		const auto scale = view_.worldDrawScale();
+		return {storyFoot(event) + sf::Vector2f(float(x), float(y)) * scale,
+			sf::Vector2f(float(w), float(h)) * scale};
+	}
+
+	std::optional<sf::FloatRect> FieldController::storySign(const StoryEvent& event) const
+	{
+		const auto area = view_.playArea();
+		sf::Vector2f center;
+		if (event.signHit)
+		{
+			if (!pointer_ || !area.contains(*pointer_) || transitioning()) return std::nullopt;
+			const auto post = signBounds(event);
+			if (!post.contains(*pointer_)) return std::nullopt;
+			center = {post.getCenter().x, post.position.y - 32.f};
+			if (center.y - 22.f < area.position.y)
+				center.y = post.position.y + post.size.y + 32.f;
+		}
+		else
+		{
+			if (!event.signOffset) return std::nullopt;
+			const auto offset = *event.signOffset;
+			center = storyFoot(event) + sf::Vector2f(float(offset.x), float(offset.y)) * view_.worldDrawScale();
+			if (!area.contains(center)) return std::nullopt;
+		}
+		const auto label = localizedText(event.label);
+		const sf::Text text(dialogueFont_, sf::String::fromUtf8(label.begin(), label.end()), 25);
+		const sf::Vector2f size{ std::clamp(text.getLocalBounds().size.x + 40.f, 110.f, 308.f), 44.f };
+		if (event.signHit && area.size.x >= size.x + 2.f)
+			center.x = std::clamp(center.x, area.position.x + size.x*.5f + 1.f,
+				area.position.x + area.size.x - size.x*.5f - 1.f);
+		const sf::FloatRect rect{ center - size * .5f, size };
+		if (!area.contains(rect.position) || !area.contains(rect.position + size)) return std::nullopt;
+		return rect;
+	}
+
 	sf::FloatRect FieldController::storyBounds(const StoryEvent& event) const
 	{
 		const auto& box = event.hit.value();
@@ -2037,6 +2076,7 @@ void main()
 	{
 		for (const auto* e : markers_)
 		{
+			if (e->signHit && signBounds(*e).contains(point)) return e;
 			if (e->stairs || !e->hit || !storyBounds(*e).contains(point)) continue;
 			if (e->hitPolygon.empty()) return e;
 			const auto local = (point - storyFoot(*e)) / view_.worldDrawScale();
@@ -2047,7 +2087,14 @@ void main()
 
 	const StoryEvent* FieldController::storyAt(sf::Vector2f design, std::optional<Cell> cell) const
 	{
-		// Hit-test the rendered figure first. Its destination can be a full tile ahead of its feet.
+		// Persistent labels (such as a shopkeeper's name) remain clickable.
+		// A hover label never extends the physical post's click target.
+		for (auto it = markers_.rbegin(); it != markers_.rend(); ++it)
+		{
+			if (!(*it)->signOffset || (*it)->signHit) continue;
+			if (const auto sign = storySign(**it); sign && sign->contains(design)) return *it;
+		}
+		// A walking figure's destination can be a full tile ahead of its feet.
 		for (const auto* event : markers_)
 		{
 			if (event->actor.empty()) continue;
@@ -2068,7 +2115,10 @@ void main()
 	{
 		clearPlayerInput();
 		const auto here = service_.playerCell();
-		const auto target = event.door() ? std::optional<Cell>(storyTile(event)) : bestApproachCell(here, storyTile(event));
+		std::optional<Cell> target;
+		if (event.shop && event.shop->customerAt) target = event.shop->customerAt;
+		else if (event.door()) target = storyTile(event);
+		else target = bestApproachCell(here, storyTile(event));
 		if (!target) return false;
 		clickPath_ = findClickPath(here, *target);
 		if (*target != here && clickPath_.empty()) return false;
@@ -2085,7 +2135,13 @@ void main()
 			const bool steppedOn = e->stepOn && e != landingDoor_ && e->point.tile == here;
 			if (!interact && e != approaching_ && !steppedOn) continue;
 			const auto tile = storyTile(*e);
-			const bool near = manhattan(here, tile) <= 1;
+			const auto customer = e->shop ? e->shop->customerAt : std::nullopt;
+			if (customer && here != *customer)
+			{
+				if (interact && manhattan(here, *customer) == 1 && approachStory(*e)) return nullptr;
+				continue;
+			}
+			const bool near = customer || manhattan(here, tile) <= 1;
 			const auto* actor = storyActor(*e);
 			float x, y, along;
 			if (actor && service_.slide(actor->instance, x, y, along))
@@ -2147,7 +2203,12 @@ void main()
 			const auto camera = currentCamera();
 			for (const auto* e : markers_)
 			{
-				if (!e->actor.empty() || e->hit) continue;
+				if (const auto sign = storySign(*e))
+				{
+					caption(e->label, *sign, e->signHit || (pointer_ && sign->contains(*pointer_)));
+					drawUiStar(out, {sign->getCenter().x, sign->position.y + sign->size.y}, 7.f, style.button.trim);
+				}
+				if (!e->actor.empty() || e->hit || e->signOffset) continue;
 				const Cell tile = e->point.tile;
 				const auto world = view_.projection().project(float(tile.x), float(tile.y),
 					float(maps_.current().elevationAt(tile.x, tile.y)));

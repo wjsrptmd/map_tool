@@ -23,6 +23,19 @@ struct ItemDefinition
 	int recoverable(int current, int limit) const;
 };
 
+struct ShopOffer
+{
+	std::string item;
+	int buy = 0, sell = 0; // Prices from the customer's point of view.
+};
+
+struct Trade
+{
+	ShopOffer offer;
+	bool selling;
+	int quantity;
+};
+
 struct Inventory
 {
 	// Counts include equipped copies. An empty loadout still records a claimed starting kit.
@@ -30,6 +43,9 @@ struct Inventory
 	std::map<std::string, std::map<std::string, std::string>> loadouts;
 	int gold = 0;
 	int count(const std::string& id) const;
+	int spare(const std::string& id) const;
+	int tradeLimit(const ShopOffer& offer, bool selling) const;
+	bool trade(const Trade& request);
 	std::string equipped(const std::string& member, const std::string& slot) const;
 	bool operator==(const Inventory&) const = default;
 };

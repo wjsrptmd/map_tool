@@ -329,7 +329,7 @@ int CharacterService::spawnNpc(const std::string& id, Cell origin, Cell position
     return instance;
 }
 
-void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible)
+void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpawn spawn, bool visible, bool allowAdjacent)
 {
     if (!visible)
     {
@@ -348,16 +348,17 @@ void CharacterService::syncStoryNpc(const std::string& id, Cell origin, ActorSpa
     if (const auto* move = characters_.movement(id))
     {
         spawn.collision = true;
-        // On reload the player may be standing where the resident originally spawned.
-        if (move->radius && *move->radius > 0 && occupied(origin, -1))
+        allowAdjacent = allowAdjacent || (move->radius && *move->radius > 0);
+    }
+    // A saved player can be standing on a newly added resident's home tile.
+    if (allowAdjacent && occupied(origin, -1))
+    {
+        for (const Cell step : { Cell{0, -1}, Cell{1, 0}, Cell{0, 1}, Cell{-1, 0} })
         {
-            for (const Cell step : { Cell{0, -1}, Cell{1, 0}, Cell{0, 1}, Cell{-1, 0} })
-            {
-                const Cell next = origin + step;
-                if (!standable(next, -1) || !maps_.canStep(origin, next)) continue;
-                position = next;
-                break;
-            }
+            const Cell next = origin + step;
+            if (!standable(next, -1) || !maps_.canStep(origin, next)) continue;
+            position = next;
+            break;
         }
     }
     // A story encounter owns its trigger and rewards even when its actor also appears in the wild.
