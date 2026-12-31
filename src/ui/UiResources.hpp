@@ -133,8 +133,21 @@ struct UiAtlas
 	std::vector<Site> sites;
 };
 
-// Sheets group layers for the world overview. All layers of a chapter use
-// the same projected coordinate space, including the facades of interiors.
+struct UiWorldMap
+{
+	struct Marker
+	{
+		std::optional<int> chapter; // Unassigned places cannot be discovered yet.
+		std::vector<sf::Vector2i> maps; // Empty means any arrival in the assigned chapter.
+		std::optional<sf::Color> color;
+		sf::Vector2f at; // Normalized from the top left of the image.
+		std::string label;
+	};
+	std::filesystem::path image;
+	std::vector<Marker> places;
+};
+
+// All sheets of a chapter share a projection, including indoor facades.
 struct UiPanorama
 {
 	struct Layer
@@ -146,17 +159,16 @@ struct UiPanorama
 	};
 	struct Sheet
 	{
-		std::string title;
 		sf::Vector2f xAxis, yAxis, rise;
 		std::vector<Layer> layers;
 	};
 	std::vector<Sheet> sheets;
 	sf::Color plate, trim, pinColor, backgroundTop, backgroundBottom;
-	sf::Color indoorTop, indoorBottom, worldGridColor;
-	float worldGridStep{}, worldPinRadius;
+	sf::Color indoorTop, indoorBottom;
+	float worldPinRadius;
 	sf::Vector2f singleWindow;
 	UiIconStyle indoorIcon, chapterIcon, worldIcon;
-	float chapterScale, worldScale, houseScale, panSpeed;
+	float chapterScale, houseScale, panSpeed;
 	float margin, tabWidth, pinRadius, iconSize, houseLabelSize;
 };
 
@@ -257,6 +269,7 @@ struct UiResources
 	UiSimplePage journal;
 	UiSimplePage mapPage;
 	UiMapStyle mapStyle{};
+	UiWorldMap worldMap;
 	std::map<int, UiAtlas> atlases;
 	std::map<int, UiPanorama> panoramas;
 	std::map<std::tuple<int, int, int>, UiMapPlace> mapPlaces; // chapter, world x, world y

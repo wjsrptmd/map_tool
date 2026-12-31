@@ -200,6 +200,7 @@ void SaveService::runSelfTests()
 		SaveService first(resources);
 		first.save(1, record, false);
 		record.visitedPaths.emplace_back(Cell{ -1, 2 }, record.worldMap);
+		record.visitedWorldMaps = {{1,-1,2}, {1,0,0}, {5,0,0}};
 		record.party.front().hp = 7;
 		record.party.front().equippedSkills.emplace();
 		record.party.front().traitOrder = {"second", "first"};
@@ -215,6 +216,8 @@ void SaveService::runSelfTests()
 		SaveService migrated(resources);
 		expect(migrated.load(1, false).visitedPaths == record.visitedPaths && migrated.load(1, true).visitedPaths.empty(),
 			"map paths and legacy backup without exploration data");
+		expect(migrated.load(1, false).visitedWorldMaps == record.visitedWorldMaps &&
+			migrated.load(1, true).visitedWorldMaps.empty(), "world visits and legacy backup");
 		const auto emptySelection = migrated.load(1, false).party.front().equippedSkills;
 		expect(migrated.load(1, false).party.front().traitOrder == record.party.front().traitOrder &&
 			migrated.load(1, true).party.front().traitOrder.empty(), "trait order round-trip and legacy default");
@@ -304,6 +307,16 @@ SaveRecord SaveService::read(const fs::path& file) const
 		throw std::runtime_error("invalid save summary");
 	constexpr int minCoord = (std::numeric_limits<int>::min)();
 	record.worldMap = cell(player.at("worldMap"), minCoord);
+	if (data.contains("visitedWorldMaps"))
+	{
+		const auto& visits = data.at("visitedWorldMaps");
+		if (!visits.is_array()) throw std::runtime_error("invalid visitedWorldMaps");
+		for (const auto& visit : visits)
+		{
+			if (!visit.is_array() || visit.size() != 3) throw std::runtime_error("invalid world visit");
+			record.visitedWorldMaps.insert({integer(visit[0], 1), integer(visit[1], minCoord), integer(visit[2], minCoord)});
+		}
+	}
 	if (data.contains("visitedPaths"))
 	{
 		const auto& paths = data.at("visitedPaths");
@@ -473,6 +486,7 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 		{ "defeatedEnemies", { { "permanent", record.defeated }, { "currentMap", record.defeatedOnMap } } },
 		{ "display", { { "chapter", record.summary.chapter }, { "mapName", record.summary.mapName }, { "savedAt", timestamp } } }
 	};
+	if (!record.visitedWorldMaps.empty()) data["visitedWorldMaps"] = record.visitedWorldMaps;
 	if (!record.visitedTiles.empty()) data["visitedTiles"] = record.visitedTiles;
 	for (const auto& [from, to] : record.visitedPaths)
 		data["visitedPaths"].push_back(json::array({

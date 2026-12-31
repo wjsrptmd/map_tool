@@ -43,7 +43,9 @@ struct SaveRecord
 	std::vector<std::pair<std::string, std::string>> fieldAllocations; // Games without a story.
 	std::unordered_set<std::string> defeated;
 	std::unordered_set<std::string> defeatedOnMap;
-	// Current map plus endpoints of completed crossings are the entire discovery history.
+	// World visits use stable chapter and map coordinates, never UI labels or pin positions.
+	std::set<std::array<int, 3>> visitedWorldMaps;
+	// Tile and crossing history is scoped to the current chapter.
 	std::set<std::array<int, 4>> visitedTiles;
 	std::vector<std::pair<Cell, Cell>> visitedPaths;
 };

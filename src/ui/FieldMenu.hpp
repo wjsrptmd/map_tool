@@ -151,7 +151,8 @@ public:
 	void testTraitOrder(sf::RenderWindow& window, const std::function<void(const std::string&)>& capture);
 	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	std::vector<std::string> testMapLabels() const;
-	std::array<std::size_t,4> testMapCache() const;
+	std::vector<std::string> testWorldMapLabels() const;
+	std::array<std::size_t,5> testMapCache() const;
 	void testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool controls, const std::function<void(const std::string&)>& draw);
 	void testJournal(const std::string& expected, const std::function<void()>& draw);
 
@@ -331,6 +332,8 @@ private:
 		bool world{};
 		std::optional<sf::Vector2f> drag;
 		std::map<std::filesystem::path, sf::Texture> textures;
+		sf::Texture worldTexture;
+		std::vector<std::size_t> worldMarkers;
 		std::size_t uploads{}, rebuilds{};
 	};
 	PanoramaCache panorama_;
@@ -338,7 +341,8 @@ private:
 	void selectMapScale(bool world);
 	void panMap(sf::Vector2f delta);
 	bool indoorMap() const;
-	float mapZoom(sf::FloatRect chart) const;
+	bool hasWorldMap() const;
+	void drawWorldMap(sf::RenderTarget& out, sf::FloatRect chart) const;
 	sf::FloatRect mapChart(sf::FloatRect panel) const;
 	sf::FloatRect mapScaleTab(sf::FloatRect panel, bool world) const;
 	void drawPanorama(sf::RenderTarget& out, sf::FloatRect panel, sf::FloatRect chart) const;

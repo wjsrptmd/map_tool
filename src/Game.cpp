@@ -145,6 +145,7 @@ SaveRecord Game::captureSave() const
 	record.tile = service_.lastLandedCell();
 	record.characterId = player.body.id;
 	record.direction = player.body.direction;
+	record.visitedWorldMaps = service_.visitedWorldMaps();
 	record.visitedPaths = service_.visitedPaths();
 	record.visitedTiles = service_.visitedTiles();
 	record.defeated = service_.defeatedHostiles();

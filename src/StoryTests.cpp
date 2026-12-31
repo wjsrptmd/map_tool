@@ -1168,7 +1168,15 @@ std::vector<std::string> FieldMenu::testMapLabels() const
 	return result;
 }
 
-std::array<std::size_t,4> FieldMenu::testMapCache() const
+std::vector<std::string> FieldMenu::testWorldMapLabels() const
+{
+	std::vector<std::string> labels;
+	for (const auto i : panorama_.worldMarkers)
+		labels.push_back(resources_.worldMap.places.at(i).label);
+	return labels;
+}
+
+std::array<std::size_t,5> FieldMenu::testMapCache() const
 {
 	std::size_t bytes = 0;
 	for (const auto& [file, texture] : panorama_.textures)
@@ -1176,7 +1184,9 @@ std::array<std::size_t,4> FieldMenu::testMapCache() const
 		const auto size = texture.getSize();
 		bytes += std::size_t(size.x) * size.y * 4;
 	}
-	return {panorama_.textures.size(), bytes, panorama_.uploads, panorama_.rebuilds};
+	const auto worldSize = panorama_.worldTexture.getSize();
+	return {panorama_.textures.size(), bytes, panorama_.uploads, panorama_.rebuilds,
+		std::size_t(worldSize.x) * worldSize.y * 4};
 }
 
 void FieldMenu::testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool controls, const std::function<void(const std::string&)>& draw)
@@ -1212,6 +1222,25 @@ void FieldMenu::testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool c
 	if (resources_.panoramas.contains(world.currentChapter()))
 	{
 		const auto& layout = resources_.panoramas.at(world.currentChapter());
+		const auto& visits = field_.visitedWorldMaps();
+		if (!visits.contains({world.currentChapter(), world.currentMapX(), world.currentMapY()}))
+			fail("missing world visit on arrival");
+		std::vector<std::string> expectedMarkers;
+		for (const auto& marker : resources_.worldMap.places)
+		{
+			if (!marker.chapter) continue;
+			bool found = false;
+			if (marker.maps.empty())
+			{
+				for (const auto& visit : visits)
+					if (visit[0] == *marker.chapter) found = true;
+			}
+			for (const auto& xy : marker.maps)
+				if (visits.contains({*marker.chapter, xy.x, xy.y})) found = true;
+			if (found) expectedMarkers.push_back(marker.label);
+		}
+		if (testWorldMapLabels() != expectedMarkers || hasWorldMap() != !expectedMarkers.empty())
+			fail("world map did not match visited places");
 		if (panorama_.sheets.empty() || panorama_.world) fail("map did not open at local scale");
 		const auto inside = diagram_.places.front().indoor;
 		if (indoorMap() != inside) fail("incorrect indoor map");
@@ -1242,24 +1271,30 @@ void FieldMenu::testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool c
 		for (const auto& entry : panorama_.textures)
 			if (!revealed.contains(entry.first)) fail("panorama retained a hidden image after loading");
 		const auto chart = mapChart(pageRect(screen_));
-		if (!inside && mapZoom(chart) != layout.chapterScale) fail("chapter zoom depends on visits");
 		const auto originalCenter = panorama_.center;
-		testBagClick(window,"mapWorld");
-		if (!panorama_.world || indoorMap() || mapZoom(mapChart(pageRect(screen_))) >= layout.chapterScale)
-			fail("world icon did not switch map scale");
-		draw("_world");
-		const auto warm = testMapCache();
-		if (warm[0] != revealed.size() || !warm[1]) fail("map texture count");
-		keys.reset();
-		keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::BattleCommandNext)});
-		updateOpen(keys, .04f);
-		keys.reset();
-		if (panorama_.world || indoorMap() != inside || panorama_.center != originalCenter) fail("map scale key");
-		for (float delta : {-1.f,-1.f,1.f,1.f})
+		const auto local = testMapCache();
+		if (!local[0] || !local[1] || (!inside && local[0] != revealed.size())) fail("map texture count");
+		if (hasWorldMap())
 		{
-			handleMouse(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical,delta,{}},window.getSize());
-			if (panorama_.world != (delta < 0.f)) fail("map scale wheel");
+			testBagClick(window,"mapWorld");
+			if (!panorama_.world || indoorMap() || !panorama_.worldTexture.getSize().x)
+				fail("world icon did not open image");
+			draw("_world");
+			const auto texture = panorama_.worldTexture.getNativeHandle();
+			keys.reset();
+			keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::BattleCommandNext)});
+			updateOpen(keys, .04f);
+			keys.reset();
+			if (panorama_.world || indoorMap() != inside || panorama_.center != originalCenter) fail("map scale key");
+			for (float delta : {-1.f,-1.f,1.f,1.f})
+			{
+				handleMouse(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical,delta,{}},window.getSize());
+				if (panorama_.world != (delta < 0.f)) fail("map scale wheel");
+			}
+			if (texture != panorama_.worldTexture.getNativeHandle()) fail("world map texture reloaded");
 		}
+		const auto warm = testMapCache();
+		if (!std::equal(local.begin(), local.begin()+4, warm.begin())) fail("world map changed local layers");
 		if (!inside && panorama_.bounds.size.x * layout.chapterScale > chart.size.x)
 		{
 			sf::View view(sf::FloatRect{{},resources_.canvas});
@@ -1270,7 +1305,7 @@ void FieldMenu::testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool c
 			handleMouse(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left,start},window.getSize());
 			handleMouse(sf::Event::MouseMoved{end},window.getSize());
 			handleMouse(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left,end},window.getSize());
-			if (panorama_.center == originalCenter || mapZoom(chart) != layout.chapterScale) fail("map drag or zoom");
+			if (panorama_.center == originalCenter) fail("map drag");
 			panMap({-dx * panorama_.bounds.size.x * layout.chapterScale * 4.f,0.f});
 			draw("_pan");
 			testBagClick(window,"mapLocal");
@@ -1476,6 +1511,7 @@ void Game::testStory(sf::RenderWindow& window)
 		checkFollowers();
 		if (service_.visitedTiles() != previous.visitedTiles) fail("tile history did not round-trip");
 		if (service_.visitedPaths() != previous.visitedPaths) fail("visited paths did not round-trip");
+		if (service_.visitedWorldMaps() != previous.visitedWorldMaps) fail("world visits did not round-trip");
 		if (captureSave().inventory != previous.inventory || before != state_.flags || state_.progress.objective != previous.story->objective
 			|| state_.progress.allocations != previous.story->allocations
 			|| storyMap_ != previous.worldMap || service_.playerCell() != previous.tile
@@ -2197,9 +2233,10 @@ void Game::testStory(sf::RenderWindow& window)
 		sample["reopenMs"] = elapsed(start);
 		toggle();
 		if (menu_.isOpen()) fail("map benchmark close");
-		const auto [textures, rgba, uploads, rebuilds] = menu_.testMapCache();
+		const auto [textures, rgba, uploads, rebuilds, worldRgba] = menu_.testMapCache();
 		sample["textureCount"] = textures;
 		sample["rgbaBytes"] = rgba;
+		sample["worldRgbaBytes"] = worldRgba;
 		sample["textureUploads"] = uploads;
 		sample["layoutRebuilds"] = rebuilds;
 		sample["places"] = menu_.testMapLabels().size();
@@ -2217,6 +2254,7 @@ void Game::testStory(sf::RenderWindow& window)
 			fieldPreview(name + suffix);
 			window.display();
 		});
+		report["worldMaps"][name] = menu_.testWorldMapLabels();
 	};
 	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
@@ -3058,6 +3096,7 @@ void Game::testStory(sf::RenderWindow& window)
 		restoreSave(branch);
 		if (service_.visitedTiles() != branch.visitedTiles) fail("tile history leaked between saves");
 		if (service_.visitedPaths() != branch.visitedPaths) fail("map leaked between saves");
+		if (service_.visitedWorldMaps() != branch.visitedWorldMaps) fail("world visits leaked between saves");
 		play(test.at("steps"));
 		roundTrip();
 		mapPreview("map_route_" + std::to_string(report["routes"].size() + 1));
@@ -3436,10 +3475,14 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 		auto legacy = snapshot;
 		for (auto& saved : legacy.party) saved.growth.reset();
+		legacy.visitedWorldMaps.clear();
+		restoreSave(legacy);
+		if (service_.visitedWorldMaps() != snapshot.visitedWorldMaps)
+			fail("legacy world visits not restored from completed crossings");
 		legacy.visitedPaths.clear();
 		legacy.visitedTiles.clear();
 		restoreSave(legacy);
-		if (!service_.visitedPaths().empty() || service_.visitedTiles().size() > 1)
+		if (!service_.visitedPaths().empty() || service_.visitedTiles().size() > 1 || service_.visitedWorldMaps().size() != 1)
 			fail("discovered geography from legacy story flags");
 		mapPreview("map_legacy");
 		for (std::size_t i=0; i<legacy.party.size(); ++i)

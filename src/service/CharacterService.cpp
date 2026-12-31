@@ -124,6 +124,7 @@ void CharacterService::placePlayer(const std::string& characterId, int chapter, 
     loadPlacements(chapter, startMap, characterId);
     maps_.setCurrentMap(startMap.x, startMap.y);
     const auto& placed = chapters_.at(chapter);
+    visitedWorldMaps_.clear();
     spawnPlayer(characterId, chapter, startMap, placed.player, placed.direction);
     visitedPaths_.clear();
     visitedTiles_.clear();
@@ -193,6 +194,13 @@ void CharacterService::restorePlayer(const SaveRecord& record)
     if (!unmatched.empty()) maptool::fail("unknown defeated enemy on saved map");
     defeatedHostiles_ = record.defeated;
     defeatedOnMap_ = record.defeatedOnMap;
+    visitedWorldMaps_ = record.visitedWorldMaps;
+    // Old slots know the current map and both ends of completed crossings.
+    for (const auto& [from, to] : record.visitedPaths)
+    {
+        visitedWorldMaps_.insert({chapter, from.x, from.y});
+        visitedWorldMaps_.insert({chapter, to.x, to.y});
+    }
     visitedPaths_ = record.visitedPaths;
     visitedTiles_ = record.visitedTiles;
     spawnPlayer(record.characterId, chapter, record.worldMap, record.tile, record.direction);
@@ -227,6 +235,7 @@ void CharacterService::adoptRestoredState(CharacterService&& prepared) noexcept
     followers_.swap(prepared.followers_);
     defeatedHostiles_.swap(prepared.defeatedHostiles_);
     defeatedOnMap_.swap(prepared.defeatedOnMap_);
+    visitedWorldMaps_.swap(prepared.visitedWorldMaps_);
     visitedPaths_.swap(prepared.visitedPaths_);
     visitedTiles_.swap(prepared.visitedTiles_);
     pendingContact_.reset();
@@ -251,7 +260,11 @@ void CharacterService::enterMap()
     const int chapter = maps_.currentChapter();
     const int mapX = maps_.currentMapX();
     const int mapY = maps_.currentMapY();
-    if (player_ >= 0) characters_.placeOnMap(player_, chapter, mapX, mapY);
+    if (player_ >= 0)
+    {
+        characters_.placeOnMap(player_, chapter, mapX, mapY);
+        visitedWorldMaps_.insert({chapter, mapX, mapY});
+    }
     characters_.dismissOthers();
     followers_.clear();
     const auto found = chapters_.find(chapter);

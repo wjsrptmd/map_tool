@@ -47,6 +47,7 @@
 
 | 작업 | 관련 제작 기록 |
 |---|---|
+| 월드맵 배경 | [생성 기록](../resources/references/field_ui/chapter1_world_map/world_map.imagegen.json) · [흰여우 마을 표시 예시](../resources/references/field_ui/chapter1_world_visits/map_route_4_world.png) |
 | 루나의 현재 모습 | [진홍색 적용](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [루나와 나루의 필드 B안](../resources/references/soft_anime_01/field_look_b/installed.imagegen.json) · [전투 눈매 B](../resources/references/soft_anime_01/chapter1/creek_opening.png) · [대화 표정 B](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [별핀 위치](../resources/references/luna_hairpins/field_ribbon.imagegen.json) · [지팡이 동작](../resources/references/luna_hairpins/ribbon_staff.imagegen.json) |
 | 1번 안 일러스트 | [원화 시안](../resources/references/soft_anime_01/preview.imagegen.json) · [타이틀과 대화 표정](../resources/references/soft_anime_01/applied/installed.imagegen.json) · [1장 삽화와 소지품 전신화](../resources/references/soft_anime_01/chapter1/installed.imagegen.json) |
 | 이전 타이틀과 대화 | [타이틀 원화](../resources/references/title_pixel_2/title.imagegen.json) · [동작 레이어](../resources/references/title_pixel_2/animation.imagegen.json) · [초상화](../resources/references/portraits/dialogue_portraits.imagegen.json) · [표정 시트](../resources/references/portraits/dialogue_expressions.imagegen.json) |
@@ -91,6 +92,7 @@
 
 | 위치 | 값과 호환 조건 |
 |---|---|
+| `visitedWorldMaps[]` | 버전 1·2의 선택 항목이다. 시작 위치와 실제 도착한 맵을 `[장 번호, 맵 X, 맵 Y]`로 한 번씩 저장한다. 현재 슬롯의 기록을 불러오고 현재 맵과 `visitedPaths`의 양 끝을 포함한다. 기록이 없는 예전 저장에서도 이 범위만 복원한다. [월드맵](#월드맵) |
 | `visitedPaths[]` | 버전 1·2 모두 선택 사항이다. 현재 장에서 실제로 건넌 두 맵을 `[{"x":3,"y":4},{"x":2,"y":1}]`처럼 한 쌍으로 기록한다. 좌표는 `player.worldMap`과 같은 맵 좌표다. 생략한 저장은 현재 위치만 표시한다. 불러올 때는 해당 슬롯의 기록으로 교체한다. |
 | `visitedTiles[]` | 발자취를 쓰는 장의 선택 필드. 한 항목은 `[맵 X, 맵 Y, 칸 X, 칸 Y]`이며 같은 칸은 한 번만 저장한다. 기록이 없으면 불러온 위치부터 새로 기록한다. [지역 지도](#물안개-나루-지역-지도) |
 | `story.history[]`, `story.objective` | 버전 2에서 사건 `id`와 `option`을 발생 순서대로 기록한다. 일반 사건은 −1, 선택지는 0부터 시작한다. 목표는 번역 키로 저장한다. |
@@ -911,7 +913,7 @@
 
 **지도 표시 설정**
 
-1장의 [map_style.json](../resources/sources/chapter1/map_style.json)에 `window`와 연결도용 `style`, [전경 지도](#전경-지도)의 `panorama`를 지정한다. `setup_map()`이 장소 목록과 번역 키를 합쳐 [ui/map.json](../resources/ui/map.json)을 만든다. 재설치할 때 유지할 변경은 제작 원본에 반영한다. 게임은 설치한 파일만 읽는다. 이전 지도에 필수 `style`이 없거나 표식을 그릴 수 없으면 해당 파일과 원인을 로그에 남기고 지도 메뉴만 끈다.
+1장의 [map_style.json](../resources/sources/chapter1/map_style.json)에 `window`와 연결도용 `style`, [전경 지도](#전경-지도)의 `panorama`와 [월드맵](#월드맵)의 `worldMap`을 지정한다. `setup_map()`이 장소 목록과 번역 키를 합쳐 [ui/map.json](../resources/ui/map.json)을 만든다. 재설치할 때 유지할 변경은 제작 원본에 반영한다. 게임은 설치한 파일만 읽는다. 이전 지도에 필수 `style`이 없거나 표식을 그릴 수 없으면 해당 파일과 원인을 로그에 남기고 지도 메뉴만 끈다.
 
 - `style.baseWindow`는 한 장소만 보일 때의 창 크기다. 방문한 장소들의 격자 범위가 한 칸 늘 때마다 해당 축에 `windowStep`을 더한다. 너비는 `minWidth` 이상, 두 축은 `window` 이내로 맞춘다. `margin`은 좌우·상하 각 여백, `maxSpacing`은 칸 간격의 상한, `centerOffset`은 중심 이동량이다. 크기와 거리는 UI 캔버스 단위로 쓴다.
 - `labelTop`은 표식 중심에서 지명 상단까지의 거리, `labelHeight`는 지명 영역 높이, `labelPadding`은 글자 양옆 여백이다. `pathInset`만큼 선 양 끝을 표식 중심에서 띄운다. 아래로 뻗는 선은 `labelClearance`의 가로 반폭과 아래쪽 높이로 정한 지명 영역을 벗어난 뒤 그린다.
@@ -965,13 +967,25 @@
 
 [ui/map.json](../resources/ui/map.json)의 선택 항목 `panoramas[]`에 장별로 한 항목을 둔다. 같은 장에 발자취 지도 `atlases[]`와 중복해서 등록할 수 없다. 전경이 없으면 기존 표시 방식을 유지한다. 전경 파일이나 설정을 읽지 못하면 로그에 원인을 남기고 방문한 장소의 연결도를 표시한다.
 
-- `chapter`와 `sheets[]`를 지정한다. 각 묶음의 `title`은 월드맵에서 쓰는 지역명 번역 키다. 같은 장의 모든 묶음은 하나의 좌표계에 그린다. `xAxis`·`yAxis`·`rise`는 가로 한 칸, 세로 한 칸, 높이 한 단계에 해당하는 화면 이동량이다. 좌표는 확대 전 그림 기준의 픽셀 쌍이다.
+- `chapter`와 `sheets[]`를 지정한다. 같은 장의 모든 묶음은 하나의 좌표계에 그린다. `xAxis`·`yAxis`·`rise`는 가로 한 칸, 세로 한 칸, 높이 한 단계에 해당하는 화면 이동량이다. 좌표는 확대 전 그림 기준의 픽셀 쌍이다.
 - `layers[]`는 그리는 순서다. `map`은 `places[].maps`의 대표 좌표 하나, `image`는 UI 폴더 기준의 투명 PNG 경로다. `offset`은 왼쪽 위, `label`은 이름표 중심이다. `pin`은 야외에서는 지면 높이 0인 원점, 실내에서는 건물 위치다. 같은 집의 여러 층을 합쳐 한 장을 지정하고 그 장의 모든 장소를 한 번씩 포함한다.
 - 실내 그림에 `district: [맵 X, 맵 Y]`를 지정하면 같은 장의 해당 야외 구역에 진입할 때 건물과 이름을 함께 공개한다. `district`를 생략한 장소는 도착한 기록이 있어야 표시한다. 소속 관계로 실내 방문 기록을 만들거나 바깥 지형을 공개하지 않는다.
-- `chapterScale`은 방문지 수에 상관없이 유지하는 배율이다. 더 작은 `worldScale`은 월드맵의 최대 배율이다. `margin`은 여백, `panSpeed`는 키보드 이동 속도다. 실내는 `singleWindow` 안에 `houseScale` 이내로 건물과 이름만 표시한다. 창 크기를 생략하면 `window`를 쓴다.
-- `icons.indoor`·`icons.chapter`·`icons.world`는 실내·야외·월드맵 아이콘이다. `tabWidth`·`iconSize`·`houseLabelSize`로 버튼 너비, 아이콘 크기, 집 이름의 글자 크기를 지정한다. `backgroundTop`·`backgroundBottom`, `indoorTop`·`indoorBottom`은 배경색, `plate`·`trim`은 이름표 색이다. `pinColor`·`pinRadius`·`worldPinRadius`로 위치 표식을, 선택 항목 `worldGrid`의 `spacing`과 `color`로 월드맵 격자를 지정한다.
+- `chapterScale`은 방문지 수에 상관없이 유지하는 배율이다. `margin`은 여백, `panSpeed`는 키보드 이동 속도다. 실내는 `singleWindow` 안에 `houseScale` 이내로 건물과 이름만 표시한다. 창 크기를 생략하면 `window`를 쓴다.
+- `icons.indoor`·`icons.chapter`·`icons.world`는 실내·야외·월드맵 아이콘이다. `tabWidth`·`iconSize`·`houseLabelSize`로 버튼 너비, 아이콘 크기, 집 이름의 글자 크기를 지정한다. `backgroundTop`·`backgroundBottom`, `indoorTop`·`indoorBottom`은 배경색, `plate`·`trim`은 이름표 색이다. `pinColor`는 표식 색, `pinRadius`와 `worldPinRadius`는 각각 챕터 지도와 월드맵 표식의 반지름이다.
 - 1장은 [map_layers.py](../resources/sources/chapter1/map_layers.py)가 실제 지형·고도·건물 배치에서 흰여우 마을과 뒷산을 같은 `unit`으로 투영한다. 별바라기 언덕 동쪽과 첫 오르막 서쪽의 경계를 맞춘다. [BakeMap.ps1](../resources/sources/chapter1/BakeMap.ps1)이 야외 11곳과 건물 10채를 [각각 저장한다](../resources/ui/maps/chapter1/). 구역의 길과 현관 계단은 지형에 포함하고 건물 외관은 실내 화면에서도 사용한다.
 - 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --map-only`를 실행하면 설치된 필드를 기준으로 지도와 한·영 문구를 갱신한다. Windows용 PowerShell 7이 필요하다. 1장 전체 설치에도 같은 생성 절차가 포함된다. [동작 및 측정 방법](code.md#전경-지도-검증)
+
+### 월드맵
+
+[ui/map.json](../resources/ui/map.json)의 `worldMap`은 모든 장이 공유하는 배경과 장소별 표식을 지정한다. [전경 지도](#전경-지도)가 있는 장에서 사용한다.
+
+- `image`는 UI 폴더 기준 그림 경로다. 화면 가운데에 원래 비율로 그림 전체를 맞춘다. 글자와 표식은 게임에서 그린다.
+- `places[]`에 장소별로 `label`, `at`, `chapter`를 지정한다. `label`은 고유한 번역 키다. `at`는 그림 왼쪽 위를 `[0, 0]`, 오른쪽 아래를 `[1, 1]`로 하는 가로·세로 비율이다. `color`에는 표식 색상이나 UI 색상 키를 쓴다. 생략하면 전경 지도의 `pinColor`를 쓴다. 이전 형식의 `chapters[]`도 읽을 수 있다.
+- `chapter`는 방문을 판정할 양의 장 번호다. 해당 장에서 맵 하나에 도착하면 표식을 공개한다. 같은 장에 여러 장소가 있으면 각각 `maps`에 도착지 좌표 목록을 지정한다. 예를 들어 `"maps": [[3, 2], [4, 2]]`는 그 장의 두 맵 중 한 곳에 도착해야 한다. 좌표는 [저장 기록](#저장-파일-형식)의 맵 좌표와 같다.
+- `chapter`가 `null`이면 위치만 보관하고 표식을 숨긴다. 왕도는 방문 시점이 정해진 뒤 `chapter`와 필요한 경우 `maps`를 지정한다. 마법 도시와 왕도는 서로 다른 장소다.
+- [제작 원본](../resources/sources/chapter1/map_style.json)에 흰여우 마을, 산자락 마을(가칭), 마법 도시, 왕도를 둔다. [설치 스크립트](../resources/sources/chapter1/install.py)의 `setup_map()`에서 [한국어](../resources/locales/ko/ui.json)와 [영어](../resources/locales/en/ui.json) 이름을 제공한다.
+- 공개된 표식이 없으면 지구본을 숨긴다. 월드맵 설정이나 그림을 읽을 수 없으면 원인을 로그에 남기고 실내와 챕터 지도를 유지한다.
+- 1장 배경 교체 시 [원본 PNG](../resources/sources/chapter1/world_map.png)를 교체하고 필요한 경우 [map_style.json](../resources/sources/chapter1/map_style.json)의 `at`를 옮긴다. 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --map-only`를 실행하면 [게임용 그림](../resources/ui/maps/world_map.png)과 위치 설정을 함께 설치한다.
 
 ### 새로시작 오프닝
 
@@ -1047,6 +1061,14 @@
 시트를 교체하면 프로젝트 루트에서 `node resources/sources/chapter1/BakeFur.cjs 새폴더`로 [색상 레이어](../resources/config/pearl/)를 다시 만든다. FFmpeg 실행 파일 경로는 두 번째 인자로 지정할 수 있다. [생성 코드](../resources/sources/chapter1/BakeFur.cjs)가 만든 `config/pearl/`을 `resources/config/pearl/`에 두고 `colorLayers.json`의 항목을 `art_palettes.json`의 `colorLayers`에 반영한다. [C안 제작 기록](../resources/references/soft_anime_01/pearl/installed.imagegen.json)
 
 [전투 원화](../resources/characters/00000001/sources/ribbon_staff/)와 [제작 기록](../resources/references/luna_hairpins/ribbon_staff.imagegen.json)을 함께 관리한다. [Pack.ps1](../resources/characters/00000001/sources/ribbon_staff/Pack.ps1)의 `-OutputDirectory`에 새 폴더를 지정하면 전투 시트 8장과 미리보기가 만들어진다. 전투용으로 보관한 [이전 필드 시트](../resources/characters/00000001/sources/ribbon_staff/field_reference/)에서 B안의 눈을 가져와 소환·대기·이동·피격 시트를 만든다. 그다음 [BakeStaffStrikes.ps1](../resources/sources/chapter1/BakeStaffStrikes.ps1)을 `-LunaCast`로 실행해 주문 시전을 만들고 위의 양손 내려치기 제작 절차로 근접 공격을 만든다. 정면에서 눈을 뜬 50프레임에만 B안을 적용했다. 눈을 감는 동작과 뒷모습은 유지한다. 전투 이동은 [꼬리 레이어](../resources/characters/00000001/sources/gold_pins/luna_tail_idle_128.png)의 0번과 11번을 번갈아 쓴다. [현재 전투 화면](../resources/references/soft_anime_01/chapter1/creek_opening.png)과 [이전 동작 미리보기](../resources/references/luna_128/ribbon_staff_slow.gif)를 참고한다.
+
+**주민과 몬스터의 윤곽**
+
+[루나·나루와 같은 배율](../resources/references/soft_anime_01/actor_ink/field.png)에서 실루엣과 옷이 겹치는 부분이 읽히도록 가장자리 안쪽 약 1px에 소재별 그림자색을 쓴다. 산늑대는 짙은 보라색, 물슬라임은 청색을 쓰고 위쪽 반사광은 밝게 남긴다. 낚시꾼은 낚싯줄과 찌가 뭉치지 않도록 낚시 동작에만 보정 강도를 0.18로 낮춘다. [실제 게임 전후](../resources/references/soft_anime_01/actor_ink/in-game.png) · [정면](../resources/references/soft_anime_01/actor_ink/comparison.png) · [뒷면](../resources/references/soft_anime_01/actor_ink/back.png) · [이동과 전투](../resources/references/soft_anime_01/actor_ink/movement.png) · [기존 주민과 훈련용 몬스터](../resources/references/soft_anime_01/actor_ink/training.png)
+
+[제작 설정](../resources/sources/chapter1/actor_ink.json)의 `groups`에서 캐릭터 ID와 색상표를 연결한다. `palettes`는 그늘색·햇빛을 받은 색·원래 색의 반영 비율·내부 명암 강도, `strength`는 특정 시트의 보정 강도를 정한다. [제작 도구](../resources/sources/chapter1/BakeActorInk.cjs)는 등록된 인물의 모든 동작과 방향을 읽고, 다리와 숲의 물슬라임처럼 같은 파일을 쓰는 경우 레이어를 한 번만 만든다.
+
+시트나 제작 설정을 바꾼 뒤 Node.js와 `pngjs` 7을 준비하고 프로젝트 루트에서 `node resources/sources/chapter1/BakeActorInk.cjs 새폴더`를 실행한다. 결과의 `config/ink/`를 [게임용 색상 레이어](../resources/config/ink/)에 복사하고 `colorLayers.json` 항목을 [색상표](../resources/config/art_palettes.json)의 `colorLayers`에 병합한다. 다른 레이어는 유지한다. 1장 기준 주민 12종과 몬스터 4종의 시트 66개, 227프레임에서 원본 크기와 투명도, 동작별 기준점이 유지되는지 확인한다.
 
 <details>
 <summary>이전 A안 스프라이트 제작 자료</summary>

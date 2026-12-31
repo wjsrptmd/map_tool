@@ -86,6 +86,7 @@ public:
 	const MapManger& world() const noexcept { return maps_; }
 	const auto& visitedTiles() const noexcept { return service_.visitedTiles(); }
 	Cell landedTile() const { return service_.lastLandedCell(); }
+	const auto& visitedWorldMaps() const noexcept { return service_.visitedWorldMaps(); }
 	const auto& visitedPaths() const noexcept { return service_.visitedPaths(); }
 	const std::string& audioMix() const noexcept { return audioMix_; }
 	void setStorySound(std::function<void(const std::string&)> play) { storySound_ = std::move(play); }

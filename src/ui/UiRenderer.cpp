@@ -512,13 +512,62 @@ std::string UiResources::skillEffectText(const SkillDefinition& skill, const Bat
 		{ "power", std::to_string(power) } });
 }
 
-float FieldMenu::mapZoom(sf::FloatRect chart) const
+void FieldMenu::drawWorldMap(sf::RenderTarget& target, sf::FloatRect chart) const
 {
-	const auto& cache = panorama_;
-	const auto& layout = resources_.panoramas.at(cache.chapter);
-	return cache.world ? std::min({layout.worldScale,
-		(chart.size.x - 2.f*layout.margin) / cache.bounds.size.x,
-		(chart.size.y - 2.f*layout.margin) / cache.bounds.size.y}) : layout.chapterScale;
+	const auto& ui = resources_;
+	const auto& layout = ui.panoramas.at(panorama_.chapter);
+	const auto& style = ui.mapStyle;
+	const auto& texture = panorama_.worldTexture;
+	const sf::Vector2f pixels(texture.getSize());
+	const float scale = std::min((chart.size.x - 2.f*layout.margin) / pixels.x,
+		(chart.size.y - 2.f*layout.margin) / pixels.y);
+	sf::Sprite image(texture);
+	image.setScale({scale,scale});
+	image.setPosition(snap(chart.getCenter() - pixels * (scale*.5f)));
+	target.draw(image);
+
+	const auto radius = layout.worldPinRadius;
+	const auto size = static_cast<unsigned>(ui.fontSmall);
+	const auto pad = style.labelPadding;
+	auto plate = ui.fieldStyle.key;
+	plate.top = plate.bottom = layout.plate;
+	const auto pinFor = [&](const auto& marker) {
+		return snap(image.getPosition() + marker.at.componentWiseMul(pixels) * scale);
+	};
+
+	// Only discovered places reserve space, even when labels are near each other.
+	std::vector<sf::FloatRect> occupied;
+	occupied.reserve(2 * panorama_.worldMarkers.size());
+	for (const auto index : panorama_.worldMarkers)
+	{
+		const auto& marker = ui.worldMap.places[index];
+		const auto pin = pinFor(marker);
+		drawUiGem(target, ui.fieldStyle.gem, pin, radius, marker.color.value_or(layout.pinColor));
+		drawUiStar(target, pin, radius*.62f, style.current.label);
+		occupied.push_back({pin - sf::Vector2f{radius,radius}, {2.f*radius,2.f*radius}});
+	}
+	for (const auto index : panorama_.worldMarkers)
+	{
+		const auto& marker = ui.worldMap.places[index];
+		const auto pin = pinFor(marker);
+		const auto name = ellipsis(ui.font(), localizedText(marker.label), size, style.labelClearance.x);
+		const sf::Vector2f extent{textWidth(ui.font(), name, size) + 2.f*pad, style.labelHeight};
+		const auto first = chart.position + sf::Vector2f{pad,pad};
+		const auto last = chart.position + chart.size - extent - sf::Vector2f{pad,pad};
+		const auto x = std::clamp(pin.x - extent.x*.5f, first.x, last.x);
+		sf::FloatRect rect{{},extent};
+		for (const float row : {-1.f,1.f,-2.f,2.f,-3.f,3.f})
+		{
+			const float y = pin.y + row * (extent.y + pad) + (row < 0 ? -radius : radius - extent.y);
+			rect.position = snap({x,std::clamp(y, first.y, last.y)});
+			if (std::none_of(occupied.begin(), occupied.end(), [&](const auto& box) {
+				return box.findIntersection(rect).has_value();
+			})) break;
+		}
+		occupied.push_back(rect);
+		drawUiFrame(target, plate, rect, plate.cut, layout.trim, plate.stroke);
+		drawCenteredText(target, ui.font(), name, size, rect, style.current.label);
+	}
 }
 
 void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::FloatRect chart) const
@@ -536,6 +585,7 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 
 	for (const bool world : {false,true})
 	{
+		if (world && !hasWorldMap()) continue;
 		const auto tab = mapScaleTab(panel, world);
 		const bool selected = world == cache.world;
 		drawPanel(target, ui, selected ? "selected" : "button", tab);
@@ -544,6 +594,12 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 		const auto half = layout.iconSize * .5f;
 		drawStyledIcon(target, ui, icon, tab.getCenter() - sf::Vector2f{half,half}, layout.iconSize,
 			selected ? selectedText(ui) : style.outdoor.label);
+	}
+
+	if (cache.world)
+	{
+		drawWorldMap(target, chart);
+		return;
 	}
 
 	if (single)
@@ -573,36 +629,18 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 		return;
 	}
 
-	// The chapter always uses the same projection. Only the overview fits the
-	// entire discovered extent. A scissor clips the moving chart to the frame.
-	const float zoom = mapZoom(chart);
-	const auto center = cache.world ? cache.bounds.getCenter() : cache.center;
-	const auto origin = chart.getCenter() - center * zoom;
+	// Only the center changes when panning or discovering another district.
+	const float zoom = layout.chapterScale;
+	const auto origin = chart.getCenter() - cache.center * zoom;
 	const auto position = [&](sf::Vector2f p) { return origin + p * zoom; };
-	const auto radius = cache.world ? layout.worldPinRadius : layout.pinRadius;
-	auto cursor = snap(position(cache.focus));
-	if (cache.world && current.indoor) cursor.y += radius;
+	const auto radius = layout.pinRadius;
+	const auto cursor = snap(position(cache.focus));
 	const auto previous = target.getView();
 	auto clipped = previous;
 	const auto viewport = previous.getViewport();
 	const sf::Vector2f ratio{viewport.size.x / ui.canvas.x, viewport.size.y / ui.canvas.y};
 	clipped.setScissor({viewport.position + chart.position.componentWiseMul(ratio), chart.size.componentWiseMul(ratio)});
 	target.setView(clipped);
-	if (cache.world && layout.worldGridStep > 0.f)
-	{
-		const auto step = layout.worldGridStep;
-		const auto end = chart.position + chart.size;
-		std::vector<sf::Vertex> grid;
-		const auto line = [&](sf::Vector2f a, sf::Vector2f b) {
-			grid.push_back({a, layout.worldGridColor});
-			grid.push_back({b, layout.worldGridColor});
-		};
-		for (float x = origin.x - std::floor((origin.x-chart.position.x)/step)*step; x < end.x; x += step)
-			line({x,chart.position.y},{x,end.y});
-		for (float y = origin.y - std::floor((origin.y-chart.position.y)/step)*step; y < end.y; y += step)
-			line({chart.position.x,y},{end.x,y});
-		target.draw(grid.data(),grid.size(),sf::PrimitiveType::Lines);
-	}
 
 	for (const auto& sheet : cache.sheets)
 		for (const auto j : sheet.visible)
@@ -654,16 +692,7 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 	for (const auto& sheet : cache.sheets)
 	{
 		const auto& page = layout.sheets[sheet.index];
-		if (cache.world)
-		{
-			const bool district = std::any_of(sheet.visible.begin(),sheet.visible.end(),
-				[&](auto j) { return !page.layers[j].site.indoor; });
-			const bool here = std::any_of(sheet.visible.begin(),sheet.visible.end(),
-				[&](auto j) { return page.layers[j].site.position == current.position; });
-			caption({sheet.bounds.getCenter().x,sheet.bounds.position.y},
-				district ? page.title : page.layers[sheet.visible.front()].site.label, !district, here);
-		}
-		else for (const auto j : sheet.visible)
+		for (const auto j : sheet.visible)
 		{
 			const auto& layer = page.layers[j];
 			caption(layer.label, layer.site.label, layer.site.indoor, layer.site.position == current.position);
@@ -692,7 +721,7 @@ void FieldMenu::drawMap(sf::RenderTarget& target, sf::FloatRect panel, const Map
 		drawDiagram(target, chart);
 	}
 	else drawPanorama(target, panel, chart);
-	if (indoorMap()) return;
+	if (indoorMap() || panorama_.world) return;
 	const auto count = fill(labelOf(labels, "visited"), { { "count", std::to_string(diagram_.places.size()) } });
 	const float countWidth = textWidth(font, count, hint) + 2.f;
 	const auto here = labelOf(labels, "current");

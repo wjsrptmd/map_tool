@@ -1339,6 +1339,21 @@ void FieldMenu::preparePanorama()
 		return;
 	}
 	auto& cache = panorama_;
+	// Recheck the active slot even if the two slots have identical local maps.
+	cache.worldMarkers.clear();
+	const auto& visits = field_.visitedWorldMaps();
+	const auto& markers = resources_.worldMap.places;
+	for (std::size_t i = 0; i < markers.size(); ++i)
+	{
+		const auto& place = markers[i];
+		if (!place.chapter) continue;
+		const bool visited = std::any_of(visits.begin(), visits.end(), [&](const auto& key) {
+			if (key[0] != *place.chapter) return false;
+			return place.maps.empty() ||
+				std::find(place.maps.begin(), place.maps.end(), sf::Vector2i{key[1],key[2]}) != place.maps.end();
+		});
+		if (visited) cache.worldMarkers.push_back(i);
+	}
 	const auto& pages = config->second.sheets;
 	std::vector<std::pair<int,int>> known;
 	for (const auto& place : diagram_.places) known.emplace_back(place.position.x, place.position.y);
@@ -1413,11 +1428,16 @@ bool FieldMenu::indoorMap() const
 	return !panorama_.sheets.empty() && !panorama_.world && diagram_.places.front().indoor;
 }
 
+bool FieldMenu::hasWorldMap() const
+{
+	return !panorama_.sheets.empty() && !panorama_.worldMarkers.empty();
+}
+
 sf::FloatRect FieldMenu::mapChart(sf::FloatRect panel) const
 {
 	const auto& ui = resources_;
 	const float top = ui.padding + ui.titleHeight + ui.titleGap;
-	const float footer = indoorMap() ? 0.f : ui.footerHeight;
+	const float footer = (indoorMap() || panorama_.world) ? 0.f : ui.footerHeight;
 	return {panel.position + sf::Vector2f{ui.padding,top},
 		panel.size - sf::Vector2f{2.f * ui.padding,top + ui.padding + footer}};
 }
@@ -1427,7 +1447,26 @@ void FieldMenu::selectMapScale(bool world)
 	auto& cache = panorama_;
 	if (cache.sheets.empty()) return;
 	cache.drag.reset();
-	cache.world = world;
+	if (world)
+	{
+		if (!hasWorldMap()) return;
+		auto& texture = cache.worldTexture;
+		if (!texture.getSize().x)
+		{
+			const auto& file = resources_.worldMap.image;
+			if (!texture.loadFromFile(file))
+			{
+				Log::warning("map texture unavailable: " + file.generic_string());
+				resources_.worldMap = {};
+				cache.worldMarkers.clear();
+				return;
+			}
+			texture.setSmooth(true);
+		}
+		cache.world = true;
+		return;
+	}
+	cache.world = false;
 	const auto& layout = resources_.panoramas.at(cache.chapter);
 	const bool single = indoorMap();
 	if (cache.bounds.size.x <= 0.f)
@@ -1459,7 +1498,7 @@ void FieldMenu::selectMapScale(bool world)
 					image.setSmooth(true);
 					++cache.uploads;
 				}
-				// Keep the world overview lazy when a save opens inside a house.
+				// A house only needs its own facade.
 				if (single) return;
 				include(sheet.bounds, {layer.offset, sf::Vector2f(image.getSize())});
 				include(sheet.bounds, {layer.label, {1.f,1.f}});
@@ -1467,7 +1506,7 @@ void FieldMenu::selectMapScale(bool world)
 			include(cache.bounds, sheet.bounds);
 		}
 	}
-	if (!world && !single) panMap({});
+	if (!single) panMap({});
 }
 
 void FieldMenu::panMap(sf::Vector2f delta)
@@ -2680,7 +2719,7 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 	}
 	if (screen_ == UiScreen::Map && !panorama_.sheets.empty())
 	{
-		if (keys.pressed(KeyAction::BattleCommandNext) || keys.pressed(KeyAction::Interact))
+		if (hasWorldMap() && (keys.pressed(KeyAction::BattleCommandNext) || keys.pressed(KeyAction::Interact)))
 		{
 			selectMapScale(!panorama_.world);
 			resources_.play("move");
@@ -3101,7 +3140,7 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 			}
 			return true;
 		}
-		if (screen_ == UiScreen::Map && !panorama_.sheets.empty() && wheel->wheel == sf::Mouse::Wheel::Vertical)
+		if (screen_ == UiScreen::Map && hasWorldMap() && wheel->wheel == sf::Mouse::Wheel::Vertical)
 		{
 			if (wheel->delta != 0.f && panorama_.world != (wheel->delta < 0.f))
 			{
@@ -3272,7 +3311,7 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 	if (screen_ == UiScreen::Map && !panorama_.sheets.empty())
 	{
 		add("mapLocal", mapScaleTab(panel,false));
-		add("mapWorld", mapScaleTab(panel,true));
+		if (hasWorldMap()) add("mapWorld", mapScaleTab(panel,true));
 	}
 	const float body = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 	if (bagPage())

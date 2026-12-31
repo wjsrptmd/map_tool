@@ -75,6 +75,7 @@ public:
     void defeatHostile(const std::string& instanceId);
     const auto& defeatedHostiles() const noexcept { return defeatedHostiles_; }
     const auto& visitedTiles() const noexcept { return visitedTiles_; }
+    const auto& visitedWorldMaps() const noexcept { return visitedWorldMaps_; }
     const auto& visitedPaths() const noexcept { return visitedPaths_; }
     const auto& defeatedOnMap() const noexcept { return defeatedOnMap_; }
     // Prevents immediate re-trigger against these enemies until the player separates.
@@ -171,6 +172,7 @@ private:
     std::map<std::string, NpcMovementState> motions_;
     std::unordered_set<std::string> defeatedHostiles_;
     std::unordered_set<std::string> defeatedOnMap_;
+    std::set<std::array<int, 3>> visitedWorldMaps_; // chapter, map X, map Y
     std::set<std::array<int, 4>> visitedTiles_; // World x,y then tile x,y within this chapter.
     std::vector<std::pair<Cell, Cell>> visitedPaths_;
     std::optional<FieldBattleContact> pendingContact_;
