@@ -171,6 +171,7 @@ public:
     bool loading() const noexcept;
     bool beginNeighbor(Cell cell);
     Cell boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell landing) const;
+    void setSceneTiles(const std::map<std::string, std::string>& replacements);
     void setExplicitExits(bool enabled, std::vector<BoundaryExit> exits);
     const BoundaryExit* boundaryExit(Cell tile, Cell outward = {}) const noexcept;
     std::optional<BoundaryExit> takeBlockedExit();
@@ -212,6 +213,7 @@ private:
 
     std::filesystem::path mapDir_;
     MapData current_;
+    std::map<std::string, std::string> sceneTiles_;
     ViewMap view_;
     Cell focus_;
     std::map<std::string, TileInfo> currentMap_;

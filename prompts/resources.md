@@ -79,12 +79,20 @@
 
 `saves/`는 프로젝트 루트에서 `resources/`와 나란히 둔다. 1장은 `gameId=102`, 슬롯 3개다. 첫 슬롯은 `saves/102/slot-01.json`, 백업은 같은 이름 뒤에 `.bak`을 붙인다. [저장과 복원](code.md#사건과-저장)
 
+### 실행 프로필
+
+실행 파일에 `--profile 이름`을 주면 `config/profiles/이름/`의 `game_config.json`, `start_member.json`, `save_config.json` 세 파일을 함께 사용한다. 프로필 이름은 영문자, 숫자, 밑줄, 붙임표를 허용한다. 시작 위치·파티와 저장 ID는 한 묶음으로 관리한다. 카메라 배율은 프로필의 게임 설정에 기록한다. 언어, 키 설정, 일반 환경설정은 공유한다.
+
+프로필이 별도 `traits.json`을 제공하면 해당 장의 사건 조건으로 특성을 판정한다. `characters/profiles/이름/character_info.json`은 전체 캐릭터 색인이며 정의 경로의 기준은 `characters/`다. 필드 메뉴의 페이지는 `ui/profiles/이름/`에서 같은 상대 경로를 먼저 찾는다. 선택 파일이 없으면 기본 파일을 사용한다. [물안개 나루의 독립 실행 설정](../resources/config/profiles/mist-ferry/)
+
 ### 저장 파일 형식
 
 이야기가 있는 게임은 버전 2, 없는 게임은 버전 1을 쓴다. 슬롯의 `gameId`는 현재 게임과 같아야 한다.
 
 | 위치 | 값과 호환 조건 |
 |---|---|
+| `visitedPaths[]` | 버전 1·2 모두 선택 사항이다. 현재 장에서 실제로 건넌 두 맵을 `[{"x":3,"y":4},{"x":2,"y":1}]`처럼 한 쌍으로 기록한다. 좌표는 `player.worldMap`과 같은 맵 좌표다. 생략한 저장은 현재 위치만 표시한다. 불러올 때는 해당 슬롯의 기록으로 교체한다. |
+| `visitedTiles[]` | 발자취를 쓰는 장의 선택 필드. 한 항목은 `[맵 X, 맵 Y, 칸 X, 칸 Y]`이며 같은 칸은 한 번만 저장한다. 기록이 없으면 불러온 위치부터 새로 기록한다. [지역 지도](#물안개-나루-지역-지도) |
 | `story.history[]`, `story.objective` | 버전 2에서 사건 `id`와 `option`을 발생 순서대로 기록한다. 일반 사건은 −1, 선택지는 0부터 시작한다. 목표는 번역 키로 저장한다. |
 | `story.allocations` | 버전 2의 능력치 배분 기록이다. `[멤버 ID, 능력치 ID]` 쌍의 배열로 쓴다. 버전 1은 최상위 `allocations`를 쓴다. 생략하면 빈 배열이다. |
 | `party[]` | 멤버의 `id`, 현재 `hp`와 `mp`를 기록한다. `equippedSkills`는 장착 순서다. 빈 배열은 모두 해제한 상태이고 키가 없으면 복원한 파티의 기본 편성을 유지한다. |
@@ -885,7 +893,7 @@
 `locales/languages.json`에 `default`와 언어별 `code/name/dialogueFolder`를 등록한다. 현재 기본 언어는 `ko`다. `locales/{code}/` 바로 아래 JSON을 파일명 순으로 합치며 단일 `locales/{code}.json`도 지원한다.
 
 - 번역 파일은 UTF-8, 버전 1, `strings` 객체와 선택 `font`(`fonts/`의 TTF·OTF)를 쓴다. 중복 키, 잘못된 JSON, 한 언어 안의 서로 다른 글꼴 지정은 허용하지 않는다.
-- `character.{id}.name`, `map.{chapter}.{y}_{x}`, `skill.{id}.name`과 `.description`처럼 표시 문구를 키로 관리한다. `{cost}`·`{range}`·`{power}` 등 토큰 종류와 개수를 보존한다. 누락·빈 문구·토큰 오류는 기본 언어로 대체하고, 기본값도 없으면 키를 표시하고 로그를 남긴다.
+- `character.{id}.name`, `map.{chapter}.{y}_{x}`, `skill.{id}.name`과 `.description`처럼 표시 문구를 키로 관리한다. 캐릭터 그림과 이름을 공유하는 인물도 각 ID에 해당하는 이름 키를 언어별로 등록한다. `{cost}`·`{range}`·`{power}` 등 토큰 종류와 개수를 보존한다. 누락·빈 문구·토큰 오류는 기본 언어로 대체하고, 기본값도 없으면 키를 표시하고 로그를 남긴다.
 
 ### 필드 메뉴와 전투 HUD
 
@@ -895,10 +903,21 @@
 |---|---|
 | `ui_config.json` | 1768×1000 캔버스, 글꼴·색상, 9분할 프레임, 아이콘, 음원, `fieldMenu`와 `battleHud`. `preview.enabled`의 기본값과 현재 값은 `false`다. 미리보기에 쓸 파일은 `preview.file`로 지정한다. [미리보기 적용 범위](code.md#필드-메뉴와-언어) |
 | `field_menu.json` → `field_ui.json` | 항목 순서·활성 여부·단축키·간격, `style`이 가리키는 탐색 HUD·대화창·선택 표시·장식. 키 충돌 시 기존 조작을 우선한다. |
+| [map.json](../resources/ui/map.json) | `field_menu.json`의 `map` 항목이 가리키는 지도 화면이다. `window`는 최대 크기, `labels.current`와 `labels.visited`는 현재 위치와 방문 수(`{count}`)의 번역 키다. `places[]`의 `chapter`는 장 번호, `maps`는 한 장소로 묶을 맵 좌표 `[x, y]`의 목록, `at`은 지도에서 오른쪽·아래로 증가하는 정수 격자 좌표다. `indoor`는 실내 표시, `label`은 짧은 지명 번역 키다. 생략하면 기본 지명을 쓴다. [1장 설치 원본](../resources/sources/chapter1/install.py)의 `setup_map()`에서 같은 집의 위층과 아래층을 묶는다. |
 | `inventory.json`, `journal.json` | 탭, 목록, 설명과 확인 문구. 별도 장비 화면을 정의한 이전 팩에서만 `equipment.json`을 읽는다. 저장 화면은 `save_load.json`에서 정한다. |
 | [status.json](../resources/ui/status.json) | 파티 행·상세 탭·게이지·초상화. 필드 크롭은 픽셀 `[x, y, 너비, 높이]`다. 현재 1장의 `gauges`는 HP·MP·EXP 순이다. |
 | `settings.json` | 환경설정 창 크기와 배경 밝기 선택지. `cameraZoomPresets`는 환경설정과 마우스 휠에서 공유한다. 기본값과 1장 설정은 `[0.5, 1, 2, 3, 4]`다. 이 목록 안에서 1을 포함해 중복 없이 오름차순으로 지정한다. |
 | [battle_ui.json](../resources/ui/battle_ui.json) | `battleHud.style`로 연결한다. `tiles`, `unitHp`, `arrow`, `frame`, `gauge`, `command`, `hint`, `tooltip`으로 전장 표시와 명령, 조작 안내를 조정한다. `unitHp.offset`은 캐릭터의 보이는 맨 윗부분에서 체력바 채움 영역의 아래쪽 중앙까지의 거리다. 1장은 `arrow.visible`을 `false`로 두고 `unitHp.visible`은 `true`로 유지한다. |
+
+**지도 표시 설정**
+
+1장의 [map_style.json](../resources/sources/chapter1/map_style.json)에 `window`와 연결도용 `style`, [전경 지도](#전경-지도)의 `panorama`를 지정한다. `setup_map()`이 장소 목록과 번역 키를 합쳐 [ui/map.json](../resources/ui/map.json)을 만든다. 재설치할 때 유지할 변경은 제작 원본에 반영한다. 게임은 설치한 파일만 읽는다. 이전 지도에 필수 `style`이 없거나 표식을 그릴 수 없으면 해당 파일과 원인을 로그에 남기고 지도 메뉴만 끈다.
+
+- `style.baseWindow`는 한 장소만 보일 때의 창 크기다. 방문한 장소들의 격자 범위가 한 칸 늘 때마다 해당 축에 `windowStep`을 더한다. 너비는 `minWidth` 이상, 두 축은 `window` 이내로 맞춘다. `margin`은 좌우·상하 각 여백, `maxSpacing`은 칸 간격의 상한, `centerOffset`은 중심 이동량이다. 크기와 거리는 UI 캔버스 단위로 쓴다.
+- `labelTop`은 표식 중심에서 지명 상단까지의 거리, `labelHeight`는 지명 영역 높이, `labelPadding`은 글자 양옆 여백이다. `pathInset`만큼 선 양 끝을 표식 중심에서 띄운다. 아래로 뻗는 선은 `labelClearance`의 가로 반폭과 아래쪽 높이로 정한 지명 영역을 벗어난 뒤 그린다.
+- `road`는 실외끼리, `door`는 한쪽 이상이 실내인 장소를 잇는 선이다. `color`와 `width`를 지정한다. 실선은 `dash`와 `gap`을 모두 생략한다. 점선은 둘 다 1 이상으로 지정한다.
+- `outdoor`·`indoor`·`current`에는 지명 색 `label`과 하나 이상의 `layers`를 둔다. 배열 앞에서부터 겹쳐 그린다. 현재 위치에서는 `current`를 먼저 그리고 그 위에 실외 또는 실내 표식을 그린다. 각 층은 `shape`, `size`(전체 크기), `color`를 지정한다. `offset`은 중심 기준 이동량, `currentColor`는 현재 위치에서 쓸 색이다.
+- `shape`는 `gem`, `star`, `circle`, `icon` 중 하나다. `circle`은 `segments`(3~512), `outline`, `outlineWidth`를 지정한다. `icon`은 공용 시트의 `sprite` 또는 `viewBox` 안의 점 목록 `paths`를 사용한다. `stroke`가 양수인 선은 경로마다 최소 두 점, 채운 도형은 최소 세 점이 필요하다. [교체 시험 방법과 화면 비교](code.md#리소스-교체와-오류-검증)
 
 **전투 화면 배치**
 
@@ -941,6 +960,18 @@
 [이동 후 명령](../resources/references/field_ui/battle_items_moved.png) · [전투 소모품 목록](../resources/references/field_ui/battle_items.png) · [아군 선택](../resources/references/field_ui/battle_item_target.png) · [HP 회복](../resources/references/field_ui/battle_item_hp.png) · [MP 회복](../resources/references/field_ui/battle_item_mp.png)
 
 [부위별 장비](../resources/references/field_ui/inventory_slot.png) · [승리와 경험치 집계](../resources/references/field_ui/victory_exp.gif) · [레벨업 결과](../resources/references/field_ui/victory_level.png)
+
+### 전경 지도
+
+[ui/map.json](../resources/ui/map.json)의 선택 항목 `panoramas[]`에 장별로 한 항목을 둔다. 같은 장에 발자취 지도 `atlases[]`와 중복해서 등록할 수 없다. 전경이 없으면 기존 표시 방식을 유지한다. 전경 파일이나 설정을 읽지 못하면 로그에 원인을 남기고 방문한 장소의 연결도를 표시한다.
+
+- `chapter`와 `sheets[]`를 지정한다. 각 묶음의 `title`은 월드맵에서 쓰는 지역명 번역 키다. 같은 장의 모든 묶음은 하나의 좌표계에 그린다. `xAxis`·`yAxis`·`rise`는 가로 한 칸, 세로 한 칸, 높이 한 단계에 해당하는 화면 이동량이다. 좌표는 확대 전 그림 기준의 픽셀 쌍이다.
+- `layers[]`는 그리는 순서다. `map`은 `places[].maps`의 대표 좌표 하나, `image`는 UI 폴더 기준의 투명 PNG 경로다. `offset`은 왼쪽 위, `label`은 이름표 중심이다. `pin`은 야외에서는 지면 높이 0인 원점, 실내에서는 건물 위치다. 같은 집의 여러 층을 합쳐 한 장을 지정하고 그 장의 모든 장소를 한 번씩 포함한다.
+- 실내 그림에 `district: [맵 X, 맵 Y]`를 지정하면 같은 장의 해당 야외 구역에 진입할 때 건물과 이름을 함께 공개한다. `district`를 생략한 장소는 도착한 기록이 있어야 표시한다. 소속 관계로 실내 방문 기록을 만들거나 바깥 지형을 공개하지 않는다.
+- `chapterScale`은 방문지 수에 상관없이 유지하는 배율이다. 더 작은 `worldScale`은 월드맵의 최대 배율이다. `margin`은 여백, `panSpeed`는 키보드 이동 속도다. 실내는 `singleWindow` 안에 `houseScale` 이내로 건물과 이름만 표시한다. 창 크기를 생략하면 `window`를 쓴다.
+- `icons.indoor`·`icons.chapter`·`icons.world`는 실내·야외·월드맵 아이콘이다. `tabWidth`·`iconSize`·`houseLabelSize`로 버튼 너비, 아이콘 크기, 집 이름의 글자 크기를 지정한다. `backgroundTop`·`backgroundBottom`, `indoorTop`·`indoorBottom`은 배경색, `plate`·`trim`은 이름표 색이다. `pinColor`·`pinRadius`·`worldPinRadius`로 위치 표식을, 선택 항목 `worldGrid`의 `spacing`과 `color`로 월드맵 격자를 지정한다.
+- 1장은 [map_layers.py](../resources/sources/chapter1/map_layers.py)가 실제 지형·고도·건물 배치에서 흰여우 마을과 뒷산을 같은 `unit`으로 투영한다. 별바라기 언덕 동쪽과 첫 오르막 서쪽의 경계를 맞춘다. [BakeMap.ps1](../resources/sources/chapter1/BakeMap.ps1)이 야외 11곳과 건물 10채를 [각각 저장한다](../resources/ui/maps/chapter1/). 구역의 길과 현관 계단은 지형에 포함하고 건물 외관은 실내 화면에서도 사용한다.
+- 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --map-only`를 실행하면 설치된 필드를 기준으로 지도와 한·영 문구를 갱신한다. Windows용 PowerShell 7이 필요하다. 1장 전체 설치에도 같은 생성 절차가 포함된다. [동작 및 측정 방법](code.md#전경-지도-검증)
 
 ### 새로시작 오프닝
 
@@ -1067,6 +1098,27 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 [앞 자세](../resources/characters/00000001/sources/danbi_idle_front_keys.png) · [뒤 자세](../resources/characters/00000001/sources/danbi_idle_back_keys.png) · [이전 꼬리 동작 참고](../resources/characters/00000001/previews/danbi_idle.gif)
 
 마을 주민 시안은 128×128px 프레임에 최대 폭 112px, 높이 120px로 배치하고 위 여백을 6px로 둔다. 대기와 보행에서 발 높이가 일치하는지 확인한다.
+
+## 물안개 나루 지역 지도
+
+[2장 대본](../story/chapter2_story.md)의 작은 마물을 발견하는 대목까지 독립적으로 플레이할 수 있다. [실행 파일 바로가기](../resources/sources/chapter2/play.cmd)에서 새 게임을 선택한다. 1장의 기본 시작 설정과 별도로 `gameId=202`와 `saves/202/`를 사용한다. 1장 세이브 이전과 다음 장 자동 진입은 이 체험판의 범위 밖이다.
+
+- [배치 원본](../resources/sources/chapter2/harbor.json)에 야외 크기, 8채의 건물, 동굴 2곳, 지형, 길과 발견 영역이 있다. 72×72 야외와 모래길, 건물 내부 9개 맵, 동굴을 합쳐 맵 13개다. 야외 지점 13곳, 실내 9곳, 동굴 2곳을 개별 기록한다.
+- [지형 생성](../resources/sources/chapter2/landscape.py)은 물·길·경사·충돌을 대조하고 각 출입구와 상호작용 지점의 접근을 확인한다. [사건](../resources/sources/chapter2/tide.py), [지형과 소품](../resources/sources/chapter2/sprites.py), [꿈 장면 원본](../resources/sources/chapter2/dream.py)은 별도 관리한다.
+- 루트에서 `python -B resources/sources/chapter2/install.py`를 실행한다. [설치기](../resources/sources/chapter2/install.py)는 공용 캐릭터와 1장 실내의 문 판정·계단 높이·가구를 이용해 [설치본](../resources/maps/world/chapter2/)과 프로필, 한영 번역을 만든다. 변경되는 기존 리소스만 백업한다. 실행 중에는 설치본을 읽는다.
+
+지도 설정은 [프로필 지도 파일](../resources/ui/profiles/mist-ferry/map.json)을 따른다.
+
+| 항목 | 의미 |
+|---|---|
+| `character_placements.json → traceFootsteps` | 장별 발자취 기록을 켠다. 기본은 꺼짐이다. |
+| `atlases[].chapter`, `size` | 대상 장과 지도 좌표의 너비·높이. 한 장에 하나만 지정한다. |
+| `sheets[].map`, `offset` | 야외 맵 좌표와 지역 지도상의 원점. 밟은 칸에만 점을 찍는다. |
+| `sites[].map`, `area` | 지점이 속한 맵과 발견 구역 `[[왼쪽 X, 위 Y], [너비, 높이]]`. 왼쪽·위는 포함하고 오른쪽·아래는 제외한다. 구역을 생략하면 해당 맵에 실제로 진입한 순간 발견한다. |
+| `sites[].at`, `label`, `indoor` | 종이 지도에서 표식이 놓일 좌표, 번역 키, 실내 표식 여부. 발견 구역과 표시 위치는 따로 지정한다. |
+| `style` | `maxSpacing`은 칸 사이 최대 간격, `labelClearance.x`는 지명 최대 폭이다. `road`로 발자취 색과 지름을, `door.color`로 지명 배경을 정한다. |
+
+[사건 파일](../resources/maps/world/chapter2/story.json)의 `scenes[].tiles`는 설정된 맵에서 `when`·`unless` 조건에 따라 원본 타일 ID를 교체할 ID에 대응시킨다. 원본 레이어에서 매번 다시 계산해 화면과 통행에 함께 반영한다. 나루는 꽃밭의 해 질 녘 사건이 끝나면 모래를 물로 교체하고, 같은 조건으로 귀환 경계도 닫는다. [검증 절차](code.md#지역-지도-검증)
 
 ## 1장 제작과 확인
 

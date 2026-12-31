@@ -1,6 +1,8 @@
 #pragma once
 #include "../manager/MapManger.hpp"
 #include "Story.hpp"
+#include <array>
+#include <set>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -41,6 +43,9 @@ struct SaveRecord
 	std::vector<std::pair<std::string, std::string>> fieldAllocations; // Games without a story.
 	std::unordered_set<std::string> defeated;
 	std::unordered_set<std::string> defeatedOnMap;
+	// Current map plus endpoints of completed crossings are the entire discovery history.
+	std::set<std::array<int, 4>> visitedTiles;
+	std::vector<std::pair<Cell, Cell>> visitedPaths;
 };
 
 enum class SlotStatus { Empty, Saved, Damaged };

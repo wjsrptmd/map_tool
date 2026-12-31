@@ -91,7 +91,8 @@ namespace
 	maptool::GameSettings readSettings()
 	{
 		const auto configDir = configDirectory();
-		const auto configFile = configDir / "game_config.json";
+		const auto profile = maptool::profileDirectory(configDir);
+		const auto configFile = profile / "game_config.json";
 		auto root = loadJson(configFile);
 		maptool::GameSettings settings;
 		if (root.is_object() && !root.contains("cameraZoom"))
@@ -124,7 +125,7 @@ namespace
 		if (settings.battleRadius < 1) maptool::fail("battleRadius must be a positive integer");
 
 		maptool::loadCombatConfig(configDir / "combat.json");
-		settings.party = maptool::loadInitialParty(configDir);
+		settings.party = maptool::loadInitialParty(profile);
 		if (settings.party.front().id != settings.characterId)
 			maptool::fail("party members[0] must match character.id");
 		return settings;
@@ -135,8 +136,16 @@ int main(int argc, char* argv[])
 {
 	try
 	{
-		const bool demoSelfTest = argc == 2 && std::string_view(argv[1]) == "--demo-self-test";
 		maptool::Log::open(startupLogDirectory());
+		if (argc > 1 && std::string_view(argv[1]) == "--profile")
+		{
+			if (argc < 3 || argc > 4 || (argc == 4 && std::string_view(argv[3]) != "--demo-self-test"))
+				maptool::fail("usage: --profile name [--demo-self-test]");
+			maptool::selectProfile(argv[2]);
+			argc -= 2;
+			argv += 2;
+		}
+		const bool demoSelfTest = argc == 2 && std::string_view(argv[1]) == "--demo-self-test";
 		maptool::loadLocalization(maptool::projectDirectory());
 		auto settings = readSettings();
 		if (argc > 1 && (std::string_view(argv[1]) == "--battle-test" || std::string_view(argv[1]) == "--battle-test-check"))

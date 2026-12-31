@@ -7,7 +7,9 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
+#include <tuple>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -109,6 +111,82 @@ struct UiSimplePage
 	std::unordered_map<std::string, std::string> labels;
 };
 
+struct UiMapPlace
+{
+	sf::Vector2i position;
+	std::string label;
+	bool indoor = false;
+};
+
+// Atlas coordinates are local to a chapter. An outdoor sheet maps landed tiles
+// to paper, while an interior can be represented by a single named entrance.
+struct UiAtlas
+{
+	struct Site
+	{
+		sf::Vector2i map;
+		std::optional<sf::IntRect> area;
+		UiMapPlace place;
+	};
+	sf::Vector2i size;
+	std::map<std::pair<int, int>, sf::Vector2i> sheets;
+	std::vector<Site> sites;
+};
+
+// Sheets group layers for the world overview. All layers of a chapter use
+// the same projected coordinate space, including the facades of interiors.
+struct UiPanorama
+{
+	struct Layer
+	{
+		UiMapPlace site;
+		std::optional<sf::Vector2i> district;
+		std::filesystem::path image;
+		sf::Vector2f offset, label, pin;
+	};
+	struct Sheet
+	{
+		std::string title;
+		sf::Vector2f xAxis, yAxis, rise;
+		std::vector<Layer> layers;
+	};
+	std::vector<Sheet> sheets;
+	sf::Color plate, trim, pinColor, backgroundTop, backgroundBottom;
+	sf::Color indoorTop, indoorBottom, worldGridColor;
+	float worldGridStep{}, worldPinRadius;
+	sf::Vector2f singleWindow;
+	UiIconStyle indoorIcon, chapterIcon, worldIcon;
+	float chapterScale, worldScale, houseScale, panSpeed;
+	float margin, tabWidth, pinRadius, iconSize, houseLabelSize;
+};
+
+struct UiMapStyle
+{
+	struct Line
+	{
+		sf::Color color;
+		float width, dash, gap;
+	};
+	struct Layer
+	{
+		enum class Shape { Icon, Gem, Star, Circle } shape;
+		UiIconStyle icon;
+		sf::Vector2f offset;
+		sf::Color color, currentColor, outline;
+		float size, outlineWidth;
+		std::size_t segments;
+	};
+	struct Marker
+	{
+		sf::Color label;
+		std::vector<Layer> layers;
+	};
+	sf::Vector2f baseWindow, windowStep, maxSpacing, margin, centerOffset, labelClearance;
+	float minWidth, labelTop, labelHeight, labelPadding, pathInset;
+	Line road, door;
+	Marker outdoor, indoor, current;
+};
+
 struct UiShadeChoice
 {
 	std::string id;
@@ -177,6 +255,11 @@ struct UiResources
 	UiStatus status;
 	UiSimplePage equipment;
 	UiSimplePage journal;
+	UiSimplePage mapPage;
+	UiMapStyle mapStyle{};
+	std::map<int, UiAtlas> atlases;
+	std::map<int, UiPanorama> panoramas;
+	std::map<std::tuple<int, int, int>, UiMapPlace> mapPlaces; // chapter, world x, world y
 	UiSimplePage saveLoad;
 	UiSimplePage settings;
 	std::vector<float> cameraZoomPresets{ .5f, 1.f, 2.f, 3.f, 4.f };

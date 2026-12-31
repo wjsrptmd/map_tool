@@ -1,4 +1,5 @@
 #include "BattleTraits.hpp"
+#include "../model/MapFile.hpp"
 #include "BattleSkills.hpp"
 #include "../util/Log.hpp"
 #include <algorithm>
@@ -159,7 +160,8 @@ TraitDefinition parseTrait(const Json& row)
 
 BattleTraits BattleTraits::load(const std::filesystem::path& directory, bool training)
 {
-	const auto file = directory / "traits.json";
+	const auto custom = profileDirectory(directory) / "traits.json";
+	const auto file = std::filesystem::is_regular_file(custom) ? custom : directory / "traits.json";
 	if (!std::filesystem::exists(file)) return {};
 	try
 	{

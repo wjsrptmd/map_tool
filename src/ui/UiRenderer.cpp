@@ -8,6 +8,7 @@
 #include "../battle/BattleResolver.hpp"
 #include "../battle/BattleRenderer.hpp"
 #include "../field/FieldView.hpp"
+#include "../field/FieldController.hpp"
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
 #include "../model/Character.hpp"
@@ -388,6 +389,7 @@ UiScreen pageOf(const std::string& id)
 	if (id == "status") return UiScreen::Status;
 	if (id == "equipment") return UiScreen::Equipment;
 	if (id == "journal") return UiScreen::Journal;
+	if (id == "map") return UiScreen::Map;
 	if (id == "saveLoad") return UiScreen::SaveLoad;
 	if (id == "settings") return UiScreen::Settings;
 	if (id == "keySettings") return UiScreen::KeySettings;
@@ -508,6 +510,310 @@ std::string UiResources::skillEffectText(const SkillDefinition& skill, const Bat
 		{ "removeStacks", skill.removal.stacks ? std::to_string(skill.removal.stacks) : localizedText("battle.remove.all") },
 		{ "turns", std::to_string(turns) }, { "damage", std::to_string(damage) }, { "penalty", std::to_string(penalty) },
 		{ "power", std::to_string(power) } });
+}
+
+float FieldMenu::mapZoom(sf::FloatRect chart) const
+{
+	const auto& cache = panorama_;
+	const auto& layout = resources_.panoramas.at(cache.chapter);
+	return cache.world ? std::min({layout.worldScale,
+		(chart.size.x - 2.f*layout.margin) / cache.bounds.size.x,
+		(chart.size.y - 2.f*layout.margin) / cache.bounds.size.y}) : layout.chapterScale;
+}
+
+void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::FloatRect chart) const
+{
+	const auto& ui = resources_;
+	const auto& cache = panorama_;
+	const auto& layout = ui.panoramas.at(cache.chapter);
+	const auto& style = ui.mapStyle;
+	const auto& current = diagram_.places.front();
+	const bool single = indoorMap();
+	auto background = ui.fieldStyle.inset;
+	background.top = single ? layout.indoorTop : layout.backgroundTop;
+	background.bottom = single ? layout.indoorBottom : layout.backgroundBottom;
+	drawUiFrame(target, background, chart, background.cut, background.trim, background.stroke);
+
+	for (const bool world : {false,true})
+	{
+		const auto tab = mapScaleTab(panel, world);
+		const bool selected = world == cache.world;
+		drawPanel(target, ui, selected ? "selected" : "button", tab);
+		if (hoverId_ == (world ? "mapWorld" : "mapLocal")) drawButtonHover(target, ui, tab);
+		const auto& icon = world ? layout.worldIcon : current.indoor ? layout.indoorIcon : layout.chapterIcon;
+		const auto half = layout.iconSize * .5f;
+		drawStyledIcon(target, ui, icon, tab.getCenter() - sf::Vector2f{half,half}, layout.iconSize,
+			selected ? selectedText(ui) : style.outdoor.label);
+	}
+
+	if (single)
+	{
+		// Ordinary rooms share the facade, even when the player is upstairs.
+		for (const auto& sheet : cache.sheets)
+			for (const auto j : sheet.visible)
+			{
+				const auto& layer = layout.sheets[sheet.index].layers[j];
+				if (layer.site.position != current.position) continue;
+				const auto& image = cache.textures.at(layer.image);
+				const sf::Vector2f pixels(image.getSize());
+				const auto margin = layout.margin;
+				const float height = chart.size.y - 2.f*margin - ui.fontBody - ui.iconGap;
+				const auto zoom = std::min({layout.houseScale, (chart.size.x - 2.f*margin)/pixels.x, height/pixels.y});
+				const auto mid = chart.getCenter();
+				sf::Sprite sprite(image);
+				sprite.setOrigin(pixels * .5f);
+				sprite.setScale({zoom, zoom});
+				sprite.setPosition(snap({mid.x, mid.y - (ui.fontBody + ui.iconGap)*.5f}));
+				target.draw(sprite);
+				drawCenteredText(target, ui.font(), localizedText(current.label), static_cast<unsigned>(ui.fontBody),
+					{{chart.position.x,mid.y + pixels.y*zoom*.5f - ui.fontBody*.5f},{chart.size.x,ui.fontBody+ui.iconGap}},
+					style.indoor.label);
+				return;
+			}
+		return;
+	}
+
+	// The chapter always uses the same projection. Only the overview fits the
+	// entire discovered extent. A scissor clips the moving chart to the frame.
+	const float zoom = mapZoom(chart);
+	const auto center = cache.world ? cache.bounds.getCenter() : cache.center;
+	const auto origin = chart.getCenter() - center * zoom;
+	const auto position = [&](sf::Vector2f p) { return origin + p * zoom; };
+	const auto radius = cache.world ? layout.worldPinRadius : layout.pinRadius;
+	auto cursor = snap(position(cache.focus));
+	if (cache.world && current.indoor) cursor.y += radius;
+	const auto previous = target.getView();
+	auto clipped = previous;
+	const auto viewport = previous.getViewport();
+	const sf::Vector2f ratio{viewport.size.x / ui.canvas.x, viewport.size.y / ui.canvas.y};
+	clipped.setScissor({viewport.position + chart.position.componentWiseMul(ratio), chart.size.componentWiseMul(ratio)});
+	target.setView(clipped);
+	if (cache.world && layout.worldGridStep > 0.f)
+	{
+		const auto step = layout.worldGridStep;
+		const auto end = chart.position + chart.size;
+		std::vector<sf::Vertex> grid;
+		const auto line = [&](sf::Vector2f a, sf::Vector2f b) {
+			grid.push_back({a, layout.worldGridColor});
+			grid.push_back({b, layout.worldGridColor});
+		};
+		for (float x = origin.x - std::floor((origin.x-chart.position.x)/step)*step; x < end.x; x += step)
+			line({x,chart.position.y},{x,end.y});
+		for (float y = origin.y - std::floor((origin.y-chart.position.y)/step)*step; y < end.y; y += step)
+			line({chart.position.x,y},{end.x,y});
+		target.draw(grid.data(),grid.size(),sf::PrimitiveType::Lines);
+	}
+
+	for (const auto& sheet : cache.sheets)
+		for (const auto j : sheet.visible)
+		{
+			const auto& layer = layout.sheets[sheet.index].layers[j];
+			sf::Sprite sprite(cache.textures.at(layer.image));
+			sprite.setPosition(position(layer.offset));
+			sprite.setScale({zoom,zoom});
+			if (chart.findIntersection(sprite.getGlobalBounds())) target.draw(sprite);
+		}
+
+	auto plate = ui.fieldStyle.key;
+	plate.top = plate.bottom = layout.plate;
+	std::vector<sf::FloatRect> captions;
+	const auto caption = [&](sf::Vector2f anchor, const std::string& key, bool indoor, bool here) {
+		const auto size = static_cast<unsigned>(indoor ? layout.houseLabelSize : ui.fontSmall);
+		const auto name = ellipsis(ui.font(), localizedText(key), size, style.labelClearance.x);
+		const float icon = indoor ? 0.f : float(size);
+		const float pad = style.labelPadding;
+		const sf::Vector2f extent{textWidth(ui.font(),name,size) + 2.f*pad + icon,
+			indoor ? layout.houseLabelSize + pad : style.labelHeight};
+		auto p = position(anchor);
+		if (!chart.contains(p)) return;
+		const auto first = chart.position + sf::Vector2f{pad,pad};
+		const auto last = chart.position + chart.size - extent - sf::Vector2f{pad,pad};
+		p = {std::clamp(p.x-extent.x*.5f,first.x,last.x),std::clamp(p.y-extent.y*.5f,first.y,last.y)};
+		const sf::FloatRect pin{cursor - sf::Vector2f{radius,radius}, {radius*2.f,radius*2.f}};
+		sf::FloatRect rect{snap(p),extent};
+		const auto clear = [&](const sf::FloatRect& box) {
+			return !box.findIntersection(pin) && std::none_of(captions.begin(),captions.end(),
+				[&](const auto& other) { return box.findIntersection(other).has_value(); });
+		};
+		for (float step : {0.f,-1.f,1.f,-2.f,2.f,-3.f,3.f})
+		{
+			rect.position.y = std::clamp(p.y + step * (extent.y + pad*.5f),first.y,last.y);
+			if (clear(rect)) break;
+		}
+		captions.push_back(rect);
+		drawUiFrame(target, plate, rect, plate.cut, here ? layout.pinColor : indoor ? background.trim : layout.trim, plate.stroke);
+		if (!indoor)
+		{
+			drawUiStar(target, rect.position + sf::Vector2f{pad + icon*.35f, extent.y*.5f}, icon*.34f, layout.trim);
+			rect.position.x += icon;
+			rect.size.x -= icon;
+		}
+		drawCenteredText(target, ui.font(), name, size, rect,
+			here ? style.current.label : indoor ? style.indoor.label : style.outdoor.label);
+	};
+	for (const auto& sheet : cache.sheets)
+	{
+		const auto& page = layout.sheets[sheet.index];
+		if (cache.world)
+		{
+			const bool district = std::any_of(sheet.visible.begin(),sheet.visible.end(),
+				[&](auto j) { return !page.layers[j].site.indoor; });
+			const bool here = std::any_of(sheet.visible.begin(),sheet.visible.end(),
+				[&](auto j) { return page.layers[j].site.position == current.position; });
+			caption({sheet.bounds.getCenter().x,sheet.bounds.position.y},
+				district ? page.title : page.layers[sheet.visible.front()].site.label, !district, here);
+		}
+		else for (const auto j : sheet.visible)
+		{
+			const auto& layer = page.layers[j];
+			caption(layer.label, layer.site.label, layer.site.indoor, layer.site.position == current.position);
+		}
+	}
+	drawUiGem(target, ui.fieldStyle.gem, cursor, radius, layout.pinColor);
+	drawUiStar(target, cursor, radius*.62f, style.current.label);
+	target.setView(previous);
+}
+
+void FieldMenu::drawMap(sf::RenderTarget& target, sf::FloatRect panel, const MapManger& maps) const
+{
+	const auto& ui = resources_;
+	const auto& font = ui.font();
+	const auto& labels = ui.mapPage.labels;
+	const auto gold = ui.color("gold").sf(), ink = ui.color("ink").sf();
+	const auto muted = ui.color("muted").sf();
+	const auto hint = static_cast<unsigned>(ui.fontHint);
+	const float left = panel.position.x + ui.padding;
+	const auto chart = mapChart(panel);
+	const float width = chart.size.x;
+	const float footer = chart.position.y + chart.size.y;
+	if (panorama_.sheets.empty())
+	{
+		drawPanel(target, ui, "inset", chart);
+		drawDiagram(target, chart);
+	}
+	else drawPanorama(target, panel, chart);
+	if (indoorMap()) return;
+	const auto count = fill(labelOf(labels, "visited"), { { "count", std::to_string(diagram_.places.size()) } });
+	const float countWidth = textWidth(font, count, hint) + 2.f;
+	const auto here = labelOf(labels, "current");
+	const float offset = textWidth(font, here, hint) + ui.iconGap;
+	drawLeftText(target, font, here, hint, { { left, footer }, { offset, ui.footerHeight } }, gold);
+	drawLeftText(target, font, diagram_.here.empty() ? mapLabel(maps) : localizedText(diagram_.here), ui.fontSmall,
+		{ { left + offset, footer }, { width - offset - countWidth - ui.iconGap, ui.footerHeight } }, ink);
+	drawLeftText(target, font, count, hint, { { left + width - countWidth, footer }, { countWidth, ui.footerHeight } }, muted);
+}
+
+void FieldMenu::drawDiagram(sf::RenderTarget& target, sf::FloatRect chart) const
+{
+	const auto& ui = resources_;
+	const auto& font = ui.font();
+	const auto& style = ui.mapStyle;
+	// Only discovered places contribute to the scale and center of the chart.
+	const auto span = diagram_.last - diagram_.first;
+	const auto center = chart.position + chart.size * .5f + style.centerOffset;
+	const auto area = chart.size - style.margin * 2.f;
+	const float dx = std::min(style.maxSpacing.x, area.x / std::max(1, span.x));
+	const float dy = std::min(style.maxSpacing.y, area.y / std::max(1, span.y));
+	const auto project = [&](sf::Vector2i point) {
+		const auto p = point - diagram_.first;
+		return snap(center + sf::Vector2f{ (p.x - span.x * .5f) * dx, (p.y - span.y * .5f) * dy });
+	};
+	const auto position = [&](std::size_t i) { return project(diagram_.places[i].position); };
+	if (diagram_.local)
+	{
+		// One mark per actual landing. Do not infer a line between teleports or adjacent trails.
+		const float r = style.road.width * .5f;
+		sf::CircleShape dot(r);
+		dot.setOrigin({r, r});
+		dot.setFillColor(style.road.color);
+		for (auto tile : diagram_.trail)
+		{
+			dot.setPosition(project(tile));
+			target.draw(dot);
+		}
+	}
+	const auto stroke = [&](sf::Vector2f a, sf::Vector2f b, float thickness, sf::Color color) {
+		sf::RectangleShape edge({ (b - a).length(), thickness });
+		edge.setOrigin({ 0.f, thickness * .5f });
+		edge.setPosition(a);
+		edge.setRotation((b - a).angle());
+		edge.setFillColor(color);
+		target.draw(edge);
+	};
+	for (const auto& [a, b] : diagram_.paths)
+	{
+		auto start = position(a), end = position(b);
+		if (start.y > end.y) std::swap(start, end);
+		const auto delta = end - start;
+		const float length = delta.length();
+		if (length == 0.f) continue;
+		const auto step = delta / length;
+		float begin = style.pathInset;
+		if (step.y > 0.f)
+		{
+			// A descending line leaves the upper label's box at its bottom or its side.
+			float clear = style.labelClearance.y / step.y;
+			if (step.x != 0.f) clear = std::min(clear, style.labelClearance.x / std::abs(step.x));
+			begin = std::max(begin, clear);
+		}
+		const float distance = length - begin - style.pathInset;
+		if (distance <= 0.f) continue;
+		const auto& line = diagram_.places[a].indoor || diagram_.places[b].indoor ? style.door : style.road;
+		const auto origin = start + step * begin;
+		const float dash = line.dash > 0.f ? line.dash : distance;
+		for (float d = 0.f; d < distance; d += dash + line.gap)
+			stroke(origin + d * step, origin + std::min(d + dash, distance) * step, line.width, line.color);
+	}
+
+	const auto paint = [&](const UiMapStyle::Marker& marker, sf::Vector2f point, bool current) {
+		for (const auto& layer : marker.layers)
+		{
+			const auto p = point + layer.offset;
+			const float radius = layer.size * .5f;
+			const auto origin = p - sf::Vector2f{ radius, radius };
+			const auto color = current ? layer.currentColor : layer.color;
+			using Shape = UiMapStyle::Layer::Shape;
+			switch (layer.shape)
+			{
+			case Shape::Icon: drawStyledIcon(target, ui, layer.icon, origin, layer.size, color); break;
+			case Shape::Gem: drawUiGem(target, ui.fieldStyle.gem, p, radius, color); break;
+			case Shape::Star: drawUiStar(target, p, radius, color); break;
+			case Shape::Circle:
+			{
+				sf::CircleShape circle(radius, layer.segments);
+				circle.setPosition(origin);
+				circle.setFillColor(color);
+				circle.setOutlineColor(layer.outline);
+				circle.setOutlineThickness(layer.outlineWidth);
+				target.draw(circle);
+				break;
+			}
+			}
+		}
+	};
+	if (diagram_.cursor) paint(style.current, project(*diagram_.cursor), true);
+	for (std::size_t i = 0; i < diagram_.places.size(); ++i)
+	{
+		const auto& place = diagram_.places[i];
+		const auto p = position(i);
+		const auto& marker = place.indoor ? style.indoor : style.outdoor;
+		const bool current = diagram_.local ? diagram_.here == place.label : i == 0;
+		if (current && !diagram_.local) paint(style.current, p, true);
+		paint(marker, p, current);
+		const auto size = static_cast<unsigned>(diagram_.local || (place.indoor && !current) ? ui.fontHint : ui.fontSmall);
+		const float box = diagram_.local ? style.labelClearance.x : dx;
+		const auto name = ellipsis(font, localizedText(place.label), size, box - style.labelPadding * 2.f);
+		const float w = diagram_.local ? textWidth(font, name, size) + style.labelPadding * 2.f : box;
+		const sf::FloatRect label{{p.x - w * .5f, p.y + style.labelTop}, {w, style.labelHeight}};
+		if (diagram_.local)
+		{
+			sf::RectangleShape backing(label.size);
+			backing.setPosition(label.position);
+			backing.setFillColor(style.door.color);
+			target.draw(backing);
+		}
+		drawCenteredText(target, font, name, size, label, current ? style.current.label : marker.label);
+	}
 }
 
 void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vector2i pointer) const
@@ -742,6 +1048,7 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 		const float body = panel.position.y + resources_.padding + resources_.titleHeight + resources_.titleGap;
 		const auto unknown = labelOf(resources_.labels, "unknown");
 		if (bagPage()) drawBag(target, characters);
+		else if (screen_ == UiScreen::Map) drawMap(target, panel, maps);
 		else if (screen_ == UiScreen::Inventory)
 		{
 			float x = panel.position.x + resources_.padding;

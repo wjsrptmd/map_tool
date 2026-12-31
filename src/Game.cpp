@@ -141,9 +141,12 @@ SaveRecord Game::captureSave() const
 	record.summary.chapter = maps_.currentChapter();
 	record.summary.mapName = mapNameKey(record.summary.chapter, maps_.currentMapX(), maps_.currentMapY());
 	record.worldMap = { maps_.currentMapX(), maps_.currentMapY() };
-	record.tile = service_.playerCell();
+	// A walking actor reserves the next cell before its feet have reached it.
+	record.tile = service_.lastLandedCell();
 	record.characterId = player.body.id;
 	record.direction = player.body.direction;
+	record.visitedPaths = service_.visitedPaths();
+	record.visitedTiles = service_.visitedTiles();
 	record.defeated = service_.defeatedHostiles();
 	record.defeatedOnMap = service_.defeatedOnMap();
 	if (!catalog_.items().empty() || bag_.gold > 0) record.inventory = bag_;
@@ -451,12 +454,14 @@ void Game::refreshStory()
 	// Map-specific directions do not change the saved objective or quest history.
 	auto journal = state_.progress.objective;
 	std::string backdrop;
+	std::map<std::string, std::string> sceneTiles;
 	int index = 0;
 	for (const auto& scene : story_.scenes)
 	{
 		const bool show = scene.map == storyMap_
 			&& (scene.when.empty() || state_.flags.contains(scene.when))
 			&& (scene.unless.empty() || !state_.flags.contains(scene.unless));
+		if (show) for (const auto& [from, to] : scene.tiles) sceneTiles[from] = to;
 		if (show && !scene.backdrop.empty()) backdrop = scene.backdrop;
 		if (show && !scene.journal.empty() && !state_.progress.objective.empty()) journal = scene.journal;
 		if (show && scene.atmosphere) atmosphere = *scene.atmosphere;
@@ -499,6 +504,7 @@ void Game::refreshStory()
 			missing ? event.id : std::string{}});
 	}
 	service_.syncFollowers(followers);
+	maps_.setSceneTiles(sceneTiles);
 	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
 	field_.setInterior(backdrop);
 	field_.setMapVisuals(atmosphere, story_.worldFallback);

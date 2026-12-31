@@ -636,6 +636,15 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			auto& scene = scenes.emplace_back();
 			scene.map = cell(row.at("map"));
 			scene.backdrop = row.value("backdrop", "");
+			if (row.contains("tiles"))
+			{
+				scene.tiles = row.at("tiles").get<std::map<std::string, std::string>>();
+				for (const auto& [from, to] : scene.tiles)
+				{
+					maps.tile(from);
+					maps.tile(to);
+				}
+			}
 			scene.when = row.value("when", "");
 			scene.unless = row.value("unless", "");
 			for (const auto& flag : { scene.when, scene.unless })

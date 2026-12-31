@@ -21,5 +21,7 @@ struct WorldMapFile
 
 MapFile loadMapFile(const std::filesystem::path& file, const std::string& expectedKind = "world");
 std::filesystem::path projectDirectory();
+void selectProfile(const std::string& name);
+std::filesystem::path profileDirectory(const std::filesystem::path& base);
 std::vector<WorldMapFile> worldMapFiles(const std::filesystem::path& dir);
 }

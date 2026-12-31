@@ -16,7 +16,7 @@ constexpr int configVersion = 1;
 
 constexpr const char* actionNames[] = {
     "moveUp", "moveDown", "moveLeft", "moveRight", "interact", "cancel", "objectDebug", "battleCommandNext",
-    "inventory", "status", "journal" };
+    "inventory", "status", "journal", "map" };
 static_assert(sizeof(actionNames) / sizeof(actionNames[0]) == static_cast<std::size_t>(KeyAction::Count),
     "every KeyAction needs a name in key.config");
 
@@ -54,6 +54,7 @@ KeyManager::KeyManager()
     bind(KeyAction::Inventory, sf::Keyboard::Key::I);
     bind(KeyAction::Status, sf::Keyboard::Key::C);
     bind(KeyAction::Journal, sf::Keyboard::Key::J);
+    bind(KeyAction::Map, sf::Keyboard::Key::M);
 }
 
 void KeyManager::bind(KeyAction action, sf::Keyboard::Key key)

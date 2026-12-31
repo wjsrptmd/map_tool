@@ -11,6 +11,14 @@
 #include <cmath>
 #include <fstream>
 #include <process.h>
+#include <set>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <SFML/OpenGL.hpp>
+#include <psapi.h>
+#pragma comment(lib, "opengl32.lib")
+#pragma comment(lib, "psapi.lib")
 
 namespace maptool
 {
@@ -965,6 +973,7 @@ sf::Vector2i FieldMenu::testHitPoint(sf::RenderWindow& window, const std::string
 {
 	sf::View view(resources_.canvas * .5f, resources_.canvas);
 	view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
+	if (rootMenu()) view = menuView(window.getSize());
 	for (const auto& hit : hits(menuData()))
 		if (hit.id == id) return window.mapCoordsToPixel(hit.rect.getCenter(), view);
 	fail("missing menu action " + id);
@@ -1152,6 +1161,138 @@ void FieldMenu::testBagHover(sf::RenderWindow& window, KeyManager& keys, const s
 	if (!hoverId_.empty() || helpTime_>0.f) fail("inventory stat hover persisted");
 }
 
+std::vector<std::string> FieldMenu::testMapLabels() const
+{
+	std::vector<std::string> result;
+	for (const auto& place : visitedMap().places) result.push_back(place.label);
+	return result;
+}
+
+std::array<std::size_t,4> FieldMenu::testMapCache() const
+{
+	std::size_t bytes = 0;
+	for (const auto& [file, texture] : panorama_.textures)
+	{
+		const auto size = texture.getSize();
+		bytes += std::size_t(size.x) * size.y * 4;
+	}
+	return {panorama_.textures.size(), bytes, panorama_.uploads, panorama_.rebuilds};
+}
+
+void FieldMenu::testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool controls, const std::function<void(const std::string&)>& draw)
+{
+	if (!available() || std::none_of(resources_.menuItems.begin(), resources_.menuItems.end(),
+		[](const auto& item) { return item.enabled && item.id == "map"; })) return;
+	keys.reset();
+	const auto shortcut = keys.binding(KeyAction::Map);
+	if (isOpen() || !onShortcut(shortcut, keys) || screen_ != UiScreen::Map) fail("map shortcut");
+	const auto& world = field_.world();
+	if (resources_.atlases.contains(world.currentChapter()))
+	{
+		const auto tile = field_.landedTile();
+		if (!diagram_.local || !diagram_.cursor ||
+			!field_.visitedTiles().contains({world.currentMapX(), world.currentMapY(), tile.x, tile.y}))
+			fail("atlas missing last landing");
+	}
+	else
+	{
+		const auto at = [&](Cell cell) {
+			const auto it = resources_.mapPlaces.find({world.currentChapter(), cell.x, cell.y});
+			return it == resources_.mapPlaces.end() ? sf::Vector2i{cell.x, cell.y} : it->second.position;
+		};
+		std::vector<sf::Vector2i> expected{at({world.currentMapX(), world.currentMapY()})};
+		for (const auto& [from, to] : field_.visitedPaths())
+			for (const auto map : {from, to})
+				if (std::find(expected.begin(), expected.end(), at(map)) == expected.end()) expected.push_back(at(map));
+		if (!std::equal(expected.begin(), expected.end(), diagram_.places.begin(), diagram_.places.end(),
+			[](const auto point, const auto& place) { return place.position == point; }))
+			fail("map showed an undiscovered place or omitted a visit");
+	}
+	draw("");
+	if (resources_.panoramas.contains(world.currentChapter()))
+	{
+		const auto& layout = resources_.panoramas.at(world.currentChapter());
+		if (panorama_.sheets.empty() || panorama_.world) fail("map did not open at local scale");
+		const auto inside = diagram_.places.front().indoor;
+		if (indoorMap() != inside) fail("incorrect indoor map");
+		const auto visited = [&](sf::Vector2i position) {
+			return std::any_of(diagram_.places.begin(),diagram_.places.end(),
+				[&](const auto& place) { return place.position == position; });
+		};
+		std::set<std::filesystem::path> revealed;
+		std::size_t count = 0;
+		for (std::size_t i = 0; i < layout.sheets.size(); ++i)
+		{
+			const auto& layers = layout.sheets[i].layers;
+			const auto sheet = std::find_if(panorama_.sheets.begin(),panorama_.sheets.end(),
+				[&](const auto& s) { return s.index == i; });
+			for (std::size_t j = 0; j < layers.size(); ++j)
+			{
+				const auto& layer = layers[j];
+				const bool actual = visited(layer.site.position);
+				const bool expected = actual || (layer.district && visited(*layer.district));
+				const bool shown = sheet != panorama_.sheets.end() &&
+					std::find(sheet->visible.begin(),sheet->visible.end(),j) != sheet->visible.end();
+				if (expected != shown) fail("wrong visibility for " + layer.image.generic_string());
+				if (actual) ++count;
+				if (shown) revealed.insert(layer.image);
+			}
+		}
+		if (count != diagram_.places.size()) fail("lost a visited place");
+		for (const auto& entry : panorama_.textures)
+			if (!revealed.contains(entry.first)) fail("panorama retained a hidden image after loading");
+		const auto chart = mapChart(pageRect(screen_));
+		if (!inside && mapZoom(chart) != layout.chapterScale) fail("chapter zoom depends on visits");
+		const auto originalCenter = panorama_.center;
+		testBagClick(window,"mapWorld");
+		if (!panorama_.world || indoorMap() || mapZoom(mapChart(pageRect(screen_))) >= layout.chapterScale)
+			fail("world icon did not switch map scale");
+		draw("_world");
+		const auto warm = testMapCache();
+		if (warm[0] != revealed.size() || !warm[1]) fail("map texture count");
+		keys.reset();
+		keys.handle(sf::Event::KeyPressed{keys.binding(KeyAction::BattleCommandNext)});
+		updateOpen(keys, .04f);
+		keys.reset();
+		if (panorama_.world || indoorMap() != inside || panorama_.center != originalCenter) fail("map scale key");
+		for (float delta : {-1.f,-1.f,1.f,1.f})
+		{
+			handleMouse(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical,delta,{}},window.getSize());
+			if (panorama_.world != (delta < 0.f)) fail("map scale wheel");
+		}
+		if (!inside && panorama_.bounds.size.x * layout.chapterScale > chart.size.x)
+		{
+			sf::View view(sf::FloatRect{{},resources_.canvas});
+			view.setViewport(FieldViewTransform::fitViewport(window.getSize(), resources_.canvas));
+			const auto start = window.mapCoordsToPixel(chart.getCenter(),view);
+			const float dx = originalCenter.x <= panorama_.bounds.getCenter().x ? -.3f : .3f;
+			const auto end = window.mapCoordsToPixel(chart.getCenter()+sf::Vector2f{chart.size.x*dx,0.f},view);
+			handleMouse(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left,start},window.getSize());
+			handleMouse(sf::Event::MouseMoved{end},window.getSize());
+			handleMouse(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left,end},window.getSize());
+			if (panorama_.center == originalCenter || mapZoom(chart) != layout.chapterScale) fail("map drag or zoom");
+			panMap({-dx * panorama_.bounds.size.x * layout.chapterScale * 4.f,0.f});
+			draw("_pan");
+			testBagClick(window,"mapLocal");
+			if (panorama_.center != originalCenter) fail("map recenter");
+		}
+		if (testMapLabels().size() != count || testMapCache() != warm) fail("map browsing changed visits or cache");
+		if (!onShortcut(shortcut,keys) || isOpen() || !onShortcut(shortcut,keys) || testMapCache() != warm)
+			fail("map cache missed with unchanged visits");
+	}
+	if (!onShortcut(shortcut, keys) || isOpen()) fail("map shortcut return");
+	if (!controls) return;
+	keys.handle(sf::Event::KeyPressed{ keys.binding(KeyAction::Cancel) });
+	if (!tryOpenFromKeys(keys)) fail("open menu for map");
+	keys.reset();
+	updateOpen(keys, .4f);
+	testBagClick(window, "item:map");
+	if (screen_ != UiScreen::Map) fail("map menu click");
+	testBagClick(window, "back");
+	if (!rootMenu()) fail("map did not return to menu");
+	closeLayer();
+}
+
 void FieldMenu::testJournal(const std::string& expected, const std::function<void()>& draw)
 {
 	if (story_.records.empty() || story_.records.front().id != "objective" || story_.records.front().body != expected)
@@ -1270,7 +1411,7 @@ void Game::testStory(sf::RenderWindow& window)
 	menu_.runSettingsSelfTest(window, folder / "resources");
 	field_.testStorySequence(keys_);
 	fs::create_directories(folder / "resources" / "config");
-	fs::copy_file(projectDirectory() / "config" / "save_config.json", folder / "resources" / "config" / "save_config.json");
+	fs::copy_file(profileDirectory(projectDirectory() / "config") / "save_config.json", folder / "resources" / "config" / "save_config.json");
 	SaveService slots(folder / "resources");
 	bool testLoadMenu = menu_.available() && fs::exists(projectDirectory() / "ui" / "title.png");
 	const auto checkFollowers = [&] {
@@ -1333,6 +1474,8 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 		else restoreSave(SaveService(folder / "resources").load(1, false));
 		checkFollowers();
+		if (service_.visitedTiles() != previous.visitedTiles) fail("tile history did not round-trip");
+		if (service_.visitedPaths() != previous.visitedPaths) fail("visited paths did not round-trip");
 		if (captureSave().inventory != previous.inventory || before != state_.flags || state_.progress.objective != previous.story->objective
 			|| state_.progress.allocations != previous.story->allocations
 			|| storyMap_ != previous.worldMap || service_.playerCell() != previous.tile
@@ -1995,12 +2138,93 @@ void Game::testStory(sf::RenderWindow& window)
 		restoreSave(checkpoint);
 		Log::info("field respawn on map reentry passed");
 	};
+	// Optional, identical map-only workload for comparing packs. No PNG readback,
+	// display throttling or field draw is included in the timed samples.
+	size_t measureMap = 0;
+	getenv_s(&measureMap, nullptr, 0, "MAP_TOOL_MAP_BENCHMARK");
+	nlohmann::json mapSamples = nlohmann::json::array();
+	const auto benchmarkMap = [&](const std::string& name) {
+		using Clock = std::chrono::steady_clock;
+		const auto elapsed = [](auto start) {
+			return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+		};
+		const auto memory = [] {
+			PROCESS_MEMORY_COUNTERS_EX p{};
+			if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&p), sizeof(p)))
+				fail("map benchmark memory");
+			return nlohmann::json{{"privateBytes", p.PrivateUsage}, {"workingSet", p.WorkingSetSize}};
+		};
+		const auto cpu = [] {
+			FILETIME created{}, exited{}, kernel{}, user{};
+			if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
+				fail("map benchmark CPU");
+			auto ticks = [](FILETIME t) { return (std::uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+			return (ticks(kernel) + ticks(user)) / 10000.0;
+		};
+		auto keys = keys_;
+		keys.reset();
+		const auto toggle = [&] {
+			if (!menu_.onShortcut(keys.binding(KeyAction::Map), keys)) fail("map benchmark shortcut");
+		};
+		const auto frame = [&] {
+			menu_.draw(window, maps_, characters_, settings_.characterId, keys);
+			glFinish();
+		};
+		constexpr int frames = 24;
+		window.clear();
+		glFinish();
+		nlohmann::json sample{{"name", name}, {"route", route}, {"before", memory()},
+			{"size", {window.getSize().x, window.getSize().y}}, {"framesPerBatch", frames}};
+		auto start = Clock::now();
+		toggle();
+		frame();
+		sample["openMs"] = elapsed(start);
+		sample["opened"] = memory();
+		for (int i = 0; i < 8; ++i) frame();
+		const double before = cpu();
+		for (int batch = 0; batch < 5; ++batch)
+		{
+			start = Clock::now();
+			for (int i = 0; i < frames; ++i) frame();
+			sample["msPerDraw"].push_back(elapsed(start) / frames);
+		}
+		sample["cpuMs"] = cpu() - before;
+		sample["warm"] = memory();
+		toggle();
+		start = Clock::now();
+		toggle();
+		frame();
+		sample["reopenMs"] = elapsed(start);
+		toggle();
+		if (menu_.isOpen()) fail("map benchmark close");
+		const auto [textures, rgba, uploads, rebuilds] = menu_.testMapCache();
+		sample["textureCount"] = textures;
+		sample["rgbaBytes"] = rgba;
+		sample["textureUploads"] = uploads;
+		sample["layoutRebuilds"] = rebuilds;
+		sample["places"] = menu_.testMapLabels().size();
+		mapSamples.push_back(std::move(sample));
+		const auto dir = projectDirectory().parent_path() / "tmp" / "story-preview";
+		fs::create_directories(dir);
+		if (!(std::ofstream(dir / "map_benchmark.json") << mapSamples.dump(2))) fail("map benchmark output");
+	};
+	const auto mapPreview = [&](const std::string& name, bool controls = false) {
+		if (measureMap) benchmarkMap(name);
+		menu_.testVisitedMap(window, keys_, controls, [&](const std::string& suffix) {
+			window.clear();
+			field_.draw(window, menu_.uiResources().fieldStyle);
+			menu_.draw(window, maps_, characters_, settings_.characterId, keys_);
+			fieldPreview(name + suffix);
+			window.display();
+		});
+	};
 	bool clickedWalker = false;
 	const auto play = [&](const nlohmann::json& steps) {
 		for (const auto& step : steps)
 		{
 			const auto id = step.at("id").get<std::string>();
 			const bool reminder = step.value("blockedDialogue", false);
+			auto expectedPaths = service_.visitedPaths();
 			const auto found = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) { return e.id == id; });
 			if (found == story_.events.end() || (!reminder && !state_.available(*found)) || found->point.map != storyMap_)
 				fail("unavailable story event " + id);
@@ -2249,6 +2473,8 @@ void Game::testStory(sf::RenderWindow& window)
 			std::size_t dialogueTick = 0;
 			int actionTick = 0, incomingTicks = 0;
 			const int incoming = step.value("incoming", 0);
+			bool midStep = step.value("saveDuringStep", false);
+			const auto beforeStep = midStep ? std::optional{captureSave()} : std::nullopt;
 			const auto encounterOrigin = service_.playerCell();
 			std::vector<Cell> entranceTiles, landingTiles;
 			for (int tick = 0; tick < 600; ++tick)
@@ -2505,6 +2731,16 @@ void Game::testStory(sf::RenderWindow& window)
 					updateStory();
 				}
 				checkFollowers();
+				if (midStep && service_.playerGliding() && !maps_.loading())
+				{
+					slots.save(1, captureSave(), true);
+					const auto saved = slots.load(1, false);
+					if (service_.playerCell() == saved.tile || saved.tile != beforeStep->tile
+						|| saved.visitedTiles != beforeStep->visitedTiles || saved.visitedPaths != beforeStep->visitedPaths)
+						fail("saved a reserved destination as visited before landing " + id);
+					midStep = false;
+					Log::info("mid-step save kept the last landing " + id);
+				}
 				if (reminder)
 				{
 					if (running_ || maps_.loading() || storyMap_ != it->point.map || state_.flags != expectedFlags
@@ -2615,6 +2851,7 @@ void Game::testStory(sf::RenderWindow& window)
 					break;
 				}
 			}
+			if (midStep) fail("missing in-motion save test " + id);
 			if (!ended || lose || (it->repeat && expectedFlags != state_.flags)) fail("story step did not finish " + id);
 			if (!it->battle.empty())
 			{
@@ -2655,7 +2892,9 @@ void Game::testStory(sf::RenderWindow& window)
 						fail("wrong level stat points " + id);
 				}
 			}
-			checkRest();
+			if (state_.available(*it)) checkRest();
+			else if (!restFacing.empty() && characters_.findByInstanceId(it->actorInstanceId()))
+				fail("completed resident event still occupies its tile " + id);
 			if (it->boundary())
 			{
 				const auto d = it->boundaryStep;
@@ -2679,6 +2918,15 @@ void Game::testStory(sf::RenderWindow& window)
 				keys_.handle(sf::Event::KeyReleased{ keys_.binding(key) });
 				updateField(0.f);
 			}
+			if (!reminder && it->destination && it->point.map != it->destination->map)
+			{
+				const std::pair path{ it->point.map, it->destination->map };
+				const std::pair reverse{ path.second, path.first };
+				if (std::find(expectedPaths.begin(), expectedPaths.end(), path) == expectedPaths.end()
+					&& std::find(expectedPaths.begin(), expectedPaths.end(), reverse) == expectedPaths.end())
+					expectedPaths.push_back(path);
+			}
+			if (service_.visitedPaths() != expectedPaths) fail("wrong map discovery after " + id);
 			if (walkDoor) Log::info("directional door test passed " + id);
 			if (it->door()) field_.testInteriorView();
 			if (it->boundary()) field_.testSlopePicking();
@@ -2712,6 +2960,21 @@ void Game::testStory(sf::RenderWindow& window)
 				if (service_.playerCell() != *firstStep) fail("crossing did not round-trip " + id);
 			}
 			if (step.value("save", false)) roundTrip();
+			for (const bool open : {true, false})
+				for (const auto& xy : step.value(open ? "walkable" : "impassable", std::vector<std::array<int,2>>{}))
+					if (maps_.walkable({xy[0], xy[1]}) != open) fail("wrong terrain after " + id);
+			if (step.contains("mapCheck"))
+			{
+				const auto& check = step.at("mapCheck");
+				const auto labels = menu_.testMapLabels();
+				if (check.contains("count") && check.at("count").get<std::size_t>() != labels.size())
+					fail("unexpected location count after " + id + ": " + std::to_string(labels.size()));
+				for (const bool seen : {true, false})
+					for (const auto& label : check.value(seen ? "seen" : "hidden", std::vector<std::string>{}))
+						if ((std::find(labels.begin(), labels.end(), label) != labels.end()) != seen)
+							fail("unexpected visibility of " + label + " after " + id);
+				if (check.contains("capture")) mapPreview(check.at("capture").get<std::string>());
+			}
 			if (step.contains("inventory")) checkInventory(step.at("inventory"));
 			if (step.contains("contacts")) checkContacts(step);
 			for (const bool wanted : { true, false })
@@ -2751,7 +3014,9 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 	};
 	field_.testInteriorView();
+	if (!service_.visitedPaths().empty()) fail("preloaded map counted as visited");
 	play(script.at("common"));
+	mapPreview("map_start", true);
 	const auto branch = captureSave();
 	// Exercise keyboard interaction from each accessible side before the residents move.
 	for (const auto& e : story_.events)
@@ -2791,8 +3056,11 @@ void Game::testStory(sf::RenderWindow& window)
 	{
 		route = test.value("name", std::to_string(report["routes"].size() + 1));
 		restoreSave(branch);
+		if (service_.visitedTiles() != branch.visitedTiles) fail("tile history leaked between saves");
+		if (service_.visitedPaths() != branch.visitedPaths) fail("map leaked between saves");
 		play(test.at("steps"));
 		roundTrip();
+		mapPreview("map_route_" + std::to_string(report["routes"].size() + 1));
 		if (test.contains("items") && state_.items != test.at("items").get<std::vector<std::string>>())
 			fail("wrong story items after reload");
 		if (test.contains("skills"))
@@ -2803,7 +3071,8 @@ void Game::testStory(sf::RenderWindow& window)
 		if (!std::equal(expected.begin(), expected.end(), settings_.party.begin(), settings_.party.end(),
 			[](const auto& id, const auto& member) { return id == member.id; })) fail("wrong departure roster");
 		report["routes"].push_back({ {"name", route}, {"steps", test.at("steps").size()},
-			{"objective", state_.progress.objective}, {"items", state_.items}, {"events", state_.progress.history.size()} });
+			{"objective", state_.progress.objective}, {"items", state_.items}, {"events", state_.progress.history.size()},
+			{"landings", service_.visitedTiles().size()}, {"places", menu_.testMapLabels().size()} });
 	}
 	// Exercise the installed resources with a temporary high-level party, outside the balance checks.
 	const auto snapshot = captureSave();
@@ -3167,7 +3436,12 @@ void Game::testStory(sf::RenderWindow& window)
 		}
 		auto legacy = snapshot;
 		for (auto& saved : legacy.party) saved.growth.reset();
+		legacy.visitedPaths.clear();
+		legacy.visitedTiles.clear();
 		restoreSave(legacy);
+		if (!service_.visitedPaths().empty() || service_.visitedTiles().size() > 1)
+			fail("discovered geography from legacy story flags");
+		mapPreview("map_legacy");
 		for (std::size_t i=0; i<legacy.party.size(); ++i)
 			if (snapshot.party[i].growth && snapshot.party[i].growth != state_.party[i].growth)
 				fail("legacy growth reconstruction");

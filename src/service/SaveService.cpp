@@ -99,7 +99,7 @@ private:
 
 SaveService::SaveService(const fs::path& resources)
 {
-	const auto file = resources / "config" / "save_config.json";
+	const auto file = profileDirectory(resources / "config") / "save_config.json";
 	if (!fs::is_regular_file(file))
 		throw std::runtime_error(file.generic_string() + ": explicit gameId required for save isolation");
 	std::string key;
@@ -199,6 +199,7 @@ void SaveService::runSelfTests()
 		record.party.push_back({ "leader", 10, 2 });
 		SaveService first(resources);
 		first.save(1, record, false);
+		record.visitedPaths.emplace_back(Cell{ -1, 2 }, record.worldMap);
 		record.party.front().hp = 7;
 		record.party.front().equippedSkills.emplace();
 		record.party.front().traitOrder = {"second", "first"};
@@ -212,6 +213,8 @@ void SaveService::runSelfTests()
 		fs::rename(external, legacy);
 		fs::copy_file(legacy / "slot-01.json.bak", legacy / "slot-02.json.bak");
 		SaveService migrated(resources);
+		expect(migrated.load(1, false).visitedPaths == record.visitedPaths && migrated.load(1, true).visitedPaths.empty(),
+			"map paths and legacy backup without exploration data");
 		const auto emptySelection = migrated.load(1, false).party.front().equippedSkills;
 		expect(migrated.load(1, false).party.front().traitOrder == record.party.front().traitOrder &&
 			migrated.load(1, true).party.front().traitOrder.empty(), "trait order round-trip and legacy default");
@@ -299,7 +302,28 @@ SaveRecord SaveService::read(const fs::path& file) const
 	if (record.summary.chapter < 1 || integer(display.at("chapter")) != record.summary.chapter
 		|| requiredText(display.at("savedAt")) != timestamp)
 		throw std::runtime_error("invalid save summary");
-	record.worldMap = cell(player.at("worldMap"), (std::numeric_limits<int>::min)());
+	constexpr int minCoord = (std::numeric_limits<int>::min)();
+	record.worldMap = cell(player.at("worldMap"), minCoord);
+	if (data.contains("visitedPaths"))
+	{
+		const auto& paths = data.at("visitedPaths");
+		if (!paths.is_array()) throw std::runtime_error("invalid visitedPaths");
+		for (const auto& path : paths)
+		{
+			if (!path.is_array() || path.size() != 2) throw std::runtime_error("invalid visited path");
+			record.visitedPaths.emplace_back(cell(path[0], minCoord), cell(path[1], minCoord));
+		}
+	}
+	if (data.contains("visitedTiles"))
+	{
+		const auto& tiles = data.at("visitedTiles");
+		if (!tiles.is_array()) throw std::runtime_error("invalid visitedTiles");
+		for (const auto& t : tiles)
+		{
+			if (!t.is_array() || t.size() != 4) throw std::runtime_error("invalid visited tile");
+			record.visitedTiles.insert({integer(t[0], minCoord), integer(t[1], minCoord), integer(t[2]), integer(t[3])});
+		}
+	}
 	// Version 1 saves can contain a literal name from an earlier language.
 	record.summary.mapName = mapNameKey(record.summary.chapter, record.worldMap.x, record.worldMap.y);
 	record.tile = cell(player.at("tile"));
@@ -449,6 +473,11 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 		{ "defeatedEnemies", { { "permanent", record.defeated }, { "currentMap", record.defeatedOnMap } } },
 		{ "display", { { "chapter", record.summary.chapter }, { "mapName", record.summary.mapName }, { "savedAt", timestamp } } }
 	};
+	if (!record.visitedTiles.empty()) data["visitedTiles"] = record.visitedTiles;
+	for (const auto& [from, to] : record.visitedPaths)
+		data["visitedPaths"].push_back(json::array({
+			json{ { "x", from.x }, { "y", from.y } }, json{ { "x", to.x }, { "y", to.y } }
+		}));
 	if (record.inventory) data["inventory"] = *record.inventory;
 	if (record.story)
 	{

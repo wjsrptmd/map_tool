@@ -336,6 +336,7 @@ void MapManger::adopt(int x, int y, MapData map)
 {
     loaded_.insert_or_assign(MapCoord{x, y}, map);
     current_ = std::move(map);
+    sceneTiles_.clear();
     currentX_ = x;
     currentY_ = y;
     Log::info("current map " + std::to_string(x) + "," + std::to_string(y) + " " + current_.name
@@ -398,6 +399,18 @@ Cell MapManger::boundaryStep(Cell map, Cell tile, Cell destinationMap, Cell land
             return step;
     }
     maptool::fail("boundary tiles must line up on opposite edges");
+}
+
+void MapManger::setSceneTiles(const std::map<std::string, std::string>& replacements)
+{
+    if (replacements == sceneTiles_) return;
+    // Rebuild only the active ground from the original layer, never from a previous scene.
+    current_.tiles = loaded_.at({currentX_, currentY_}).tiles;
+    for (auto& row : current_.tiles)
+        for (auto& id : row)
+            if (const auto it = replacements.find(id); it != replacements.end()) id = it->second;
+    sceneTiles_ = replacements;
+    refreshView();
 }
 
 void MapManger::setExplicitExits(bool enabled, std::vector<BoundaryExit> exits)
@@ -760,6 +773,7 @@ void MapManger::loadChapterMaps(const std::vector<WorldMapFile>& files)
 
 const MapData* MapManger::findMap(int x, int y) const noexcept
 {
+    if (!sceneTiles_.empty() && x == currentX_ && y == currentY_) return &current_;
     const auto found = loaded_.find(MapCoord{x, y});
     if (found == loaded_.end()) return nullptr;
     return &found->second;

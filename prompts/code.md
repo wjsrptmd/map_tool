@@ -59,7 +59,7 @@ C++20 · SFML 3 · nlohmann/json · `maptool` 네임스페이스 · `map_tool.sl
 
 ## 필드 메뉴와 언어
 
-- 탐색 중에만 지역명과 메뉴 버튼을 보인다. Esc로 메뉴를 열고 I·C·J로 소지품·상태·수첩에 바로 들어간다. 페이지를 바꿔도 최초 진입 경로로 복귀한다. 확인창 취소는 그 창만 닫는다.
+- 탐색 중에만 지역명과 메뉴 버튼을 보인다. Esc로 메뉴를 열고 I·C·J·M으로 소지품·상태·수첩·지도에 바로 들어간다. 페이지를 바꿔도 최초 진입 경로로 복귀한다. 확인창 취소는 그 창만 닫는다.
 - 필드와 전투 대화는 번역 전 화자 키로 초상화를 고른다. 현재 화자 한 명을 대화창 상단의 설정 위치에 표시하고 그 아래에 이름표를 맞춘다. 내레이션이나 등록된 그림이 없는 화자로 넘어가면 이전 그림을 숨긴다. 필드 배율과 동료 표시 설정은 대화창에 영향을 주지 않는다.
 - [DialogueDelivery](../src/field/DialogueDelivery.cpp)는 [표정과 대사 연출](resources.md#표정과-대사-연출)을 담당한다. 장을 열 때 화자와 번역 키를 검사하고 시트와 말하기 효과음을 파일별로 한 번씩 읽는다. 연출 설정을 생략한 장은 기본 초상화와 즉시 출력을 유지한다. 그림을 열 수 없으면 기본 초상화를 사용하고 효과음을 열 수 없으면 해당 소리를 생략한다.
 - 전체 문장을 먼저 줄바꿈한 후 글자 위치를 원문에 대응시켜 보이는 부분과 강조색을 결정한다. 출력 도중 클릭이나 확인 입력은 그 줄만 완성한다. 선택지와 다음 줄 표시가 보이면 다시 입력해 진행한다. 빠른 완성으로 건너뛴 글자의 소리는 재생하지 않는다. 말하기 효과음은 환경 설정의 효과음 사용 여부와 음량을 따르고 창이 비활성화된 동안 새로 재생하지 않는다.
@@ -70,6 +70,12 @@ C++20 · SFML 3 · nlohmann/json · `maptool` 네임스페이스 · `map_tool.sl
 - 1장 삽화의 [표시 순서](resources.md#장면-일러스트)는 `tmp/story-preview/`에서 확인한다. 04~06은 `stone_watch.png`, `visual_stone.png`, `visual_light.png`, `visual_healing.png`, `visual_spark.png`로 확인한다. `visual_light.png`에서 첫 장면의 구도로 돌아와 금빛 실이 루나의 왼손 끝에 닿는지 살핀다. `stone_after.png`는 필드로 전환한 첫 프레임이다. 이때 루나는 이미 `collapse` 동작을 시작해야 한다. `luna_falling.png`와 `luna_fallen.png`에서 루나가 완전히 쓰러질 때까지 나루가 제자리에 있는지 확인한다. 이후 `naru_startled.png`에서 나루가 놀라 뛰어오르는 모습과 느낌표를, `naru_approach.png`와 `naru_arrived.png`에서 루나 곁으로 다가와 멈추는 모습을, `wake_black.png`에서 치유 삽화 직전 암전을 확인한다. `wake_check.png`와 `wake_reply.png`에서 나루가 루나의 안부를 묻고 루나가 대답하는지 확인한다. 나루가 손수건에 싸 가겠다고 말하는 `stone_packing.png` 뒤에는 추가 해설 없이 돌만 사라져야 한다(`stone_collected.png`). `wake`가 끝나면 이동 입력 없이 같은 자리에서 `spark`가 시작되어야 한다(`rest_start.png`). `naru_laugh.png`에서 나루의 웃음과 대사를 확인한다. `wolf_warning.png`에서 루나가 나루보다 한 칸 앞서 있는지 확인한다. 마지막 경고가 끝나면 이동 입력 없이 산늑대 세 마리가 다가오고(`fall_approach.png`) 모두 멈춘 뒤(`fall_surround.png`) 전투에 들어가는지 확인한다. `fall_battle_start.png`와 직전 필드의 인물 배치와 지형이 일치해야 한다. 자동 검사는 전장 원점에 각 인물의 전투 좌표를 더해 실제 필드 좌표와 비교한다. `fall_cast.png`에서 전장 위로 루나의 “파이어볼!” 대사가 뜨고 다음 입력에 바로 별이 날아가 명중하는지 `fall_flight.png`와 `fall_impact.png`로 확인한다. 09~11은 `memory_trace.png`, `visual_lamp.png`, `visual_road.png`에서 확인한다.
 - UI는 1768×1000 기준의 별도 뷰를 쓴다. 렌더링과 클릭 영역을 일치시키고 레터박스 입력은 무시한다. 같은 버튼에서 누르고 뗄 때 한 번 확정한다. 패널 밖 클릭도 필드로 보내지 않는다.
 - 메뉴를 열면 경로·호버를 지우고 필드를 한 번 어둡게 한다. 이동·추적·접촉·카메라 입력을 멈추되 리사이즈·포커스·키 해제는 처리한다. 닫을 때 눌린 이동 키는 놓을 때까지 차단한다.
+- 지도는 처음부터 열 수 있다. 방문 수에는 시작 지점과 실제 도착한 장소만 포함한다. [CharacterService](../src/service/CharacterService.cpp)의 `arrive`가 맵을 건넌 뒤에만 경로를 추가한다. 같은 길의 왕복은 한 번으로 센다. 미리 읽은 맵, 수첩의 목적지, 지도 아이템과 사건으로 열린 길은 방문 기록을 바꾸지 않는다.
+- [지도](../src/ui/FieldMenu.cpp)는 현재 위치와 [저장한 경로](resources.md#저장-파일-형식)의 양 끝으로 표시 범위를 정한다. 연결도에서는 가보지 않은 곳의 이름·표식·연결선·전체 개수를 숨긴다. 실제로 지나온 길은 나중에 닫혀도 남는다. 실내·실외와 현재 위치의 표식, 연결선과 배치는 [지도 표시 설정](resources.md#필드-메뉴와-전투-hud)을 따른다. 지도를 열어도 캐릭터 위치는 바뀌지 않는다.
+- [전경 지도](resources.md#전경-지도)는 현재 장소와 월드맵 두 단계로 열 수 있다. 야외에서 왼쪽 접힌 지도 아이콘은 고정 배율의 챕터 지도를 연다. 구역에 도착하면 그곳의 지형과 건물 외관·이름을 모두 공개한다. 외관이 보이는 집도 직접 들어가야 방문 기록에 추가된다. 같은 집의 여러 층은 한 장소다.
+- 실내에서 왼쪽 아이콘은 집 모양이다. 일반 주택은 집 한 채와 이름만 보인다. 집 안에서 시작해도 바깥 구역을 방문한 것으로 처리하지 않는다. 오른쪽 지구본은 발견한 구역을 모아 보여준다. 실내에서 월드맵을 거쳐 돌아올 때는 집 화면을 복원한다.
+- 기본 조작은 `M`으로 열고 닫기, `Tab` 또는 `Space`로 전환, 휠 아래로 월드맵, 위로 현재 장소다. 챕터 지도는 방향키나 드래그로 이동한다. 접힌 지도 아이콘을 다시 누르면 현재 구역으로 돌아온다. 위치 표시는 마지막 착지 칸과 고도를 따른다.
+- [지역 지도](resources.md#물안개-나루-지역-지도)를 제공한 장에서는 [이동 서비스](../src/service/CharacterService.cpp)가 시작점·착지·입장 완료만 기록한다. [저장 시점](../src/Game.cpp)에는 이동 중 선점한 목표 칸을 제외한다. 지도 범위와 표식, 발자취는 해당 슬롯의 기록에서 계산한다. 대화로 알게 된 지명, 길 찾기 후보, 동료 위치와 이웃 맵 로딩은 발견 조건에 들어가지 않는다.
 - 탐색 중 `I`로 소지품을 연다. 분류를 클릭하거나 `Tab`으로 다음 분류를 고른다. `Q` 또는 일러스트 아래의 화살표로 동료를 바꾼다. 이전 키 설정의 `equipment` 항목은 무시한다.
 - 물품은 클릭·방향키·휠로 고른다. 장비 칸을 누르면 해당 부위와 착용 중인 장비를 찾아간다. 목록의 장비를 더블 클릭하면 착용·교체·해제할 수 있고, 착용 칸을 더블 클릭하면 해당 장비를 벗는다. 동작 버튼이나 확인 키로도 같은 작업을 할 수 있다. 회복 소모품의 **사용하기** 버튼이나 확인 키를 누르면 가방에서 보고 있던 동료와 관계없이 회복 기술과 같은 대상 목록이 열린다. 아래에 남은 개수와 기본 회복량을 표시한다. 대상 선택 후 한 개씩 사용하며, 마지막 한 개를 쓰면 창은 그대로 두고 모든 대상을 비활성화한다. 뒤로 가면 이전 소지품 탭과 위치로 돌아간다.
 - [FieldMenu](../src/ui/FieldMenu.cpp)가 대상과 아이템 ID를 보내면 `Game::applyPartyEdits()`가 [ItemCatalog](../src/model/Inventory.cpp)로 사용 가능 여부를 다시 확인한다. HP·MP가 실제로 회복됐을 때만 한 개를 차감한다. 수첩은 `itemId`로 보유 여부를 확인하고, 사건에서 받은 중요품은 소비할 수 없다. [메뉴 미리보기](resources.md#필드-메뉴와-전투-hud)는 별도 복사본에서 실행한다.
@@ -261,10 +267,29 @@ AI와 대상 선택 화면은 발동을 예측한다. 실제 명령은 대상마
 - 다른 게임으로 바꿀 때는 별도 폴더에 복사한 묶음에서 인물·사건·타일·오브젝트·전장·기술 ID, 챕터, 게임 ID와 해당 참조를 함께 교체한다. 이 폴더를 작업 디렉터리로 지정해 같은 실행 파일의 `--demo-self-test`를 실행한다. 기존 인물 정의를 추가로 제공하지 않아도 진행과 저장 복원 검사를 통과해야 한다.
 - 자동 검사 범위는 이동·경사·가림, 접촉 배치, 턴·비용·기술, 메뉴·언어, 저장 이전·복구와 게임별 분리다. `story_test.json`이 있으면 [StoryTests](../src/StoryTests.cpp)가 경로와 편성, 주민의 대화 전후 위치와 방향, 환경설정 저장·복원, 모든 배율에서의 출입 전후 크기 유지, 실내 배경과 클릭 위치, 휠 상·하한, 동료의 중복 등장·보행·정지·표시 전환, 패배·재시도 및 복원을 검사한다. 화면 기록은 `tmp/story-preview/`에서 확인한다.
 - [1장 진행 검수 설정](resources.md#1장-전투-조정과-진행-검수)을 바꿀 때는 `--demo-self-test` 종료 코드와 해당 실행의 로그를 먼저 확인한다. 전체 경로와 저장 검사를 통과하면 `tmp/story-preview/playtest.json`을 갱신한다. 실패하면 이전 파일이 남을 수 있다. `routes`에서 경로별 목표와 중요품을, `battles`에서 패배 여부와 전투별 수치를 확인한다. 이 값은 지정한 조작 경로에서 측정한 결과다.
+- `--demo-self-test`는 문·경계·계단을 건널 때와 입구에서 막힐 때의 방문 기록을 확인한다. 지도 단축키, 마우스 진입과 메뉴 복귀, 경로별 저장·복원, 이전 저장과의 호환도 검사한다. `tmp/story-preview/map_start.png`, `map_route_번호.png`, `map_legacy.png`에서 시작 위치, 각 진행 경로, 이전 기록을 불러온 직후의 지도를 비교한다.
 - `--demo-self-test`의 `inventory` 단계는 키보드와 마우스로 장비 더블 클릭, 소모품 사용, 분류·장착 부위 선택, 능력치 호버와 선택 유지, 골드 저장, 재합류와 이전 부위 복원을 확인한다. `tmp/story-preview/inventory_*.png`에서 소모품, 중요품, 두 사람의 장비와 착용·해제 전후 수치를 확인한다. `inventory_worn.png`에는 해제 예상치가 없어야 하며 `inventory_help.png`에는 해당 능력치의 설명이 표시돼야 한다. 별도 저장본의 필드 접촉 전투에서 착용 효과를 대조하고 제자리에서 HP 회복품을 쓴 뒤 저장·복원한 수량을 검사한다.
 - 승리 검사는 동료별 누적 획득량과 최종 레벨·잔여 EXP, 건너뛰기와 자동 종료 후의 확인 대기를 검사한다. 집계 중과 승패 확인 대기 중에는 결과 패널과 배경 클릭, 버튼 안팎을 오가는 드래그, 우클릭과 취소 키가 집계 시각과 전투 상태를 바꾸지 않는지도 확인한다. 전리품은 독립 추첨, 확률 경계와 설정 오류, 골드·수량 한도, 집계 중 결과 유지, 중요품 표시, 패배와 재도전, 필드 복귀 및 저장 복원 후의 잔액과 수량을 확인한다. `tmp/story-preview/`의 `*_victory_count.png`, `*_victory_level.png`, `*_victory.png`에서 확인한다. 환경 변수 `MAP_TOOL_CAPTURE_REWARDS`를 설정하고 같은 검사를 실행하면 미리보기를 켠 사건 전투마다 `*_reward_100.png`부터 `*_reward_148.png`까지 49프레임을 추가로 저장한다.
 - `tmp/story-preview/journal_*.png`에서 지역명·안내·소지품이 수첩 안에서 줄바꿈되는지 확인한다. 동료 대기 사건이 진행 중인 다른 맵에서는 동행 인스턴스가 사라지고, 약속 장소에서는 해당 인물이 한 번만 나타나야 한다. 수첩 문구와 동행은 저장 후 복원한 시점에도 같은 조건을 따른다.
 - UI를 바꿀 때는 Debug·Release x64에서 키보드와 마우스, 직접 진입과 메뉴 복귀, 입력 누출, 리사이즈·전체화면 복원, 언어 변경과 재시작, 빈 목록·누락 에셋·미리보기 분리를 확인한다.
+
+### 전경 지도 검증
+
+[메뉴](../src/ui/FieldMenu.cpp)는 장과 방문한 장소 목록이 바뀔 때 표시할 그림 목록을 갱신한다. 실내는 현재 집의 그림부터 읽고 챕터 지도와 월드맵은 같은 그림을 재사용한다. 챕터 지도의 중심과 이동 한계는 열린 구역에 따라 갱신하되 배율은 유지한다. 지도를 닫아도 텍스처를 유지하고 다시 열 때 현재 위치를 갱신한다. 다른 슬롯에서 볼 수 없는 그림은 그 슬롯의 지도를 열 때 캐시에서 제거한다. 캐시는 저장 파일에 쓰지 않는다.
+
+1. [자동 검사](../src/StoryTests.cpp)는 실제 방문지와 각 건물의 소속 구역을 대조한다. [시작](../resources/references/field_ui/chapter1_map_scales/map_start.png)에는 집 한 채만 보인다. [마을 경계 검사](../resources/references/field_ui/chapter1_map_scales/map_route_2.png)에서는 실외 다섯 곳과 집 열 채가 보이지만 방문 수는 6곳이다. 여러 집에 들어간 뒤에도 [실내](../resources/references/field_ui/chapter1_map_scales/map_route_3.png)에서는 현재 집만 보인다.
+2. [챕터 지도](../resources/references/field_ui/chapter1_map_scales/map_route_4.png)와 [월드맵](../resources/references/field_ui/chapter1_map_scales/map_route_4_world.png)을 클릭·키·휠로 전환하고 [화면 이동](../resources/references/field_ui/chapter1_map_scales/map_route_4_pan.png) 후에도 챕터 배율이 일정한지 검사한다. 다시 열 때 그림 업로드와 배치 계산이 반복되지 않아야 한다. [방문 기록이 없는 저장](../resources/references/field_ui/chapter1_map_scales/map_legacy.png)에서는 현재 장소와 그 구역에 속한 그림만 남는다.
+3. PowerShell에서 `$env:MAP_TOOL_MAP_BENCHMARK='1'`을 지정하고 `x64\Release\map_tool.exe --demo-self-test`를 실행하면 `tmp/story-preview/map_benchmark.json`을 남긴다. 검사 후 `Remove-Item Env:MAP_TOOL_MAP_BENCHMARK`로 측정을 끈다. [현재 측정값](../resources/references/field_ui/chapter1_map_scales/map_benchmark.json)은 검사 지점에서 처음 열기와 재열기, 준비 후 24회씩 5묶음의 지도 그리기를 기록한다. [이전 비교 기록](../resources/references/field_ui/chapter1_panorama/comparison.json)은 구역별 탭을 썼을 때의 결과다. GPU 작업 완료까지 기다리며 필드 그리기·화면 전환 대기·캡처 시간은 제외한다.
+4. 경로 사이에 공통 그림은 재사용한다. 첫 열기는 해당 검사 지점에서의 첫 표시다. `rgbaBytes`는 그 시점에 캐시에 보유한 그림의 가로×세로×4 합계다. 드라이버 할당과 실제 VRAM 사용량은 별도로 측정하지 않는다. `workingSet`과 `privateBytes`는 게임 프로세스 전체 수치다.
+
+### 지역 지도 검증
+
+프로젝트 루트에서 `x64\Release\map_tool.exe --profile mist-ferry --demo-self-test`를 실행한다. [물안개 나루의 검사 경로](../resources/sources/chapter2/routes.py)를 수정했다면 [리소스 설치](resources.md#물안개-나루-지역-지도)를 먼저 실행한다. 시험용 슬롯은 시스템 임시 폴더에 생성한다.
+
+1. [시작](../resources/references/field_ui/mist_ferry/mist_map_start.png)과 [선착장](../resources/references/field_ui/mist_ferry/mist_map_pier.png)에서 각각 한 곳과 두 곳만 나와야 한다. `mapCheck.seen`, `hidden`, `count`로 실제 지도 목록을 검사한다. `saveDuringStep`은 이동 도중 쓴 슬롯의 좌표와 발자취를 이동 전 값과 대조한다.
+2. 건물 문과 여관 계단, 두 동굴, 썰물 귀환, 밀물 후 모래길 차단, 두 가지 주민 조사 순서, 동료 대기, 전투 패배·재시도와 보상 복원을 확인한다. `walkable`과 `impassable`은 현재 지형의 통행 판정을 확인한다.
+3. [전수 탐방](../resources/references/field_ui/mist_ferry/mist_map_full.png)의 24개 지점과 [경로별 기록](../resources/references/field_ui/mist_ferry/playtest.json)을 대조한다. `landings`는 중복을 뺀 방문 칸 수, `places`는 발견 지점 수다. 시작 슬롯으로 돌아가면 다른 경로에서 발견한 장소가 사라져야 한다. 이전 저장은 현재 위치만 남는다.
+4. 같은 실행 파일로 기본 `--demo-self-test`와 [다른 게임의 교체 검사](../resources/sources/chapter8/check_world_swap.py)를 실행해 기존 지도의 호환성을 확인한다.
 
 ### 리소스 교체와 오류 검증
 
@@ -275,7 +300,25 @@ AI와 대상 선택 화면은 발동을 예측한다. 실제 명령은 대상마
 | 전투 로더 | 전투 파일 누락, 기본 공격 미등록, 진영 민첩 누락, 기술 중복을 각각 시험한다. 누락된 항목이 예전 게임의 상수로 채워지지 않고 원인과 파일이 로그에 남아야 한다. |
 | 자동 검사 | 지형·전장·인물·기술 ID를 모두 바꾼 묶음에 예전 인물 정의가 없어도 이동, 편성, 모션, 성장, 메뉴 검사가 통과해야 한다. 독립 시험 데이터는 검사 직후 원상 복원한다. |
 | 화면과 번역 | 타이틀 버튼과 초상화를 오른쪽으로 옮겨 클릭 영역도 같이 움직이는지 확인한다. 필드 강조색, 초상화 폭, 기술 설명의 효과별 대체 문구와 두 언어의 번역 키를 확인한다. |
+| 지도 | `ui/map.json` 누락, 대체 경로가 없는 미등록 표식, 점선의 `gap`이 0인 경우를 각각 확인한다. 로그에 파일과 원인이 남고 지도 외의 메뉴는 계속 동작해야 한다. |
 | 사건 참조와 로그 | 일반 대사 조건, 승리 대사 조건, 첫 시전 효과에 각각 오타를 넣는다. 파일·사건 또는 전투·대사 위치가 남아야 한다. 디버그를 끈 일반 실행에서도 경고와 오류를 확인한다. |
 | 저장과 설치 | 게임 ID가 없으면 저장 기능을 끄고 경로 생성과 이전을 막는다. 다른 게임의 슬롯을 분리한다. 임시 설치 결과를 제작 원본에서 생성한 JSON과 그림에 대조한다. |
 
-**교체 시험 기록**　`594bb30`에서 발견한 의존성을 수정한 뒤 x64 Debug와 Release를 빌드했다. 같은 Release 실행 파일로 1장(게임 102)과 별도 7장 시험 묶음(게임 907)의 진행·전투·재도전·선택지·저장 복원을 확인했다. 교체한 인물 22개, 사건 87개, 타일 524개, 오브젝트 54개, 전장 5개, 전장 풀 4개, 기술 8개의 ID는 두 묶음 사이에 겹치지 않았다. 오류 사례 8종과 설치 JSON 9개, 초상화 2장도 확인했다. 이 수치는 당시 시험의 범위이며 두 묶음은 같은 지형과 데이터 구조를 사용했다.
+**지도 교체 시험**
+
+프로젝트 루트에서 위의 Release 검사를 마친 후 `python -B resources/sources/chapter1/check_map_swap.py`를 실행한다. [교체 검사](../resources/sources/chapter1/check_map_swap.py)는 `tmp/` 아래 별도 작업 폴더에 시험용 게임 ‘바람섬 항해록’(게임 907, 7장)을 만들고 동일한 실행 파일로 `--demo-self-test`를 실행한다. 원본의 지형·그림·진행 구조를 공유하며 맵 좌표, 각종 ID와 참조, 이름, 단축키(`M` → `G`), 표식과 선을 바꾼다. 사용자 저장 파일은 복사하지 않는다. 실행 파일의 해시와 검사 결과를 확인하고 `tmp/story-preview/map_907_*.png`를 남긴 뒤 임시 폴더를 정리한다.
+
+전경 지도에서는 대표 맵과 건물 소속 구역의 좌표, 장 번호, 지역명과 그림 경로를 함께 교체한다. [교체 후 첫 경로](../resources/references/field_ui/chapter1_map_scales/map_907_route_1.png)에서 방문 수가 7이고 [월드맵](../resources/references/field_ui/chapter1_map_scales/map_907_route_1_world.png)도 남는지 확인한다. 그림 누락을 경고하는 로그나 연결도로 대체한 결과가 있으면 교체 검사를 실패로 처리한다. 별도의 1장 사본에서 [영어 화면](../resources/references/field_ui/chapter1_map_scales/en_debug_map_route_1.png)과 [그림 경로 오류 시의 연결도](../resources/references/field_ui/chapter1_map_scales/fallback_map_route_1.png)도 비교한다.
+
+이전 연결도 검사에서 두 묶음은 인물 24개, 월드 맵 28개, 사건 97개, 타일 525개, 오브젝트 56개, 전장 5개, 전장 풀 4개, 기술 25개의 ID나 좌표가 서로 겹치지 않았다. 같은 x64 Release 실행 파일로 두 게임에서 각각 7개 경로의 진행·전투·재시도·선택지·저장 복원을 확인했다. [원본 시작 화면](../resources/references/field_ui/map_swap/game_102_start.png)과 [교체 후 시작 화면](../resources/references/field_ui/map_swap/game_907_start.png)에는 현재 위치 한 곳만 보인다. 첫 경로를 마친 [원본 지도](../resources/references/field_ui/map_swap/game_102.png)와 [교체 후 항해도](../resources/references/field_ui/map_swap/game_907.png)에는 같은 수의 방문지 7곳과 지나온 길 6개가 표시된다.
+
+**지형과 연결 구조 교체 시험**
+
+프로젝트 루트에서 `python -B resources/sources/chapter8/check_world_swap.py`를 실행한다. [검사 스크립트](../resources/sources/chapter8/check_world_swap.py)는 게임 907의 ID 변환과 공용 그림을 재사용한다. [물시계의 섬 원본](../resources/sources/chapter8/basin.json)에서 게임 908의 8장만 임시 폴더에 설치한다. [출발 광장](../resources/references/field_ui/map_swap/game_908_field.png), [경사로](../resources/references/field_ui/map_swap/game_908_hill.png), [돌다리](../resources/references/field_ui/map_swap/game_908_bridge.png)를 비롯한 지형, 오브젝트 배치, 출입 지점과 사건을 새로 만든다. 월드 맵 9개는 모두 1장과 크기가 다르다. 1장의 이동 가능한 맵 24개와 연결 24개를 9개 맵에 왕복로 11개와 편도 나룻길 1개가 있는 구조로 바꿨다.
+
+같은 x64 Release 실행 파일로 8개 경로를 검사했다. 23개 이동 방향을 모두 거쳤고, 맵을 바꾼 70번 모두 게임 로그의 도착 맵과 착지 칸이 일치했다. 맞은편이 물인 칸은 이동이 거부됐다. [종섬 전투](../resources/references/field_ui/map_swap/game_908_battle.png)는 패배 후 재도전을 포함해 5번 모두 필드의 지형과 참가자 위치를 유지했다. `tmp/story-preview/world_908/`의 `playtest.json`과 `arrivals.json`에 진행 결과, 실행 파일 해시와 경로별 집계가 남는다.
+
+- 같은 종섬에 도착한 뒤 저장을 복원하면 [나룻길](../resources/references/field_ui/map_swap/game_908_ferry.png)에는 3곳, [갈대섬 우회로](../resources/references/field_ui/map_swap/game_908_marsh.png)에는 5곳이 보인다. [모든 길을 지난 경로](../resources/references/field_ui/map_swap/game_908_survey.png)에는 9곳과 연결선 12개가 보인다.
+- [수문을 열기만 한 경우](../resources/references/field_ui/map_swap/game_908_unlocked.png)와 [수문을 왕복한 경우](../resources/references/field_ui/map_swap/game_908_crossed.png)는 현재 위치와 방문지 5곳이 같다. 왕복 후에만 물시계 광장과 거울 수문 사이에 선 하나가 추가된다.
+
+**이전 교체 시험 기록**　`594bb30`에서 발견한 의존성을 수정한 뒤 x64 Debug와 Release를 빌드했다. 같은 Release 실행 파일로 1장(게임 102)과 별도 7장 시험 묶음(게임 907)의 진행·전투·재도전·선택지·저장 복원을 확인했다. 교체한 인물 22개, 사건 87개, 타일 524개, 오브젝트 54개, 전장 5개, 전장 풀 4개, 기술 8개의 ID는 두 묶음 사이에 겹치지 않았다. 오류 사례 8종과 설치 JSON 9개, 초상화 2장도 확인했다. 이 수치는 당시 시험의 범위이며 두 묶음은 같은 지형과 데이터 구조를 사용했다.

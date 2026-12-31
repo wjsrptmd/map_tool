@@ -1,4 +1,5 @@
 #include "UserSettings.hpp"
+#include "MapFile.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -99,7 +100,7 @@ bool UserSettings::save() const
 // Wheel and menu share the same camera zoom indoors and outdoors.
 bool UserSettings::saveCameraZoom(const std::filesystem::path& resources, float zoom)
 {
-	const auto file = resources / "config" / "game_config.json";
+	const auto file = profileDirectory(resources / "config") / "game_config.json";
 	try
 	{
 		std::ifstream in(file, std::ios::binary);

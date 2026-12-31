@@ -1,12 +1,15 @@
 #pragma once
 #include "../manager/CharacterManager.hpp"
 #include "../manager/MapManger.hpp"
+#include <array>
+#include <set>
 #include <filesystem>
 #include <map>
 #include <optional>
 #include <random>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace maptool
@@ -71,6 +74,8 @@ public:
     // Remove immediately. Only enemies with respawn disabled stay gone on map re-entry.
     void defeatHostile(const std::string& instanceId);
     const auto& defeatedHostiles() const noexcept { return defeatedHostiles_; }
+    const auto& visitedTiles() const noexcept { return visitedTiles_; }
+    const auto& visitedPaths() const noexcept { return visitedPaths_; }
     const auto& defeatedOnMap() const noexcept { return defeatedOnMap_; }
     // Prevents immediate re-trigger against these enemies until the player separates.
     void grantContactGrace(const std::string& instanceId);
@@ -101,11 +106,13 @@ private:
     };
     struct PlacedChapter
     {
+        bool traceFootsteps = false;
         Cell player;
         std::string direction;
         std::vector<PlacedMap> maps;
     };
 
+    void noteLanding();
     void loadPlacements(int chapter, std::optional<Cell> startMap, const std::string& characterId);
     void spawnPlayer(const std::string& characterId, int chapter, Cell map, Cell tile, const std::string& direction);
     static std::map<int, PlacedChapter> parseText(const std::string& text, int chapter);
@@ -164,6 +171,8 @@ private:
     std::map<std::string, NpcMovementState> motions_;
     std::unordered_set<std::string> defeatedHostiles_;
     std::unordered_set<std::string> defeatedOnMap_;
+    std::set<std::array<int, 4>> visitedTiles_; // World x,y then tile x,y within this chapter.
+    std::vector<std::pair<Cell, Cell>> visitedPaths_;
     std::optional<FieldBattleContact> pendingContact_;
     // After leaving a contact battle, ignore these enemies until the player separates (manhattan > 1).
     std::unordered_set<std::string> contactGraceInstanceIds_;

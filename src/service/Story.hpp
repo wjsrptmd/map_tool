@@ -202,6 +202,7 @@ struct StoryScene
 	std::array<std::uint8_t, 4> tint{};
 	std::optional<Atmosphere> atmosphere;
 	std::vector<Extra> extras;
+	std::map<std::string, std::string> tiles;
 	std::string journal;
 	std::string backdrop;
 };

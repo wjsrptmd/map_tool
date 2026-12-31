@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <fstream>
 #include <unordered_set>
+#include <set>
 
 namespace maptool
 {
@@ -42,6 +43,92 @@ json readJson(const std::filesystem::path& file)
 	std::ifstream in(file);
 	if (!in) throw std::runtime_error("missing " + file.generic_string());
 	return json::parse(in);
+}
+
+UiMapStyle readMapStyle(const uiStyle::Section& style, sf::Vector2f window)
+{
+	UiMapStyle result{};
+	const auto& data = style.data;
+	const auto metric = [](const json& object, const char* key, float minimum = 0.f) {
+		try { return uiStyle::number(object.at(key), minimum, 8192.f); }
+		catch (const std::exception& e) { throw std::runtime_error(std::string(key) + ": " + e.what()); }
+	};
+	const auto pair = [&](const char* key, float minimum) {
+		const auto v = uiStyle::point(data.at(key));
+		if (v.x < minimum || v.y < minimum) throw std::runtime_error(std::string(key) + " out of range");
+		return v;
+	};
+	result.minWidth = metric(data, "minWidth", 1.f);
+	result.baseWindow = pair("baseWindow", 1.f);
+	result.windowStep = pair("windowStep", 0.f);
+	result.maxSpacing = pair("maxSpacing", 1.f);
+	result.margin = pair("margin", 0.f);
+	result.centerOffset = uiStyle::point(data.at("centerOffset"));
+	result.labelClearance = pair("labelClearance", 0.f);
+	result.pathInset = metric(data, "pathInset");
+	result.labelTop = metric(data, "labelTop");
+	result.labelHeight = metric(data, "labelHeight", 1.f);
+	result.labelPadding = metric(data, "labelPadding");
+	const auto& ui = style.ui;
+	const float minWidth = std::min(window.x, std::max(result.minWidth, result.baseWindow.x));
+	const float minHeight = std::min(window.y, result.baseWindow.y);
+	if (minWidth <= 2.f * (ui.padding + result.margin.x)
+		|| minHeight <= 2.f * (ui.padding + result.margin.y) + ui.titleHeight + ui.titleGap + ui.footerHeight)
+		throw std::runtime_error("window and margin leave no map area");
+
+	const auto line = [&](const char* key) {
+		const auto& value = data.at(key);
+		UiMapStyle::Line out{};
+		out.color = style.color(value.at("color"));
+		out.width = metric(value, "width", 1.f);
+		if (value.contains("dash") || value.contains("gap"))
+		{
+			out.dash = metric(value, "dash", 1.f);
+			out.gap = metric(value, "gap", 1.f);
+		}
+		return out;
+	};
+	const auto marker = [&](const char* key) {
+		const auto& value = data.at(key);
+		UiMapStyle::Marker out;
+		out.label = style.color(value.at("label"));
+		const auto& layers = value.at("layers");
+		if (!layers.is_array() || layers.empty()) throw std::runtime_error(std::string(key) + ".layers is empty");
+		for (const auto& layer : layers)
+		{
+			const auto path = style.path + "." + key + ".layers[" + std::to_string(out.layers.size()) + "]";
+			auto& part = out.layers.emplace_back();
+			part.size = metric(layer, "size", 1.f);
+			if (layer.contains("offset")) part.offset = uiStyle::point(layer.at("offset"));
+			part.color = style.color(layer.at("color"));
+			part.currentColor = layer.contains("currentColor") ? style.color(layer.at("currentColor")) : part.color;
+			const auto shape = layer.at("shape").get<std::string>();
+			using Shape = UiMapStyle::Layer::Shape;
+			if (shape == "gem") part.shape = Shape::Gem;
+			else if (shape == "star") part.shape = Shape::Star;
+			else if (shape == "circle")
+			{
+				part.shape = Shape::Circle;
+				part.outline = style.color(layer.at("outline"));
+				part.outlineWidth = metric(layer, "outlineWidth");
+				part.segments = static_cast<std::size_t>(uiStyle::number(layer.at("segments"), 3.f, 512.f));
+			}
+			else if (shape == "icon")
+			{
+				part.shape = Shape::Icon;
+				uiStyle::loadIcon({layer, ui, path}, part.icon);
+				if (part.icon.empty()) throw std::runtime_error(path + " needs a sprite or paths");
+			}
+			else throw std::runtime_error(path + " unknown shape " + shape);
+		}
+		return out;
+	};
+	result.road = line("road");
+	result.door = line("door");
+	result.indoor = marker("indoor");
+	result.outdoor = marker("outdoor");
+	result.current = marker("current");
+	return result;
 }
 
 FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources& ui)
@@ -327,6 +414,7 @@ void UiResources::refreshText()
 	translateMap("ui.status.labels.", status.labels);
 	translateMap("ui.equipment.labels.", equipment.labels);
 	translateMap("ui.journal.labels.", journal.labels);
+	translateMap("ui.map.labels.", mapPage.labels);
 	translateMap("ui.saveLoad.labels.", saveLoad.labels);
 	translate("ui.settings.shade.label", shadeLabel);
 	translateRows("ui.settings.shade.", shades);
@@ -491,7 +579,8 @@ bool UiResources::load(const sf::Font& fallback)
 			if (found == menuItems.end()) throw std::runtime_error("missing menu item " + id);
 			const auto file = childPath(root, found->file);
 			if (!file) throw std::runtime_error("page path");
-			json page = readJson(*file);
+			const auto local = childPath(profileDirectory(root), found->file);
+			json page = readJson(local && std::filesystem::is_regular_file(*local) ? *local : *file);
 			if (page.value("version", 0) != 1) throw std::runtime_error(id + " version");
 			return page;
 		};
@@ -782,6 +871,170 @@ bool UiResources::load(const sf::Font& fallback)
 		catch (const std::exception& error)
 		{
 			Log::warning(std::string("battle UI style rejected, using defaults: ") + error.what());
+		}
+		// Sprite-backed map layers need the validated icon sheet.
+		if (auto row = std::find_if(menuItems.begin(), menuItems.end(), [](const auto& item) { return item.id == "map"; });
+			row != menuItems.end() && row->enabled)
+		try
+		{
+			const auto page = simple("map", mapPage);
+			mapStyle = readMapStyle({page.at("style"), *this, row->file + ".style"}, mapPage.window);
+			const auto point = [](const json& xy) {
+				if (!xy.is_array() || xy.size() != 2 || !xy[0].is_number_integer() || !xy[1].is_number_integer())
+					throw std::runtime_error("map.places requires integer coordinate pairs");
+				return sf::Vector2i{ xy[0].get<int>(), xy[1].get<int>() };
+			};
+			mapPlaces.clear();
+			panoramas.clear();
+			atlases.clear();
+			if (page.contains("atlases"))
+			for (const auto& spec : page.at("atlases"))
+			{
+				auto [it, fresh] = atlases.try_emplace(spec.at("chapter").get<int>());
+				if (!fresh) throw std::runtime_error("duplicate map atlas");
+				auto& atlas = it->second;
+				atlas.size = point(spec.at("size"));
+				if (atlas.size.x <= 0 || atlas.size.y <= 0) throw std::runtime_error("invalid atlas size");
+				for (const auto& sheet : spec.at("sheets"))
+				{
+					const auto xy = point(sheet.at("map"));
+					if (!atlas.sheets.emplace(std::pair{xy.x, xy.y}, point(sheet.at("offset"))).second)
+						throw std::runtime_error("duplicate atlas sheet");
+				}
+				for (const auto& value : spec.at("sites"))
+				{
+					UiAtlas::Site site;
+					site.map = point(value.at("map"));
+					site.place = {point(value.at("at")), value.at("label").get<std::string>(), value.value("indoor", false)};
+					if (site.place.label.empty() || !sf::IntRect{{}, atlas.size}.contains(site.place.position))
+						throw std::runtime_error("invalid atlas site");
+					if (value.contains("area"))
+					{
+						const auto& a = value.at("area");
+						site.area = sf::IntRect{point(a.at(0)), point(a.at(1))};
+						if (site.area->size.x <= 0 || site.area->size.y <= 0) throw std::runtime_error("invalid discovery area");
+					}
+					atlas.sites.push_back(std::move(site));
+				}
+			}
+			for (const auto& entry : page.at("places"))
+			{
+				const int chapter = entry.at("chapter").get<int>();
+				const UiMapPlace place{ point(entry.at("at")), entry.value("label", ""), entry.value("indoor", false) };
+				for (const auto& xy : entry.at("maps"))
+				{
+					const auto world = point(xy);
+					if (!mapPlaces.emplace(std::tuple{ chapter, world.x, world.y }, place).second)
+						throw std::runtime_error("map.places duplicate world map " + xy.dump());
+				}
+			}
+			// Optional art augments the normal visited-place graph. A bad art pack
+			// must not disable navigation or expose an unvisited layer.
+			if (page.contains("panoramas"))
+			try
+			{
+				const auto& specs = page.at("panoramas");
+				if (!specs.is_array()) throw std::runtime_error("expected array");
+				for (const auto& spec : specs)
+				{
+					const int chapter = spec.at("chapter").get<int>();
+					auto [entry, fresh] = panoramas.try_emplace(chapter);
+					if (!fresh || atlases.contains(chapter)) throw std::runtime_error("duplicate chapter");
+					auto& layout = entry->second;
+					const uiStyle::Section options{spec, *this, "panoramas"};
+					layout.margin = uiStyle::number(spec.at("margin"), 0.f, 512.f);
+					layout.chapterScale = uiStyle::number(spec.at("chapterScale"), .01f, 8.f);
+					layout.worldScale = uiStyle::number(spec.at("worldScale"), .01f, layout.chapterScale);
+					layout.houseScale = uiStyle::number(spec.at("houseScale"), .01f, 8.f);
+					layout.panSpeed = uiStyle::number(spec.at("panSpeed"), 1.f, 8192.f);
+					layout.tabWidth = uiStyle::number(spec.at("tabWidth"), 1.f, 2048.f);
+					layout.pinRadius = uiStyle::number(spec.at("pinRadius"), 1.f, 100.f);
+					layout.pinColor = options.color(spec.at("pinColor"));
+					layout.worldPinRadius = spec.contains("worldPinRadius")
+						? uiStyle::number(spec.at("worldPinRadius"), 1.f, 100.f) : layout.pinRadius;
+					if (spec.contains("worldGrid"))
+					{
+						const auto& grid = spec.at("worldGrid");
+						layout.worldGridStep = uiStyle::number(grid.at("spacing"), 8.f, 2048.f);
+						layout.worldGridColor = options.color(grid.at("color"));
+					}
+					layout.iconSize = uiStyle::number(spec.at("iconSize"), 1.f, std::min(layout.tabWidth, backSize.y));
+					layout.houseLabelSize = uiStyle::number(spec.at("houseLabelSize"), 1.f, mapStyle.labelHeight);
+					const auto icons = options.child("icons");
+					uiStyle::loadIcon(icons.child("indoor"), layout.indoorIcon);
+					uiStyle::loadIcon(icons.child("chapter"), layout.chapterIcon);
+					uiStyle::loadIcon(icons.child("world"), layout.worldIcon);
+					if (layout.indoorIcon.empty() || layout.chapterIcon.empty() || layout.worldIcon.empty())
+						throw std::runtime_error("missing map scale icon");
+					layout.indoorTop = options.color(spec.at("indoorTop"));
+					layout.indoorBottom = options.color(spec.at("indoorBottom"));
+					layout.backgroundTop = options.color(spec.at("backgroundTop"));
+					layout.backgroundBottom = options.color(spec.at("backgroundBottom"));
+					layout.singleWindow = spec.contains("singleWindow") ? uiStyle::point(spec.at("singleWindow")) : mapPage.window;
+					if (layout.singleWindow.x > mapPage.window.x || layout.singleWindow.y > mapPage.window.y)
+						throw std::runtime_error("singleWindow exceeds map window");
+					const auto usable = layout.singleWindow - sf::Vector2f(2.f*padding,2.f*padding + titleHeight + titleGap + footerHeight);
+					if (usable.x <= std::max(2.f*layout.margin, mapStyle.labelClearance.x + 4.f*mapStyle.labelPadding + fontSmall)
+						|| usable.y <= std::max(2.f*layout.margin, mapStyle.labelHeight + 2.f*mapStyle.labelPadding))
+						throw std::runtime_error("panorama has no usable area");
+					layout.plate = options.color(spec.at("plate"));
+					layout.trim = options.color(spec.at("trim"));
+					std::set<std::pair<int,int>> covered;
+					for (const auto& sheet : spec.at("sheets"))
+					{
+						auto& out = layout.sheets.emplace_back();
+						out.title = sheet.at("title").get<std::string>();
+						out.xAxis = uiStyle::point(sheet.at("xAxis"));
+						out.yAxis = uiStyle::point(sheet.at("yAxis"));
+						out.rise = uiStyle::point(sheet.at("rise"));
+						for (const auto& layer : sheet.at("layers"))
+						{
+							const auto xy = point(layer.at("map"));
+							const auto it = mapPlaces.find({chapter,xy.x,xy.y});
+							if (it == mapPlaces.end()) throw std::runtime_error("unknown map " + layer.at("map").dump());
+							const auto key = it->second.position;
+							if (!covered.emplace(key.x,key.y).second) throw std::runtime_error("duplicate place " + layer.at("map").dump());
+							const auto file = layer.at("image").get<std::string>();
+							auto path = childPath(profileDirectory(root), file);
+							if (!path || !std::filesystem::is_regular_file(*path)) path = childPath(root, file);
+							if (!path || !std::filesystem::is_regular_file(*path)) throw std::runtime_error("missing " + file);
+							auto site = it->second;
+							if (site.label.empty()) site.label = mapNameKey(chapter, xy.x, xy.y);
+							std::optional<sf::Vector2i> district;
+							if (layer.contains("district"))
+							{
+								const auto parent = point(layer.at("district"));
+								const auto owner = mapPlaces.find({chapter, parent.x, parent.y});
+								if (!site.indoor || owner == mapPlaces.end() || owner->second.indoor)
+									throw std::runtime_error("invalid outdoor district for " + layer.at("map").dump());
+								district = owner->second.position;
+							}
+							out.layers.push_back({site, district, *path, uiStyle::point(layer.at("offset")),
+								uiStyle::point(layer.at("label")),uiStyle::point(layer.at("pin"))});
+						}
+						if (out.layers.empty() || out.title.empty()) throw std::runtime_error("empty sheet or title");
+					}
+					if (layout.sheets.empty()) throw std::runtime_error("missing sheets");
+					if (layout.worldScale >= layout.chapterScale ||
+						2.f * layout.tabWidth + iconGap > layout.singleWindow.x - 2.f * (padding + backSize.x))
+						throw std::runtime_error("invalid map scales or header width");
+					for (const auto& [id, place] : mapPlaces)
+						if (std::get<0>(id) == chapter && !covered.contains({place.position.x,place.position.y}))
+							throw std::runtime_error("missing map layer " + std::to_string(std::get<1>(id)) + "," + std::to_string(std::get<2>(id)));
+				}
+			}
+			catch (const std::exception& error)
+			{
+				panoramas.clear();
+				Log::warning("map panoramas ignored: " + row->file + ": " + error.what());
+			}
+		}
+		catch (const std::exception& error)
+		{
+			Log::warning("map page disabled: " + row->file + ": " + error.what());
+			row->enabled = false;
+			mapPlaces.clear();
+			atlases.clear();
 		}
 		refreshText();
 		ok_ = true;

@@ -11,6 +11,7 @@
 #include <SFML/Graphics.hpp>
 #include <array>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@ enum class UiScreen
 	Status,
 	Equipment,
 	Journal,
+	Map,
 	SaveLoad,
 	Settings,
 	KeySettings
@@ -148,6 +150,9 @@ public:
 	void testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testTraitOrder(sf::RenderWindow& window, const std::function<void(const std::string&)>& capture);
 	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
+	std::vector<std::string> testMapLabels() const;
+	std::array<std::size_t,4> testMapCache() const;
+	void testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool controls, const std::function<void(const std::string&)>& draw);
 	void testJournal(const std::string& expected, const std::function<void()>& draw);
 
 private:
@@ -299,6 +304,48 @@ private:
 	void drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const std::string& title, bool preview = false) const;
 	std::string headingBackLabel() const;
 	sf::FloatRect headingBackRect(sf::FloatRect panel, const std::string& label) const;
+	struct MapDiagram
+	{
+		std::vector<UiMapPlace> places; // Current location first.
+		std::vector<std::pair<std::size_t, std::size_t>> paths;
+		sf::Vector2i first{}, last{};
+		bool local = false;
+		std::vector<sf::Vector2i> trail;
+		std::optional<sf::Vector2i> cursor;
+		std::string here;
+	};
+	// Only actual visits form the key. A visible facade does not add a visit.
+	struct PanoramaCache
+	{
+		struct Sheet
+		{
+			std::size_t index;
+			std::vector<std::size_t> visible;
+			sf::FloatRect bounds{};
+		};
+		int chapter{};
+		std::vector<std::pair<int,int>> visited;
+		std::vector<Sheet> sheets;
+		sf::FloatRect bounds{};
+		sf::Vector2f focus{}, home{}, center{};
+		bool world{};
+		std::optional<sf::Vector2f> drag;
+		std::map<std::filesystem::path, sf::Texture> textures;
+		std::size_t uploads{}, rebuilds{};
+	};
+	PanoramaCache panorama_;
+	void preparePanorama();
+	void selectMapScale(bool world);
+	void panMap(sf::Vector2f delta);
+	bool indoorMap() const;
+	float mapZoom(sf::FloatRect chart) const;
+	sf::FloatRect mapChart(sf::FloatRect panel) const;
+	sf::FloatRect mapScaleTab(sf::FloatRect panel, bool world) const;
+	void drawPanorama(sf::RenderTarget& out, sf::FloatRect panel, sf::FloatRect chart) const;
+	void drawDiagram(sf::RenderTarget& out, sf::FloatRect chart) const;
+	MapDiagram visitedMap() const;
+	MapDiagram diagram_;
+	void drawMap(sf::RenderTarget& target, sf::FloatRect panel, const MapManger& maps) const;
 	std::string mapLabel(const MapManger& maps) const;
 	sf::FloatRect hudMenuRect() const;
 	bool overHudMenu(sf::Vector2i pixel, sf::Vector2u window) const;

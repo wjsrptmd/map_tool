@@ -9,6 +9,8 @@ namespace maptool
 {
 	namespace
 	{
+		std::string selectedProfile;
+
 		std::string trim(std::string text)
 		{
 			const auto first = text.find_first_not_of(" \t\r");
@@ -57,6 +59,23 @@ namespace maptool
 		if (!std::filesystem::is_directory(dir))
 			maptool::fail("resources not found: " + dir.generic_string());
 		return dir;
+	}
+
+	void selectProfile(const std::string& name)
+	{
+		if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+			fail("invalid resource profile");
+		const auto config = projectDirectory() / "config" / "profiles" / name;
+		for (auto file : {"game_config.json", "save_config.json", "start_member.json"})
+			if (!std::filesystem::is_regular_file(config / file)) fail("missing " + (config / file).generic_string());
+		selectedProfile = name;
+	}
+
+	std::filesystem::path profileDirectory(const std::filesystem::path& base)
+	{
+		// Test saves and settings use independent roots, even during a profile run.
+		if (selectedProfile.empty() || base.parent_path() != projectDirectory()) return base;
+		return base / "profiles" / selectedProfile;
 	}
 
 	MapFile loadMapFile(const std::filesystem::path& file, const std::string& expectedKind)

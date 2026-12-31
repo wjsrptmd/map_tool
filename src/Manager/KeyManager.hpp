@@ -22,6 +22,7 @@ enum class KeyAction
     Inventory,
     Status,
     Journal,
+    Map,
     Count
 };
 

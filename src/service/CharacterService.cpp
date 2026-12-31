@@ -125,6 +125,9 @@ void CharacterService::placePlayer(const std::string& characterId, int chapter, 
     maps_.setCurrentMap(startMap.x, startMap.y);
     const auto& placed = chapters_.at(chapter);
     spawnPlayer(characterId, chapter, startMap, placed.player, placed.direction);
+    visitedPaths_.clear();
+    visitedTiles_.clear();
+    noteLanding();
 }
 
 void CharacterService::loadPlacements(int chapter, std::optional<Cell> startMap, const std::string& characterId)
@@ -190,6 +193,8 @@ void CharacterService::restorePlayer(const SaveRecord& record)
     if (!unmatched.empty()) maptool::fail("unknown defeated enemy on saved map");
     defeatedHostiles_ = record.defeated;
     defeatedOnMap_ = record.defeatedOnMap;
+    visitedPaths_ = record.visitedPaths;
+    visitedTiles_ = record.visitedTiles;
     spawnPlayer(record.characterId, chapter, record.worldMap, record.tile, record.direction);
 
     const auto unoccupied = [&](Cell tile) {
@@ -198,7 +203,11 @@ void CharacterService::restorePlayer(const SaveRecord& record)
                 && actor.x == tile.x && actor.y == tile.y;
         });
     };
-    if (unoccupied(record.tile)) return;
+    if (unoccupied(record.tile))
+    {
+        noteLanding();
+        return;
+    }
     for (const Cell step : { Cell{0, -1}, Cell{1, 0}, Cell{0, 1}, Cell{-1, 0} })
     {
         const Cell next = record.tile + step;
@@ -218,6 +227,8 @@ void CharacterService::adoptRestoredState(CharacterService&& prepared) noexcept
     followers_.swap(prepared.followers_);
     defeatedHostiles_.swap(prepared.defeatedHostiles_);
     defeatedOnMap_.swap(prepared.defeatedOnMap_);
+    visitedPaths_.swap(prepared.visitedPaths_);
+    visitedTiles_.swap(prepared.visitedTiles_);
     pendingContact_.reset();
     contactGraceInstanceIds_.clear();
     glide_ = {};
@@ -487,6 +498,7 @@ void CharacterService::relocate(int instance, Cell cell)
     if (instance == player_)
     {
         glide_.active = false;
+        noteLanding();
         pendingSet_ = false;
         rejectedSet_ = false;
         placeFollowers();
@@ -738,6 +750,7 @@ bool CharacterService::beginPlayerStep(Cell step, BoundaryMove boundary, float d
         glide_.active = true;
         glide_.stopOnLanding = false;
     }
+    if (!glide_.active) noteLanding();
     stepFollowers(before);
     const Cell arrived = playerCell();
     Log::info("player moved to " + std::to_string(arrived.x) + "," + std::to_string(arrived.y) + " facing " + facing);
@@ -774,6 +787,7 @@ void CharacterService::advancePlayer(float seconds, Cell desired, BoundaryMove b
         glide_.elapsed += seconds;
         if (glide_.elapsed < glide_.duration) return;
         glide_.active = false;
+        noteLanding();
         Cell next{};
         if (glide_.stopOnLanding) clearPlayerInput();
         else if (pendingSet_)
@@ -813,6 +827,7 @@ void CharacterService::advancePlayer(float seconds, Cell desired, BoundaryMove b
     if (glide_.elapsed >= glide_.duration)
     {
         glide_.active = false;
+        noteLanding();
         stopFollowers();
     }
     scanHostileContact();
@@ -830,11 +845,27 @@ void CharacterService::arrive(Cell cell)
     clearPlayerInput();
     Log::info("player arrives at " + std::to_string(cell.x) + "," + std::to_string(cell.y)
         + " on map " + std::to_string(maps_.currentMapX()) + "," + std::to_string(maps_.currentMapY()));
+    const auto& player = characters_.actor(player_);
+    const Cell from{ player.mapX, player.mapY };
+    const Cell to{ maps_.currentMapX(), maps_.currentMapY() };
     characters_.move(player_, cell.x, cell.y);
     auto& body = characters_.at(player_);
     body.idle(body.direction);
     defeatedOnMap_.clear();
     enterMap();
+    noteLanding();
+    // Only a completed crossing counts. Loading neighbors and checking exits never call arrive.
+    if (from != to && std::none_of(visitedPaths_.begin(), visitedPaths_.end(), [&](const auto& path) {
+        return (path.first == from && path.second == to) || (path.first == to && path.second == from);
+    })) visitedPaths_.emplace_back(from, to);
+}
+
+void CharacterService::noteLanding()
+{
+    const auto chapter = chapters_.find(maps_.currentChapter());
+    if (chapter == chapters_.end() || !chapter->second.traceFootsteps) return;
+    const auto tile = lastLandedCell();
+    visitedTiles_.insert({maps_.currentMapX(), maps_.currentMapY(), tile.x, tile.y});
 }
 
 Cell CharacterService::playerCell() const
@@ -920,8 +951,9 @@ std::map<int, CharacterService::PlacedChapter> CharacterService::parseText(const
     const auto root = nlohmann::json::parse(text);
     if (!root.is_object()) maptool::fail("needs an object");
     const auto where = "chapter" + std::to_string(chapter);
-    requireFields(root, {"playerStart", "maps"}, where);
+    requireFields(root, {"playerStart", "maps"}, {"traceFootsteps"}, where);
     PlacedChapter placed;
+    placed.traceFootsteps = root.value("traceFootsteps", false);
     const auto& start = requireObject(root, "playerStart", where);
     requireFields(start, {"position", "direction"}, where + ".playerStart");
     placed.player = requireCell(requireObject(start, "position", where + ".playerStart"), where + ".playerStart.position");

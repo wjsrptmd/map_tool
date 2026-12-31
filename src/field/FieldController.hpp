@@ -83,6 +83,10 @@ public:
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
 		const StoryEvent* interaction = nullptr, const std::string& actorInstance = {});
+	const MapManger& world() const noexcept { return maps_; }
+	const auto& visitedTiles() const noexcept { return service_.visitedTiles(); }
+	Cell landedTile() const { return service_.lastLandedCell(); }
+	const auto& visitedPaths() const noexcept { return service_.visitedPaths(); }
 	const std::string& audioMix() const noexcept { return audioMix_; }
 	void setStorySound(std::function<void(const std::string&)> play) { storySound_ = std::move(play); }
 	const std::vector<Cell>& approachStops() const noexcept { return approachStops_; }

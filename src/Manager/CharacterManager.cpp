@@ -445,7 +445,8 @@ CharacterManager::Actor& CharacterManager::findActor(int instance)
 
 void CharacterManager::loadIndex()
 {
-    const auto file = charactersDir_ / "character_info.json";
+    const auto custom = profileDirectory(charactersDir_) / "character_info.json";
+    const auto file = std::filesystem::is_regular_file(custom) ? custom : charactersDir_ / "character_info.json";
     try
     {
         std::ifstream in(file);
