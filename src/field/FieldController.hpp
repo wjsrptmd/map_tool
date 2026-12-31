@@ -60,7 +60,10 @@ public:
 	void clearPlayerInput();
 	void closeDialogue();
 	void drawDialogue(sf::RenderTarget& out, const FieldUiStyle& style);
-	void setStoryMarkers(std::vector<const StoryEvent*> markers, std::vector<const StoryEvent*> floorFeatures);
+	float beginOpening(const StoryEvent& event);
+	int openingFrame(const std::string& instance) const;
+	void setStoryMarkers(std::vector<const StoryEvent*> markers, std::vector<const StoryEvent*> floorFeatures,
+		std::set<std::string> openedChests);
 	void setInterior(const std::string& backdrop);
 	void beginDoorFade();
 	bool transitioning() const { return doorFadeOut_ || doorOpacity_ > 0.f; }
@@ -80,6 +83,7 @@ public:
 	void testSlopePicking() const;
 	void testClickFloor(Cell target, const StoryEvent* guard = nullptr);
 	bool testInteractionFocus(const StoryEvent& event);
+	void testChestState(const StoryEvent& event, bool opened) const;
 	bool testSignHover(const StoryEvent& event);
 	bool testApproachStory(const StoryEvent& event);
 	void showStory(const std::vector<StoryLine>& lines, const StoryState& state,
@@ -170,6 +174,8 @@ private:
 	void setIllustration(const std::filesystem::path& path);
 	bool showingIllustration() const { return !illustrationPath_.empty() && (illustration_ || !worldFallback_); }
 	void drawAtmosphere(sf::RenderTarget& out, const FieldCameraState& camera, const Atmosphere& atmosphere) const;
+	void drawStoryLight(sf::RenderTarget& out, const FieldCameraState& camera) const;
+	void drawFracture(sf::RenderTarget& out, sf::Vector2f origin, float scale) const;
 	void drawCard(sf::RenderTarget& out) const;
 	void resetShot();
 	void showDialogueLine();
@@ -281,6 +287,14 @@ private:
 	bool dialogueLastLine_ = false;
 	int dialogueSpeaker_ = -1;
 	std::vector<const StoryEvent*> markers_;
+	std::set<std::string> openedChests_;
+	struct OpeningPlayback
+	{
+		float frame = 0.f;
+		int fps = 0;
+		int count = 0;
+	};
+	std::map<std::string, OpeningPlayback> openings_;
 	std::vector<const StoryEvent*> floorFeatures_;
 	sf::Color sceneTint_ = sf::Color::Transparent;
 	Atmosphere mapAtmosphere_;

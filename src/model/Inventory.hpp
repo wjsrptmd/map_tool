@@ -36,8 +36,17 @@ struct Trade
 	int quantity;
 };
 
+// A single, indivisible field reward. An empty item ID denotes gold.
+struct Pickup
+{
+	std::string item;
+	int amount = 0;
+};
+
 struct Inventory
 {
+	static constexpr int stackLimit = 9999;
+	bool collect(const Pickup& reward);
 	// Counts include equipped copies. An empty loadout still records a claimed starting kit.
 	std::map<std::string, int> counts;
 	std::map<std::string, std::map<std::string, std::string>> loadouts;

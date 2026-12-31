@@ -11,7 +11,7 @@ namespace maptool
 {
 namespace
 {
-constexpr int maxCount = 9999;
+constexpr int maxCount = Inventory::stackLimit;
 
 bool validGold(const nlohmann::json& value)
 {
@@ -50,6 +50,22 @@ int ItemDefinition::recoverable(int current, int limit) const
 {
 	if (equipment() || current >= limit || (stat != "hp" && stat != "mp")) return 0;
 	return std::min(amount, limit - current);
+}
+
+bool Inventory::collect(const Pickup& reward)
+{
+	if (reward.amount <= 0) return false;
+	if (reward.item.empty())
+	{
+		if (reward.amount > std::numeric_limits<int>::max() - gold) return false;
+		gold += reward.amount;
+	}
+	else
+	{
+		if (reward.amount > stackLimit - count(reward.item)) return false;
+		counts[reward.item] += reward.amount;
+	}
+	return true;
 }
 
 int Inventory::count(const std::string& id) const

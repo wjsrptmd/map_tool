@@ -34,12 +34,13 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 			}
 			continue;
 		}
-		const auto status = BattleResolver::status(session.tactics(), attacker, target, skill);
+		const int distance = manhattan(selected.cell, target.cell);
+		const auto status = BattleResolver::status(session.tactics(), attacker, target, skill, distance);
 		const auto& effect = status.effect;
 		const auto remaining = target.statuses.find(skill.statusTag);
 		const int additional = effect.turns - (remaining == target.statuses.end() ? 0 : remaining->second.turns);
 		const auto value = (effect.skip ? std::max(1,target.stat(BattleStat::Attack)) : 0LL)
-			+ effect.damagePerTurn + effect.movePenalty + (effect.silence && !target.skills.empty() ? 4 : 0);
+			+ effect.damagePerTurn + (effect.immobilize ? target.movement() : effect.movePenalty) + (effect.silence && !target.skills.empty() ? 4 : 0);
 		auto benefit = value * std::max(0,additional) * status.chanceBp;
 		// Only value the incremental change. Do not lock an AI into refreshing the same support spell.
 		if (!effect.modifiers.empty() && status.chanceBp &&
@@ -61,7 +62,7 @@ std::int64_t scoreAttack(const BattleSession& session, const BattleUnit& attacke
 				score += std::int64_t(skill.power) * (status.enabled ? status.chanceBp : 10000) * 10;
 			continue;
 		}
-		const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill);
+		const auto hit = BattleResolver::forecast(session.board(), session.tactics(), attacker, target, skill, false, distance);
 		const auto eligible = session.tactics().rules && session.tactics().rules->revised ? 10000 : hit.hitBp;
 		score += benefit * (eligible - hit.killBp) / 1000;
 		score += (std::int64_t(hit.damage) * hit.normalBp() + std::int64_t(hit.criticalDamage) * hit.criticalBp()) * 10;

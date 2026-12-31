@@ -48,6 +48,7 @@ namespace maptool
 	{
 		resetShot();
 		atmosphereSeconds_ = 0.0;
+		openings_.clear();
 		objectRenderStates_.clear();
 		shadows_.reset();
 		focusOutlines_.clear();
@@ -849,8 +850,16 @@ void main()
 		const float footCellY = static_cast<float>(instance.position.y) + info.sortAnchor.y;
 		const IsoPoint foot = view_.projection().project(footCellX, footCellY, maps_.current().surfaceHeight(footCellX, footCellY));
 		const sf::Vector2f screen = view_.designFromWorld(foot, camera);
-		const sf::Texture& texture = objectTexture(image);
+		const int frame = info.opening && image == info.openImage ? openingFrame(instance.instanceId) : -1;
+		const sf::Texture& texture = objectTexture(frame >= 0 ? info.opening->sheet : image);
 		sf::Sprite sprite(texture);
+		if (frame >= 0)
+		{
+			const auto& sheet = *info.opening;
+			const int width = static_cast<int>(texture.getSize().x) / sheet.columns;
+			const int height = static_cast<int>(texture.getSize().y) / (sheet.frames / sheet.columns);
+			sprite.setTextureRect({ { frame % sheet.columns * width, frame / sheet.columns * height }, { width, height } });
+		}
 		const float scale = static_cast<float>(maps_.objectScale());
 		const float zoom = view_.worldDrawScale() / scale;
 		sprite.setOrigin({ info.visualAnchor.pixelX * scale, info.visualAnchor.pixelY * scale });
@@ -1088,6 +1097,7 @@ void main()
 		// Draw at the selected layer's depth so a passing character can cover the outline.
 		const auto focusFor = [&](const ObjectInstance& instance, const ObjectRenderPart& part) -> const StoryEvent* {
 			if (!hover.outline || !hover.outline->focus) return nullptr;
+			if (hover.outline->chest && hover.outline->chest->instance != instance.instanceId) return nullptr;
 			const auto& focus = *hover.outline->focus;
 			return focus.object == instance.objectId && (focus.part.empty() || focus.part == part.name)
 				? hover.outline : nullptr;
@@ -1230,12 +1240,14 @@ void main()
 				const auto fade = objectRenderStates_.find(objectFadeKey(instance.instanceId, item.partIndex));
 				if (fade != objectRenderStates_.end())
 					alpha = static_cast<std::uint8_t>(std::lround(std::clamp(fade->second.alpha, 0.f, 255.f)));
-				const auto& part = objects_.object(instance.objectId).renderParts.at(item.partIndex);
-				drawObject(out, instance, part.image, camera, alpha, playerFoot, focusFor(instance, part));
+				const auto& info = objects_.object(instance.objectId);
+				const auto& part = info.renderParts.at(item.partIndex);
+				const bool opened = !info.openImage.empty() && openedChests_.contains(instance.instanceId);
+				drawObject(out, instance, opened ? info.openImage : part.image, camera, alpha, playerFoot, focusFor(instance, part));
 				if (raisedFloor && item.partIndex == 0)
 				{
 					const auto local = *hover.tile - instance.position;
-					const auto size = objects_.object(instance.objectId).size;
+					const auto size = info.size;
 					if (local.x >= 0 && local.y >= 0 && local.x < size.x && local.y < size.y)
 						drawHoverTile(out, hover, style);
 				}
@@ -1264,6 +1276,7 @@ void main()
 			out.draw(shade);
 		}
 		drawAtmosphere(out, camera, eventAtmosphere_ ? *eventAtmosphere_ : mapAtmosphere_);
+		if (action_ && action_->step.kind == StoryAction::Kind::Light) drawStoryLight(out, camera);
 		if (dialogueEffect_ == "threads" && !dialogueActor_.empty())
 		{
 			if (const auto* subject = characters_.findByInstanceId(dialogueActor_))
@@ -1963,9 +1976,26 @@ void main()
 		out.draw(focus);
 	}
 
-	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers, std::vector<const StoryEvent*> floorFeatures)
+	float FieldController::beginOpening(const StoryEvent& event)
+	{
+		const auto& opening = objects_.object(event.focus->object).opening;
+		if (!opening) return 0.f;
+		openings_[event.chest->instance] = { 0.f, opening->fps, opening->frames };
+		return static_cast<float>(opening->frames) / opening->fps;
+	}
+
+	int FieldController::openingFrame(const std::string& instance) const
+	{
+		const auto it = openings_.find(instance);
+		return it == openings_.end() ? -1 : static_cast<int>(it->second.frame);
+	}
+
+	void FieldController::setStoryMarkers(std::vector<const StoryEvent*> markers, std::vector<const StoryEvent*> floorFeatures,
+		std::set<std::string> openedChests)
 	{
 		markers_ = std::move(markers);
+		openedChests_ = std::move(openedChests);
+		std::erase_if(openings_, [&](const auto& entry) { return !openedChests_.contains(entry.first); });
 		floorFeatures_ = std::move(floorFeatures);
 		revealedActor_.clear();
 		clearHover();
@@ -2087,20 +2117,23 @@ void main()
 
 	const StoryEvent* FieldController::storyAt(sf::Vector2f design, std::optional<Cell> cell) const
 	{
-		// Persistent labels (such as a shopkeeper's name) remain clickable.
+		// Persistent labels remain clickable.
 		// A hover label never extends the physical post's click target.
 		for (auto it = markers_.rbegin(); it != markers_.rend(); ++it)
 		{
 			if (!(*it)->signOffset || (*it)->signHit) continue;
 			if (const auto sign = storySign(**it); sign && sign->contains(design)) return *it;
 		}
+		// A foreground counter can cover the lower part of a merchant's sprite.
+		const auto* hotspot = hotspotAt(design);
+		if (hotspot && hotspot->shop && hotspot->actor.empty()) return hotspot;
 		// A walking figure's destination can be a full tile ahead of its feet.
 		for (const auto* event : markers_)
 		{
 			if (event->actor.empty()) continue;
 			if (overActor(design, storyFoot(*event), view_.worldDrawScale())) return event;
 		}
-		if (const auto* target = hotspotAt(design)) return target;
+		if (hotspot) return hotspot;
 		for (const auto* event : markers_)
 		{
 			// A house exit has a floor tile as well as the wooden steps outside the grid.
@@ -2116,7 +2149,7 @@ void main()
 		clearPlayerInput();
 		const auto here = service_.playerCell();
 		std::optional<Cell> target;
-		if (event.shop && event.shop->customerAt) target = event.shop->customerAt;
+		if (event.interactFrom) target = event.interactFrom;
 		else if (event.door()) target = storyTile(event);
 		else target = bestApproachCell(here, storyTile(event));
 		if (!target) return false;
@@ -2135,13 +2168,13 @@ void main()
 			const bool steppedOn = e->stepOn && e != landingDoor_ && e->point.tile == here;
 			if (!interact && e != approaching_ && !steppedOn) continue;
 			const auto tile = storyTile(*e);
-			const auto customer = e->shop ? e->shop->customerAt : std::nullopt;
-			if (customer && here != *customer)
+			const auto& from = e->interactFrom;
+			if (from && here != *from)
 			{
-				if (interact && manhattan(here, *customer) == 1 && approachStory(*e)) return nullptr;
+				if (interact && manhattan(here, *from) == 1 && approachStory(*e)) return nullptr;
 				continue;
 			}
-			const bool near = customer || manhattan(here, tile) <= 1;
+			const bool near = from || manhattan(here, tile) <= 1;
 			const auto* actor = storyActor(*e);
 			float x, y, along;
 			if (actor && service_.slide(actor->instance, x, y, along))
@@ -2380,6 +2413,8 @@ void main()
 					shade.setFillColor({tint[0],tint[1],tint[2],tint[3]});
 					out.draw(shade);
 				}
+				if (action_ && action_->step.kind == StoryAction::Kind::Fracture)
+					drawFracture(out, art.getPosition(), fit);
 			}
 			else
 			{
@@ -2505,6 +2540,9 @@ void main()
 	void FieldController::update(float deltaSeconds, KeyManager& keys)
 	{
 		atmosphereSeconds_ += deltaSeconds;
+		for (auto& [id, playback] : openings_)
+			playback.frame += deltaSeconds * playback.fps;
+		std::erase_if(openings_, [](const auto& entry) { return entry.second.frame >= entry.second.count; });
 		if (transitioning())
 		{
 			if (!doorFadeOut_ && !keys.moving()) ignoreHeldMove_ = false;

@@ -73,6 +73,7 @@ struct BattleUiStyle
 		sf::Color ally{ 111, 218, 54 };
 		sf::Color enemy{ 232, 66, 53 };
 		sf::Color highlight{ 255, 255, 223, 115 };
+		sf::Color shield{ 255, 217, 109 };
 	} unitHp;
 
 	struct Arrow

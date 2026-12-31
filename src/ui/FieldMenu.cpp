@@ -692,7 +692,8 @@ void FieldMenu::finishSaveRequest(const SaveRequest& request, bool succeeded)
 		hoverId_.clear();
 		stopRepeat();
 		loadOnly_ = false;
-		noticeSeconds_ = 3.f;
+		pickupNotice_ = {};
+		noticeSeconds_ = noticeDuration;
 		return;
 	}
 	saveMessage_ = "loadFailed";
@@ -2244,6 +2245,15 @@ void FieldMenu::confirmCurrent()
 	useSelected(true);
 }
 
+sf::FloatRect FieldMenu::journalButton(bool next) const
+{
+	const auto panel = pageRect(UiScreen::Journal);
+	const auto size = resources_.backSize.y;
+	const auto offset = resources_.backSize.x + resources_.iconGap;
+	const auto x = panel.getCenter().x + (next ? offset : -offset - size);
+	return {{x, panel.position.y + panel.size.y - resources_.padding - size}, {size, size}};
+}
+
 void FieldMenu::moveSelection(int delta)
 {
 	gearClickTarget_.clear();
@@ -2452,6 +2462,11 @@ void FieldMenu::activate(const std::string& id)
 		if (id == "mapLocal" && !panorama_.world) panorama_.center = panorama_.home;
 		selectMapScale(id == "mapWorld");
 		resources_.play("move");
+		return;
+	}
+	if (screen_ == UiScreen::Journal && (id == "journalPrev" || id == "journalNext"))
+	{
+		moveSelection(id == "journalPrev" ? -1 : 1);
 		return;
 	}
 	if (id == "traitPrev" || id == "traitNext") { turnTraitPage(id == "traitPrev" ? -1 : 1); return; }
@@ -2860,6 +2875,7 @@ const Language* FieldMenu::takeLanguageRequest()
 
 void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 {
+	if (screen_ == UiScreen::Map) mapSeconds_ = std::fmod(mapSeconds_ + seconds, resources_.mapStyle.bobPeriod);
 	if (std::exchange(resetKeysRequested_, false))
 	{
 		if (keys.held(KeyAction::Interact)) capturedKey_ = keys.binding(KeyAction::Interact);
@@ -3554,20 +3570,24 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		if (inventoryCount > 0)
 			add("action", { { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
 	}
-	else if (screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
+	else if (screen_ == UiScreen::Journal)
 	{
-		const int page = std::max(1, screen_ == UiScreen::Equipment ? resources_.equipment.rowsPerPage : resources_.journal.rowsPerPage);
-		const float width = screen_ == UiScreen::Equipment ? panel.size.x - resources_.padding * 2.f : 360.f;
-		const int rowCount = screen_ == UiScreen::Equipment
-			? static_cast<int>(std::count_if(live.items.begin(), live.items.end(), [](const UiItem& item) { return item.category == "equipment" && item.count > 0; }))
-			: static_cast<int>(live.records.size());
+		if (listIndex_ > 0) add("journalPrev", journalButton(false));
+		if (listIndex_ + 1 < static_cast<int>(live.records.size())) add("journalNext", journalButton(true));
+	}
+	else if (screen_ == UiScreen::Equipment)
+	{
+		const int page = std::max(1, resources_.equipment.rowsPerPage);
+		const float width = panel.size.x - resources_.padding * 2.f;
+		const int rowCount = static_cast<int>(std::count_if(live.items.begin(), live.items.end(),
+			[](const UiItem& item) { return item.category == "equipment" && item.count > 0; }));
 		for (int i = 0; i < page; ++i)
 		{
 			const int index = listScroll_ + i;
 			if (index >= rowCount) break;
 			add("list:" + std::to_string(index), { { panel.position.x + resources_.padding, body + i * (resources_.rowHeight + resources_.rowGap) }, { width, resources_.rowHeight } });
 		}
-		if (screen_ == UiScreen::Equipment && rowCount > 0)
+		if (rowCount > 0)
 			add("action", { { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } });
 	}
 	else if (screen_ == UiScreen::SaveLoad)

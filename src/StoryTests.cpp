@@ -573,11 +573,27 @@ std::map<std::string, int> BattleScene::playTestEncounter(const sf::RenderWindow
 			? session.skillTargets(id, preferSkill) : std::vector<BattleUnitId>{}; !preferredTargets.empty())
 		{
 			const auto slot = std::find(actor.skills.begin(), actor.skills.end(), preferSkill);
-			if (slot == actor.skills.end()) fail("invalid test skill " + preferSkill);
+			const auto* skill = session.usableSkill(id, preferSkill);
+			if (!skill || slot == actor.skills.end()) fail("invalid test skill " + preferSkill);
+			const int mp = actor.mp;
+			const auto target = *session.unit(preferredTargets.front());
 			controller_.selectCommand(BattleMenuAction::Skill);
+			preview("preferred_skills");
 			controller_.selectSkill(static_cast<std::size_t>(slot - actor.skills.begin()));
-			clickCell(session.unit(preferredTargets.front())->cell, true);
+			clickCell(target.cell, true);
 			if (controller_.inputState() != BattleInputState::Animating) fail("cannot cast " + preferSkill);
+			const auto& motion = skill->motion;
+			if (motion.mode == AttackMode::Instant && motion.visual && skill->effect == SkillEffect::Spell)
+			{
+				const auto& view = controller_.presentation();
+				controller_.update(view.castLead() + motion.cast + motion.visual->duration * .46f, keys);
+				if (!view.effect() || view.effect()->phase != EffectPhase::Impact || view.effect()->target != target.id)
+					fail("missing instant spell impact " + preferSkill);
+				preview("preferred_impact");
+				finishAction();
+				if (session.unit(id)->mp != mp - skill->cost || session.unit(target.id)->hp >= target.hp)
+					fail("instant spell did not damage its target or spend its cost " + preferSkill);
+			}
 			++stats["preferredCasts"];
 		}
 		else if (auto targets = session.attackTargets(id); !targets.empty())
@@ -795,6 +811,14 @@ bool FieldController::testInteractionFocus(const StoryEvent& event)
 		|| hover.actor != (event.focus ? nullptr : actor))
 		fail("wrong interaction outline " + event.id);
 	return true;
+}
+
+void FieldController::testChestState(const StoryEvent& event, bool opened) const
+{
+	const bool marker = std::find(markers_.begin(), markers_.end(), &event) != markers_.end();
+	const bool active = hotspotAt(storyBounds(event).getCenter()) == &event;
+	if (openedChests_.contains(event.chest->instance) != opened || marker == opened || active == opened)
+		fail("wrong chest sprite or interaction state " + event.id);
 }
 
 bool FieldController::testSignHover(const StoryEvent& event)
@@ -1329,6 +1353,19 @@ void FieldMenu::testVisitedMap(sf::RenderWindow& window, KeyManager keys, bool c
 		const auto chart = mapChart(pageRect(screen_));
 		const auto originalCenter = panorama_.center;
 		const auto local = testMapCache();
+		std::size_t captureArrow = 0;
+		getenv_s(&captureArrow, nullptr, 0, "MAP_TOOL_CAPTURE_ARROW");
+		if (!inside && captureArrow > 0)
+		{
+			const float initial = mapSeconds_;
+			for (int i = 0; i < 20; ++i)
+			{
+				mapSeconds_ = resources_.mapStyle.bobPeriod * i / 20.f;
+				draw("_arrow_" + std::to_string(i));
+			}
+			mapSeconds_ = initial;
+			if (testMapCache() != local) fail("moving cursor invalidated the map cache");
+		}
 		if (!local[0] || !local[1] || (!inside && local[0] != revealed.size())) fail("map texture count");
 		if (hasWorldMap())
 		{
@@ -1393,6 +1430,15 @@ void FieldMenu::testJournal(const std::string& expected, const std::function<voi
 	screen_ = UiScreen::Journal;
 	listIndex_ = listScroll_ = 0;
 	draw();
+	for (const auto& hit : hits(menuData()))
+		if (hit.id.starts_with("list:")) fail("obsolete journal row is clickable");
+	if (story_.records.size() > 1)
+	{
+		activate("journalNext");
+		if (listIndex_ != 1) fail("journal entry not reachable");
+		activate("journalPrev");
+		if (listIndex_ != 0) fail("journal objective not reachable");
+	}
 	screen_ = oldScreen;
 	listIndex_ = oldIndex;
 	listScroll_ = oldScroll;
@@ -1626,12 +1672,15 @@ void Game::testStory(sf::RenderWindow& window)
 		const auto tile = field_.storyTile(e);
 		const auto d = service_.playerCell() - tile;
 		const auto facing = d.x > 0 ? "right" : d.x < 0 ? "left" : d.y > 0 ? "down" : "up";
-		if (!npc || npc->body.state != "idle" || manhattan(service_.playerCell(), tile) != 1
+		const bool inReach = e.interactFrom ? service_.playerCell() == *e.interactFrom : manhattan(service_.playerCell(), tile) == 1;
+		if (!npc || npc->body.state != "idle" || !inReach
 			|| npc->body.direction != (fixedFacing.empty() ? facing : fixedFacing))
 			fail("unexpected speaker pose " + e.id);
 	};
 	std::size_t captureMotion = 0;
 	getenv_s(&captureMotion, nullptr, 0, "MAP_TOOL_CAPTURE_MOTION");
+	std::size_t captureOpenings = 0;
+	getenv_s(&captureOpenings, nullptr, 0, "MAP_TOOL_CAPTURE_OPENINGS");
 	const auto fieldPixels = [&] {
 		sf::Texture picture(window.getSize());
 		picture.update(window);
@@ -2358,7 +2407,7 @@ void Game::testStory(sf::RenderWindow& window)
 	};
 	const auto checkShop = [&](const StoryEvent& event, bool exercise) {
 		if (!menu_.isOpen()) fail("merchant did not open shop " + event.id);
-		if (event.shop->customerAt && service_.playerCell() != *event.shop->customerAt)
+		if (event.interactFrom && service_.playerCell() != *event.interactFrom)
 			fail("wrong side of the shop counter " + event.id);
 		const auto press = [&](KeyAction action) {
 			keys_.reset();
@@ -2467,21 +2516,26 @@ void Game::testStory(sf::RenderWindow& window)
 		roundTrip();
 		const auto purchased = captureSave();
 		auto previous = purchased;
-		for (const auto tile : event.shop->displacedTiles)
+		for (const auto tile : event.displacedTiles)
 		{
 			previous.tile = tile;
 			restoreSave(previous);
-			if (service_.playerCell() != *event.shop->customerAt || bag_.gold != purchased.inventory->gold)
+			if (service_.playerCell() != *event.interactFrom || bag_.gold != purchased.inventory->gold)
 				fail("old shop floor position was not restored at the counter " + event.id);
 		}
+		const auto merchant = std::find_if(story_.events.begin(), story_.events.end(), [&](const auto& e) {
+			return e.point.map == event.point.map && e.actor == event.shop->merchant && state_.available(e);
+		});
+		if (merchant == story_.events.end() || (event.actor.empty() && (merchant->shop || merchant->signOffset)))
+			fail("missing independent merchant conversation " + event.id);
 		previous.tile = event.point.tile;
 		restoreSave(previous);
 		if (service_.playerCell() == previous.tile)
 		{
-			if (manhattan(field_.storyTile(event), previous.tile) != 1)
+			if (manhattan(field_.storyTile(*merchant), previous.tile) != 1)
 				fail("merchant did not move beside the saved player");
 		}
-		else if (service_.playerCell() != event.shop->customerAt || field_.storyTile(event) != event.point.tile)
+		else if (service_.playerCell() != event.interactFrom || field_.storyTile(*merchant) != merchant->point.tile)
 			fail("player and merchant on the wrong side of the counter");
 		restoreSave(purchased);
 		bag_ = original;
@@ -2501,6 +2555,40 @@ void Game::testStory(sf::RenderWindow& window)
 			if (reminder && (!found->boundary() || found->requiresFollower.empty() || found->lines.empty()))
 				fail("missing boundary reminder " + id);
 			const auto* it = &*found;
+			std::optional<Inventory> afterChest;
+			if (step.value("checkDisplaced", false))
+			{
+				const auto saved = captureSave();
+				auto former = saved;
+				if (it->displacedTiles.empty()) fail("no former fixture positions " + id);
+				for (const auto tile : it->displacedTiles)
+				{
+					former.tile = tile;
+					restoreSave(former);
+					if (service_.playerCell() != it->interactFrom.value_or(it->point.tile) || captureSave().inventory != saved.inventory)
+						fail("invalid restoration at a moved fixture " + id);
+				}
+				restoreSave(saved);
+			}
+			if (it->chest)
+			{
+				field_.testChestState(*it, false);
+				const auto& loot = it->chest->reward;
+				afterChest = bag_;
+				auto full = bag_;
+				if (loot.item.empty())
+				{
+					afterChest->gold += loot.amount;
+					full.gold = INT_MAX - loot.amount + 1;
+				}
+				else
+				{
+					afterChest->counts[loot.item] += loot.amount;
+					full.counts[loot.item] = Inventory::stackLimit - loot.amount + 1;
+				}
+				const auto original = full;
+				if (full.collect(loot) || full != original) fail("partial or overflowing chest reward " + id);
+			}
 			std::optional<StoryEvent> crossing;
 			if (step.contains("edgeOffset"))
 			{
@@ -2750,6 +2838,13 @@ void Game::testStory(sf::RenderWindow& window)
 			bool spoke = false;
 			std::size_t dialogueTick = 0;
 			int actionTick = 0, incomingTicks = 0;
+			int sceneFrame = 0;
+			const bool recordScene = captureMotion && step.contains("captureScene");
+			const auto saveSceneFrame = [&] {
+				window.clear();
+				field_.draw(window, menu_.uiResources().fieldStyle);
+				fieldPreview(id + "_scene_" + std::to_string(1000 + sceneFrame++));
+			};
 			const int incoming = step.value("incoming", 0);
 			bool midStep = step.value("saveDuringStep", false);
 			const auto beforeStep = midStep ? std::optional{captureSave()} : std::nullopt;
@@ -2956,9 +3051,10 @@ void Game::testStory(sf::RenderWindow& window)
 						++actionTick;
 						std::string shot;
 						if (actionTick == 3) shot = id + "_action_" + std::to_string(dialogueNumber);
-						if (dialogueNumber == 0 && step.contains("captureAction"))
-							shot = step.at("captureAction").value(std::to_string(actionTick), shot);
-						const bool record = captureMotion && dialogueNumber == 0 && step.contains("captureAction");
+						if (recordScene) saveSceneFrame();
+						const bool sample = dialogueNumber == step.value("captureBefore", 0u) && step.contains("captureAction");
+						if (sample) shot = step.at("captureAction").value(std::to_string(actionTick), shot);
+						const bool record = captureMotion && sample && !recordScene;
 						if (record || !shot.empty())
 						{
 							window.clear();
@@ -2970,6 +3066,16 @@ void Game::testStory(sf::RenderWindow& window)
 					else if (field_.dialogueOpen())
 					{
 						actionTick = 0;
+						// A capture-only extra dwell keeps live typing, portraits and particles in sync.
+						if (recordScene)
+						{
+							const auto hold = step.at("captureScene").at(dialogueNumber).get<int>();
+							for (int i = 0; i < 300 && (field_.delivery().typing() || i < hold); ++i)
+							{
+								saveSceneFrame();
+								updateField(.05f);
+							}
+						}
 						if (const auto shots = step.find("captureTyping"); shots != step.end() && field_.delivery().typing())
 						{
 							if (const auto shot = shots->find(std::to_string(dialogueNumber)); shot != shots->end())
@@ -3122,7 +3228,7 @@ void Game::testStory(sf::RenderWindow& window)
 				const bool repeated = it->repeat && (!it->shop || menu_.isOpen()) && !field_.dialogueOpen() && !service_.playerGliding() && !field_.transitioning()
 					&& (it->destination ? storyMap_ == it->destination->map && service_.playerCell() == it->destination->tile
 						: (it->lines.empty() || spoke)
-							&& (it->shop && it->shop->customerAt ? service_.playerCell() == *it->shop->customerAt
+							&& (it->interactFrom ? service_.playerCell() == *it->interactFrom
 								: manhattan(service_.playerCell(), field_.storyTile(*it)) <= 1));
 				if (!running_ && (state_.flags.contains(id) || repeated))
 				{
@@ -3239,7 +3345,84 @@ void Game::testStory(sf::RenderWindow& window)
 				stride(across, "_approach");
 				if (service_.playerCell() != *firstStep) fail("crossing did not round-trip " + id);
 			}
+			if (afterChest)
+			{
+				if (bag_ != *afterChest || state_.available(*it)) fail("incorrect reward " + id);
+				field_.testChestState(*it, true);
+				const auto& opening = objects_.object(it->focus->object).opening;
+				if (opening)
+				{
+					// Normally save mid-swing. When requested, also render each real animation frame.
+					const auto& instance = it->chest->instance;
+					const int steps = captureOpenings ? opening->frames : opening->frames / 2;
+					for (int frame = 0; frame < steps; ++frame)
+					{
+						if (field_.openingFrame(instance) != frame) fail("opening frame mismatch " + id);
+						if (captureOpenings)
+						{
+							window.clear();
+							field_.draw(window, menu_.uiResources().fieldStyle);
+							menu_.drawHud(window, maps_, {});
+							fieldPreview(id + "_open_" + std::to_string(1000 + frame));
+						}
+						// Sample just inside each frame, including non-integral time steps.
+						const float dt = (frame == 0 ? 1.25f : 1.f) / opening->fps;
+						field_.update(dt, keys_);
+						menu_.tickHudNotice(dt);
+					}
+					if ((field_.openingFrame(instance) < 0) != (steps == opening->frames))
+						fail("incorrect opening duration " + id);
+					// Complete the notice timer on the mid-swing save path as well.
+					if (steps < opening->frames)
+						menu_.tickHudNotice(static_cast<float>(opening->frames - steps) / opening->fps);
+				}
+			}
 			if (step.value("save", false)) roundTrip();
+			if (step.value("unchangedSkills", false))
+			{
+				if (settings_.party.size() != partyBeforeBattle.size()) fail("unexpected party change " + id);
+				for (std::size_t k = 0; k < settings_.party.size(); ++k)
+				{
+					const auto& was = partyBeforeBattle[k];
+					const auto& now = settings_.party[k];
+					if (now.skills != was.skills || now.equippedSkills != was.equippedSkills || now.storyPoints != was.storyPoints)
+						fail("unexpected skill or points after " + id);
+				}
+			}
+			if (step.contains("learn"))
+			{
+				const auto& grant = step.at("learn");
+				const auto owner = grant.at("member").get<std::string>();
+				const auto learned = grant.at("skill").get<std::string>();
+				const auto match = [&](const auto& member) { return member.id == owner; };
+				const auto before = std::find_if(partyBeforeBattle.begin(),partyBeforeBattle.end(),match);
+				const auto after = std::find_if(settings_.party.begin(),settings_.party.end(),match);
+				if (before == partyBeforeBattle.end() || after == settings_.party.end()) fail("skill recipient " + id);
+				auto skills = before->skills;
+				auto slots = before->equippedSkills;
+				if (std::find(skills.begin(),skills.end(),learned) == skills.end())
+				{
+					skills.push_back(learned);
+					if (slots.size() < maxEquippedSkills()) slots.push_back(learned);
+				}
+				if (after->skills != skills || after->equippedSkills != slots || after->storyPoints != before->storyPoints + it->points)
+					fail("incorrect story skill or points " + id);
+				Log::info("checked learned skill and loadout " + learned + " after " + id);
+			}
+			for (const auto& event : story_.events)
+				if (event.chest && event.point.map == storyMap_)
+					field_.testChestState(event, state_.flags.contains(event.id));
+			if (afterChest)
+			{
+				if (step.value("save", false) && field_.openingFrame(it->chest->instance) >= 0)
+					fail("opening animation replayed on restore " + id);
+				if (field_.storyInteraction(true) == it || bag_ != *afterChest || state_.available(*it))
+					fail("chest still collectible after restore " + id);
+				const auto& loot = it->chest->reward;
+				Log::info("chest collection, capacity and restore passed " + id + " "
+					+ (loot.item.empty() ? "gold" : loot.item) + " +" + std::to_string(loot.amount)
+					+ " balance " + std::to_string(loot.item.empty() ? bag_.gold : bag_.count(loot.item)));
+			}
 			for (const bool open : {true, false})
 				for (const auto& xy : step.value(open ? "walkable" : "impassable", std::vector<std::array<int,2>>{}))
 					if (maps_.walkable({xy[0], xy[1]}) != open) fail("wrong terrain after " + id);
@@ -3283,6 +3466,7 @@ void Game::testStory(sf::RenderWindow& window)
 			field_.draw(window, menu_.uiResources().fieldStyle);
 			if (!field_.dialogueOpen()) menu_.drawHud(window, maps_, {});
 			if (step.contains("capture")) fieldPreview(step.at("capture").get<std::string>());
+			if (afterChest) menu_.tickHudNotice(3.f);
 			if (step.value("preview", false)) fieldPreview(std::to_string(state_.progress.history.size()));
 			if (step.contains("journal"))
 				menu_.testJournal(step.at("journal").get<std::string>(), [&] {
@@ -3492,9 +3676,22 @@ void Game::testStory(sf::RenderWindow& window)
 		if (state_.flags.contains(retired.id)) fail("retired event fired during play " + retired.id);
 		old.history.erase(step + 1,old.history.end());
 		old.history.push_back({retired.id,-1});
-		old.objective = retired.objective;
+		// An optional event without its own objective retains the previous one.
+		old.objective.clear();
+		for (const auto& item : old.history)
+			for (const auto& event : story_.events)
+				if (event.id == item.id && !event.objective.empty()) old.objective = event.objective;
 		const auto restored = story_.restoreHistory(old,retired.point.map);
 		if (!restored.flags.contains(retired.id) || restored.available(retired)) fail("retired event restore");
+		if (!retired.growthMember.empty() && !restored.flags.contains(retired.growthUnless))
+		{
+			const auto owner = std::find_if(restored.party.begin(),restored.party.end(),[&](const auto& member) {
+				return member.id == retired.growthMember;
+			});
+			if (owner == restored.party.end() || owner->storyPoints < retired.points
+				|| (!retired.learnSkill.empty() && std::count(owner->skills.begin(),owner->skills.end(),retired.learnSkill) != 1))
+				fail("retired reward restore " + retired.id);
+		}
 		Log::info("retired story history restored: " + retired.id);
 	}
 	const auto growthTab = std::find_if(tabs.begin(), tabs.end(), [](const auto& tab) { return tab.id == "growth"; });

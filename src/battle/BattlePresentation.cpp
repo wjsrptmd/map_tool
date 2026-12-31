@@ -188,6 +188,7 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 {
 	hits_.clear();
 	const auto* skill = findSkillDefinition(action.skillId);
+	secondaryImpacts_.clear();
 	const bool spell = skill && skill->effect != SkillEffect::Strike && skill->effect != SkillEffect::Cover;
 	float duration = 0.f;
 	for (std::size_t i = 0; i < action.events.size(); ++i)
@@ -237,6 +238,7 @@ float BattlePresentation::prepareAction(const BattleSession& session, const Comm
 		// One cast can affect several units at once. A counter starts only after the whole group.
 		const bool primary = hits_.empty() || hits_.front().source == event.source;
 		const bool secondary = primary && !hits_.empty();
+		if (secondary && action.motion.impactPerTarget) secondaryImpacts_.push_back(target->id);
 		const auto* basic = !primary ? actorSkill(source->actorDefinitionId,source->base.basicAttack,source->growth) : nullptr;
 		auto motion = primary ? action.motion : basic ? basic->motion : AttackMotion{};
 		if (basic && basic->launchFromNextCell) motion.launchDelta = direction;

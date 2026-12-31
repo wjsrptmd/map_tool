@@ -121,6 +121,7 @@ public:
 	bool fullscreen() const { return display_.fullscreen(); }
 	void setSaveSlots(std::vector<SaveSlotInfo> slots);
 	void finishSaveRequest(const SaveRequest& request, bool succeeded);
+	void showPickup(const Pickup& reward, bool collected, float delay = 0.f);
 	void tickHudNotice(float seconds) noexcept;
 	bool available() const noexcept { return resources_.available(); }
 	void playSound(const std::string& cue) { resources_.play(cue); }
@@ -343,6 +344,9 @@ private:
 	};
 	PanoramaCache panorama_;
 	void preparePanorama();
+	float mapSeconds_ = 0.f;
+	void drawLocationArrow(sf::RenderTarget& target, sf::Vector2f point, float radius, sf::Color color) const;
+	sf::FloatRect journalButton(bool next) const;
 	void selectMapScale(bool world);
 	void panMap(sf::Vector2f delta);
 	bool indoorMap() const;
@@ -430,6 +434,13 @@ private:
 	std::string saveMessage_;
 	bool loadButtonSelected_ = false;
 	bool loadOnly_ = false;
+	struct PickupNotice
+	{
+		std::string text;
+		std::string icon;
+	};
+	PickupNotice pickupNotice_;
+	static constexpr float noticeDuration = 3.f;
 	float noticeSeconds_ = 0.f;
 	std::string cancelLabel_ = "Esc";
 	std::string armed_;

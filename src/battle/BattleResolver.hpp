@@ -61,14 +61,15 @@ class BattleResolver
 public:
 	static Cell straightMove(const std::vector<Cell>& path);
 	static AttackForecast forecast(const BattleBoard& board, const BattleTactics& rules,
-		const BattleUnit& attacker, const BattleUnit& recipient, const SkillDefinition& skill, bool counterStrike = false);
+		const BattleUnit& attacker, const BattleUnit& recipient, const SkillDefinition& skill, bool counterStrike = false,
+		int distanceFromCenter = 0);
 	static int shield(const BattleTactics& tactics, const BattleUnit& caster, const SkillDefinition& skill);
 	static int healing(const BattleTactics& tactics, const BattleUnit& caster, const BattleUnit& target,
 		const SkillDefinition& skill, std::vector<std::string>* traits = nullptr);
 	static std::string blockedBy(const BattleTactics& tactics, const BattleUnit& caster,
 		const BattleUnit& target, const SkillDefinition& skill);
 	static StatusForecast status(const BattleTactics& tactics, const BattleUnit& caster,
-		const BattleUnit& target, const SkillDefinition& skill);
+		const BattleUnit& target, const SkillDefinition& skill, int distanceFromCenter = 0);
 	static std::vector<EffectRemoval> removals(const BattleUnit& target, const SkillDefinition& skill);
 	static int skillDamage(const BattleUnit& caster, const BattleUnit& recipient, const SkillDefinition& skill);
 	static int physicalDamage(const BattleUnit& attacker, const BattleUnit& defender, std::int64_t skillPower = 0);

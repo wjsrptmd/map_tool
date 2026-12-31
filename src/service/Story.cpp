@@ -4,6 +4,7 @@
 #include "../battle/BattleMapPool.hpp"
 #include "../battle/BattleSkills.hpp"
 #include "../manager/CharacterManager.hpp"
+#include "../manager/ObjectManager.hpp"
 #include "../util/Log.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -41,6 +42,42 @@ void checkProperties(const json& row, std::initializer_list<std::string_view> na
 	for (const auto& entry : row.items())
 		if (std::find(names.begin(), names.end(), entry.key()) == names.end())
 			fail("unknown property " + entry.key());
+}
+
+// A chest occupies its own blocked cell. Approach it from any accessible side.
+void readChest(StoryEvent& event, const json& row, const MapManger& maps, const ObjectManager& objects)
+{
+	checkProperties(row, {"id", "map", "after", "until", "trigger", "label", "hit", "sound", "lines", "chest"});
+	if (row.contains("lines") && !row.at("lines").empty()) fail("chest cannot have dialogue");
+	const auto& spec = row.at("chest");
+	auto& chest = event.chest.emplace();
+	const bool gold = spec.contains("gold");
+	if (gold) checkProperties(spec, {"instance", "gold"});
+	else checkProperties(spec, {"instance", "item", "count"});
+	chest.instance = spec.at("instance").get<std::string>();
+	auto& reward = chest.reward;
+	if (!gold)
+	{
+		reward.item = spec.at("item").get<std::string>();
+		if (reward.item.empty()) fail("chest item cannot be empty");
+	}
+	const auto& amount = spec.at(gold ? "gold" : "count");
+	if (!amount.is_number_integer() || amount < 1 || amount > (gold ? std::numeric_limits<int>::max() : Inventory::stackLimit))
+		fail("invalid chest amount for " + chest.instance);
+	reward.amount = amount.get<int>();
+
+	const auto map = event.point.map;
+	const auto& placed = objects.objects(map.x, map.y);
+	const auto it = std::find_if(placed.begin(), placed.end(), [&](const auto& prop) { return prop.instanceId == chest.instance; });
+	if (it == placed.end()) fail("missing chest placement " + chest.instance);
+	const auto& info = objects.object(it->objectId);
+	if (info.openImage.empty() || info.size != Cell{1, 1} || info.collision.front() != "1")
+		fail("chest requires a solid single-cell object with openImage: " + it->objectId);
+	event.focus.emplace().object = it->objectId;
+	event.point.tile = it->position;
+	for (const auto delta : {Cell{1,0}, Cell{-1,0}, Cell{0,1}, Cell{0,-1}})
+		if (maps.canStepOnMap(map.x, map.y, it->position, it->position + delta)) return;
+	fail("no walkable approach to chest " + chest.instance);
 }
 
 StoryColor rgba(const json& value)
@@ -86,6 +123,46 @@ StoryAction readAction(const json& row, const std::string& path, bool onBattlefi
 		a.kind = Kind::Screen;
 		a.color = rgba(row.at("color"));
 		if (row.contains("from")) a.from = rgba(row.at("from"));
+		duration();
+	}
+	else if (name == "light")
+	{
+		if (onBattlefield) fail("light requires a field actor");
+		a.kind = Kind::Light;
+		a.actor = text("actor");
+		fields.insert({"color", "offset", "height"});
+		a.color = rgba(row.at("color"));
+		a.offset = cell(row.at("offset"));
+		a.height = row.at("height").get<float>();
+		if (!(a.height > 0.f && a.height <= 256.f)) fail("invalid light height");
+		if (row.contains("target"))
+		{
+			a.target = text("target");
+			fields.insert("targetOffset");
+			a.targetOffset = cell(row.at("targetOffset"));
+		}
+		duration();
+	}
+	else if (name == "fracture")
+	{
+		if (onBattlefield) fail("fracture requires a field illustration");
+		a.kind = Kind::Fracture;
+		text("illustration");
+		fields.insert({"color", "at", "strokes"});
+		a.color = rgba(row.at("color"));
+		a.offset = cell(row.at("at"));
+		const auto& strokes = row.at("strokes");
+		if (!strokes.is_array() || strokes.empty()) fail("fracture requires strokes");
+		for (const auto& data : strokes)
+		{
+			checkProperties(data, {"path","color","incoming"});
+			auto& stroke = a.strokes.emplace_back();
+			stroke.ink = rgba(data.at("color"));
+			stroke.incoming = data.value("incoming", false);
+			const auto& path = data.at("path");
+			if (!path.is_array() || path.size() < 2) fail("stroke needs at least two points");
+			for (const auto& p : path) stroke.path.push_back(cell(p));
+		}
 		duration();
 	}
 	else if (name == "camera")
@@ -277,7 +354,7 @@ const PartyMember& Story::profile(const std::string& id) const
 	return it->second;
 }
 
-void Story::load(const MapManger& maps, CharacterManager& characters, const std::vector<PartyMember>& starting)
+void Story::load(const MapManger& maps, const ObjectManager& objects, CharacterManager& characters, const std::vector<PartyMember>& starting)
 {
 	*this = Story{};
 	initial.party = starting;
@@ -364,6 +441,7 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			}
 		}
 		std::set<std::string> flags;
+		std::set<std::string> chestInstances;
 		for (const auto& row : data.at("events"))
 		{
 			auto& e = events.emplace_back();
@@ -386,11 +464,18 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			if (e.stepOn && trigger != "door") fail("stepOn requires a door");
 			e.historyOnly = trigger == "history";
 			e.automatic = trigger == "auto" || e.historyOnly;
-			if (e.historyOnly) checkProperties(row, {"id","map","after","until","trigger","objective","lines"});
+			if (e.historyOnly) checkProperties(row, {"id","map","after","until","trigger","objective","lines","growth"});
 			e.onEnter = trigger == "area";
 			if (!e.automatic && !e.onEnter && trigger != "interact" && trigger != "door" && trigger != "boundary") fail("unknown trigger");
 			e.point.map = cell(row.at("map"));
-			if (!e.automatic)
+			if (row.contains("chest"))
+			{
+				if (trigger != "interact" || !row.contains("hit")) fail("chest requires an interaction and hit rectangle");
+				readChest(e, row, maps, objects);
+				if (!chestInstances.insert(e.chest->instance).second) fail("duplicate chest " + e.chest->instance);
+				e.label = row.at("label").get<std::string>();
+			}
+			else if (!e.automatic)
 			{
 				e.point = readPoint(row, maps, e.wholeEdge);
 				if (trigger != "boundary") e.label = row.at("label").get<std::string>();
@@ -530,6 +615,10 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			{
 				const auto& growth = row.at("growth");
 				e.growthMember = growth.at("member").get<std::string>();
+				e.learnSkill = growth.value("skill", "");
+				e.growthUnless = growth.value("unless", "");
+				if (growth.contains("skill") && !findSkillDefinition(e.learnSkill))
+					fail("unknown growth skill " + e.learnSkill);
 				e.points = growth.value("points", 0);
 				e.unlockHeart = growth.value("unlockHeart", false);
 				if (e.repeat || e.points < 0 || !profile(e.growthMember).profile)
@@ -559,35 +648,46 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 					fail("boundary dialogue requires a follower condition");
 				e.boundaryStep = maps.boundaryStep(e.point.map, e.point.tile, e.destination->map, e.destination->tile);
 			}
+			// Older resource packs keep both properties inside the shop definition.
+			const auto& service = row.contains("shop") ? row.at("shop") : row;
+			if (row.contains("interactFrom") || service.contains("customerAt"))
+			{
+				if (trigger != "interact" || (row.contains("interactFrom") && service.contains("customerAt")))
+					fail("expected one fixed interaction position");
+				const auto& at = row.contains("interactFrom") ? row.at("interactFrom") : service.at("customerAt");
+				e.interactFrom = readPoint(json{{"map",row.at("map")}, {"at",at}}, maps).tile;
+				if (*e.interactFrom == e.point.tile) fail("interaction and approach share a tile");
+			}
+			if (row.contains("displacedTiles") || service.contains("displacedTiles"))
+			{
+				const auto& tiles = (row.contains("displacedTiles") ? row : service).at("displacedTiles");
+				if (trigger != "interact" || !e.repeat || !e.hit || !tiles.is_array()
+					|| (!e.interactFrom && !e.actor.empty()))
+					fail("displacedTiles requires a repeatable fixture with a safe arrival tile");
+				const auto& bounds = maps.chapterMaps();
+				const auto map = std::find_if(bounds.begin(), bounds.end(), [&](const MapBounds& m) {
+					return m.x == e.point.map.x && m.y == e.point.map.y;
+				});
+				for (const auto& tile : tiles)
+				{
+					const Cell former = cell(tile);
+					if (map == bounds.end() || former.x < 0 || former.y < 0
+						|| former.x >= map->width || former.y >= map->height || former == e.interactFrom.value_or(e.point.tile))
+						fail("invalid displaced tile");
+					e.displacedTiles.push_back(former);
+				}
+			}
 			if (row.contains("shop"))
 			{
-				if (trigger != "interact" || !e.repeat || e.actor.empty() || e.destination || !e.battle.empty() || e.hasChoice())
+				if (trigger != "interact" || !e.repeat || e.destination || !e.battle.empty() || e.hasChoice()
+					|| (e.actor.empty() && (!e.hit || !e.focus || !e.interactFrom)))
 					fail("shop requires a repeatable merchant interaction without travel, combat or choices");
 				const auto& data = row.at("shop");
-				checkProperties(data, {"title", "greeting", "stock", "customerAt", "displacedTiles"});
+				checkProperties(data, {"title", "greeting", "stock", "customerAt", "displacedTiles", "merchant"});
 				auto& shop = e.shop.emplace();
-				if (data.contains("customerAt"))
-				{
-					shop.customerAt = readPoint(json{{"map",row.at("map")}, {"at",data.at("customerAt")}}, maps).tile;
-					if (*shop.customerAt == e.point.tile) fail("merchant and customer share a tile");
-				}
-				if (data.contains("displacedTiles"))
-				{
-					if (!shop.customerAt || !data.at("displacedTiles").is_array())
-						fail("displacedTiles requires a list of former floor tiles and customerAt");
-					const auto& bounds = maps.chapterMaps();
-					const auto map = std::find_if(bounds.begin(), bounds.end(), [&](const MapBounds& m) {
-						return m.x == e.point.map.x && m.y == e.point.map.y;
-					});
-					for (const auto& tile : data.at("displacedTiles"))
-					{
-						const Cell former = cell(tile);
-						if (map == bounds.end() || former.x < 0 || former.y < 0
-							|| former.x >= map->width || former.y >= map->height || former == *shop.customerAt)
-							fail("invalid displaced tile");
-						shop.displacedTiles.push_back(former);
-					}
-				}
+				shop.merchant = data.value("merchant", e.actor);
+				if (shop.merchant.empty()) fail("a shop counter requires a merchant");
+				characters.character(shop.merchant);
 				shop.title = data.at("title").get<std::string>();
 				shop.greeting = data.at("greeting").get<std::string>();
 				const auto& stock = data.at("stock");
@@ -649,6 +749,8 @@ void Story::load(const MapManger& maps, CharacterManager& characters, const std:
 			context = "event " + e.id;
 			for (const auto& id : e.after) if (!flags.contains(id)) fail("unknown prerequisite " + id);
 			for (const auto& id : e.until) if (!flags.contains(id)) fail("unknown exclusion " + id);
+			if (!e.growthUnless.empty() && !flags.contains(e.growthUnless))
+				fail("unknown growth exclusion " + e.growthUnless);
 			validateLines("event " + e.id + ".lines", e.lines);
 			for (auto& line : e.lines)
 			{
@@ -883,13 +985,19 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 		// Victory requires eliminating the whole encounter. Keep duplicate monster IDs for each spawn.
 		awardVictoryExperience(party, battles.at(e.battle).enemies);
 	}
-	if (!e.growthMember.empty())
+	if (!e.growthMember.empty() && !state.flags.contains(e.growthUnless))
 	{
 		auto it = std::find_if(party.begin(), party.end(), [&](const auto& m) { return m.id == e.growthMember; });
 		if (it == party.end() || it->storyPoints > (std::numeric_limits<int>::max)() - e.points)
 			fail("invalid growth recipient for " + e.id);
 		it->heartUnlocked |= e.unlockHeart;
 		it->storyPoints += e.points;
+		// History rebuilds learned skills in order. Leave existing slots and duplicate grants alone.
+		if (!e.learnSkill.empty() && std::find(it->skills.begin(), it->skills.end(), e.learnSkill) == it->skills.end())
+		{
+			it->skills.push_back(e.learnSkill);
+			if (it->equippedSkills.size() < maxEquippedSkills()) it->equippedSkills.push_back(e.learnSkill);
+		}
 	}
 	state.progress.history.push_back({ e.id, option });
 	state.flags.insert(e.id);

@@ -44,6 +44,8 @@ struct FieldUiStyle
 		float height = 60.f;
 		float menuWidth = 192.f;
 		float maxLocationWidth = 460.f;
+		float pickupCenterY = 0.26f;
+		float pickupIconSize = 48.f;
 		float padding = 18.f;
 		float cut = 12.f;
 	} hud;

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <fstream>
 #include <cstdint>
+#include <cstdlib>
 #include <set>
 
 namespace maptool
@@ -51,7 +52,7 @@ int number(const Json& row, const char* key, int fallback, int minimum = 0, int 
 void configure(BattleUnit& unit, const Json& row, const std::string& at, const BattleRules* rules)
 {
 	keys(row, {"actor", "at", "facing", "classId", "attributes", "combat", "skills", "learnedSkills", "equippedSkills", "hp", "mp",
-		"mpRegen", "passive", "infiniteHp", "defending", "traits", "flags", "element", "statusModifiers","initialStatuses"}, at);
+		"skillLevels", "mpRegen", "passive", "infiniteHp", "defending", "traits", "flags", "element", "statusModifiers","initialStatuses"}, at);
 	unit.direction = row.value("facing", unit.direction);
 	if (unit.direction != "left" && unit.direction != "right" && unit.direction != "up" && unit.direction != "down")
 		fail(at + " invalid facing " + unit.direction);
@@ -104,6 +105,19 @@ void configure(BattleUnit& unit, const Json& row, const std::string& at, const B
 	unit.mp = std::min(unit.base.maxMp, number(row, "mp", unit.base.maxMp, 0, derived ? INT32_MAX : unit.base.maxMp));
 	if (row.contains("skills") || row.contains("learnedSkills") || row.contains("equippedSkills"))
 		unit.skills = readSkillLoadout(row, at).equipped;
+	if (row.contains("skillLevels"))
+	{
+		const auto& levels = row.at("skillLevels");
+		if (!levels.is_object()) fail(at + " skillLevels must be an object");
+		for (const auto& [id, value] : levels.items())
+		{
+			if (std::find(unit.skills.begin(), unit.skills.end(), id) == unit.skills.end())
+				fail(at + " cannot set the level of an unequipped skill " + id);
+			const int base = skillLevelFor(unit.actorDefinitionId, id).current;
+			const int level = number(levels, id.c_str(), base, base, skillGrowthLimit(id));
+			if (level > base) unit.growth.skills[id] = level - base;
+		}
+	}
 }
 
 std::string label(const std::string& key)
@@ -796,6 +810,8 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 	const auto checks = trainingFile("checks.json");
 	if (number(checks, "version", 0) != 1 || !checks.at("actions").is_array()) fail("invalid training checks");
 	int index = 0, executed = 0;
+	std::size_t recordSpells = 0;
+	getenv_s(&recordSpells, nullptr, 0, "MAP_TOOL_CAPTURE_SPELLS");
 	const auto cell = [](const Json& xy) { return Cell{xy.at(0).get<int>(), xy.at(1).get<int>()}; };
 	for (const auto& test : checks.at("actions"))
 	{
@@ -869,7 +885,7 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			for (const auto recipient : battle.statusTargets())
 			{
 				const auto status = BattleResolver::status(session.tactics(), *session.unit(actor),
-					*session.unit(recipient), *battle.targetingSkill());
+					*session.unit(recipient), *battle.targetingSkill(), manhattan(aim,session.unit(recipient)->cell));
 				actual.push_back({recipient, status.chanceBp / 100.0, status.effect.turns});
 			}
 			if (actual != test.at("statusOdds")) fail(at + " status preview " + actual.dump());
@@ -881,7 +897,7 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			for (const auto recipient : battle.elementTargets())
 			{
 				const auto hit = BattleResolver::forecast(session.board(), session.tactics(), *session.unit(actor),
-					*session.unit(recipient), *battle.targetingSkill());
+					*session.unit(recipient), *battle.targetingSkill(), false, manhattan(aim,session.unit(recipient)->cell));
 				actual.push_back({recipient, hit.typePercent, hit.matchPercent, hit.shownDamage()});
 			}
 			if (actual != test.at("elements")) fail(at + " elemental preview " + actual.dump());
@@ -916,6 +932,17 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 		{
 			if (pass) press(sf::Keyboard::Key::F6);
 			if (battle.inputState() != BattleInputState::Animating || !notice_.empty()) fail(at + " action failed");
+			if (!pass && recordSpells && test.value("recordCast",false) && skill->motion.visual)
+			{
+				const auto& view = battle.presentation();
+				const int frames = static_cast<int>(std::ceil((view.castLead() + skill->motion.cast +
+					skill->motion.travel + skill->motion.visual->duration) * 25.f));
+				for (int frame = 0; frame <= frames; ++frame)
+				{
+					if (frame) battle.update(.04f, input);
+					capture("cast-" + std::to_string(index) + "-" + std::to_string(1000+frame));
+				}
+			}
 			if (skill->effect == SkillEffect::Heal && skill->motion.visual && skill->motion.cast >= 0.f)
 			{
 				const auto& motion = skill->motion;
@@ -1001,6 +1028,13 @@ void BattleTraining::check(BattleScene& scene, const sf::RenderWindow& window, c
 			}
 			if (test.contains("skipped") && scene.session().unit(target)->skipsTurn() != test.at("skipped").get<bool>())
 				fail(at + " incorrect status result");
+			if (test.contains("shields"))
+			{
+				Json shields = Json::array();
+				for (const auto& unit : scene.session().units())
+					if (unit.shield > 0) shields.push_back({unit.id, unit.shield, unit.shieldTurns});
+				if (shields != test.at("shields")) fail(at + " shield amounts and durations " + shields.dump());
+			}
 			if (test.contains("spent"))
 			{
 				std::map<std::string,int> spent;

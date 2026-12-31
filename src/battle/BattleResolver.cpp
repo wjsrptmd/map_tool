@@ -11,7 +11,7 @@ namespace maptool
 namespace
 {
 int elementalDamage(const BattleRules& rules, const BattleUnit& attacker, const BattleUnit& target,
-	const SkillDefinition& skill, int baseDamage, AttackForecast& hit)
+	const SkillDefinition& skill, int baseDamage, int damagePercent, AttackForecast& hit)
 {
 	const auto& table = rules.elements;
 	hit.attackElement = table.skillElement(skill.id);
@@ -35,12 +35,13 @@ int elementalDamage(const BattleRules& rules, const BattleUnit& attacker, const 
 		hit.dealtPercent = factor(attacker, true, hit.attackTraits);
 		hit.receivedPercent = factor(target, false, hit.defenseTraits);
 	}
-	// Five integer percentages, rounded once. Split before the final two factors
-	// to avoid overflowing even at INT32_MAX damage and the largest allowed bonuses.
+	// Preserve hundredths until all six percentages have been applied. Split
+	// before multiplying the last three factors (at most 500 cubed).
 	constexpr std::int64_t denominator = 10000000000LL;
 	const auto base = std::int64_t(baseDamage) * (100 + hit.bonusPercent) * hit.matchPercent * hit.typePercent;
-	const auto traits = hit.dealtPercent * hit.receivedPercent;
-	const auto damage = (base / denominator) * traits + ((base % denominator) * traits + denominator / 2) / denominator;
+	const auto factors = std::int64_t(hit.dealtPercent) * hit.receivedPercent * damagePercent;
+	const auto hundredths = (base / denominator) * factors + (base % denominator) * factors / denominator;
+	const auto damage = (hundredths + 50) / 100;
 	return static_cast<int>(std::clamp<std::int64_t>(damage, rules.minimum, INT32_MAX));
 }
 
@@ -69,9 +70,12 @@ Cell BattleResolver::straightMove(const std::vector<Cell>& path)
 }
 
 AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTactics& rules,
-	const BattleUnit& attacker, const BattleUnit& recipient, const SkillDefinition& skill, bool counterStrike)
+	const BattleUnit& attacker, const BattleUnit& recipient, const SkillDefinition& skill, bool counterStrike,
+	int distanceFromCenter)
 {
 	AttackForecast hit;
+	const auto* ring = skill.ring(distanceFromCenter);
+	const int damagePercent = ring ? ring->damagePercent : skill.damagePercent;
 	const bool basic = skill.id == attacker.base.basicAttack;
 	int bonus = 0;
 	bool counterAllowed = true;
@@ -161,7 +165,9 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 	const auto extra = (std::int64_t(hit.beforeBonuses) * hit.traitDamagePercent + 99) / 100;
 	const int boosted = static_cast<int>(std::min<std::int64_t>(INT32_MAX, hit.beforeBonuses + extra));
 	const auto normal = balance && rules.useElements && (skill.effect == SkillEffect::Spell || skill.effect == SkillEffect::Strike)
-		? elementalDamage(*balance, attacker, recipient, skill, boosted, hit) : scale(boosted, 100 + bonus);
+		? elementalDamage(*balance, attacker, recipient, skill, boosted, damagePercent, hit)
+		: static_cast<int>(std::clamp<std::int64_t>(
+			(std::int64_t(boosted) * (100 + bonus) * damagePercent + 5000) / 10000, floor, INT32_MAX));
 	hit.damage = guarded(normal, recipient.defending);
 	hit.criticalDamage = guarded(scale(normal, critScale), recipient.defending);
 	hit.absorbed = std::min(hit.damage,recipient.shield);
@@ -197,7 +203,7 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 		counter = guarded(std::max(floor,physicalDamage(recipient,attacker)),attacker.defending);
 	if ((counter || hit.canReply || !hit.counterSurvival.empty()) && !skill.statusTag.empty())
 	{
-		const auto effect = status(rules, attacker, recipient, skill);
+		const auto effect = status(rules, attacker, recipient, skill, distanceFromCenter);
 		if (effect.effect.skip) hit.counterChanceBp -= effect.chanceBp;
 	}
 	const auto preventDeath = [&](const BattleUnit& victim, const BattleUnit& source, int& amount, std::string& save) {
@@ -234,9 +240,7 @@ AttackForecast BattleResolver::forecast(const BattleBoard& board, const BattleTa
 int BattleResolver::shield(const BattleTactics& tactics, const BattleUnit& caster, const SkillDefinition& skill)
 {
 	if (!tactics.rules) return skill.power;
-	const auto action = tactics.rules->skill(skill);
-	return static_cast<int>(std::clamp<std::int64_t>(
-		action.power + std::int64_t(caster.attributes.heart) * action.heartScale, 0, INT32_MAX));
+	return tactics.rules->skill(skill).shieldPower(caster);
 }
 
 int BattleResolver::healing(const BattleTactics& tactics, const BattleUnit& caster, const BattleUnit& target,
@@ -263,7 +267,7 @@ std::string BattleResolver::blockedBy(const BattleTactics& tactics, const Battle
 }
 
 StatusForecast BattleResolver::status(const BattleTactics& tactics, const BattleUnit& caster,
-	const BattleUnit& target, const SkillDefinition& skill)
+	const BattleUnit& target, const SkillDefinition& skill, int distanceFromCenter)
 {
 	StatusForecast result;
 	const auto& tag = skill.statusTag;
@@ -282,6 +286,8 @@ StatusForecast BattleResolver::status(const BattleTactics& tactics, const Battle
 		}
 	}
 	if (!result.enabled) return result;
+	if (const auto* ring = skill.ring(distanceFromCenter); ring && ring->statusChance >= 0)
+		result.base = ring->statusChance;
 	if (const auto old = target.statuses.find(tag); old != target.statuses.end())
 		result.effect.stacks = std::min(result.effect.maxStacks, old->second.stacks + 1);
 	if (result.effect.beneficial)

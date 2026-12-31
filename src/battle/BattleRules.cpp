@@ -97,7 +97,11 @@ int BattleUnit::stat(BattleStat key) const noexcept
 	std::int64_t flat = key == BattleStat::Move ? moveBonus : 0, percent = 0;
 	for (const auto& [id, effect] : statuses)
 	{
-		if (key == BattleStat::Move) flat -= effect.movePenalty;
+		if (key == BattleStat::Move)
+		{
+			if (effect.immobilize) return 0;
+			flat -= effect.movePenalty;
+		}
 		const auto it = effect.modifiers.find(key);
 		if (it == effect.modifiers.end()) continue;
 		flat += it->second.flat * effect.stacks;
@@ -139,7 +143,7 @@ void BattleRules::loadStatuses(const std::filesystem::path& file, bool training)
 		for (const auto& [id, row] : definitions.items())
 		{
 			if (id.empty() || id == "*") fail("invalid status ID");
-			fields(row, {"chance","turns","skip","silence","damagePerTurn","movePenalty","flat","percent","maxStacks",
+			fields(row, {"chance","turns","skip","silence","immobilize","damagePerTurn","movePenalty","flat","percent","maxStacks",
 				"removable","removalPriority"}, id);
 			auto& status = statuses[id];
 			status.chance = read(row,"chance",0,100,100);
@@ -149,10 +153,11 @@ void BattleRules::loadStatuses(const std::filesystem::path& file, bool training)
 			effect.movePenalty = read(row,"movePenalty",0,100);
 			effect.skip = row.value("skip",false);
 			effect.silence = row.value("silence",false);
+			effect.immobilize = row.value("immobilize",false);
 			effect.maxStacks = read(row,"maxStacks",1,9,1);
 			effect.removable = row.value("removable",true);
 			effect.removalPriority = read(row,"removalPriority",0,100);
-			bool hostile = effect.damagePerTurn || effect.movePenalty || effect.skip || effect.silence;
+			bool hostile = effect.damagePerTurn || effect.movePenalty || effect.skip || effect.silence || effect.immobilize;
 			const auto loadModifiers = [&](const char* field, bool relative) {
 				if (!row.contains(field)) return;
 				const auto& stats = row.at(field);
@@ -295,7 +300,11 @@ std::shared_ptr<const BattleRules> loadBattleRules(const std::filesystem::path& 
 				entry.heartScale = read(row, "heartScale", 0, 1000, entry.heartScale);
 			}
 			else if (r->revised && def->effect == SkillEffect::Shield)
-				fields(row, {"power"}, "skills." + id);
+			{
+				fields(row, {"power","shieldMagicPercent","shieldTurns"}, "skills." + id);
+				entry.shieldMagicPercent = read(row, "shieldMagicPercent", 0, 500, 0);
+				entry.shieldTurns = read(row, "shieldTurns", 0, 99, 0);
+			}
 			else if (r->revised && !def->statusTag.empty())
 			{
 				fields(row, {"kind"}, "skills." + id);
@@ -335,6 +344,13 @@ BattleRules::Skill BattleRules::skill(const SkillDefinition& def) const
 	const bool physical = def.effect == SkillEffect::Strike;
 	return { !physical, physical, 0, 0, def.power, def.usesHeart ? (revised ? heartPerPoint : 1) : 0,
 		0, revised && def.effect == SkillEffect::Heal ? 1 : 0, physical };
+}
+
+int BattleRules::Skill::shieldPower(const BattleUnit& caster) const
+{
+	const auto flat = power + std::int64_t(caster.attributes.heart) * heartScale;
+	const auto magic = std::int64_t(caster.stat(BattleStat::Magic)) * shieldMagicPercent;
+	return static_cast<int>(std::clamp<std::int64_t>((flat * 100 + magic + 50) / 100, 0, INT32_MAX));
 }
 
 std::int64_t BattleRules::Skill::healingPower(const BattleUnit& caster) const

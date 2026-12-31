@@ -343,7 +343,8 @@ std::set<std::pair<BattleUnitId, std::string>> BattleController::previewTraits()
 	for (const auto id : ids)
 	{
 		const auto& recipient = *session_.unit(id);
-		const auto status = BattleResolver::status(session_.tactics(), actor, recipient, *skill);
+		const int distance = manhattan(target->cell, recipient.cell);
+		const auto status = BattleResolver::status(session_.tactics(), actor, recipient, *skill, distance);
 		add(id, status.block);
 		for (const auto& trait : status.casterTraits) add(actor.id, trait);
 		for (const auto& trait : status.targetTraits) add(id, trait);
@@ -355,7 +356,7 @@ std::set<std::pair<BattleUnitId, std::string>> BattleController::previewTraits()
 		}
 		else if (skill->effect == SkillEffect::Strike || skill->effect == SkillEffect::Spell)
 		{
-			const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill);
+			const auto hit = BattleResolver::forecast(session_.board(), session_.tactics(), actor, recipient, *skill, false, distance);
 			for (const auto& trait : hit.attackTraits) add(actor.id, trait);
 			for (const auto& trait : hit.defenseTraits) add(id, trait);
 			if (hit.counterBp && hit.hitBp < 10000) add(actor.id, hit.evadeCounterSurvival);

@@ -600,8 +600,9 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 {
 	const std::string field = "skills." + id;
 	if (id.empty()) throw std::runtime_error("skill ID must be non-empty");
-	requireKeys(value, { "primary", "cost", "range", "effect", "power", "canAttackAfterMove", "usesHeart",
-		"mode", "radius", "cast", "travel", "launchFromNextCell", "arcHeight", "acceleration", "visual", "statusTag", "target", "remove" }, field);
+	requireKeys(value, { "primary", "cost", "range", "effect", "power", "damagePercent", "canAttackAfterMove", "usesHeart",
+		"mode", "radius", "cast", "travel", "launchFromNextCell", "arcHeight", "acceleration", "visual", "statusTag", "target", "remove",
+		"impactScale", "impactPerTarget", "outerRings", "descriptionKey" }, field);
 	for (const auto* required : { "effect", "cost", "range", "mode" })
 		if (!value.contains(required)) throw std::runtime_error(field + "." + required + " is required");
 	const auto primary = primaryStats.find(value.value("primary", std::string("none")));
@@ -652,6 +653,32 @@ SkillDefinition readSkill(const std::string& id, const json& value, const std::f
 	SkillDefinition skill{ id, primary->second, cost, range, target,
 		effect->second, power, value.value("canAttackAfterMove", true), readMotion(value, field, dir, cache),
 		value.value("usesHeart", false), radius, tag };
+	if (value.contains("damagePercent"))
+	{
+		skill.damagePercent = integer(value.at("damagePercent"), 1, field + ".damagePercent");
+		if (skill.damagePercent > 500 || (skill.effect != SkillEffect::Spell && skill.effect != SkillEffect::Strike))
+			throw std::runtime_error(field + ".damagePercent requires a spell or strike and a percentage in 1..500");
+	}
+	skill.descriptionKey = value.value("descriptionKey", "");
+	skill.motion.impactScale = number(value, "impactScale", 1.f, 5.f, field);
+	if (skill.motion.impactScale <= 0.f) throw std::runtime_error(field + ".impactScale must be positive");
+	skill.motion.impactPerTarget = value.value("impactPerTarget", false);
+	if (value.contains("outerRings"))
+	{
+		const auto& rings = value.at("outerRings");
+		if (!rings.is_array() || !radius || rings.size() != static_cast<std::size_t>(radius)
+			|| (skill.effect != SkillEffect::Spell && skill.effect != SkillEffect::Strike))
+			throw std::runtime_error(field + ".outerRings requires one row per outer attack distance");
+		for (const auto& ring : rings)
+		{
+			requireKeys(ring, {"damagePercent","statusChance"}, field + ".outerRings");
+			const auto damage = integer(ring.at("damagePercent"), 1, field + ".outerRings.damagePercent");
+			const auto chance = ring.contains("statusChance") ? integer(ring.at("statusChance"), 0, field + ".outerRings.statusChance") : -1;
+			if (damage > 500 || chance > 100 || (chance >= 0 && tag.empty()))
+				throw std::runtime_error(field + ".outerRings invalid damage or status chance");
+			skill.outerRings.push_back({damage, chance});
+		}
+	}
 	if (value.contains("launchFromNextCell"))
 	{
 		if (!value.at("launchFromNextCell").is_boolean())
@@ -708,7 +735,8 @@ void loadCombatConfig(const std::filesystem::path& file)
 				throw std::runtime_error(field + " requires one to four upgrades");
 			for (const auto& patch : levels)
 			{
-				requireKeys(patch, {"powerBonus","range","radius","cost"}, field);
+				requireKeys(patch, {"powerBonus","range","radius","cost","damagePercent","statusTag",
+					"impactScale","impactPerTarget","outerRings","descriptionKey"}, field);
 				if (patch.empty()) throw std::runtime_error(field + " empty upgrade");
 				auto ranked = base;
 				for (const auto& [key, value] : patch.items())
@@ -889,8 +917,8 @@ std::string skillEffectKey(SkillEffect effect)
 
 void validateStatusSkills(const BattleRules& rules)
 {
-	for (const auto& [id, skill] : config.skills)
-	{
+	const auto validate = [&](const SkillDefinition& skill) {
+		const auto& id = skill.id;
 		for (const auto& tag : skill.removal.tags)
 		{
 			const auto it = rules.statuses.find(tag);
@@ -900,7 +928,7 @@ void validateStatusSkills(const BattleRules& rules)
 				(!effect.beneficial && !(effect.modifiers.empty() ? skill.removal.ailments : skill.removal.debuffs)))
 				fail("skills." + id + ".remove.tags incompatible status " + tag);
 		}
-		if (skill.statusTag.empty()) continue;
+		if (skill.statusTag.empty()) return;
 		const auto it = rules.statuses.find(skill.statusTag);
 		if (it == rules.statuses.end())
 			fail("skills." + id + " unknown statusTag " + skill.statusTag);
@@ -910,6 +938,12 @@ void validateStatusSkills(const BattleRules& rules)
 			fail("skills." + id + " requires a stat penalty");
 		if (skill.effect == SkillEffect::Skip && !it->second.effect.skip)
 			fail("skills." + id + " requires a skipping status");
+	};
+	for (const auto& [id, skill] : config.skills)
+	{
+		validate(skill);
+		if (const auto it = config.skillRanks.find(id); it != config.skillRanks.end())
+			for (const auto& rank : it->second) validate(rank);
 	}
 }
 

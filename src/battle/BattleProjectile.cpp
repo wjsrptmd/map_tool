@@ -52,6 +52,7 @@ void BattleRenderer::drawAttackEffect(sf::RenderTarget& out, sf::Vector2f hand, 
 			sprite.setRotation(tangent.angle());
 			if (tangent.x < 0.f) sprite.setScale({ 1.f, -1.f });
 		}
+		if (layer.phase == EffectPhase::Impact) sprite.scale({motion.impactScale, motion.impactScale});
 		out.draw(sprite, layer.additive ? sf::BlendAdd : sf::BlendAlpha);
 	}
 }

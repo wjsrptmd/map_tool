@@ -15,6 +15,7 @@
 namespace maptool
 {
 class CharacterManager;
+class ObjectManager;
 
 struct StoryStep
 {
@@ -51,7 +52,7 @@ struct StoryCard
 
 struct StoryAction
 {
-	enum class Kind { Wait, Face, Move, Pose, Hop, Sound, Audio, Camera, Screen, Approach };
+	enum class Kind { Wait, Face, Move, Pose, Hop, Sound, Audio, Camera, Screen, Approach, Light, Fracture };
 	// One route per battle enemy. Both endpoints are relative to the player's feet.
 	struct Entrance
 	{
@@ -75,6 +76,15 @@ struct StoryAction
 	Cell offset{};
 	StoryColor color{};
 	std::optional<StoryColor> from;
+	// Offsets use unscaled sprite pixels. Illustration strokes use original image pixels.
+	Cell targetOffset{};
+	struct Stroke
+	{
+		std::vector<Cell> path;
+		StoryColor ink;
+		bool incoming = false;
+	};
+	std::vector<Stroke> strokes;
 	std::string source;
 };
 
@@ -98,15 +108,22 @@ struct StoryPoint
 
 struct StoryShop
 {
-	std::string title, greeting;
+	std::string title, greeting, merchant;
 	std::vector<ShopOffer> stock;
-	std::optional<Cell> customerAt; // Fixed service position for merchants behind a counter.
-	std::vector<Cell> displacedTiles; // Former floor tiles blocked or enclosed by new fixtures.
+};
+
+struct StoryChest
+{
+	std::string instance;
+	Pickup reward;
 };
 
 struct StoryEvent
 {
 	std::optional<StoryShop> shop;
+	std::optional<Cell> interactFrom; // Fixed approach tile, e.g. the public side of a counter.
+	std::vector<Cell> displacedTiles; // Old floor positions covered by a new fixture.
+	std::optional<StoryChest> chest;
 	std::optional<Cell> signOffset; // World pixels from the interaction point to its label.
 	std::optional<Atmosphere> atmosphere;
 	std::string id;
@@ -175,6 +192,8 @@ struct StoryEvent
 	std::string grantedItem(int option) const { return itemOption < 0 || itemOption == option ? item : std::string{}; }
 	bool hasChoice() const { return !options[0].empty(); }
 	std::string growthMember;
+	std::string learnSkill;
+	std::string growthUnless;
 	int points = 0;
 	bool unlockHeart = false;
 	std::string join;
@@ -237,7 +256,7 @@ struct StoryState
 class Story
 {
 public:
-	void load(const MapManger& maps, CharacterManager& characters, const std::vector<PartyMember>& starting);
+	void load(const MapManger& maps, const ObjectManager& objects, CharacterManager& characters, const std::vector<PartyMember>& starting);
 	bool enabled() const { return !events.empty(); }
 	void commit(StoryState& state, const StoryEvent& event, int option = -1) const;
 	StoryState restoreHistory(const StoryProgress& progress, Cell savedMap) const;

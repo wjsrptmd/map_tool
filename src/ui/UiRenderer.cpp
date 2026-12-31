@@ -483,7 +483,8 @@ std::string UiResources::skillEffectText(const SkillDefinition& skill, const Bat
 	const auto kind = status.effectKinds.find(skillEffectKey(skill.effect));
 	const auto fallback = kind == status.effectKinds.end()
 		? (labels.contains("unknown") ? labels.at("unknown") : "unknown") : kind->second;
-	const auto text = skill.id.empty() ? fallback : localizedText("skill." + skill.id + ".description", fallback);
+	const auto text = skill.id.empty() ? fallback : localizedText(
+		skill.descriptionKey.empty() ? "skill." + skill.id + ".description" : skill.descriptionKey, fallback);
 	int power = skill.power;
 	int chance = 0, turns = 0, damage = 0, penalty = 0, stacks = 1;
 	std::string changes;
@@ -500,6 +501,11 @@ std::string UiResources::skillEffectText(const SkillDefinition& skill, const Bat
 		}
 		const auto action = rules->skill(skill);
 		power = action.power;
+		if (skill.effect == SkillEffect::Shield)
+		{
+			power = action.shieldPower(caster);
+			turns = action.shieldTurns;
+		}
 		if (skill.effect == SkillEffect::Heal)
 			power = static_cast<int>(std::min<std::int64_t>(INT32_MAX, action.healingPower(caster)));
 	}
@@ -510,6 +516,36 @@ std::string UiResources::skillEffectText(const SkillDefinition& skill, const Bat
 		{ "removeStacks", skill.removal.stacks ? std::to_string(skill.removal.stacks) : localizedText("battle.remove.all") },
 		{ "turns", std::to_string(turns) }, { "damage", std::to_string(damage) }, { "penalty", std::to_string(penalty) },
 		{ "power", std::to_string(power) } });
+}
+
+void FieldMenu::drawLocationArrow(sf::RenderTarget& target, sf::Vector2f point, float radius, sf::Color color) const
+{
+	const auto& style = resources_.mapStyle;
+	const float lift = style.bobHeight * (1.f + std::sin(6.2831853f * mapSeconds_ / style.bobPeriod));
+	const auto edge = resources_.fieldStyle.inset.bottom;
+	const auto trim = style.current.label;
+	// Keep the dot at the exact tile. Only the arrow above it moves.
+	sf::CircleShape dot(radius * .26f, 24);
+	dot.setPosition(point - sf::Vector2f{radius,radius} * .26f);
+	dot.setFillColor(trim);
+	dot.setOutlineThickness(radius * .12f);
+	dot.setOutlineColor(edge);
+	target.draw(dot);
+
+	const auto center = snap(point - sf::Vector2f{0.f, radius * 1.83f + lift});
+	const auto arrow = [&](float border, sf::Color tint) {
+		const float w = .38f + border, h = 1.08f + border;
+		const float shoulder = 1.f + 2.f * border;
+		const sf::Vector2f shape[] = {{-w,-h},{w,-h},{w,-border},{shoulder,-border},
+			{0.f,1.f+border},{-shoulder,-border},{-w,-border}};
+		sf::Vertex fan[9];
+		fan[0] = {center - sf::Vector2f{0.f, radius * border}, tint};
+		for (int i = 0; i <= 7; ++i) fan[i+1] = {center + shape[i%7] * radius, tint};
+		target.draw(fan, 9, sf::PrimitiveType::TriangleFan);
+	};
+	arrow(.21f, edge);
+	arrow(.11f, trim);
+	arrow(0.f, color);
 }
 
 void FieldMenu::drawWorldMap(sf::RenderTarget& target, sf::FloatRect chart) const
@@ -543,7 +579,6 @@ void FieldMenu::drawWorldMap(sf::RenderTarget& target, sf::FloatRect chart) cons
 		const auto& marker = ui.worldMap.places[index];
 		const auto pin = pinFor(marker);
 		drawUiGem(target, ui.fieldStyle.gem, pin, radius, marker.color.value_or(layout.pinColor));
-		drawUiStar(target, pin, radius*.62f, style.current.label);
 		occupied.push_back({pin - sf::Vector2f{radius,radius}, {2.f*radius,2.f*radius}});
 	}
 	for (const auto index : panorama_.worldMarkers)
@@ -635,6 +670,9 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 	const auto position = [&](sf::Vector2f p) { return origin + p * zoom; };
 	const auto radius = layout.pinRadius;
 	const auto cursor = snap(position(cache.focus));
+	// Reserve the full travel of the arrow so captions stay put while it bobs.
+	const float top = radius * 3.3f + 2.f * style.bobHeight;
+	const sf::FloatRect pin{cursor - sf::Vector2f{radius*1.6f,top}, {radius*3.2f,top + radius*.55f}};
 	const auto previous = target.getView();
 	auto clipped = previous;
 	const auto viewport = previous.getViewport();
@@ -658,16 +696,15 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 	const auto caption = [&](sf::Vector2f anchor, const std::string& key, bool indoor, bool here) {
 		const auto size = static_cast<unsigned>(indoor ? layout.houseLabelSize : ui.fontSmall);
 		const auto name = ellipsis(ui.font(), localizedText(key), size, style.labelClearance.x);
-		const float icon = indoor ? 0.f : float(size);
 		const float pad = style.labelPadding;
-		const sf::Vector2f extent{textWidth(ui.font(),name,size) + 2.f*pad + icon,
+		const sf::Vector2f extent{textWidth(ui.font(),name,size) + 2.f*pad,
 			indoor ? layout.houseLabelSize + pad : style.labelHeight};
 		auto p = position(anchor);
 		if (!chart.contains(p)) return;
 		const auto first = chart.position + sf::Vector2f{pad,pad};
 		const auto last = chart.position + chart.size - extent - sf::Vector2f{pad,pad};
 		p = {std::clamp(p.x-extent.x*.5f,first.x,last.x),std::clamp(p.y-extent.y*.5f,first.y,last.y)};
-		const sf::FloatRect pin{cursor - sf::Vector2f{radius,radius}, {radius*2.f,radius*2.f}};
+
 		sf::FloatRect rect{snap(p),extent};
 		const auto clear = [&](const sf::FloatRect& box) {
 			return !box.findIntersection(pin) && std::none_of(captions.begin(),captions.end(),
@@ -680,12 +717,6 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 		}
 		captions.push_back(rect);
 		drawUiFrame(target, plate, rect, plate.cut, here ? layout.pinColor : indoor ? background.trim : layout.trim, plate.stroke);
-		if (!indoor)
-		{
-			drawUiStar(target, rect.position + sf::Vector2f{pad + icon*.35f, extent.y*.5f}, icon*.34f, layout.trim);
-			rect.position.x += icon;
-			rect.size.x -= icon;
-		}
 		drawCenteredText(target, ui.font(), name, size, rect,
 			here ? style.current.label : indoor ? style.indoor.label : style.outdoor.label);
 	};
@@ -698,8 +729,7 @@ void FieldMenu::drawPanorama(sf::RenderTarget& target, sf::FloatRect panel, sf::
 			caption(layer.label, layer.site.label, layer.site.indoor, layer.site.position == current.position);
 		}
 	}
-	drawUiGem(target, ui.fieldStyle.gem, cursor, radius, layout.pinColor);
-	drawUiStar(target, cursor, radius*.62f, style.current.label);
+	drawLocationArrow(target, cursor, radius, layout.arrowColor);
 	target.setView(previous);
 }
 
@@ -807,6 +837,7 @@ void FieldMenu::drawDiagram(sf::RenderTarget& target, sf::FloatRect chart) const
 			case Shape::Icon: drawStyledIcon(target, ui, layer.icon, origin, layer.size, color); break;
 			case Shape::Gem: drawUiGem(target, ui.fieldStyle.gem, p, radius, color); break;
 			case Shape::Star: drawUiStar(target, p, radius, color); break;
+			case Shape::Arrow: drawLocationArrow(target, p, radius, color); break;
 			case Shape::Circle:
 			{
 				sf::CircleShape circle(radius, layer.segments);
@@ -843,6 +874,22 @@ void FieldMenu::drawDiagram(sf::RenderTarget& target, sf::FloatRect chart) const
 		}
 		drawCenteredText(target, font, name, size, label, current ? style.current.label : marker.label);
 	}
+}
+
+void FieldMenu::showPickup(const Pickup& reward, bool collected, float delay)
+{
+	if (!collected) pickupNotice_ = { localizedText("ui.pickup.full"), {} };
+	else
+	{
+		const auto amount = std::to_string(reward.amount);
+		if (reward.item.empty())
+			pickupNotice_ = { tokenFill(localizedText("ui.pickup.gold"), {{"amount", amount}}), "coins" };
+		else
+			pickupNotice_ = { tokenFill(localizedText("ui.pickup.item"),
+				{{"item", localizedText("item." + reward.item + ".name")}, {"amount", amount}}),
+				catalog_ ? catalog_->get(reward.item).icon : std::string{} };
+	}
+	noticeSeconds_ = noticeDuration + delay;
 }
 
 void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vector2i pointer) const
@@ -898,15 +945,28 @@ void FieldMenu::drawHud(sf::RenderTarget& target, const MapManger& maps, sf::Vec
 	const float width = right - left - (hint ? keyWidth + hud.padding * 0.5f : 0.f);
 	drawCenteredText(target, font, ellipsis(font, resources_.menuTitle, size, width), size,
 		{ { left, hud.margin }, { width, hud.height } }, tint);
-	if (noticeSeconds_ > 0.f)
+	if (noticeSeconds_ > 0.f && noticeSeconds_ <= noticeDuration)
 	{
-		const auto message = ellipsis(font, labelOf(resources_.saveLoad.labels, "restoreDone"),
-			size, resources_.canvas.x - hud.padding * 4.f - hud.margin * 2.f);
-		const float noticeWidth = textWidth(font, message, size) + hud.padding * 4.f;
-		const sf::FloatRect notice{ { (resources_.canvas.x - noticeWidth) * 0.5f,
-			resources_.canvas.y - hud.margin - hud.height }, { noticeWidth, hud.height } };
+		const auto& icon = pickupNotice_.icon;
+		const bool hasIcon = !icon.empty() && (resources_.itemIcons.contains(icon) || resources_.icons.contains(icon));
+		const float side = std::min(hud.pickupIconSize, hud.height);
+		const float advance = hasIcon ? side + hud.padding * 0.5f : 0.f;
+		const float inset = hud.padding * (hasIcon ? 1.5f : 2.f);
+		const auto message = ellipsis(font, pickupNotice_.text.empty() ? labelOf(resources_.saveLoad.labels, "restoreDone") : pickupNotice_.text,
+			size, resources_.canvas.x - (inset + hud.margin) * 2.f - advance);
+		const float noticeWidth = textWidth(font, message, size) + inset * 2.f + advance;
+		const float bottom = resources_.canvas.y - hud.margin - hud.height;
+		const float y = pickupNotice_.text.empty() ? bottom :
+			std::clamp(resources_.canvas.y * hud.pickupCenterY - hud.height * 0.5f, hud.margin, bottom);
+		const sf::FloatRect notice{ { (resources_.canvas.x - noticeWidth) * 0.5f, y }, { noticeWidth, hud.height } };
 		drawPanel(target, resources_, "window", notice);
-		drawCenteredText(target, font, message, size, notice, ink);
+		if (hasIcon)
+			drawIcon(target, resources_, icon, { { notice.position.x + inset, notice.getCenter().y - side * 0.5f },
+				{ side, side } }, icon == "coins" ? gold : ink);
+		auto label = notice;
+		label.position.x += advance;
+		label.size.x -= advance;
+		drawCenteredText(target, font, message, size, label, ink);
 	}
 	target.setView(previous);
 }
@@ -951,8 +1011,8 @@ void FieldMenu::drawHeading(sf::RenderTarget& target, sf::FloatRect panel, const
 	const auto shown = ellipsis(font, title, heading, end - x - ui.iconGap * 2.f - theme.starRadius * 2.f);
 	const float mark = x + textWidth(font, shown, heading) + ui.iconGap + theme.starRadius;
 	drawLeftText(target, font, shown, heading, { { x, top }, { end - x, ui.backSize.y } }, gold);
-	drawUiStar(target, { mark, middle }, theme.starRadius, gold);
-	drawRule(target, ui, mark + theme.starRadius, end, middle);
+	if (screen_ != UiScreen::Map) drawUiStar(target, { mark, middle }, theme.starRadius, gold);
+	drawRule(target, ui, mark + (screen_ == UiScreen::Map ? -theme.starRadius : theme.starRadius), end, middle);
 	if (bagPage() || screen_ == UiScreen::Shop)
 	{
 		const auto value = goldAmount(bag_.gold);
@@ -1159,37 +1219,27 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				drawCenteredText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), action, item->key ? muted : ink);
 			}
 		}
-		else if (screen_ == UiScreen::Equipment || screen_ == UiScreen::Journal)
+		else if (screen_ == UiScreen::Equipment)
 		{
-			const bool equipment = screen_ == UiScreen::Equipment;
-			const int page = equipment ? resources_.equipment.rowsPerPage : resources_.journal.rowsPerPage;
-			const auto& labels = equipment ? resources_.equipment.labels : resources_.journal.labels;
-			const float width = equipment ? panel.size.x - resources_.padding * 2.f : 360.f;
-			const int count = equipment
-				? static_cast<int>(std::count_if(live.items.begin(), live.items.end(), [](const UiItem& item) { return item.category == "equipment" && item.count > 0; }))
-				: static_cast<int>(live.records.size());
-			if (count == 0)
-				drawEmptyPage(target, resources_, screen_, panel, body, labelOf(labels, "empty"));
+			const int page = resources_.equipment.rowsPerPage;
+			const auto& labels = resources_.equipment.labels;
+			const float width = panel.size.x - resources_.padding * 2.f;
 			std::vector<const UiItem*> gear;
 			for (const auto& item : live.items)
 				if (item.category == "equipment" && item.count > 0) gear.push_back(&item);
+			const int count = static_cast<int>(gear.size());
+			if (!count) drawEmptyPage(target, resources_, screen_, panel, body, labelOf(labels, "empty"));
 			for (int i = 0; i < page; ++i)
 			{
 				const int index = listScroll_ + i;
 				if (index < 0 || index >= count) break;
 				const sf::FloatRect row{ { panel.position.x + resources_.padding, body + i * (resources_.rowHeight + resources_.rowGap) }, { width, resources_.rowHeight } };
 				if (index == listIndex_) drawPanel(target, resources_, "selected", row);
-				if (equipment)
-				{
-					const auto* item = gear[static_cast<std::size_t>(index)];
-					const auto equipped = item->equipped ? labelOf(resources_.inventory.labels, "equipped") : std::string{};
-					drawListLabel(target, resources_, row, localizedText(item->name), index == listIndex_ ? onSelect : ink, equipped, gold, item->icon);
-				}
-				else
-					drawListLabel(target, resources_, row, localizedText(live.records[static_cast<std::size_t>(index)].title),
-						index == listIndex_ ? onSelect : ink, {}, muted);
+				const auto* item = gear[static_cast<std::size_t>(index)];
+				const auto equipped = item->equipped ? labelOf(resources_.inventory.labels, "equipped") : std::string{};
+				drawListLabel(target, resources_, row, localizedText(item->name), index == listIndex_ ? onSelect : ink, equipped, gold, item->icon);
 			}
-			if (equipment && listIndex_ >= 0 && listIndex_ < static_cast<int>(gear.size()))
+			if (listIndex_ >= 0 && listIndex_ < count)
 			{
 				const auto* item = gear[static_cast<std::size_t>(listIndex_)];
 				const sf::FloatRect action{ { panel.position.x + panel.size.x - resources_.padding - 220.f, panel.position.y + panel.size.y - resources_.padding - resources_.buttonHeight }, { 220.f, resources_.buttonHeight } };
@@ -1198,10 +1248,16 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 				const auto actionLabel = item->equipped ? labelOf(labels, "unequip") : (item->useLabel.empty() ? labelOf(labels, "equip") : item->useLabel);
 				drawCenteredText(target, resources_.font(), actionLabel, static_cast<unsigned>(resources_.fontSmall), action, ink);
 			}
-			if (!equipment && listIndex_ >= 0 && listIndex_ < static_cast<int>(live.records.size()))
+		}
+		else if (screen_ == UiScreen::Journal)
+		{
+			const auto& labels = resources_.journal.labels;
+			const int count = static_cast<int>(live.records.size());
+			if (!count) drawEmptyPage(target, resources_, screen_, panel, body, labelOf(labels, "empty"));
+			if (listIndex_ >= 0 && listIndex_ < count)
 			{
 				const auto& record = live.records[static_cast<std::size_t>(listIndex_)];
-				const float textX = panel.position.x + resources_.padding + width + resources_.sectionGap;
+				const float textX = panel.position.x + resources_.padding;
 				const float textW = panel.position.x + panel.size.x - resources_.padding - textX;
 				const auto place = tokenFill(labelOf(labels, "chapter"), { { "chapter", std::to_string(live.chapter) }, { "map", live.preview ? mapLabel(maps) : live.map } });
 				float lineY = body;
@@ -1214,7 +1270,8 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 					}
 					lineY += resources_.rowGap;
 				};
-				paragraph(place, gold);
+				paragraph(record.id == "objective" ? place : localizedText(record.title), gold);
+				lineY += resources_.iconGap;
 				paragraph(localizedText(record.body), ink);
 				const bool held = !record.itemId.empty() && std::any_of(live.items.begin(), live.items.end(), [&](const UiItem& item) { return item.id == record.itemId && item.count > 0; });
 				if (held)
@@ -1223,6 +1280,24 @@ void FieldMenu::draw(sf::RenderTarget& target, const MapManger& maps, CharacterM
 					for (const auto& item : live.items)
 						if (item.id == record.itemId) heldName = localizedText(item.name);
 					paragraph(tokenFill(labelOf(labels, "item"), { { "name", heldName } }), gold);
+				}
+				if (count > 1)
+				{
+					for (bool next : {false, true})
+					{
+						const auto box = journalButton(next);
+						const bool enabled = next ? listIndex_+1 < count : listIndex_ > 0;
+						const auto id = next ? "journalNext" : "journalPrev";
+						drawPanel(target, resources_, enabled ? "button" : "inset", box);
+						if (enabled) wash(id, box);
+						drawCenteredText(target, resources_.font(), next ? ">" : "<", resources_.fontSmall, box, enabled ? gold : muted);
+					}
+					const auto pages = tokenFill(labelOf(labels, "page"),
+						{{"current",std::to_string(listIndex_+1)},{"total",std::to_string(count)}});
+					const auto left = journalButton(false), right = journalButton(true);
+					const float x = left.position.x + left.size.x;
+					drawCenteredText(target, resources_.font(), pages, resources_.fontSmall,
+						{{x,left.position.y},{right.position.x-x,left.size.y}}, muted);
 				}
 			}
 		}
@@ -2938,9 +3013,10 @@ void FieldMenu::drawShop(sf::RenderTarget& target, CharacterManager& characters,
 	drawHeading(target,panel,localizedText(shop.title));
 	drawPanel(target,ui,"inset",box.welcome);
 	const auto at = box.welcome.position;
-	drawMemberPortrait(target,characters,s.event->actor,{{at.x+20.f,at.y+15.f},{74.f,74.f}});
+	drawMemberPortrait(target,characters,shop.merchant,{{at.x+20.f,at.y+15.f},{74.f,74.f}});
 	const float lineWidth = box.welcome.size.x-148.f;
-	text(localizedText(s.event->label),{{at.x+116.f,at.y+10.f},{lineWidth,36.f}},ui.fontHint,gold);
+	const auto speaker = s.event->actor.empty() ? "character." + shop.merchant + ".name" : s.event->label;
+	text(localizedText(speaker),{{at.x+116.f,at.y+10.f},{lineWidth,36.f}},ui.fontHint,gold);
 	button("shopBuy",box.buy,label("buy"),!s.selling);
 	button("shopSell",box.sell,label("sell"),s.selling);
 	const float left = box.buy.position.x, width = ui.inventory.shop.listWidth;
@@ -3850,7 +3926,8 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 						if (rules)
 						{
 							const auto action = rules->skill(def);
-							power = heal ? action.healingPower(statusUnit(*member)) : action.power;
+							power = heal ? action.healingPower(statusUnit(*member)) :
+								def.effect == SkillEffect::Shield ? action.shieldPower(statusUnit(*member)) : action.power;
 						}
 						stats = statusText(heal ? "growth.healing" : "growth.power") + " " + std::to_string(power) + "    ·    ";
 					}

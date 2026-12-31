@@ -107,6 +107,7 @@ UiMapStyle readMapStyle(const uiStyle::Section& style, sf::Vector2f window)
 			using Shape = UiMapStyle::Layer::Shape;
 			if (shape == "gem") part.shape = Shape::Gem;
 			else if (shape == "star") part.shape = Shape::Star;
+			else if (shape == "arrow") part.shape = Shape::Arrow;
 			else if (shape == "circle")
 			{
 				part.shape = Shape::Circle;
@@ -129,6 +130,9 @@ UiMapStyle readMapStyle(const uiStyle::Section& style, sf::Vector2f window)
 	result.indoor = marker("indoor");
 	result.outdoor = marker("outdoor");
 	result.current = marker("current");
+	const auto& cursor = data.at("current");
+	if (cursor.contains("bobHeight")) result.bobHeight = uiStyle::number(cursor.at("bobHeight"), 0.f, 30.f);
+	if (cursor.contains("bobPeriod")) result.bobPeriod = uiStyle::number(cursor.at("bobPeriod"), .2f, 10.f);
 	return result;
 }
 
@@ -169,6 +173,8 @@ FieldUiStyle readFieldStyle(const std::filesystem::path& file, const UiResources
 	hud.read("height", style.hud.height, 36.f, ui.canvas.y * 0.25f);
 	hud.read("menuWidth", style.hud.menuWidth, 96.f, ui.canvas.x * 0.4f);
 	hud.read("maxLocationWidth", style.hud.maxLocationWidth, 96.f, ui.canvas.x * 0.5f);
+	hud.read("pickupCenterY", style.hud.pickupCenterY, 0.f, 1.f);
+	hud.read("pickupIconSize", style.hud.pickupIconSize, 1.f, ui.canvas.y * 0.25f);
 	hud.read("padding", style.hud.padding, 0.f, style.hud.height * 0.5f);
 	hud.read("cut", style.hud.cut);
 	const auto hover = root.child("hover");
@@ -1012,6 +1018,7 @@ bool UiResources::load(const sf::Font& fallback)
 					layout.tabWidth = uiStyle::number(spec.at("tabWidth"), 1.f, 2048.f);
 					layout.pinRadius = uiStyle::number(spec.at("pinRadius"), 1.f, 100.f);
 					layout.pinColor = options.color(spec.at("pinColor"));
+					layout.arrowColor = spec.contains("arrowColor") ? options.color(spec.at("arrowColor")) : layout.pinColor;
 					layout.worldPinRadius = spec.contains("worldPinRadius")
 						? uiStyle::number(spec.at("worldPinRadius"), 1.f, 100.f) : layout.pinRadius;
 					layout.iconSize = uiStyle::number(spec.at("iconSize"), 1.f, std::min(layout.tabWidth, backSize.y));

@@ -179,8 +179,8 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     for (const auto& field : value.items())
         if (field.key() != "id" && field.key() != "name" && field.key() != "image" && field.key() != "size"
             && field.key() != "sortAnchor" && field.key() != "anchor" && field.key() != "collision"
-            && field.key() != "isOcclusion" && field.key() != "renderParts" && field.key() != "groundImage"
-            && field.key() != "ground")
+            && field.key() != "isOcclusion" && field.key() != "renderParts" && field.key() != "groundImage" && field.key() != "openImage"
+            && field.key() != "opening" && field.key() != "ground")
             maptool::fail("object has unknown key " + field.key());
     DefinedObject defined;
     defined.id = requireText(value, "object", "id");
@@ -189,6 +189,18 @@ DefinedObject readObjectDefinition(const nlohmann::json& value)
     defined.info.image = requireText(value, id, "image");
     if (value.contains("groundImage"))
         defined.info.groundImage = requireText(value, id, "groundImage");
+    if (value.contains("openImage"))
+        defined.info.openImage = requireText(value, id, "openImage");
+    if (value.contains("opening"))
+    {
+        const auto& spec = value.at("opening");
+        if (defined.info.openImage.empty() || !spec.is_object() || spec.size() != 2)
+            maptool::fail(id + " opening needs openImage and a sheet with fps");
+        auto& opening = defined.info.opening.emplace();
+        opening.sheet = requireText(spec, id, "sheet");
+        opening.fps = requirePositiveInt(spec, id, "fps");
+        if (opening.fps > 120) maptool::fail(id + " opening fps exceeds 120");
+    }
     if (!value.contains("size") || !value["size"].is_object()) maptool::fail(id + " needs size");
     const auto& size = value["size"];
     for (const auto& field : size.items())
@@ -383,6 +395,29 @@ void ObjectManager::loadDefinitions(unsigned scale)
                 maptool::fail(id + " canvas size must be divisible by the field scale " + std::to_string(scale));
             info.readCoverage(image, scale);
             requireAnchorPixels(id, info.visualAnchor.pixelX, info.visualAnchor.pixelY, info.imageWidth, info.imageHeight);
+            if (!info.openImage.empty())
+            {
+                if (info.authoredParts || info.isOcclusion)
+                    maptool::fail(id + " openImage requires a single non-occluding sprite");
+                info.openImage = imageInside(objectsDir_, entry.path(), info.openImage.generic_string());
+                sf::Image opened;
+                if (info.openImage == info.image || !opened.loadFromFile(info.openImage))
+                    maptool::fail(id + " invalid openImage: " + info.openImage.generic_string());
+                requireSameCanvas(id, "openImage", imageSize.x, imageSize.y, opened.getSize().x, opened.getSize().y);
+                if (auto& opening = info.opening)
+                {
+                    opening->sheet = imageInside(objectsDir_, entry.path(), opening->sheet.generic_string());
+                    sf::Image sheet;
+                    if (!sheet.loadFromFile(opening->sheet))
+                        maptool::fail(id + " could not load opening sheet");
+                    const auto size = sheet.getSize();
+                    if (size.x % imageSize.x != 0 || size.y % imageSize.y != 0)
+                        maptool::fail(id + " opening sheet must contain whole frames");
+                    opening->columns = static_cast<int>(size.x / imageSize.x);
+                    opening->frames = opening->columns * static_cast<int>(size.y / imageSize.y);
+                    if (opening->frames < 2) maptool::fail(id + " opening needs at least two frames");
+                }
+            }
             if (!info.groundImage.empty())
             {
                 info.groundImage = imageInside(objectsDir_, entry.path(), info.groundImage.generic_string());

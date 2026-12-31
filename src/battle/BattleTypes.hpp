@@ -30,6 +30,8 @@ struct AttackMotion
 	float acceleration = 0.f;
 	std::shared_ptr<const AttackVisual> visual;
 	std::optional<Cell> launchDelta; // Full tile delta to the selected target before cover. Empty uses the hand.
+	float impactScale = 1.f;
+	bool impactPerTarget = false;
 };
 
 // An optional first-turn instruction from the encounter definition.
@@ -232,6 +234,7 @@ struct StatusEffect
 	bool beneficial = false;
 	bool removable = true;
 	int removalPriority = 0;
+	bool immobilize = false;
 };
 
 struct EffectRemoval
@@ -271,6 +274,12 @@ struct BattleUnit
 	std::optional<BattleUnitId> coverAlly;
 	bool defending = false;
 	int shield = 0; // Battle-local absorption; only the stronger shield is kept.
+	int shieldTurns = 0;
+	void absorb(int amount)
+	{
+		shield -= amount;
+		if (!shield) shieldTurns = 0;
+	}
 	int countersUsed = 0; // Legacy packs only.
 	int traitMove = 0, rangeBonus = 0, magicBonus = 0, evasionBonus = 0, criticalDamageBonus = 0;
 	StatusModifiers statusModifiers;

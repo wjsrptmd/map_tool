@@ -169,7 +169,7 @@ struct UiPanorama
 		std::vector<Layer> layers;
 	};
 	std::vector<Sheet> sheets;
-	sf::Color plate, trim, pinColor, backgroundTop, backgroundBottom;
+	sf::Color plate, trim, pinColor, arrowColor, backgroundTop, backgroundBottom;
 	sf::Color indoorTop, indoorBottom;
 	float worldPinRadius;
 	sf::Vector2f singleWindow;
@@ -187,7 +187,7 @@ struct UiMapStyle
 	};
 	struct Layer
 	{
-		enum class Shape { Icon, Gem, Star, Circle } shape;
+		enum class Shape { Icon, Gem, Star, Circle, Arrow } shape;
 		UiIconStyle icon;
 		sf::Vector2f offset;
 		sf::Color color, currentColor, outline;
@@ -202,6 +202,7 @@ struct UiMapStyle
 	sf::Vector2f baseWindow, windowStep, maxSpacing, margin, centerOffset, labelClearance;
 	float minWidth, labelTop, labelHeight, labelPadding, pathInset;
 	Line road, door;
+	float bobHeight = 5.f, bobPeriod = 1.3f;
 	Marker outdoor, indoor, current;
 };
 

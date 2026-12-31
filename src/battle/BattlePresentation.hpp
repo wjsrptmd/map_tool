@@ -86,6 +86,7 @@ public:
 	void clear();
 
 	float castLead() const noexcept { return hits_.empty() ? 0.f : hits_.front().castLead; }
+	const std::vector<BattleUnitId>& secondaryImpacts() const noexcept { return secondaryImpacts_; }
 	const std::optional<AttackPlayback>& effect() const noexcept { return effect_; }
 	const BattleUnitVisualState* visual(BattleUnitId unitId) const noexcept;
 	const std::vector<BattleUnitVisualState>& visuals() const noexcept { return visuals_; }
@@ -127,6 +128,7 @@ private:
 
 	BattleCharacterAssets& assets_;
 	std::vector<BattleUnitVisualState> visuals_;
+	std::vector<BattleUnitId> secondaryImpacts_;
 	std::vector<HitCue> hits_;
 	ActionSounds sounds_;
 	void scheduleSounds(const BattleSession& session, const CommandResult& action, const BattleSounds& sounds);

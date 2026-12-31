@@ -75,6 +75,7 @@ void UiResources::loadBattleStyle(const std::filesystem::path& file)
 		s.read("ally", style.unitHp.ally);
 		s.read("enemy", style.unitHp.enemy);
 		s.read("highlight", style.unitHp.highlight);
+		s.read("shield", style.unitHp.shield);
 	}
 	{
 		const auto s = root.child("arrow");

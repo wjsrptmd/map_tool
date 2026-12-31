@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,15 @@ struct ObjectRenderPart
     bool ground = false;
 };
 
+// Row-major opening frames use the same canvas and foot as the resting images.
+struct ObjectOpening
+{
+    std::filesystem::path sheet;
+    int fps = 0;
+    int columns = 0;
+    int frames = 0;
+};
+
 // One object definition from resources/objects/<id>/info.json.
 struct ObjectInfo
 {
@@ -60,6 +70,8 @@ struct ObjectInfo
     std::vector<ObjectRenderPart> renderParts;
     // Optional floor art shares the canvas and anchor, but never occludes actors.
     std::filesystem::path groundImage;
+    std::filesystem::path openImage; // Same footprint, placement and sort order after collection.
+    std::optional<ObjectOpening> opening;
 };
 
 // One placed object. position is the top-left cell of the footprint, not the image's screen corner.

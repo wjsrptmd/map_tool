@@ -131,6 +131,14 @@ struct SkillDefinition
 	RemovalRule removal;
 	int powerBonus = 0;
 	bool launchFromNextCell = false;
+	int damagePercent = 100; // After defense, before the final elemental rounding.
+	struct Ring { int damagePercent, statusChance; };
+	std::vector<Ring> outerRings; // Index zero is one tile from the selected enemy.
+	std::string descriptionKey;
+	const Ring* ring(int distance) const noexcept
+	{
+		return distance > 0 && distance <= static_cast<int>(outerRings.size()) ? &outerRings[distance-1] : nullptr;
+	}
 	int minimumRange() const noexcept { return launchFromNextCell ? 2 : 1; }
 	bool removesEffects() const { return effect == SkillEffect::Cleanse || effect == SkillEffect::Dispel; }
 };

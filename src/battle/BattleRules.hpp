@@ -32,6 +32,9 @@ struct BattleRules
 		int accuracy = 0, critical = 0;
 		int power = 0, heartScale = 0, healPerWil = 0, healPerMagic = 0;
 		bool physicalStatus = false;
+		int shieldMagicPercent = 0;
+		int shieldTurns = 0; // Zero preserves untimed barriers.
+		int shieldPower(const BattleUnit& caster) const;
 		std::int64_t healingPower(const BattleUnit& caster) const;
 	};
 

@@ -181,6 +181,14 @@ void drawUnitMarker(sf::RenderTarget& out, const BattleUnit& unit, int visibleHp
 		block(bar - sf::Vector2f{ hp.border, hp.border }, { width + 2.f * hp.border, hp.height + 2.f * hp.border }, hp.track);
 		block(bar, { width * fraction, hp.height }, unit.team == Team::Player ? hp.ally : hp.enemy);
 		block(bar, { width * fraction, std::min(hp.height, hp.highlightHeight) }, hp.highlight);
+		if (unit.shield > 0 && unit.base.maxHp > 0)
+		{
+			const float ratio = std::min(1.f, static_cast<float>(unit.shield) / unit.base.maxHp);
+			const float height = hp.height * .5f;
+			const sf::Vector2f start{ bar.x, bar.y + hp.height + hp.border };
+			block(start - sf::Vector2f{hp.border, 0.f}, {width + 2.f * hp.border, height + hp.border}, hp.track);
+			block(start, {std::max(1.f, width * ratio), height}, hp.shield);
+		}
 	}
 	if (!selected || !arrow.visible) return;
 
@@ -779,6 +787,9 @@ void BattleRenderer::draw(sf::RenderTarget& out, const BattleController& battle,
 		}
 		else source.x += aim.x < source.x ? -20.f : 20.f;
 		drawAttackEffect(out, source, aim, *shot);
+		if (shot->phase == EffectPhase::Impact && shot->motion.impactPerTarget)
+			for (const auto id : battle.presentation().secondaryImpacts())
+				drawAttackEffect(out, source, point(id, shot->motion.visual->targetHeight), *shot);
 	};
 	if (shot && !foreground) renderShot();
 	if (tiles.showPathDots && showMoves && selected && selected->cell != cursor)

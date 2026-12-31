@@ -1,4 +1,5 @@
 #include "FieldController.hpp"
+#include "../render/FacingResolve.hpp"
 #include "../model/Localization.hpp"
 #include "../ui/UiFrame.hpp"
 #include <algorithm>
@@ -16,6 +17,41 @@ sf::Color color(const StoryColor& rgba)
 float wrap(float x, float width)
 {
 	return x - std::floor(x / width) * width;
+}
+
+float ease(float t)
+{
+	t = std::clamp(t, 0.f, 1.f);
+	return t * t * (3.f - 2.f * t);
+}
+
+sf::Color opacity(sf::Color ink, float amount)
+{
+	ink.a = static_cast<std::uint8_t>(ink.a * std::clamp(amount, 0.f, 1.f));
+	return ink;
+}
+
+// Soft additive light falls to zero at the rim. No cached full-screen images.
+void halo(sf::RenderTarget& out, sf::Vector2f point, float radius, sf::Color ink)
+{
+	if (!ink.a || radius <= 0.f) return;
+	sf::Vertex fan[34];
+	fan[0] = {point, ink};
+	ink.a = 0;
+	for (int i = 0; i <= 32; ++i)
+	{
+		const float angle = i * .19634954f;
+		fan[i+1] = {point + sf::Vector2f(std::cos(angle), std::sin(angle)) * radius, ink};
+	}
+	out.draw(fan, 34, sf::PrimitiveType::TriangleFan, sf::BlendAdd);
+}
+
+void glint(sf::RenderTarget& out, sf::Vector2f at, float size, sf::Color ink)
+{
+	if (size <= 0.f || !ink.a) return;
+	halo(out, at, size * 3.2f, opacity(ink, .38f));
+	halo(out, at, size * 1.25f, ink);
+	drawUiStar(out, at, size, {255, 255, 245, ink.a});
 }
 }
 
@@ -152,6 +188,155 @@ void FieldController::drawAtmosphere(sf::RenderTarget& out, const FieldCameraSta
 		}
 	}
 	out.draw(pixels);
+}
+
+void FieldController::drawStoryLight(sf::RenderTarget& out, const FieldCameraState& camera) const
+{
+	const auto& a = action_->step;
+	const auto* source = actionActor(a.actor);
+	const auto* receiver = a.target.empty() ? source : actionActor(a.target);
+	if (!source || !receiver) return;
+	const float t = action_->elapsed / a.seconds;
+	const float zoom = view_.worldDrawScale();
+	const auto anchor = [&](const auto& actor, Cell offset) {
+		const auto point = standingPoint(float(actor.x), float(actor.y));
+		return view_.designFromWorld(point, camera) + sf::Vector2f(float(offset.x),float(offset.y)) * zoom;
+	};
+	const auto start = anchor(*source, a.offset);
+	const auto ink = color(a.color);
+	const float span = a.height * zoom;
+	if (a.target.empty())
+	{
+		// A short-lived spiral around one actor, rising and fading at the edges.
+		const float life = ease(t * 5.f) * ease((1.f - t) * 1.8f);
+		halo(out, start, span * 1.45f, opacity(ink, .45f * life));
+		for (int i = 0; i < 22; ++i)
+		{
+			const float phase = 2.4f * i + 3.5f * t;
+			const float rise = wrap(i * .382f + .68f * t, 1.f);
+			const float orbit = .43f + .47f * rise;
+			const auto p = start + sf::Vector2f(std::cos(phase) * orbit,
+				.9f - 1.8f * rise + .18f * std::sin(phase)) * span;
+			const float twinkle = std::sin(3.141593f * rise) * (.7f + .3f * std::cos(phase * 3.f));
+			glint(out, p, span * .13f * twinkle, opacity(ink, life * twinkle * 1.6f));
+		}
+		return;
+	}
+	// The target offset describes the unmirrored front view. Reverse its horizontal
+	// component when the actor turns their back or their sprite is mirrored.
+	auto hand = a.targetOffset;
+	const auto& direction = receiver->body.direction;
+	const auto facing = resolveLogicalFacing(direction);
+	if (facing.mirrored != (direction == "up" || direction == "left")) hand.x = -hand.x;
+	const auto end = anchor(*receiver, hand);
+	const float side = end.x < start.x ? -1.f : 1.f;
+	// For a lower receiver, descend from above instead of looping through
+	// the foreground tile where a companion can stand in front of the source.
+	const bool below = end.y > start.y;
+	const auto p1 = start + (below ? sf::Vector2f(.31f * side, -1.28f) : sf::Vector2f(-.32f * side, -1.55f)) * span;
+	const auto p2 = end + (below ? sf::Vector2f(-.50f * side, -.58f) : sf::Vector2f(-.74f * side, 1.03f)) * span;
+	const auto point = [&](float u) {
+		const float v = 1.f - u;
+		return start * (v*v*v) + p1 * (3.f*u*v*v) + p2 * (3.f*u*u*v) + end * (u*u*u);
+	};
+	const float head = ease((t - .14f) / .56f);
+	const float tail = ease((t - .51f) / .32f);
+	const float contact = ease((t - .69f) / .10f) * ease((1.f - t) / .21f);
+	const float pulse = ease(t * 7.f) * (1.f - ease((t - .42f) * 4.f));
+	halo(out, start, .85f * span, opacity(ink, pulse * .52f));
+	glint(out, start, zoom * (6.f + 1.6f * std::sin(21.f*t)), opacity(ink, pulse));
+	if (head > tail)
+	{
+		sf::Vertex strip[130];
+		for (float width : {6.f, 2.5f, .92f})
+		{
+			for (int i = 0; i <= 64; ++i)
+			{
+				const float f = i / 64.f;
+				const float u = std::lerp(tail, head, f);
+				const auto p = point(u);
+				const auto d = point(u + .001f) - point(u - .001f);
+				const auto normal = sf::Vector2f(-d.y, d.x) / std::max(.0001f, d.length());
+				const auto band = normal * (width * zoom * (.20f + .80f * f));
+				const auto tint = opacity(width < 1.f ? sf::Color{255,255,232} : ink,
+					(.32f + .68f * f) * (width > 3.f ? .18f : .98f));
+				strip[2*i] = {p - band, tint};
+				strip[2*i+1] = {p + band, tint};
+			}
+			out.draw(strip, 130, sf::PrimitiveType::TriangleStrip);
+		}
+	}
+	for (int i = 0; i < 24; ++i)
+	{
+		const float u = (i + .5f) / 24.f;
+		const float age = (t - .14f - .56f * u) * 3.6f;
+		if (age <= 0.f || age >= 1.f) continue;
+		const auto p = point(ease(u)) + sf::Vector2f(.28f * std::sin(2.4f*i), -.45f) * (age * span);
+		glint(out, p, 2.6f * zoom * std::sin(age * 3.141593f), opacity(ink, 1.f - age));
+	}
+	glint(out, point(head), (5.8f + 5.f * contact) * zoom, opacity(ink, ease(t * 6.f) * ease((1.f-t)*5.f)));
+	halo(out, end, span * (.7f + contact), opacity(ink, contact * .74f));
+	for (int i = 0; i < 11 && contact > 0.f; ++i)
+	{
+		const float angle = 2.4f * i;
+		const float radius = (.42f + .24f * (i % 3)) * ease((t - .69f) * 3.3f);
+		glint(out, end + sf::Vector2f(std::cos(angle), std::sin(angle)) * (radius * span),
+			3.8f * zoom * contact, opacity(ink, contact));
+	}
+}
+
+void FieldController::drawFracture(sf::RenderTarget& out, sf::Vector2f origin, float scale) const
+{
+	const auto& a = action_->step;
+	const float t = action_->elapsed / a.seconds;
+	const auto point = [&](Cell p) { return origin + sf::Vector2f(float(p.x),float(p.y)) * scale; };
+	const auto center = point(a.offset);
+	const auto light = color(a.color);
+	const float impact = ease((t - .32f) * 12.f) * ease((.61f - t) * 5.f);
+	for (const auto& stroke : a.strokes)
+	{
+		const auto& path = stroke.path;
+		const auto ink = color(stroke.ink);
+		const float progress = stroke.incoming ? ease(t / .39f) : ease((t - .39f) / .24f);
+		const float reach = progress * float(path.size() - 1);
+		if (stroke.incoming)
+		{
+			const auto i = std::min(std::size_t(reach), path.size() - 2);
+			const auto head = point(path[i]) + (point(path[i+1]) - point(path[i])) * (reach - float(i));
+			glint(out, head, 16.f * scale, opacity(ink, ease(t * 12.f) * (1.f - ease((t - .39f) * 13.f))));
+			continue;
+		}
+		// Taper each fissure towards its tip, with a lit edge visible for the impact.
+		sf::VertexArray seam(sf::PrimitiveType::TriangleStrip), edge(sf::PrimitiveType::TriangleStrip);
+		for (std::size_t i = 0; i + 1 < path.size() && float(i) < reach; ++i)
+		{
+			const auto p = point(path[i]);
+			const auto delta = point(path[i+1]) - p;
+			const auto normal = sf::Vector2f(-delta.y,delta.x) / std::max(.001f,delta.length());
+			const float along = std::min(1.f, reach - float(i));
+			const float width = scale * (1.f - float(i) / float(path.size() - 1)) * ease((t - .39f) * 7.f);
+			for (float f : {0.f, along})
+			{
+				const auto q = p + delta * f;
+				seam.append({q - normal * (width * 5.f), ink});
+				seam.append({q + normal * (width * 3.f), ink});
+				edge.append({q + normal * (width * 3.f), opacity(light, .36f + .64f * impact)});
+				edge.append({q + normal * (width * 6.f), opacity(light, .30f + .70f * impact)});
+			}
+		}
+		out.draw(seam);
+		out.draw(edge);
+	}
+	glint(out, center, (7.f + 62.f * impact) * scale, opacity(light, .3f + impact));
+	halo(out, center, 355.f * scale, opacity(light, .72f * impact));
+	// End on a uniform colour for the following screen fade.
+	const float fade = ease((t - .82f) / .18f);
+	if (fade > 0.f)
+	{
+		sf::RectangleShape cover(view_.designSize());
+		cover.setFillColor(opacity(light, fade));
+		out.draw(cover);
+	}
 }
 
 void FieldController::drawCard(sf::RenderTarget& out) const

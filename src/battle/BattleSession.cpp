@@ -383,6 +383,7 @@ namespace
 {
 void finishStatuses(BattleUnit& unit)
 {
+	if (unit.shieldTurns > 0 && --unit.shieldTurns == 0) unit.shield = 0;
 	for (auto& [tag, status] : unit.statuses) --status.turns;
 	std::erase_if(unit.statuses, [](const auto& pair) { return pair.second.turns <= 0; });
 }
@@ -531,7 +532,7 @@ MoveReach BattleSession::moveReach(BattleUnitId id, std::optional<int> searchBud
 {
 	const BattleUnit* u = unit(id);
 	if (!u || u->turnState == UnitTurnState::Defeated) return {};
-	if (id != activeId_ || u->turnState != UnitTurnState::Ready) return {};
+	if (id != activeId_ || u->turnState != UnitTurnState::Ready || u->movement() <= 0) return {};
 	const auto ally = [&](BattleUnitId occupant) {
 		const auto* other = unit(occupant);
 		return other && other->team == u->team;
@@ -815,7 +816,8 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 			result.events.push_back({BattleEventType::Applied,caster->id,id,0,recipient.cell,false,false,outcome});
 			continue;
 		}
-		const auto status = BattleResolver::status(tactics_, *caster, recipient, *skill);
+		const int distance = manhattan(target->cell, recipient.cell);
+		const auto status = BattleResolver::status(tactics_, *caster, recipient, *skill, distance);
 		const auto applyStatus = [&](BattleEvent& event) {
 			using Outcome = BattleEvent::StatusResult;
 			event.statusTag = skill->statusTag;
@@ -833,7 +835,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 			event.statusResult = Outcome::Applied;
 			// All stacks of a tag share one timer. The casting action never consumes a self buff.
 			if (!status.effect.modifiers.empty() || status.effect.skip || status.effect.silence ||
-				status.effect.damagePerTurn || status.effect.movePenalty)
+				status.effect.damagePerTurn || status.effect.movePenalty || status.effect.immobilize)
 			{
 				auto& applied = recipient.statuses[skill->statusTag];
 				applied = status.effect;
@@ -843,7 +845,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		};
 		if (offensive)
 		{
-			const auto hit = BattleResolver::forecast(board_, tactics_, *caster, recipient, *skill);
+			const auto hit = BattleResolver::forecast(board_, tactics_, *caster, recipient, *skill, false, distance);
 			record(*caster, hit.attackTraits);
 			if (id == primary->id) result.dash = hit.dash;
 			const bool guarded = recipient.defending;
@@ -862,7 +864,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 					counterSave = critical ? hit.criticalCounterSurvival : hit.counterSurvival;
 				}
 				recipient.exposed = 0;
-				recipient.shield -= critical ? hit.criticalAbsorbed : hit.absorbed;
+				recipient.absorb(critical ? hit.criticalAbsorbed : hit.absorbed);
 				damage(*caster, recipient, critical ? hit.criticalDamage : hit.damage, critical,
 					critical ? hit.criticalSurvival : hit.survival);
 			}
@@ -886,9 +888,20 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		switch (skill->effect)
 		{
 		case SkillEffect::Shield:
-			recipient.shield = std::max(recipient.shield, BattleResolver::shield(tactics_,*caster,*skill));
+		{
+			const int amount = BattleResolver::shield(tactics_, *caster, *skill);
+			const int turns = tactics_.rules ? tactics_.rules->skill(*skill).shieldTurns : 0;
+			const int duration = turns && id == caster->id ? turns + 1 : turns;
+			// Refresh an equal barrier only if this extends its remaining lifetime.
+			if (amount > recipient.shield || (amount == recipient.shield && recipient.shieldTurns &&
+				(!duration || duration > recipient.shieldTurns)))
+			{
+				recipient.shield = amount;
+				recipient.shieldTurns = duration;
+			}
 			result.events.push_back({BattleEventType::Applied,caster->id,id,0,recipient.cell});
 			continue;
+		}
 		case SkillEffect::Cover: caster->coverAlly = recipient.id; break;
 		case SkillEffect::Heal:
 		{
@@ -921,7 +934,7 @@ CommandResult BattleSession::executeSkill(const SkillCommand& command)
 		if (reply.immune) continue;
 		responder.direction = battleDirection(caster->cell - responder.cell);
 		responder.attackBonus = caster->exposed = 0;
-		caster->shield -= reply.absorbed;
+		caster->absorb(reply.absorbed);
 		damage(responder,*caster,reply.damage,false,reply.survival);
 		record(responder,reply.attackTraits);
 		if (!reply.survival.empty())
@@ -1189,6 +1202,15 @@ void BattleSession::runSelfTests()
 			return BattleResolver::forecast(battle.board_, battle.tactics_, actor, *battle.unit(recipient), skill);
 		};
 		expect(predict("test_spell").damage == 18 && predict("test_melee").damage == 7, "typed spell and untyped strike");
+		auto scaled = *findSkillDefinition("test_spell");
+		scaled.damagePercent = 80;
+		actor.base.magic = 5;
+		const auto reduced = [&] { return BattleResolver::forecast(battle.board_, battle.tactics_, actor, target, scaled); };
+		expect(reduced().damage == 12, "round once after resistance, skill multiplier and elements");
+		battle.tactics_.useElements = false;
+		expect(reduced().damage == 6, "apply skill multiplier even without elemental matchups");
+		battle.tactics_.useElements = true;
+		actor.base.magic = 7;
 		guard.cell = {6, 4};
 		guard.element = "a";
 		guard.coverAlly = target.id;
@@ -1370,6 +1392,31 @@ void BattleSession::runSelfTests()
 				&& std::all_of(asleep.units_.begin(), asleep.units_.end(), [](const auto& u){return !u.skipsTurn() && !u.defending;}),
 				"all units skip exactly one action without locking the turn");
 		}
+	}
+	// Immobilization overrides bonus movement for exactly one opportunity. It does not stun.
+	for (bool team : {false,true})
+	{
+		auto battle = makeTestBattle();
+		auto rules = std::make_shared<BattleRules>();
+		rules->statuses["fixture"].chance = 100;
+		rules->statuses["fixture"].effect.immobilize = true;
+		battle.tactics_ = teams;
+		battle.tactics_.teamTurns = team;
+		battle.tactics_.rules = rules;
+		auto& target = *battle.unit(3);
+		target.cell = {2,3};
+		target.skills = {"test_bow"};
+		target.traitMove = 2;
+		battle.unit(1)->skills = {"test_status"};
+		battle.rebuildOccupancy();
+		battle.beginBattle();
+		expect(battle.execute(SkillCommand{1,3,"test_status"}).ok && target.movement() == 0
+			&& BattleTargeting::canCounter(battle.unit(1)->cell, target, target.hp), "root does not block counters");
+		expect(battle.execute(WaitCommand{2}).ok && battle.activeId() == 3
+			&& battle.moveReach(3).reachable.empty() && !battle.execute(MoveCommand{3,{2,2}}).ok,
+			"root blocks movement including movement bonuses");
+		expect(battle.usableSkill(3,"test_melee") && battle.execute(SkillCommand{3,1,"test_bow"}).ok
+			&& !target.statuses.contains("fixture") && target.movement() == 5, "root expires after an attack");
 	}
 	// A duration counts the affected unit's action opportunities, including a skipped one.
 	for (bool team : {false,true})
@@ -1660,6 +1707,30 @@ void BattleSession::runSelfTests()
 		expect(shield.execute(SkillCommand{1,1,"test_shield"}).ok && shield.unit(1)->shield==7
 			&& shield.execute(WaitCommand{2}).ok && shield.execute(AttackCommand{3,1}).ok
 			&& shield.unit(1)->hp==20 && shield.unit(1)->shield==4, "star shield absorbs damage");
+		auto ward = rules->skill(*findSkillDefinition("test_shield"));
+		ward.power = 0;
+		ward.shieldMagicPercent = 50;
+		ward.shieldTurns = 2;
+		rules->skills["test_shield"] = ward;
+		auto timed = battle;
+		auto& protectedUnit = *timed.unit(1);
+		protectedUnit.base.magic = 13;
+		protectedUnit.attributes.heart = 2;
+		expect(timed.execute(SkillCommand{1,1,"test_shield"}).ok && protectedUnit.shield == 11
+			&& protectedUnit.shieldTurns == 2, "self shield scales with magic and heart without spending a turn");
+		protectedUnit.absorb(5);
+		finishStatuses(protectedUnit);
+		expect(protectedUnit.shield == 6 && protectedUnit.shieldTurns == 1, "barrier does not refill");
+		finishStatuses(protectedUnit);
+		expect(!protectedUnit.shield && !protectedUnit.shieldTurns, "barrier expires after two turns");
+		auto friendCast = battle;
+		friendCast.unit(1)->base.magic = 13;
+		friendCast.unit(1)->attributes.heart = 0;
+		expect(friendCast.execute(SkillCommand{1,2,"test_shield"}).ok && friendCast.unit(2)->shield == 7
+			&& friendCast.unit(2)->shieldTurns == 2, "ally barrier rounds half up");
+		friendCast.unit(2)->absorb(7);
+		expect(!friendCast.unit(2)->shieldTurns, "depleted shield has no remaining duration");
+		rules->skills.erase("test_shield");
 		rules->rolls = true;
 		rules->statuses["fixture"] = {100, {2,1}};
 		enemy.attributes.endurance = 9;

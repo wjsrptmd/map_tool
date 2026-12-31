@@ -123,11 +123,18 @@ void Game::openChapter(const GameSettings& settings)
 	service_.placePlayer(settings.characterId, settings.chapter, settings.startMap);
 	for (const auto& id : service_.dialogueSetIds()) dialogues_.load(id);
 	field_.onChapterOpened();
-	story_.load(maps_, characters_, settings.party);
+	story_.load(maps_, objects_, characters_, settings.party);
 	audio_.load(projectDirectory(), maps_, story_);
 	field_.delivery().load(projectDirectory() / "maps" / "world" / ("chapter" + std::to_string(maps_.currentChapter())), story_);
 	state_ = story_.initial;
 	catalog_.load(projectDirectory() / "config" / "inventory.json");
+	for (const auto& event : story_.events)
+		if (event.chest && !event.chest->reward.item.empty())
+		{
+			const auto& item = event.chest->reward.item;
+			if (std::none_of(catalog_.items().begin(), catalog_.items().end(), [&](const auto& def) { return def.id == item; }))
+				fail("story.json event " + event.id + " chest: item missing from config/inventory.json: " + item);
+		}
 	for (const auto& event : story_.events)
 		if (event.shop)
 			for (const auto& offer : event.shop->stock)
@@ -234,15 +241,15 @@ void Game::restoreSave(const SaveRecord& record)
 	maps.bind(objects);
 	maps.loadChapter(record.summary.chapter);
 	objects.loadChapter(record.summary.chapter, maps.chapterMaps());
-	// The shop interior may enclose former floor tiles behind a counter.
+	// A new fixture may enclose or cover former floor tiles.
 	// Migrate only the listed positions. All other saves still use the original checks.
 	auto arrival = record.tile;
 	for (const auto& event : story_.events)
 	{
-		if (!event.shop || !event.shop->customerAt || event.point.map != record.worldMap) continue;
-		const auto& displaced = event.shop->displacedTiles;
+		if (event.displacedTiles.empty() || event.point.map != record.worldMap) continue;
+		const auto& displaced = event.displacedTiles;
 		if (std::find(displaced.begin(), displaced.end(), arrival) == displaced.end()) continue;
-		arrival = *event.shop->customerAt;
+		arrival = event.interactFrom.value_or(event.point.tile);
 		break;
 	}
 	if (arrival == record.tile) service.restorePlayer(record);
@@ -475,6 +482,7 @@ void Game::refreshStory()
 	storyMap_ = { maps_.currentMapX(), maps_.currentMapY() };
 	std::vector<const StoryEvent*> markers;
 	std::vector<const StoryEvent*> floorFeatures;
+	std::set<std::string> openedChests;
 	std::vector<std::string> followers;
 	if (story_.partyFollows)
 		for (const auto& member : state_.party)
@@ -509,6 +517,8 @@ void Game::refreshStory()
 	for (const auto& event : story_.events)
 	{
 		if (event.boundary()) continue;
+		if (event.chest && event.point.map == storyMap_ && state_.flags.contains(event.id))
+			openedChests.insert(event.chest->instance);
 		const bool visible = !event.automatic && event.point.map == storyMap_ && state_.available(event);
 		if (visible && !event.enterArea) markers.push_back(&event);
 		// A stairway is part of the room even before its floor transition is unlocked.
@@ -520,7 +530,7 @@ void Game::refreshStory()
 		ActorSpawn actor;
 		actor.instanceId = event.actorInstanceId();
 		actor.collision = true;
-		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible, event.shop.has_value());
+		service_.syncStoryNpc(event.actor, event.point.tile, actor, visible, event.shop || event.interactFrom);
 	}
 	// Resolve required companions after all waitHere events have removed their actors.
 	for (const auto& event : story_.events)
@@ -538,7 +548,7 @@ void Game::refreshStory()
 	maps_.setExplicitExits(story_.explicitExits, std::move(exits));
 	field_.setInterior(backdrop);
 	field_.setMapVisuals(atmosphere, story_.worldFallback);
-	field_.setStoryMarkers(std::move(markers), std::move(floorFeatures));
+	field_.setStoryMarkers(std::move(markers), std::move(floorFeatures), std::move(openedChests));
 	menu_.setStory(state_, journal);
 	menu_.setInventory(catalog_, bag_);
 }
@@ -756,7 +766,7 @@ void Game::updateStory()
 		victory_ = false;
 		retry_ = nullptr;
 		Log::info("story start " + running_->id);
-		if (!running_->sound.empty()) menu_.playSound(running_->sound);
+		if (!running_->chest && !running_->sound.empty()) menu_.playSound(running_->sound);
 		if (running_->door())
 		{
 			field_.beginDoorFade();
@@ -818,6 +828,17 @@ void Game::updateStory()
 	}
 	const bool encounter = !running_->battle.empty();
 	const int option = running_->hasChoice() ? (encounter ? battleOption_ : field_.selectedOption()) : -1;
+	// Stored balances already include collected loot. Never pay again during history replay.
+	if (running_->chest)
+	{
+		const auto& reward = running_->chest->reward;
+		if (!bag_.collect(reward))
+		{
+			menu_.showPickup(reward, false);
+			running_ = nullptr;
+			return;
+		}
+	}
 	story_.commit(state_, *running_, option);
 	if (encounter && !running_->replay) battle_.commitVictoryLoot(bag_);
 	catalog_.sync(bag_, state_.party);
@@ -842,6 +863,13 @@ void Game::updateStory()
 	mode_ = GameMode::Field;
 	refreshStory();
 
+	// Only a successful live pickup starts playback. Loading a save displays the resting pose.
+	if (finished->chest)
+	{
+		const float duration = field_.beginOpening(*finished);
+		menu_.showPickup(finished->chest->reward, true, duration);
+		if (!finished->sound.empty()) menu_.playSound(finished->sound);
+	}
 	if (finished->shop)
 	{
 		field_.clearPlayerInput();
@@ -1196,7 +1224,7 @@ int Game::play(const GameSettings& settings, bool demoSelfTest)
 
 		float deltaSeconds = animation.restart().asSeconds();
 		if (deltaSeconds > 0.05f) deltaSeconds = 0.05f;
-		menu_.tickHudNotice(deltaSeconds);
+		if (!menu_.isOpen()) menu_.tickHudNotice(deltaSeconds);
 		const auto& sound = menu_.uiResources();
 		const float effectsVolume = window.hasFocus() ? sound.effectsVolume() : 0.f;
 		field_.delivery().setVolume(effectsVolume);

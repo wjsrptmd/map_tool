@@ -71,7 +71,12 @@ bool FieldController::startAction(const StoryAction& step, bool returning)
 		// Ease out of the scripted close-up to the player's normal battle view.
 		beginVisual(play);
 	}
-	else if (step.kind != Kind::Wait)
+	else if (step.kind == Kind::Light)
+	{
+		if (!actionActor(step.actor) || (!step.target.empty() && !actionActor(step.target)))
+			return skip("light endpoint missing on this map");
+	}
+	else if (step.kind != Kind::Wait && step.kind != Kind::Fracture)
 	{
 		const auto* actor = actionActor(step.actor);
 		if (!actor) return skip("actor not on this map: " + step.actor);

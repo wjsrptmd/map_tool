@@ -47,6 +47,7 @@
 
 | 작업 | 관련 제작 기록 |
 |---|---|
+| 공용 아이템 상자 | [시안 5종](../resources/references/field/common_chests/comparison.png) · [원본과 생성 기록](../resources/references/field/common_chests/common_chests.imagegen.json) · [방 배경과 포션 아이콘](../resources/references/field/common_chests/white_fox/village_chests.imagegen.json) · [배치와 보상](#아이템-상자) |
 | 꿀단지 잡화점과 마을 빵집 | [이전한 상점과 흰여우 주인](../resources/references/soft_anime_01/honey_shop/fox/market.imagegen.json) · [가구와 팻말](../resources/references/soft_anime_01/honey_shop/fixtures/fixtures.imagegen.json) · [꿀 아이콘](../resources/references/soft_anime_01/honey_shop/stock/honey.imagegen.json) · [실내와 팻말](#잡화점) |
 | 월드맵 배경 | [생성 기록](../resources/references/field_ui/chapter1_world_map/world_map.imagegen.json) · [흰여우 마을 표시 예시](../resources/references/field_ui/chapter1_world_visits/map_route_4_world.png) |
 | 루나의 현재 모습 | [진홍색 적용](../resources/references/luna_crimson/luna_crimson.imagegen.json) · [루나와 나루의 필드 B안](../resources/references/soft_anime_01/field_look_b/installed.imagegen.json) · [전투 눈매 B](../resources/references/soft_anime_01/chapter1/creek_opening.png) · [대화 표정 B](../resources/references/luna_hairpins/ribbon_b.imagegen.json) · [별핀 위치](../resources/references/luna_hairpins/field_ribbon.imagegen.json) · [지팡이 동작](../resources/references/luna_hairpins/ribbon_staff.imagegen.json) |
@@ -160,7 +161,8 @@
 - `lines`는 `text`와 선택 `speaker` 번역 키, `when/unless` 조건, `effect`를 담는다. 조건은 사건 ID 또는 선택 플래그를 가리킨다. 효과는 생략하거나 `stars`, `healing`, `pickup`, `blackout`, `threads` 중 하나를 쓴다. `objective`는 목표 키, `item`은 단서 ID다. `disguise`는 해당 인물의 첫 대사 전까지 표시할 `maps/interiors/` 기준 시트와 `frames/fps`를 받는다.
 - `scenes`는 `map`과 `when/unless` 조건에 따라 RGBA `tint`, 통행을 막지 않는 `actors`, 배치된 실내 배경 `backdrop`을 지정한다. 실내에서도 맵과 오브젝트 충돌은 유지한다.
 - `itemOption`은 `options` 두 개 중 `item`을 받을 선택의 번호(0 또는 1)다. 다른 쪽은 소지품에 추가하지 않는다. 두 선택 모두 사건 완료와 선택 플래그가 저장된다.
-- `growth.member`는 보상을 받을 파티원 ID다. `growth.points`는 추가 능력치 포인트이며 `growth.unlockHeart`는 수치와 설명을 감춘 일곱 번째 능력치 배분을 연다. 반복 사건에는 지정할 수 없다.
+- `growth.member`는 보상을 받을 파티원 ID다. `growth.skill`은 [전투 설정](../resources/config/combat.json)에 등록한 기술 ID다. 습득한 순서대로 한 번만 추가하고 장착 칸이 남으면 바로 장착한다. `growth.unless`에 지정한 사건을 이미 마쳤으면 해당 성장 보상을 건너뛴다. `growth.points`는 추가 능력치 포인트이며 `growth.unlockHeart`는 수치와 설명을 감춘 일곱 번째 능력치 배분을 연다. 반복 사건에는 지정할 수 없다.
+- `trigger`가 `history`인 사건은 이전 저장 이력을 복원할 때만 처리한다. 과거에 지급한 기술과 능력치가 있다면 그때의 `growth` 조건을 유지한다.
 - `story.json`의 `partyFollows`는 기본값이 `false`다. `true`이면 현재 파티에서 플레이어를 제외한 동료를 편성 순으로 필드에 표시한다. 각 동료에 네 방향의 `idle`과 `walk`가 필요하다. 해당 맵에서 같은 인물이 사건이나 장면에 별도로 등장할 때는 그 배치를 우선한다. 1장의 나루는 지도 할아버지 집에서 합류한 뒤 루나를 따라간다. 다음 날 집 앞에서는 대화를 기다리고 대화가 끝나면 다시 동행한다.
 - `partyFollows`가 켜진 장의 `boundary` 사건에 `requiresFollower`로 동료 ID를 지정할 수 있다. 동료가 합류하기 전이나 `waitHere`로 다른 곳에 있을 때 출구로 이동하면 현재 맵에 머물며 해당 사건의 `lines`를 보여 준다. 대사만 표시하므로 목표와 진행 기록은 바뀌지 않는다. 동행 중에는 동료 표시 옵션과 관계없이 원래의 이동 조건을 따른다.
 - `companions.members`는 시작 파티와 같은 형식이다. `join`으로 임시 합류하고 `invite`와 두 `options`로 동행을 묻는다. 선택은 `{id}.yes` 또는 `{id}.no`로 남긴다. `depart`는 약속한 임시 동료만 남기고 `rest`는 파티의 HP·MP를 채운다.
@@ -194,6 +196,8 @@
 | `wait` | `seconds` 동안 기다린다. `illustration`에 챕터 기준 상대 경로를 지정하면 그림만 띄운다. |
 | `camera` | 필드 카메라의 중심과 배율을 조절하거나 원래 시점으로 돌아간다. [설정 예시](#맵과-이벤트-화면-연출) |
 | `screen` | `seconds` 동안 배경 화면에 `color` 색을 입힌다. 암전과 빛 번짐에 쓴다. |
+| `light` | `actor`의 발 위치에서 `offset`만큼 떨어진 곳에 `color` 색의 빛이 생긴다. `target`과 `targetOffset`을 함께 지정하면 빛이 대상까지 이동한다. 도착점의 가로 보정은 정면 기준이며 뒤돌거나 좌우 반전할 때 부호가 바뀐다. 대상을 생략하면 빛이 한 곳을 감싸다 흩어진다. `height`는 확대 전 픽셀로 지정하는 곡선 또는 빛의 크기이며 범위는 0 초과 256 이하다. |
+| `fracture` | `illustration` 원본의 픽셀 좌표로 충돌점 `at`과 `strokes`를 지정한다. 각 선의 `path`에는 두 점 이상을 넣고 `color`로 색을 정한다. `incoming`이 참인 선은 충돌을 향해 움직이는 빛이고 나머지는 퍼지는 균열이다. 끝나면 화면이 명령의 `color`로 덮인다. 뒤따르는 `screen`의 `from`에 같은 색을 지정하면 필드로 이어진다. |
 | `sound` | `cue`에 `resources/ui/ui_config.json`의 `audio`에 등록한 음원 키를 쓴다. 바로 다음 줄로 넘어간다. |
 | `audio` | `mix`에 [음악과 환경음 설정](#맵과-이벤트-음악)의 `cues` 키를 쓴다. `null`은 현재 대사의 음향 변경을 해제한다. |
 
@@ -359,6 +363,8 @@
 
 1장은 [제작용 dialogue.json](../resources/sources/chapter1/dialogue.json)과 [표정·효과음 폴더](../resources/sources/chapter1/dialogue)를 편집한다. 폴더 바로 아래의 PNG, WAV, OGG 파일을 설치한다. 제작 원음은 `raw/`에 보관한다. 기존 효과음을 다시 다듬을 때만 [가공 스크립트](../resources/sources/chapter1/dialogue/prepare.py)를 사용한다. [루나](../resources/sources/chapter1/dialogue/luna.png)와 [나루](../resources/sources/chapter1/dialogue/naru.png)의 투명 시트는 각각 1536×1024px이다. 윗줄은 기본·기쁨·놀람, 아랫줄은 쑥스러움·슬픔·화남 순서다. 윗줄과 아랫줄의 시작 y는 0과 512다. 루나는 x가 27, 525, 1020이고 한 표정이 477×477px이다. 나루는 x가 42, 522, 1002이고 한 표정이 480×480px이다. 표정을 생략한 대사에는 UI에 등록한 기본 원화를 표시한다.
 
+나루가 루나의 상태를 걱정하는 대사에는 `worried`를 명시한다. [걱정하는 나루](../resources/sources/chapter1/dialogue/naru_worried.png)는 [기본 초상화](../resources/sources/chapter1/portraits/naru.png)의 눈썹과 눈매, 입 모양을 바꾼 [원화](../resources/sources/chapter1/dialogue/raw/naru_worried.png)를 480×480px로 줄인 개별 프레임이다. 치유 삽화가 끝나면 눈물이 맺힌 `sad`를 쓰고, 금빛 실이 모두 사라진 것을 확인할 때는 `surprise`, 스승에게 돌을 보여 주자고 제안하고 루나에게 휴식을 권할 때는 `worried`를 쓴다. [게임 화면 비교](../resources/references/soft_anime_01/wake/naru_wake.png) · [대사별 표정](../resources/references/soft_anime_01/wake/expressions.png)
+
 [루나](../resources/references/soft_anime_01/applied/dialogue_luna.png)는 루비색 눈을 자연스럽게 뜨고 상대를 또렷이 바라본다. 눈썹에는 힘을 빼고 입은 짧게 다문다. 일상적인 질문과 농담에는 기본 표정을 유지한다. 기쁠 때는 눈을 감고 가볍게 웃고, 놀랄 때는 눈을 크게 뜨고 입을 살짝 벌린다. 쑥스러우면 옆을 보고 뺨을 옅게 붉힌다. 걱정할 때는 눈꼬리와 입꼬리가 처지고, 결의를 드러낼 때는 눈썹을 모으고 입을 꾹 다문다. [나루의 쑥스러운 표정](../resources/references/soft_anime_01/applied/emotion_shy.png) · [나루의 화난 표정](../resources/references/soft_anime_01/applied/emotion_anger.png)
 
 프로젝트 루트에서 `python -B resources/sources/chapter1/install.py --story-only`를 실행하면 다음 설치에도 변경이 유지된다. 실행본만 직접 편집했다면 설치 전에 제작용 파일에도 같은 내용을 반영한다.
@@ -392,7 +398,7 @@
 ]
 ```
 
-09는 공터를 처음 조사할 때 나타난다. 11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
+09는 갈라진 바위를 처음 조사할 때 금빛이 루나에게 닿은 직후 나타난다. 대사 없이 진행하는 회상이라 [staging.json](../resources/sources/chapter1/staging.json)의 `rock_memory`에서 표시 시점과 균열을 함께 정한다. 11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
 
 - [스토리만 설치](#1장-제작과-확인)하면 원본 PNG와 구간 설정을 `resources/maps/world/chapter1/illustrations/`와 `story.json`에 반영한다. 실행 파일은 그대로 쓴다. 00과 01 사이의 오프닝 전환은 `opening.json`에서 설정한다.
 - 설치 시 파일 누락, 잘못된 대사 키, 서로 겹치거나 다른 사건이나 전투 단계에 걸친 범위를 검사한다. 카메라와 캐릭터 동작은 그림 구간 전후로 옮긴다. 기존 `dialogue.py`의 단일 행 지정 방식인 `|illustration=NN`도 쓸 수 있다. 같은 대사를 두 곳에 설정하면 설치가 중단된다.
@@ -429,18 +435,46 @@
 
 시작 장비와 전투 수치는 [1장 장비 효과](../resources/battles/balance.md#시작-장비-효과), 저장 호환성은 [저장 파일 형식](#저장-파일-형식)을 따른다.
 
+### 스승의 마법책
+
+[집별 배치](../resources/sources/chapter1/houses.py)의 `STUDY_TABLE`에 [펼친 마법책과 빈 마력 측정기](../resources/objects/00000145/prop.png)를 함께 놓는다. [탁자 원화](../resources/sources/chapter1/study_table.png)에서 책에는 글줄만, 측정기에는 눈금만 보인다. `master_book`은 [마법책의 클릭 영역과 윤곽](../resources/sources/chapter1/scenario.py)만 강조한다. 책을 다시 읽어도 진행 상태와 소지품은 바뀌지 않는다. 측정기 안의 별은 [루나의 마력을 재는 장면](../resources/sources/chapter1/illustrations/10.png)에서 나타난다. [책 내용과 스승의 메모](../resources/sources/chapter1/dialogue.py)
+
+반복 조사 사건의 `displacedTiles`에는 새 가구로 막힌 예전 바닥 좌표를 넣는다. 이 위치에서 저장한 기록은 `interactFrom`으로 옮기고, 별도 지정이 없으면 사건의 `at`로 복원한다.
+
+### 아이템 상자
+
+[houses.py](../resources/sources/chapter1/houses.py)의 `CHESTS`에서 방과 칸, 보상을 지정한다. [world.py](../resources/sources/chapter1/world.py)는 상자를 배치하고 [scenario.py](../resources/sources/chapter1/scenario.py)는 상자별 사건을 만든다. [개봉 전후](../resources/references/field/common_chests/opening/comparison.png), [네 집의 획득 알림](../resources/references/field/common_chests/pickup/notices.png), [효과음 교체 전 개봉 영상](../resources/references/field/common_chests/opening/white_fox.mp4)에서 확인한다.
+
+| 장소 | 칸 | 사건 ID | 보상 |
+|---|---|---|---|
+| 루나의 집 2층 | `[1, 5]` | `chest_luna` | 50G |
+| 마을 빵집 | `[1, 5]` | `chest_bakery` | 빵 `bread` 1개 |
+| 나루의 집 | `[4, 3]` | `chest_naru` | 회복초 `herb` 1개 |
+| 스승의 집 | `[1, 5]` | `chest_master` | 마력포션 `mana_potion` 2개 |
+
+- [참나무 상자](../resources/sources/chapter1/objects/00000169/info.json)는 통행을 막는 한 칸짜리 오브젝트다. `image`와 `openImage`의 크기와 기준점은 같다. [1번 원안](../resources/references/field/common_chests/01_oak_128.png)을 기준으로 [상자 제작 스크립트](../resources/sources/chapter1/interiors/oak_chest.cjs)에서 방과 같은 2대 1 투영으로 몸통을 고정하고 뒤쪽 경첩을 중심으로 뚜껑을 회전한다. Node.js와 `@napi-rs/canvas`로 실행하면 160×160px 두 장과 [개봉 시트](../resources/sources/chapter1/objects/00000169/opening.png)를 만든다. 기준점은 `[92, 121]`이다.
+- `opening`을 쓰면 `sheet`에 행 우선 순서로 배치한 시트를, `fps`에 초당 프레임 수를 1~120 사이 정수로 지정한다. 칸 크기는 `image`와 같고 빈칸 없이 두 장 이상 넣는다. 현재 6열 3행과 25fps로 0.72초 동안 재생한다. 생략하면 즉시 `openImage`로 바뀐다. [개봉 모션 비교](../resources/references/field/common_chests/opening/lid.gif)
+- `story.json`의 `sound`가 가리키는 `audio.chestOpen`은 [ui_config.json](../resources/ui/ui_config.json)에 등록한다. 네 집 모두 [1번 참나무 경첩](../resources/references/field/common_chests/pickup/sounds/01_oak.wav)을 사용한다. [가공 스크립트](../resources/sources/chapter1/interiors/prepare_chest.py)가 만든 `interiors/chest_open.wav`를 1장 설치 시 [게임용 효과음](../resources/ui/sounds/chest_open.wav)으로 복사한다.
+- [field_ui.json](../resources/ui/field_ui.json)의 `hud.pickupCenterY`는 상자 알림 중심의 세로 위치다. 위쪽이 0, 아래쪽이 1이고 기본값은 0.26이다. 가로 중앙에 맞추고 HUD 여백을 벗어나지 않게 한다. 불러오기 완료 알림은 화면 아래에 유지한다. [표시 위치 비교](../resources/references/field/common_chests/opening/hud.gif)
+- `hud.pickupIconSize`는 아이콘 한 변의 크기다. 기본 48px이고 알림 높이까지만 그린다. 골드는 지갑의 `coins`, 아이템은 [소지품 정의](../resources/config/inventory.json)의 `icon`을 쓴다. [아이콘 추가 전후](../resources/references/field/common_chests/pickup/compare.gif)
+- [개봉 효과음 시안 5종](../resources/references/field/common_chests/pickup/audition.mp4)은 비교용이다. [음원과 제작 기록](../resources/references/field/common_chests/pickup/pickup.json)과 [WAV·MP3 묶음](../resources/references/field/common_chests/pickup/chest_sounds_5.zip)을 함께 보관한다.
+- `story.json`의 `chest.instance`는 해당 맵의 `object_placements.json`에 있는 배치 ID를 가리킨다. 상자마다 배치 ID와 사건 ID를 고유하게 정한다. 위치와 그림을 바꿀 때도 기존 저장을 위해 사건 ID는 유지한다. `at`과 `focus`는 배치에서 정한다.
+- `chest`에는 `instance`와 함께 `gold` 또는 `item`과 `count`를 넣는다. 골드는 1~2,147,483,647, 아이템 수량은 1~9,999 사이 정수다. 아이템은 `config/inventory.json`에 등록한다. [마력포션](../resources/sources/chapter1/mana_potion.json)은 한 병에 MP를 10 회복한다.
+- 상자는 `interact` 사건으로 등록하고 `label`과 `hit`을 지정한다. 문과 동시에 닿는 상자는 확인 키로 먼저 열 수 있도록 문보다 앞에 둔다. 일반 장식에는 조사 사건을 연결하지 않는다. [개봉 처리와 저장 검사](code.md#변경-후-검증)를 참고한다.
+
 ### 잡화점
 
 [1장 원본](../resources/sources/chapter1/scenario.py)의 `honey_shop`은 빵집 광장 북서쪽의 [꿀단지 잡화점](../resources/references/soft_anime_01/honey_shop/fox/house_honey.png)이다. [마을 빵집](../resources/references/soft_anime_01/honey_shop/fox/house_bakery.png)은 남동쪽에 있다. [집별 자료](../resources/sources/chapter1/houses.py)의 이름을 팻말·문·지도·거래창에서 함께 사용한다. [두 건물의 외관](../resources/references/soft_anime_01/honey_shop/fox/market.png) · [챕터 지도](../resources/references/soft_anime_01/honey_shop/fox/map_route_1.png)
 
-- 잡화점은 건물 165(4×3칸)와 실내 167(9×9칸), 빵집은 건물 166(2×2칸)과 실내 168(7×7칸)을 쓴다. 큰 집의 맵은 `[5, 4]`, 작은 집은 `[10, 4]`로 유지한다. `FRONT_STEPS`의 문턱은 각 계단의 위치와 크기를 따른다. 출입과 조사 사건 ID는 가게를 따른다.
+- 잡화점은 건물 165(4×3칸)와 실내 167(9×9칸), 빵집은 건물 166(2×2칸)과 실내 168(7×7칸)을 쓴다. 큰 집의 맵은 `[5, 4]`, 작은 집은 `[10, 4]`로 유지한다. `FRONT_STEPS`의 문턱은 각 계단의 위치와 크기를 따른다. 출입과 상점 사건 ID는 가게를 따른다.
 - [흰여우 수인 주인](../resources/characters/00000139/character.json)은 기존 인물 ID를 유지한다. [원화](../resources/sources/chapter1/characters/00000139/idle.png)를 앞뒤 대기 그림으로 나누고 [주민 윤곽선 설정](../resources/sources/chapter1/actor_ink.json)을 적용한다. 필드와 거래창은 같은 인물 자료를 읽는다. [이전 모습과 비교](../resources/references/soft_anime_01/honey_shop/fox/keeper.png) · [건물과 주인 제작 기록](../resources/references/soft_anime_01/honey_shop/fox/market.imagegen.json)
 
-- [챕터 사건](#챕터-사건)에서 `trigger`가 `interact`인 반복 사건에 `actor`와 `shop`을 지정한다. 이동·전투·선택지는 함께 지정할 수 없다. 주인의 이름표는 사건의 `label`, 가게 이름과 첫 인사는 `shop.title`과 `shop.greeting`에 적은 번역 키를 쓴다.
+- [챕터 사건](#챕터-사건)의 반복 상호작용에 `shop`을 지정한다. 가게 이름과 첫 인사는 `shop.title`과 `shop.greeting`에 적은 번역 키를 쓴다. 이동·전투·선택지는 함께 지정할 수 없다. 인물과 직접 거래하는 기존 팩은 `actor`를 사용한다.
+- [꿀단지 잡화점](../resources/sources/chapter1/scenario.py)의 `honey_shop`은 계산대의 `hit`, `hitPolygon`, `focus`로 거래를 연다. `shop.merchant`가 거래창의 점주 초상화와 이름을 정한다. `honey_chat`은 `actor`를 눌러 말을 거는 별도 사건이다. 점주 머리 위의 이름표는 사용하지 않는다.
 - `shop.stock`은 한 개 이상의 상품을 진열 순서대로 담는다. 각 행의 `item`은 [소지품](#소지품과-장비)에 등록한 고유 ID다. 같은 가게에서 ID를 중복할 수 없다. 플레이어 기준으로 `buy`는 한 개를 살 때 내는 골드, `sell`은 한 개를 팔 때 받는 골드다. 둘 다 1~2,147,483,647 정수이며 판매가는 구매가 이하다. 등록한 상품만 사고팔 수 있다. 재입고를 기다릴 필요는 없다.
 - 꿀(`honey`)은 [회복량과 아이콘](../resources/config/inventory.json)을 지정한 소모품이다. HP를 30 회복하며 이 가게에서는 15골드에 사고 7골드에 판다. [그림 원본](../resources/sources/chapter1/shop_fixtures/honey.png) · [아이콘 제작 기록](../resources/references/soft_anime_01/honey_shop/stock/honey.imagegen.json) · [판매 목록 처리](code.md#필드-메뉴와-언어)
-- [집별 설정](../resources/sources/chapter1/houses.py)의 `SHOP_SIGNS`는 잡화점과 빵집의 그림 팻말을 각 문 사건의 `signHit`에 연결한다. `[왼쪽, 위, 너비, 높이]`는 문 앞 타일을 기준으로 한 월드 픽셀이다. 건물의 `renderParts`에 별도 `sign.png`를 겹쳐 그린다. 별도의 칸을 막지 않는다. `signHit`가 있으면 [팻말 위에 마우스를 올렸을 때](../resources/references/soft_anime_01/honey_shop/fox/hover.png)만 해당 사건의 `label`을 보여준다. `signHit`가 없을 때는 `signOffset`으로 실내 주인처럼 항상 보이는 이름표의 중심까지 월드 픽셀 거리 `[x, y]`를 지정할 수 있다.
-- `shop.customerAt`은 계산대 앞에서 거래할 손님 타일이다. 생략하면 주인 옆으로 다가간다. 계산대는 주인 사건의 `hit`, `hitPolygon`, `focus`를 사용한다. `shop.displacedTiles`에는 배치 변경으로 막혔거나 출구에 닿지 못하는 과거 저장 칸만 기록한다. 해당 칸에서 불러올 때만 손님 자리로 옮긴다.
+- [집별 설정](../resources/sources/chapter1/houses.py)의 `SHOP_SIGNS`는 잡화점과 빵집의 그림 팻말을 각 문 사건의 `signHit`에 연결한다. `[왼쪽, 위, 너비, 높이]`는 문 앞 타일을 기준으로 한 월드 픽셀이다. 건물의 `renderParts`에 별도 `sign.png`를 겹쳐 그린다. 별도의 칸을 막지 않는다. `signHit`가 있으면 [팻말 위에 마우스를 올렸을 때](../resources/references/soft_anime_01/honey_shop/fox/hover.png)만 해당 사건의 `label`을 보여준다. `signHit`가 없을 때는 `signOffset`으로 항상 보이는 이름표의 중심까지 월드 픽셀 거리 `[x, y]`를 지정할 수 있다.
+- `shop.customerAt`은 계산대 앞에서 거래할 손님 타일이다. 생략하면 주인 옆으로 다가간다. 계산대 너머의 점주와 대화할 때는 대화 사건의 `interactFrom`에 같은 손님 자리를 지정한다. `shop.displacedTiles`에는 배치 변경으로 막혔거나 출구에 닿지 못하는 과거 저장 칸만 기록한다. 해당 칸에서 불러올 때만 손님 자리로 옮긴다.
 - [실내 배치](../resources/sources/chapter1/world.py)는 `HONEY_FIXTURES`의 계산대(162), 상품 진열대(163), 작은 빵 매대(164)를 충돌이 있는 오브젝트로 설치한다. [이미지 원본](../resources/sources/chapter1/shop_fixtures/)에서 다시 내보낼 때는 Node.js와 sharp로 [bake.cjs](../resources/sources/chapter1/shop_fixtures/bake.cjs)를 실행하고 [1장 설치](#1장-제작과-확인)를 따른다.
 - [바닥과 계산대 제작 기록](../resources/references/soft_anime_01/honey_shop/refit/refit.imagegen.json) · 잡화점 실내(167)는 장식 매트를 걷어낸 나무 바닥을 쓴다. 계산대는 앞면과 옆면을 타일의 두 축에 맞춘다. 254×218 픽셀에 기준점은 `[127, 156]`이며 사건의 클릭 영역은 [현재 계산대](../resources/references/soft_anime_01/honey_shop/fox/focus_honey_shop.png)의 윤곽을 따른다.
 - [입구 왼쪽 1번 시안](../resources/references/soft_anime_01/honey_shop/refit/posts_entrance.png)의 원목 팻말을 [잡화점과 빵집](../resources/references/soft_anime_01/honey_shop/fox/market.png)에 세웠다. 두 팻말은 51×65 픽셀이며 각각 꿀단지와 빵 그림을 쓴다. 판과 기둥을 누르면 같은 건물의 문으로 이동한다. [그림 원본과 제작 기록](../resources/references/soft_anime_01/honey_shop/stakes/posts.imagegen.json)
@@ -512,6 +546,9 @@
 - `growth`에는 `upgradeCosts`나 구형 `upgradeCost` 중 하나를 지정한다. `upgradeCost`는 1~10,000의 정수 하나로 모든 단계에 같은 가격을 적용한다.
 - 기술의 `skills.<ID>.levels`와 [특성](../resources/config/traits.json)의 `definitions.<ID>.levels` 배열에는 2~5레벨 순으로 최대 네 항목을 둔다. 각 항목은 1레벨을 기준으로 설정한다. 이전 단계에 더하지 않는다. 배열이 없으면 강화를 제공하지 않는다.
 - 기술은 `powerBonus`로 기본 위력에 더할 수치를 정한다. `battle_rules.json`에서 기본 위력을 지정한 치유 기술도 같은 보너스를 적용한다. `cost`, `range`, `radius`는 해당 단계의 MP 비용, 사거리, 범위로 대체한다. [현재 주문 설정](../resources/battles/skills.md#1장-기술과-현재-설정)과 [적용 전 성장안](../resources/battles/skills.md#파이어볼과-별똥별)을 구분한다.
+- 공격 기술의 `damagePercent`는 방어력이나 마법 저항을 뺀 뒤 곱하는 비율이다. `strike`와 `spell`에 1~500을 지정할 수 있고 기본값은 100이다. 단계마다 `statusTag`로 상태를 연결하고 `descriptionKey`로 기술 설명을 바꿀 수 있다.
+- `outerRings`를 지정하면 맨해튼 거리 1칸부터 `radius`까지 한 항목씩 둔다. 각 항목의 `damagePercent`는 중심과 같은 기준으로 적용한다. `statusChance`를 지정하면 해당 거리의 기본 상태 확률을 대체하고 대상별 저항을 반영한다.
+- `impactScale`은 피격 연출의 크기 배율이다. 기본값은 1이고 0보다 크고 5 이하여야 한다. `impactPerTarget`을 켜면 범위 안의 각 대상에게 피격 연출을 재생한다.
 - 특성은 `effect` 안에 바꿀 수치를 넣거나 `uses`로 발동 횟수를 정한다. `when`은 1레벨의 조건에 병합한다. 값이 `null`인 조건만 삭제한다. 예를 들어 집중 시전 5레벨의 `{"effect":{"damagePercent":20},"when":{"moved":null}}`은 이동 조건을 없애고 마법 종류와 마음 사용 여부는 그대로 유지한다. 회복 특성은 [단계별 실회복량](../resources/battles/balance.md#종족-특성과-마력재생)도 비교한다.
 - 강화 단계와 지불액은 [저장 파일 형식](#저장-파일-형식)을 따른다. [저장 호환성 검증](code.md#성장-기록-복원)
 
@@ -615,6 +652,7 @@
 |---|---|
 | `chance`, `turns` | 기본 성공률 0~100과 대상의 행동 기회 1~99회다. 생략하면 100%, 1회다. |
 | `skip`, `silence` | 각각 행동과 반격을 막거나 편성한 기술 사용만 막는다. 침묵 중에는 기본 공격·이동·대기가 가능하다. |
+| `immobilize` | 이동력 증가 효과가 있어도 이동을 막는다. 공격·기술·반격은 가능하며 지속 시간이 끝나거나 상태가 해제되면 이동할 수 있다. |
 | `damagePerTurn`, `movePenalty` | 매 턴 고정 HP 피해 0~10000과 이동력 감소량 0~100이다. 이동력은 0 아래로 내려가지 않는다. [능력치 보정](#버프와-디버프)을 포함해 한 가지 이상의 효과를 지정한다. |
 | `characters.<ID>.accuracy`, `resistance` | 상태 ID별 성공 보정과 저항이다. 각 값은 −100~100%p다. 전체 상태에 적용하는 `"*"`와 개별 보정은 더한다. 버전 2는 강인 또는 항마로 얻은 저항에 이 보정을 더한다. 음수 저항은 해당 상태에 대한 약점이다. |
 | `combat.json`의 `skills.<ID>` | `effect`가 `status`면 위력·주 능력치 없이 상태만 시도한다. `strike`나 `spell`에 태그를 붙이면 공격 명중과 별개로 살아남은 대상에게만 추가로 시도한다. 엄호·범위 처리를 마친 실제 대상마다 따로 판정한다. |
@@ -768,7 +806,7 @@
 | 항목 | 의미 |
 |---|---|
 | `mode` | `melee`는 근접 동작, `projectile`은 투사체 이동, `instant`는 선택한 대상 위치에 바로 발현한다. 빈칸은 선택할 수 없다. |
-| `effect`, `power` | 판정 종류와 기본 위력이다. 물리는 `strike`, 마법은 `spell`을 쓴다. `shield`는 기본 위력과 해당하는 마음 보정으로 보호막을 부여한다. 더 큰 값만 남기며 전투 중 물리·마법 공격 피해를 먼저 흡수한다. `power`는 0 이상이고 기본값은 0이다. [규칙별 위력 설정](#능력치와-확률-설정) |
+| `effect`, `power` | 판정 종류와 기본 위력이다. 물리는 `strike`, 마법은 `spell`을 쓴다. `shield`는 [보호막](#보호막)으로 물리·마법 피해를 먼저 흡수한다. `power`는 0 이상이고 기본값은 0이다. [규칙별 위력 설정](#능력치와-확률-설정) |
 | `primary` | 기본값은 `none`이다. `strength`, `agility`, `vitality`, `endurance`, `intelligence`, `willpower` 중 하나를 쓸 수 있다. 공격 피해에 주 능력치를 따로 더하는 것은 구형 규칙에서만 적용한다. [현행 피해 계산](battle.md#명중부터-반격까지) |
 | `cost`, `range`, `radius`, `target` | `cost`는 시전당 MP 비용으로 0 이상의 정수다. 거리·반경과 시전자 포함 여부는 [기술 대상과 범위](#기술-대상과-범위)를 따른다. |
 | `cast` | 시전 시간(초). 생략하면 근접은 공격 모션의 타격 시점, 다른 두 방식은 0초를 쓴다. |
@@ -794,7 +832,19 @@
 }
 ```
 
+#### 보호막
+
+[전투 규칙](../resources/config/battle_rules.json) 버전 2에서 `skills.<ID>.shieldMagicPercent`로 최종 마력의 몇 퍼센트를 보호량에 더할지 정한다. 범위는 0~500이다. 기본 위력과 마음 보정을 합산하고 마지막에 반올림한다. `shieldTurns`는 보호받는 대상의 행동 기회 수로 1~99를 지정한다. 둘 다 기본값은 0이다. 지속 시간을 생략하거나 0으로 두면 소진되거나 전투가 끝날 때까지 유지한다.
+
+대상이 자신에게 시전한 행동은 지속 시간에서 제외한다. 공격과 반격을 막을 때마다 남은 보호량이 줄고 턴마다 충전되지는 않는다. 새 보호막은 더 강할 때 교체하며 같은 양이면 더 오래 유지되는 쪽을 쓴다. [전투 화면 설정](../resources/ui/battle_ui.json)의 `unitHp.shield`는 HP 막대 아래에 남은 보호량을 최대 HP에 비례해 표시하는 막대의 색이다.
+
+[별의 보호](../resources/battles/skills.md#불의-보호와-별의-보호) `star_guard`는 첫 습득 시 1레벨이다. MP 3으로 이동 후에도 자신이나 3칸 이내 아군 한 명에게 2턴 동안 `반올림(최종 마력 × 0.5 + 마음 × 2)`의 보호막을 씌운다. [시전 연출](../resources/sources/chapter1/star_guard/effect.json)은 [24프레임 생성기](../resources/sources/chapter1/star_guard/make.cjs)에서 만든다. 훈련장의 같은 이름 배치에서 자신과 동료를 각각 대상으로 확인한다.
+
 #### 효과 폴더
+
+[가시덩굴](../resources/battles/skills.md#가시덩굴) `thorn_vine`은 나루가 합류할 때 치유의 손길과 함께 장착하는 나무 속성 주문이다. 이동 후에도 시전할 수 있다. [1장 기술 원본](../resources/sources/chapter1/skills.json)과 [전투 설정](../resources/config/combat.json)에서 기본 위력은 3이다. 1~5레벨의 `damagePercent`는 80·88·96·112·128이며 최종 피해만 반올림한다. [24프레임 효과](../resources/sources/chapter1/thorn_vine/effect.json)는 대상의 발밑에서 0.66초간 재생된다.
+
+4레벨부터 [속박](../resources/config/status_effects.json) `root`이 한 턴 동안 이동을 막는다. 5레벨은 반경 2칸의 적을 공격한다. 중심·1칸·2칸의 `damagePercent`는 128·96·64이고 기본 속박 확률은 100%·80%·60%다. 피해를 입은 적도 각자 마법 상태 저항에 따라 속박에 저항할 수 있다. [레벨별 전투 비교](../resources/references/field/vine_levels/vines_all.gif)
 
 [치유의 손길](../resources/battles/effects/healing_touch/effect.json)은 `visual: "healing_touch"`로 지정한다. 준비 자세가 끝나고 시전 효과가 0.30초간 재생된 뒤 대상의 발을 기준으로 원형 빛과 회복 표시가 0.80초 동안 올라온다. [BakeHealingTouch.ps1](../resources/sources/chapter1/BakeHealingTouch.ps1)을 실행하면 160×160px 크기의 24프레임을 6열로 묶은 발광 시트와 일반 시트를 다시 만든다.
 
@@ -941,7 +991,7 @@
 - `labelTop`은 표식 중심에서 지명 상단까지의 거리, `labelHeight`는 지명 영역 높이, `labelPadding`은 글자 양옆 여백이다. `pathInset`만큼 선 양 끝을 표식 중심에서 띄운다. 아래로 뻗는 선은 `labelClearance`의 가로 반폭과 아래쪽 높이로 정한 지명 영역을 벗어난 뒤 그린다.
 - `road`는 실외끼리, `door`는 한쪽 이상이 실내인 장소를 잇는 선이다. `color`와 `width`를 지정한다. 실선은 `dash`와 `gap`을 모두 생략한다. 점선은 둘 다 1 이상으로 지정한다.
 - `outdoor`·`indoor`·`current`에는 지명 색 `label`과 하나 이상의 `layers`를 둔다. 배열 앞에서부터 겹쳐 그린다. 현재 위치에서는 `current`를 먼저 그리고 그 위에 실외 또는 실내 표식을 그린다. 각 층은 `shape`, `size`(전체 크기), `color`를 지정한다. `offset`은 중심 기준 이동량, `currentColor`는 현재 위치에서 쓸 색이다.
-- `shape`는 `gem`, `star`, `circle`, `icon` 중 하나다. `circle`은 `segments`(3~512), `outline`, `outlineWidth`를 지정한다. `icon`은 공용 시트의 `sprite` 또는 `viewBox` 안의 점 목록 `paths`를 사용한다. `stroke`가 양수인 선은 경로마다 최소 두 점, 채운 도형은 최소 세 점이 필요하다. [교체 시험 방법과 화면 비교](code.md#리소스-교체와-오류-검증)
+- `shape`는 `gem`, `star`, `circle`, `icon`, `arrow` 중 하나다. `circle`은 `segments`(3~512), `outline`, `outlineWidth`를 지정한다. `icon`은 공용 시트의 `sprite` 또는 `viewBox` 안의 점 목록 `paths`를 사용한다. `stroke`가 양수인 선은 경로마다 최소 두 점, 채운 도형은 최소 세 점이 필요하다. [교체 시험 방법과 화면 비교](code.md#리소스-교체와-오류-검증)
 
 **전투 화면 배치**
 
@@ -992,6 +1042,7 @@
 - `chapter`와 `sheets[]`를 지정한다. 같은 장의 모든 묶음은 하나의 좌표계에 그린다. `xAxis`·`yAxis`·`rise`는 가로 한 칸, 세로 한 칸, 높이 한 단계에 해당하는 화면 이동량이다. 좌표는 확대 전 그림 기준의 픽셀 쌍이다.
 - `layers[]`는 그리는 순서다. `map`은 `places[].maps`의 대표 좌표 하나, `image`는 UI 폴더 기준의 투명 PNG 경로다. `offset`은 왼쪽 위, `label`은 이름표 중심이다. `pin`은 야외에서는 지면 높이 0인 원점, 실내에서는 건물 위치다. 같은 집의 여러 층을 합쳐 한 장을 지정하고 그 장의 모든 장소를 한 번씩 포함한다.
 - 실내 그림에 `district: [맵 X, 맵 Y]`를 지정하면 같은 장의 해당 야외 구역에 진입할 때 건물과 이름을 함께 공개한다. `district`를 생략한 장소는 도착한 기록이 있어야 표시한다. 소속 관계로 실내 방문 기록을 만들거나 바깥 지형을 공개하지 않는다.
+- 챕터 지도에서는 현재 칸에 점을 고정하고 위쪽에 화살표를 그린다. `panorama.presentation.arrowColor`는 화살표 색이다. 1장은 빨간색 `#F23535`를 쓰고, 이 항목을 생략한 지도는 `pinColor`를 따른다. [지도 스타일](../resources/sources/chapter1/map_style.json)의 `style.current.bobHeight`는 수직 진폭(기본 5px), `bobPeriod`는 왕복 시간(기본 1.3초)이다. 지명은 화살표가 움직이는 전체 공간을 비켜 배치한다.
 - `chapterScale`은 방문지 수에 상관없이 유지하는 배율이다. `margin`은 여백, `panSpeed`는 키보드 이동 속도다. 실내는 `singleWindow` 안에 `houseScale` 이내로 건물과 이름만 표시한다. 창 크기를 생략하면 `window`를 쓴다.
 - `icons.indoor`·`icons.chapter`·`icons.world`는 실내·야외·월드맵 아이콘이다. `tabWidth`·`iconSize`·`houseLabelSize`로 버튼 너비, 아이콘 크기, 집 이름의 글자 크기를 지정한다. `backgroundTop`·`backgroundBottom`, `indoorTop`·`indoorBottom`은 배경색, `plate`·`trim`은 이름표 색이다. `pinColor`는 표식 색, `pinRadius`와 `worldPinRadius`는 각각 챕터 지도와 월드맵 표식의 반지름이다.
 - 1장은 [map_layers.py](../resources/sources/chapter1/map_layers.py)가 실제 지형·고도·건물 배치에서 흰여우 마을과 뒷산을 같은 `unit`으로 투영한다. 별바라기 언덕 동쪽과 첫 오르막 서쪽의 경계를 맞춘다. [BakeMap.ps1](../resources/sources/chapter1/BakeMap.ps1)이 야외 11곳과 건물 10채를 [각각 저장한다](../resources/ui/maps/chapter1/). 구역의 길과 현관 계단은 지형에 포함하고 건물 외관은 실내 화면에서도 사용한다.
@@ -1183,7 +1234,7 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 
 | 사건 | 진행과 확인할 결과 |
 |---|---|
-| `wish` → `pack` | 샘물 언덕 집에서 루나 혼자 시작한다. 꽃창 골목 또는 빵집 광장을 지나 강가 나루터의 돌다리를 건넌다. 별바라기 언덕 파란 지붕 집에서 탁자 밑 꼬리를 조사한다. 첫 대사에 나루가 나타나며 합류와 지도 지급은 한 번뿐이다. |
+| `wish` → `pack` | 샘물 언덕 집에서 루나 혼자 시작한다. 들꽃길 또는 빵집 광장을 지나 강가 나루터의 돌다리를 건넌다. 별바라기 언덕 파란 지붕 집에서 탁자 밑 꼬리를 조사한다. 첫 대사에 나루가 나타나며 합류와 지도 지급은 한 번뿐이다. |
 | `pack` → `uphill` | 나루와 함께 별바라기 언덕 동쪽으로 나간다. 첫 오르막 → 연못 공터 → 솔숲 오르막을 지나 소나무 숲에 처음 들어갈 때 `uphill` 대화가 시작된다. |
 | `creek` → `pine` → `ridge` | 물슬라임 둘을 물리치면 그을린 솔가지를 얻는다. `pine`이 자동으로 완료되고 소나무를 조사하지 않아도 동쪽 능선으로 갈 수 있다. `stone`에서 황금빛 돌을 조사할 때 대사가 재개된다. |
 | `stone` → `wake` → `spark` | 두 사람이 돌을 지켜보는 사이 금빛 실 한 가닥이 루나의 손끝에 닿는다. 나루가 치료한 뒤 무늬가 사라진 돌을 손수건에 싸서 챙긴다. 돌을 챙기자마자 나루가 차를 권한다. 불꽃 주문에 실패한 루나가 입학시험을 걱정하자 나루는 스승께 여쭤보자고 한다. 늑대의 기척이 들리면 마지막 대사(`story.spark.22`)에 맞춰 루나가 나루보다 한 칸 앞으로 나선다. |
@@ -1199,22 +1250,24 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 - **능선 왕복** — 개울 전투와 `pine`이 끝나면 고목 옆 흙길이 숲 동쪽 끝 `[39, 10]`과 `[39, 11]`에서 능선 서쪽 `[0, 10]`과 `[0, 11]`로 이어진다. 위쪽 칸은 `ridge_again`, 아래쪽은 `ridge_again_lower`다. 길을 따라 걸으면 첫 진입 시 `ridge`가 자동으로 완료된다. 이름표와 별표는 표시하지 않는다. 오른쪽 아래로 난 흙길을 따라 갈림길을 지나면 물가의 두 바위 사이 `[26, 13]`에 황금빛 돌이 있다. 돌을 조사하면 `stone`에 이어 `wake`에서 별의 돌을 얻는다.
 - **별의 돌 발견** — 능선 입장과 발견 전 재진입 때 소나무 숲의 음악 `trail`(90)을 이어 가고 환경음은 능선의 바람으로 바꾼다. 황금빛 돌을 조사해 `stone` 사건이 시작되면 `star`(62)로 전환한다. 발견 후 능선의 기본곡은 `star`(84)다. `wake`에서 무늬가 사라진 조약돌과 카메라 모두 발견 좌표를 사용한다. 황금빛 돌(`00000130`), 무늬가 사라진 돌(`00000132`), 빈자리(`00000138`)는 [같은 원본](../resources/sources/chapter1/characters/00000130/sprites/front.png)을 쓴다. 크기는 128×128px, 기준점은 [64, 80]이다. [그림별 색상 설정](#그림별-색상-설정)에서 금빛이 사라질 때 중앙의 돌을 회보라색으로 바꾸고 반짝임을 지운다. 돌을 챙기면 중앙만 흙색으로 바뀌고 [둘레 자갈과 흙자국](../resources/references/soft_anime_01/stone_pickup/hollow.png)은 그대로 남는다. 빈자리는 걸어서 지나갈 수 있다.
 - 돌아갈 때는 산늑대전 전까지 `ridge_back`, 승리 후에는 `descent_again`을 사용한다. 아래쪽 칸은 각각 `_lower`를 붙인다. 산늑대전 승리 후 처음 숲에 돌아오면 `descent`가 자동으로 완료된다. 반복 이동은 진행 목표와 보상을 바꾸지 않는다.
-- **주민과 선택 사건** — 마을 어귀의 버섯꾼과 꽃창 골목 아주머니는 자유롭게 만날 수 있다. 올라갈 때 연못 공터에는 당근이 없다. 소나무 숲을 지나 늑대전에서 승리한 뒤(`fall`) 별바라기 언덕에 돌아오기 전(`home`)까지 [연못 공터 서쪽](../resources/references/field/trail_carrot.png) `[0, 13]`에서 당근을 한 번 뽑을 수 있다. 먹으면 소모되고 안 먹으면 소지품에 남는다. 두 선택 모두 뽑은 자리에서 서쪽으로 넘어가면 숨은 공터(`1_5.map`)가 나온다. 당근을 지나쳐도 하산할 수 있다. 1장에는 흰토끼 수인이 등장하지 않는다.
-- **별의 흔적** — 공터의 갈라진 바위를 처음 조사할 때 `trace`가 기억과 [추가 능력치 보상](../resources/battles/balance.md#경험치와-강화-비용)을 준다. 기억을 본 경우에만 스승에게 바위 이야기를 한다.
+- **주민과 선택 사건** — 마을 어귀의 버섯꾼과 들꽃길 아주머니는 자유롭게 만날 수 있다. 올라갈 때 연못 공터에는 당근이 없다. 소나무 숲을 지나 늑대전에서 승리한 뒤(`fall`) 별바라기 언덕에 돌아오기 전(`home`)까지 [연못 공터 서쪽](../resources/references/field/trail_carrot.png) `[0, 13]`에서 당근을 한 번 뽑을 수 있다. 먹으면 소모되고 안 먹으면 소지품에 남는다. 두 선택 모두 `carrot` 이력이 생기면 숨은 공터(`1_5.map`)와 맞닿은 서쪽 경계의 통행 가능한 모든 칸이 열린다. `glade_in`과 `glade_out`은 `wholeEdge`로 양방향 연결하고 행 번호를 유지한다. 0~15행 중 3행과 4행은 양쪽 나무 때문에 건널 수 없다. `home` 이후에는 양쪽 통로가 닫힌다. 당근을 지나쳐도 하산할 수 있다. 1장에는 흰토끼 수인이 등장하지 않는다.
+- **숨은 공터 첫 입장**　[첫 입장 대화](../resources/references/field/hidden_glade/glade_entry.png) `glade_view`에서 두 사람이 바위를 발견하면 카메라가 돌아오고 자유롭게 움직일 수 있다. 바위를 조사하기 전에 나갔다가 돌아와도 입장 대화는 한 번만 나온다.
+- **별의 흔적**　[갈라진 바위 조사](../resources/references/field/hidden_glade/rock_memory.gif) `rock_memory`는 [6, 7]에서 시작된다. 금빛 실이 루나의 왼손에 닿으면 회상 삽화에 균열이 퍼진다. 두 사람이 대화를 마치고 [획득 알림](../resources/references/field/hidden_glade/glade_reward.png)을 닫으면 루나가 [별의 보호](#보호막)를 한 번 배운다. 이후에는 이끼만 보이고 스승에게 바위 이야기를 한다. [전투 시전 모습](../resources/references/field/hidden_glade/star_guard.gif)
+- **이전 공터 기록**　`glade_first` 이력이 있으면 입장 때 배운 기술을 유지한다. 당시 바위를 조사하지 않았다면 회상은 볼 수 있고 습득 대사와 보상은 건너뛴다. `trace`로 조사를 마친 기록은 이끼만 보인다. `glade_first` 없이 `trace`만 있는 기록은 이미 받은 능력치 1점을 유지한다.
 - **밤과 아침**　[화면 연출](../resources/sources/chapter1/visuals.json)의 `night`는 `wake`의 암전 이후부터 적용한다. `afterBlack`은 사건의 조명을 암전까지 보류하며 `artTint`와 `battleTint`는 각각 삽화와 필드 전투에 적용하는 색이다. 실내에서는 `lamplight`를 쓴다. 산늑대전 후 능선을 떠나면 [맵별 음악](../resources/sources/chapter1/audio.json)으로 돌아간다.
 - **산늑대전**　`ch1_fall`은 `fieldRadius: 5`로 별의 돌을 발견한 자리 주변 11×11칸을 사용한다. 루나와 나루, 세 마리의 산늑대는 직전 필드에서 서 있던 칸을 유지한다. 흙길과 물가, 나무, 바위, 빈 돌자리도 이어진다. [시나리오](../resources/sources/chapter1/scenario.py)의 `fall.enemyCombat`에서 이 전투의 산늑대만 최대 HP 22, 이동력 4, 방어력 2로 지정한다. 루나의 “파이어볼!” 직후 전장 위에서 바로 별똥별이 날아간다. 첫 주문을 맞은 한 마리도 살아남는다. 일행이 시작 위치를 지키면 첫 턴에 세 마리가 동시에 공격할 수 없다. 승리하면 세 마리의 경험치를 한 번에 지급한다. 기본 산늑대는 최대 HP 30, 이동력 5다.
 - **산늑대전 승리 대화**　[대본](../resources/sources/chapter1/dialogue.py)의 `fall_win`에서 루나와 나루는 평소 뒷산에 없던 늑대가 나타난 것을 이상하게 여기고 숲으로 내려간다. 늑대가 나타난 이유는 2장에서 밝힌다.
-- **전투 검수** — `fireball`, `meteor`, `touch`의 비용·사거리·이동 제약은 [루나와 나루의 기술](../resources/battles/skills.md#1장-기술과-현재-설정), 개울 보상과 산늑대전 뒤 마음의 공개 시점은 [1장 기준 전투](../resources/battles/balance.md#1장-기준-전투)를 따른다.
+- **전투 검수** — `fireball`, `meteor`, `touch`, `thorn_vine`의 비용·사거리·이동 제약은 [루나와 나루의 기술](../resources/battles/skills.md#1장-기술과-현재-설정), 개울 보상과 산늑대전 뒤 마음의 공개 시점은 [1장 기준 전투](../resources/battles/balance.md#1장-기준-전투)를 따른다.
 - **맵과 집** — 마을 네 구역과 별바라기 언덕은 각각 24×20칸이다. 이끼 지붕 집 아홉 채와 금색 별이 있는 파란 지붕 집 한 채를 구분한다. 실내 맵 좌표와 오브젝트 ID는 저장 호환을 위해 유지한다. 탁자와 흰 꼬리는 클릭 영역을 공유하고 꼬리는 24장·9fps로 반복한다.
-- **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·빵집), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·잡화점·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 지도·지구본·망원경·모형 돛단배의 클릭 영역과 흰색 테두리를 새 그림에 맞춘다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 잡화점은 나무 마루를 쓰고 나머지 방은 기존 러그를 유지한다. 현관은 매트 없이 나무 계단만 둔다.
+- **실내 크기** — 소형은 7×7칸(나루·나무 조각가·약초꾼·빵집), 중형은 8×8칸(루나·직조공·낚시꾼), 대형은 9×9칸(지도 할아버지·잡화점·스승)이다. 13개 실내 배경은 방마다 원화 한 장을 만들어 1288×1016px 투명 캔버스에 맞춘다. 작은 시트에서 방을 잘라 확대하면 가구보다 배경이 흐려진다. 배경을 교체한 뒤에는 출입구와 상자, 계산대, 이야기 진행에 쓰는 탁자의 클릭 영역과 흰색 테두리를 확인한다. 화면과 저장 목록에는 크기·층수를 붙이지 않고 양쪽 층에 같은 집 이름을 쓴다. 잡화점은 나무 마루를 쓰고 나머지 방은 기존 러그를 유지한다. 현관은 매트 없이 나무 계단만 둔다.
 - **야외 돌계단** — 루나·낚시꾼·스승·나무 조각가 집 앞은 `yard.png`로 돌계단을 표시한다. 별바라기 언덕의 [파란 지붕 집](../resources/sources/chapter1/objects/00000110/info.json)은 `groundImage`를 생략해 흙길 단차에 돌계단을 그리지 않는다. 문 바로 앞의 작은 발판은 집 그림에 포함된다. 길과 풀은 마을 지형에서 그린다. 실내 원화와 돌계단의 집별 위치는 `sampleImages/world2x/starlight-world/village-detail/`의 원본과 `imagegen.json`에 남긴다.
 - **층 이동** — 루나·지도 할아버지·낚시꾼 집의 위층은 각각 `5_3.map`·`5_2.map`·`5_11.map`이다. [houses.py](../resources/sources/chapter1/houses.py)의 `Flight`에 1층 계단 오브젝트와 길이, 발 위치 보정값, 클릭 윤곽과 꼭대기 좌표를 지정한다. `Upstairs.up`은 1층에서 올라가는 칸이자 2층에서 돌아오는 칸이다. 세 집 모두 `[0, 1]`의 계단참에서 계단 아래쪽을 바라본다. `Upstairs.down`은 2층 출입구다. 1층 배경과 계단은 서로 다른 오브젝트로 설치한다.
-  - **루나의 집** — [1층](../resources/references/interior_stairs/luna_passage/luna_ground.png) 현관 옆에 파란 커튼 창문이 있다. 계단과 아래 책장은 `00000154`(388×386px, 기준점 `[304, 98]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸 올라가면 2층으로 이동한다. 계단참 뒤에는 짧은 연결 마루를 그려 두고 머리 위 공간을 비운다. [2층](../resources/references/interior_stairs/luna_arch/luna_upstairs.png) 별 장식 아래에 침대가 있고 [망원경](../resources/references/interior_stairs/luna_arch/luna_telescope.png)은 `[3, 5]`에서 조사한다. [방 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_loft.imagegen.json) · [연결 마루 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_passage.imagegen.json) · [계단 이동](../resources/references/interior_stairs/luna_passage/luna_climb.png)
-  - **지도 할아버지의 집** — [1층](../resources/references/interior_stairs/village_arch/map_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/map_climb.png)과 아래 책장은 `00000158`(450×426px, 기준점 `[387, 61]`)에 묶인다. `[0, 6]`에서 `[0, 1]`까지 다섯 칸을 오른다. 오른쪽 서랍장 위의 [벽 지도](../resources/references/interior_stairs/village_arch/wall_map.png)는 `[3, 2]`, [지구본](../resources/references/interior_stairs/village_arch/globe.png)은 `[5, 2]`에서 조사한다. [2층](../resources/references/interior_stairs/village_arch/map_upstairs.png)의 [세계 지도](../resources/references/interior_stairs/village_arch/world_map.png) 옆에 아치형 입구가 있다.
-  - **낚시꾼의 집** — [1층](../resources/references/interior_stairs/village_arch/fisher_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/fisher_climb.png)과 낚시용품 선반은 `00000161`(373×360px, 기준점 `[320, 71]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸을 오른다. [2층](../resources/references/interior_stairs/village_arch/fisher_upstairs.png) 창문 옆에 아치형 입구가 있고 [모형 돛단배](../resources/references/interior_stairs/village_arch/sailboat.png)는 `[2, 2]`에서 조사한다. [두 집의 제작 기록](../resources/references/interior_stairs/interior_stairs.village_arch.imagegen.json)
+  - **루나의 집** — [1층](../resources/references/interior_stairs/luna_passage/luna_ground.png) 현관 옆에 파란 커튼 창문이 있다. 계단과 아래 책장은 `00000154`(388×386px, 기준점 `[304, 98]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸 올라가면 2층으로 이동한다. 계단참 뒤에는 짧은 연결 마루를 그려 두고 머리 위 공간을 비운다. [2층](../resources/references/field/common_chests/opening/luna_closed.png) 왼쪽 창가에 [참나무 상자](#아이템-상자)가 있다. [방 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_loft.imagegen.json) · [연결 마루 제작 기록](../resources/references/interior_stairs/interior_stairs.luna_passage.imagegen.json) · [계단 이동](../resources/references/interior_stairs/luna_passage/luna_climb.png)
+  - **지도 할아버지의 집** — [1층](../resources/references/interior_stairs/village_arch/map_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/map_climb.png)과 아래 책장은 `00000158`(450×426px, 기준점 `[387, 61]`)에 묶인다. `[0, 6]`에서 `[0, 1]`까지 다섯 칸을 오른다. 벽 지도와 지구본은 배경 장식이다. [2층](../resources/references/interior_stairs/village_arch/map_upstairs.png)의 [세계 지도](../resources/references/interior_stairs/village_arch/world_map.png) 옆에 아치형 입구가 있다.
+  - **낚시꾼의 집** — [1층](../resources/references/interior_stairs/village_arch/fisher_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/fisher_climb.png)과 낚시용품 선반은 `00000161`(373×360px, 기준점 `[320, 71]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸을 오른다. [2층](../resources/references/interior_stairs/village_arch/fisher_upstairs.png) 창문 옆에 아치형 입구가 있다. 모형 돛단배는 배경 장식이다. [두 집의 제작 기록](../resources/references/interior_stairs/interior_stairs.village_arch.imagegen.json)
   - **발 위치** — `stairs.baseOffset`과 `stairs.topOffset`은 높이를 반영한 바닥 칸과 꼭대기 칸 중심에서 각각 발 위치까지의 보정값이다. `baseOffset`을 생략하면 `[0, 0]`이다. 루나의 집은 `[-2, -19]`와 `[-42, -39]`, 지도 할아버지의 집은 `[-8, -14]`와 `[-48, -8]`, 낚시꾼의 집은 `[-12, -23]`과 `[-42, -21]`을 쓴다. 보행과 클릭 판정에는 같은 위치를 쓰며 클릭 다각형은 위쪽 디딤판의 발 위치를 기준으로 한다.
   - **2층** — 세 집 모두 오른쪽 벽의 아치를 배경에 포함한다. [houses.py](../resources/sources/chapter1/houses.py)의 `Upstairs.opening`에 아치의 클릭 윤곽을, `Opening.inset`에 오른쪽 끝에서 입구 중앙까지의 칸 수를 지정한다. [루나](../resources/references/interior_stairs/interior_stairs.luna_arch.imagegen.json)는 `ARCHWAY`의 `[6, 0]`, [지도 할아버지](../resources/references/interior_stairs/village_arch/map_entry.png)는 `MAP_ARCH`의 `[7, 0]`, [낚시꾼](../resources/references/interior_stairs/village_arch/fisher_entry.png)은 `FISHER_ARCH`의 `[6, 0]`이 출입 칸이다. 2층에 도착하면 입구 한 칸 앞(Y1)에서 방 안쪽을 바라본다. 아치를 누르거나 방향키로 출입 칸(Y0)에 들어서면 1층 계단참으로 돌아간다(`stepOn: true`). 출입 칸을 옮길 때 아치 그림이 그대로라면 `outline`은 칸 중심의 투영 위치가 바뀐 만큼 반대 방향으로 보정한다.
-- **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`, 바위 회상에는 `threads`를 지정한다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
+- **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`을 쓰고 바위 조사에는 `staging.json`의 `light`와 `fracture`를 쓴다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
 
 기존 리소스와 루나 팩이 설치된 프로젝트의 루트에서 다음 명령으로 대사와 표정·말하기 효과음, 사건, 장면 일러스트와 화면 연출, BGM과 환경음을 갱신한다. `--story-only`는 맵·건물·전투 수치를 유지한다. 전체 설치 명령인 `python -B resources/sources/chapter1/install.py`를 실행하면 시작 설정·맵·건물·전투·타이틀도 갱신한다. 두 방식 모두 기존 파일의 내용이 바뀔 때만 변경 전 파일을 `resources/backup/chapter1-날짜-시각/` 아래에 원래 폴더 구조대로 보관한다.
 
@@ -1222,7 +1275,7 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 python -B resources/sources/chapter1/install.py --story-only
 ```
 
-[자동 검사](code.md#변경-후-검증)에서 열 채의 현관 출입·조사, 세 집의 계단 왕복과 층별 저장·복원, 두 전투의 패배와 재도전, 첫 시전 비용·피해와 치유량을 확인한다. 마지막 기록 복원 후 루나는 별똥별, 나루는 치유의 손길을 보유하고 지도·솔가지·별의 돌·소개장은 하나씩 있어야 한다. 당근을 지나치는 경로와 두 선택 경로를 끝까지 확인하고 공터 재방문, 배분 전후 저장 복원, 별똥별 피해 증가도 검사한다.
+[자동 검사](code.md#변경-후-검증)에서 열 채의 현관 출입, 네 상자의 개봉과 재방문, 세 집의 계단 왕복과 층별 저장·복원, 두 전투의 패배와 재도전, 첫 시전 비용·피해와 치유량을 확인한다. 마지막 기록 복원 후 루나는 별똥별, 나루는 치유의 손길을 보유하고 지도·솔가지·별의 돌·소개장은 하나씩 있어야 한다. 당근을 지나치는 경로와 두 선택 경로를 끝까지 확인하고 공터 재방문과 저장 복원 후의 기술 목록, 별똥별 피해 증가도 검사한다.
 
 ### 1장 전투 조정과 진행 검수
 
@@ -1243,12 +1296,13 @@ python -B resources/sources/chapter1/install.py --story-only --apply-balance
 **수첩과 동행**
 
 - 예를 들어 `{"id":"hill","map":[4,2],"when":"wish","unless":"pack","ko":"언덕 위 파란 지붕 집에 들러 나루를 찾아보자.","en":"Look for Naru in the blue-roofed house on the hill."}`은 첫 대화 후부터 나루가 합류하기 전까지 별바라기 언덕에서만 적용된다.
+- [여행 수첩](../resources/ui/journal.json)은 현재 위치와 목표를 한 단으로 보여준다. 획득한 단서는 다음 쪽부터 한 건씩 읽는다. 쪽이 여러 개일 때만 하단 이동 버튼과 쪽수를 표시한다.
 - 게임은 `scenes[].journal`에 적힌 번역 키로 수첩의 현재 목표 문구를 표시한다. 현재 목표가 있고 맵과 조건이 맞을 때 적용하며 여러 항목이 겹치면 마지막 항목을 쓴다. 조건을 벗어나면 원래 목표로 돌아간다. 저장 데이터에는 사건의 `objective` 키를 유지한다.
 - `events[].waitHere`가 참인 사건이 열려 있으면 해당 동료가 다른 맵에서는 따라오지 않는다. 지정한 맵에서는 사건 인물로만 표시하고, 사건이 끝나면 동행을 재개한다. 파티 정보와 전투 수치는 유지된다.
 
 **검수 기준**
 
-- [검사 경로](../resources/sources/chapter1/scenario.py)는 합류·경계·실내와 네 가지 본편 경로를 확인한다. `main`은 두 전투에서 패배 후 재시도하고 당근을 지나친다. `eat`과 `keep`은 하산 중 연못 공터에서 당근을 뽑고 숨은 공터의 바위를 조사한다. `skip_memory`는 능선을 재방문한 뒤 하산하며 당근은 챙기고 바위 조사는 건너뛴다.
+- [검사 경로](../resources/sources/chapter1/scenario.py)는 합류·경계·실내와 네 가지 본편 경로를 확인한다. `main`은 두 전투에서 패배 후 재시도하고 당근을 지나친다. `eat`과 `keep`은 하산 중 연못 공터에서 당근을 뽑고 숨은 공터의 바위를 조사한다. `skip_memory`는 능선을 재방문한 뒤 하산하며 당근은 챙기고 바위 조사는 건너뛴다. `eat`과 `keep`에서만 루나가 별의 보호를 배운다. `skip_memory`에서는 공터를 재방문하고 저장을 불러와도 별똥별만 보유한다.
 - 범위는 양 끝을 포함하는 `[최솟값, 최댓값]`이다. `guidedOpening`은 첫 주문 지정 여부다. 자유 행동은 0, 지정은 1이다. 첫 주문을 검사할 때 `openingTargets`는 선택 가능 대상 수, `openingDamage`는 대상의 실제 HP 감소량, `openingCost`는 소모 MP, `openingKO`는 대상 처치 여부(0 또는 1)다. `rounds`, `survivors`, `partyHp`는 각각 승리 라운드, 아군 생존 인원, 생존자의 남은 HP 합계다.
 - `contacts`가 있는 단계에 `fieldPreviews` 배열을 추가하면 필드 적을 처치한 뒤 각 `at` 좌표에서 `facing` 방향으로 선 모습을 기록한다. `name`은 미리보기 파일명에서 확장자를 뺀 값이다.
 - `minLevel`과 `maxLevel`은 승리 보상을 더한 동료들의 최저·최고 레벨이다. [1장 필수 전투](../resources/battles/balance.md#경험치와-강화-비용)에서 개울은 둘 다 1, 산늑대전은 둘 다 2로 검증한다. `expCountMs`는 건너뛰기 전 EXP 집계 연출의 전체 시간(밀리초)이다.
