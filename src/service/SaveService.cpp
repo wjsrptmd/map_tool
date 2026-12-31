@@ -201,6 +201,9 @@ void SaveService::runSelfTests()
 		first.save(1, record, false);
 		record.party.front().hp = 7;
 		record.party.front().equippedSkills.emplace();
+		record.party.front().traitOrder = {"second", "first"};
+		record.party.front().growthOrder = {"trait:first", "skill:first", "trait:second"};
+		record.party.front().skillOrder = {"ice", "fire"};
 		first.save(1, record, true);
 		const auto external = root / "saves" / "1";
 		const auto legacy = resources / "saves" / "1";
@@ -210,6 +213,12 @@ void SaveService::runSelfTests()
 		fs::copy_file(legacy / "slot-01.json.bak", legacy / "slot-02.json.bak");
 		SaveService migrated(resources);
 		const auto emptySelection = migrated.load(1, false).party.front().equippedSkills;
+		expect(migrated.load(1, false).party.front().traitOrder == record.party.front().traitOrder &&
+			migrated.load(1, true).party.front().traitOrder.empty(), "trait order round-trip and legacy default");
+		expect(migrated.load(1, false).party.front().growthOrder == record.party.front().growthOrder &&
+			migrated.load(1, true).party.front().growthOrder.empty(), "growth order round-trip and legacy default");
+		expect(migrated.load(1, false).party.front().skillOrder == record.party.front().skillOrder &&
+			migrated.load(1, true).party.front().skillOrder.empty(), "skill order round-trip and legacy default");
 		expect(emptySelection && emptySelection->empty() && !migrated.load(1, true).party.front().equippedSkills,
 			"empty loadout stays distinct from an older save without loadout data");
 		expect(migrated.slots()[0].summary.value().mapName == "map.1.0_0", "old map name resolved by coordinates");
@@ -305,6 +314,12 @@ SaveRecord SaveService::read(const fs::path& file) const
 		record.party.push_back({ requiredText(member.at("id")), integer(member.at("hp")), integer(member.at("mp")) });
 		if (member.contains("equippedSkills"))
 			record.party.back().equippedSkills = member.at("equippedSkills").get<std::vector<std::string>>();
+		if (member.contains("traitOrder"))
+			record.party.back().traitOrder = member.at("traitOrder").get<std::vector<std::string>>();
+		if (member.contains("growthOrder"))
+			record.party.back().growthOrder = member.at("growthOrder").get<std::vector<std::string>>();
+		if (member.contains("skillOrder"))
+			record.party.back().skillOrder = member.at("skillOrder").get<std::vector<std::string>>();
 		if (member.contains("growth"))
 		{
 			const auto& data = member.at("growth");
@@ -414,6 +429,9 @@ void SaveService::save(int slot, const SaveRecord& record, bool overwrite, bool 
 	{
 		party.push_back({ { "id", member.id }, { "hp", member.hp }, { "mp", member.mp } });
 		if (member.equippedSkills) party.back()["equippedSkills"] = *member.equippedSkills;
+		if (!member.traitOrder.empty()) party.back()["traitOrder"] = member.traitOrder;
+		if (!member.growthOrder.empty()) party.back()["growthOrder"] = member.growthOrder;
+		if (!member.skillOrder.empty()) party.back()["skillOrder"] = member.skillOrder;
 		if (member.growth)
 			party.back()["growth"] = {{"level", member.growth->level}, {"sp", member.growth->sp},
 				{"exp", member.growth->exp}, {"skills", member.growth->skills},

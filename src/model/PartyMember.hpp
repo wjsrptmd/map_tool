@@ -37,6 +37,10 @@ struct PartyMember
 	bool heartUnlocked = false;
 	CharacterGrowth growth;
 	EquipmentBonuses gear; // Derived from the bag, never persisted as character stats.
+	std::vector<std::string> traitOrder; // Display preference only. BattleTraits determines ownership and priority.
+	std::vector<std::string> growthOrder; // Independent growth list, keyed by skill:<id> or trait:<id>.
+	std::vector<std::string> skillOrder; // Skills tab only, including unequipped skills.
+	void replaceEquippedSkill(std::size_t slot, const std::string& incoming);
 };
 
 void awardVictoryExperience(std::vector<PartyMember>& party, const std::vector<std::string>& defeatedActors);

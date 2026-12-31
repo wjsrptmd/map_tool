@@ -2280,6 +2280,26 @@ void FieldMenu::layoutStatusHelp(StatusDetailLayout& layout, const BattleUnit& u
 		content.step = std::min(46.f,body.size.y/content.visible);
 }
 
+void FieldMenu::drawOrderButton(sf::RenderTarget& target, sf::FloatRect rect) const
+{
+	if (rect.size.x <= 0.f) return;
+	const auto& ui = resources_;
+	const auto& font = ui.font();
+	const auto gold = ui.color("gold").sf();
+	if (orderEdit_)
+	{
+		drawCenteredText(target,font,statusText("traitEditing"),ui.fontHint,rect,gold);
+		return;
+	}
+	const bool active = hoverId_=="skillEdit" || hoverId_=="growthEdit" || hoverId_=="traitEdit" || keyHelp_=="traitEdit";
+	drawPanel(target,ui,active?"selected":"button",rect);
+	const auto label = statusText("traitEdit");
+	const float left = rect.getCenter().x-(textWidth(font,label,ui.fontHint)+30.f)*.5f;
+	statusSymbol(target,ui,"traitOrder",{left+11.f,rect.getCenter().y},22.f);
+	drawLeftText(target,font,label,ui.fontHint,{{left+30.f,rect.position.y},{rect.size.x-35.f,rect.size.y}},
+		active?gold:ui.color("ink").sf());
+}
+
 void FieldMenu::drawOverview(sf::RenderTarget& target, const PartyMember& member, const StatusDetailLayout& layout) const
 {
 	const auto& ui = resources_;
@@ -2366,7 +2386,29 @@ void FieldMenu::drawOverview(sf::RenderTarget& target, const PartyMember& member
 		}
 	}
 	const auto count = static_cast<int>(layout.traits.size());
-	title(layout.traitHeading,statusText("traits"),fill(statusText("count"),{{"count",std::to_string(count)}}));
+	const auto total = fill(statusText("count"),{{"count",std::to_string(count)}});
+	const auto headingText = statusText("traits");
+	auto countBox = layout.traitHeading;
+	const auto start = countBox.position.x;
+	countBox.position.x += textWidth(font,headingText,ui.fontSmall)+15.f;
+	countBox.size.x = textWidth(font,total,ui.fontHint)+4.f;
+	drawLeftText(target,font,headingText,ui.fontSmall,layout.traitHeading,gold);
+	drawLeftText(target,font,total,ui.fontHint,countBox,muted);
+	drawRule(target,ui,countBox.position.x+countBox.size.x+14.f,start+layout.traitHeading.size.x,countBox.getCenter().y);
+	drawOrderButton(target,layout.orderButton);
+	if (layout.pageCount>1)
+	{
+		const int page = layout.firstTrait/traitsPerPage+1;
+		const auto arrow = [&](sf::FloatRect box, const char* id, const char* glyph, bool enabled) {
+			const bool hot = enabled && hoverId_==id;
+			drawPanel(target,ui,!enabled?"inset":hot?"selected":"button",box);
+			drawCenteredText(target,font,glyph,ui.fontSmall,box,enabled?gold:muted);
+		};
+		arrow(layout.traitPrev,"traitPrev","<",page>1);
+		arrow(layout.traitNext,"traitNext",">",page<layout.pageCount);
+		const auto pageText = std::to_string(page)+" / "+std::to_string(layout.pageCount);
+		drawCenteredText(target,font,pageText,ui.fontHint,layout.traitPages,gold);
+	}
 	if (!count) drawLeftText(target,font,statusText("noTraits"),ui.fontSmall,
 		{layout.traitHeading.position+sf::Vector2f{0,45.f},layout.traitHeading.size},muted);
 	const EquippedTrait* focused = nullptr;
@@ -2375,24 +2417,30 @@ void FieldMenu::drawOverview(sf::RenderTarget& target, const PartyMember& member
 		const auto& slot = layout.traits[layout.firstTrait+i];
 		const auto& card = layout.cards[i];
 		const auto id = "trait:"+slot.id;
-		const bool active = id==layout.help;
+		const int index = layout.firstTrait+static_cast<int>(i);
+		const bool picked = orderEdit_ && index == orderEdit_->picked;
+		const bool active = orderEdit_ ? picked || index == orderEdit_->cursor || index == orderEdit_->moved
+			|| (orderEdit_->cursor<0 && hoverId_==id) : id==layout.help;
 		drawPanel(target,ui,active?"selected":"button",card);
-		if (!active && hoverId_==id) drawButtonHover(target,ui,card);
-		const float x = card.position.x, y = card.position.y+card.size.y*.5f;
-		statusSymbol(target,ui,slot.id,{x+42.f,y},50.f);
-		drawLeftText(target,font,localizedText("trait."+slot.id+".name",slot.id),ui.fontSmall,
-			{{x+82.f,y-32.f},{card.size.x-92.f,32.f}},active?gold:ink);
-		drawLeftText(target,font,traitOrigin(slot),ui.fontHint,{{x+82.f,y+1.f},{card.size.x-92.f,30.f}},muted);
-		if (active)
+		if (!orderEdit_ && !active && hoverId_==id) drawButtonHover(target,ui,card);
+		const float x = card.position.x, y = card.getCenter().y;
+		if (orderEdit_)
+			drawCenteredText(target,font,std::to_string(index+1),18,{{x+3.f,card.position.y},{32.f,card.size.y}},active?gold:muted);
+		const auto name = localizedText("trait."+slot.id+".name",slot.id);
+		const float icon = std::min(29.f,card.size.y-6.f);
+		const float inset = orderEdit_ ? 36.f : std::clamp(card.size.x-52.f-textWidth(font,name,ui.fontHint),12.f,31.f);
+		statusSymbol(target,ui,slot.id,{x+inset+icon*.5f,y},icon);
+		const float offset = inset+icon+10.f;
+		const float available = card.size.x-offset-10.f;
+		unsigned size = ui.fontHint;
+		while (size>16 && textWidth(font,name,size)>available) --size;
+		drawLeftText(target,font,name,size,{{x+offset,card.position.y},{available,card.size.y}},active?gold:ink);
+		if (picked) drawUiStar(target,{x+card.size.x-10.f,y},6.f,gold);
+		if (active && !orderEdit_)
 		{
 			focused = &slot;
 			anchor = {x+card.size.x*.5f,card.position.y};
 		}
-	}
-	if (layout.traitNext.size.x>0)
-	{
-		drawPanel(target,ui,"button",layout.traitNext);
-		drawCenteredText(target,font,">",ui.fontBody,layout.traitNext,gold);
 	}
 	if (focused || !statTitle.empty()) drawStatusHelp(target,layout,statTitle,accent,anchor,focused);
 }
@@ -2404,7 +2452,6 @@ void FieldMenu::drawStatusHelp(sf::RenderTarget& target, const StatusDetailLayou
 	const auto& cfg = ui.status;
 	const auto& font = ui.font();
 	const auto ink = ui.color("ink").sf(), muted = ui.color("muted").sf(), gold = ui.color("gold").sf();
-	const auto rules = battleTactics().rules;
 	const auto box = layout.tip;
 	const auto& frame = ui.fieldStyle.window;
 	sf::RectangleShape shadow(box.size);
@@ -2421,9 +2468,12 @@ void FieldMenu::drawStatusHelp(sf::RenderTarget& target, const StatusDetailLayou
 	{
 		drawUiStar(target,{anchor.x,box.position.y+box.size.y},9.f,gold);
 		statusSymbol(target,ui,focused->id,{left+29.f,top+30.f},56.f);
-		auto title = localizedText("trait."+focused->id+".name");
-		if (rules && rules->traits.levels.contains(focused->id)) title += "   Lv." + std::to_string(focused->level);
-		drawLeftText(target,font,title,ui.fontBody,{{left+76.f,top},{width-110.f,36.f}},ink);
+		const auto title = localizedText("trait."+focused->id+".name",focused->id);
+		const auto level = "Lv." + std::to_string(focused->level);
+		const float right = left+width-(!pinnedHelp_.empty()?38.f:0.f);
+		const float levelW = textWidth(font,level,ui.fontHint)+4.f;
+		drawLeftText(target,font,title,ui.fontBody,{{left+76.f,top},{right-levelW-left-86.f,36.f}},ink);
+		drawLeftText(target,font,level,ui.fontHint,{{right-levelW,top},{levelW,36.f}},gold);
 		drawLeftText(target,font,traitOrigin(*focused),ui.fontHint,{{left+76.f,top+36.f},{width-80.f,30.f}},gold);
 		drawRule(target,ui,left,left+width,top+77.f);
 	}
@@ -3203,35 +3253,51 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	const std::string tabId = statusTab_ >= 0 && statusTab_ < static_cast<int>(resources_.status.tabs.size())
 		? resources_.status.tabs[static_cast<std::size_t>(statusTab_)].id : std::string{};
 	const float contentX = panel.position.x + resources_.padding;
+	const auto orderRow = [&](int index, sf::FloatRect rect) {
+		const bool picked = orderEdit_ && orderEdit_->picked == index;
+		const bool selected = orderEdit_ ? picked || index == orderEdit_->cursor || index == orderEdit_->moved
+			: index == skillIndex_;
+		if (selected) drawPanel(target,resources_,"selected",rect);
+		else wash("skill:"+std::to_string(index),rect);
+		if (orderEdit_)
+		{
+			drawCenteredText(target,resources_.font(),std::to_string(index+1),resources_.fontHint,
+				{{rect.position.x+6.f,rect.position.y},{36.f,rect.size.y}},selected ? gold : muted);
+			if (picked) drawUiStar(target,{rect.position.x+rect.size.x-10.f,rect.getCenter().y},6.f,gold);
+			rect.position.x += 34.f;
+			rect.size.x -= 34.f;
+		}
+		return std::pair{rect,selected};
+	};
 	if (!member)
 		drawText(target, resources_.font(), labelOf(resources_.status.labels, "empty"), static_cast<unsigned>(resources_.fontBody), { contentX, layout.contentTop }, muted);
 	else if (tabId == "growth")
 	{
 		const auto& ui = resources_;
 		const auto& font = ui.font();
-		const auto options = growthOptions(*member, statusFlags_);
+		const auto& options = layout.growth;
 		const auto rules = battleTactics().rules;
 		const auto nameOf = [&](const GrowthOption& item) {
 			return item.trait ? localizedText("trait."+item.id+".name", item.id) : skillDisplayName(item.id);
 		};
 		drawPanel(target,ui,"inset",layout.skills);
 		drawPanel(target,ui,"inset",layout.info);
-		drawListLabel(target,ui,layout.skillHeader,statusText("growth.points"),gold,
+		auto header = layout.skillHeader;
+		if (layout.orderButton.size.x > 0.f) header.size.x -= layout.orderButton.size.x + ui.buttonGap;
+		drawListLabel(target,ui,header,statusText("growth.points"),gold,
 			std::to_string(member->growth.sp) + " SP",gold);
+		drawOrderButton(target,layout.orderButton);
 		drawRule(target,ui,layout.skillHeader.position.x,layout.skillHeader.position.x+layout.skillHeader.size.x,
 			layout.skillHeader.position.y+50.f);
 		for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 		{
 			const int index = skillScroll_ + i;
 			const auto& item = options.at(index);
-			const auto rect = layout.skillRows[i];
-			const bool selected = index == skillIndex_;
-			if (selected) drawPanel(target,ui,"selected",rect);
-			else wash("skill:"+std::to_string(index),rect);
+			const auto [textRect,selected] = orderRow(index,layout.skillRows[i]);
 			const auto rank = tokenFill(statusText("skillLevel"), {{"level", std::to_string(item.level)},
 				{"max",std::to_string(item.maximum)}});
 			const auto label = statusText(item.trait ? "growth.trait" : "growth.skill") + "    " + nameOf(item);
-			drawListLabel(target,ui,rect,label,selected ? onSelect : ink,rank,item.level == item.maximum ? gold : muted);
+			drawListLabel(target,ui,textRect,label,selected ? onSelect : ink,rank,item.level == item.maximum ? gold : muted);
 		}
 		if (options.size() > layout.skillRows.size() && !layout.skillRows.empty())
 		{
@@ -3246,7 +3312,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 			drawCenteredText(target,font,statusText("growth.empty"),ui.fontSmall,layout.info,muted);
 		else
 		{
-			const auto& item = options.at(skillIndex_);
+			const auto& item = options.at(orderEdit_ && orderEdit_->picked>=0 ? orderEdit_->picked : skillIndex_);
 			const float x = layout.info.position.x + 24.f, w = layout.info.size.x - 48.f;
 			float y = layout.info.position.y + 18.f;
 			statusSymbol(target,ui,item.trait ? item.id : "skills",{x+18.f,y+22.f},36.f);
@@ -3313,25 +3379,47 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				}
 				y = bottom;
 			}
-			const bool allowed = item.canUpgrade(member->growth);
-			const auto caption = tokenFill(statusText(item.level == item.maximum ? "growth.max" :
-				allowed ? "growth.spend" : "growth.need"), {{"cost",std::to_string(item.cost())}});
-			if (allowed) drawFooter(layout.equip,caption,"upgrade",true);
-			else drawCenteredText(target,font,caption,ui.fontSmall,layout.equip,muted);
+			if (!orderEdit_)
+			{
+				const bool allowed = item.canUpgrade(member->growth);
+				const auto caption = tokenFill(statusText(item.level == item.maximum ? "growth.max" :
+					allowed ? "growth.spend" : "growth.need"), {{"cost",std::to_string(item.cost())}});
+				if (allowed) drawFooter(layout.equip,caption,"upgrade",true);
+				else drawCenteredText(target,font,caption,ui.fontSmall,layout.equip,muted);
+			}
 		}
 	}
 	else if (tabId == "skills")
 	{
 		drawPanel(target, resources_, "inset", layout.skills);
 		drawPanel(target, resources_, "inset", layout.info);
-		const auto entries = statusEntries();
-		const int equipped = static_cast<int>(member->equippedSkills.size());
+		const auto& entries = layout.skillIds;
+		const int equipped = static_cast<int>(layout.equipped.size());
+		const auto slotOf = [&](const std::string& id) {
+			const auto it = std::find(layout.equipped.begin(),layout.equipped.end(),id);
+			return it == layout.equipped.end() ? 0 : static_cast<int>(it-layout.equipped.begin())+1;
+		};
 		const bool swapping = !replacingWith_.empty();
 		const auto header = swapping ? statusText(openingRequired_ ? "requiredSkill" : "replaceWith")
 			: tokenFill(statusText("loadout"), {{"count", std::to_string(equipped)}, {"max", std::to_string(maxEquippedSkills())}});
 		const auto total = swapping ? skillDisplayName(replacingWith_)
 			: tokenFill(statusText("learned"), {{"count",std::to_string(entries.size())}});
-		drawListLabel(target,resources_,layout.skillHeader,header,gold,total,swapping ? gold : muted);
+		if (layout.orderButton.size.x>0.f)
+		{
+			const auto& font = resources_.font();
+			auto title = layout.skillHeader;
+			title.position.x += resources_.rowInset;
+			const float right = layout.orderButton.position.x-resources_.buttonGap;
+			const float totalWidth = textWidth(font,total,resources_.fontHint)+3.f;
+			title.size.x = right-totalWidth-title.position.x-resources_.buttonGap;
+			unsigned size = resources_.fontSmall;
+			while (size>16 && textWidth(font,header,size)>title.size.x) --size;
+			drawLeftText(target,font,header,size,title,gold);
+			drawLeftText(target,font,total,resources_.fontHint,
+				{{right-totalWidth,title.position.y},{totalWidth,title.size.y}},muted);
+			drawOrderButton(target,layout.orderButton);
+		}
+		else drawListLabel(target,resources_,layout.skillHeader,header,gold,total,swapping ? gold : muted);
 		drawRule(target,resources_,layout.skillHeader.position.x,layout.skillHeader.position.x+layout.skillHeader.size.x,layout.skillHeader.position.y+50.f);
 		if (entries.empty())
 			drawText(target,resources_.font(),labelOf(resources_.status.labels,"emptySkills"),resources_.fontSmall,
@@ -3339,17 +3427,15 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 		{
 			const int index = skillScroll_ + i;
-			const auto& rect = layout.skillRows[static_cast<std::size_t>(i)];
-			const auto prefix = index < equipped ? std::to_string(index+1) + "   " : "–   ";
-			const bool selected = index == skillIndex_;
-			if (selected) drawPanel(target, resources_, "selected", rect);
-			else wash("skill:" + std::to_string(index), rect);
+			const auto [rect,selected] = orderRow(index,layout.skillRows[i]);
 			const auto& skillId = entries[static_cast<std::size_t>(index)];
+			const int slot = slotOf(skillId);
+			const std::string prefix = orderEdit_ ? "" : slot ? std::to_string(slot) + "   " : "–   ";
 			const auto* skill = actorSkill(member->id, skillId, member->growth);
 			const auto skillName = skillDisplayName(skillId);
 			const auto cost = skill ? skillCostText(*skill) : unknown;
 			const auto details = skillLevelText(member->id, skillId, member->growth) + "    " + cost;
-			drawListLabel(target, resources_, rect, prefix+skillName, selected ? onSelect : index < equipped ? ink : muted,
+			drawListLabel(target, resources_, rect, prefix+skillName, selected ? onSelect : slot ? ink : muted,
 				details, resources_.color("mp").sf());
 		}
 		if (entries.size() > layout.skillRows.size() && !layout.skillRows.empty())
@@ -3364,18 +3450,18 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		}
 		if (!entries.empty())
 		{
-			const int index = std::clamp(skillIndex_, 0, static_cast<int>(entries.size()) - 1);
+			const int index = orderEdit_ && orderEdit_->picked >= 0 ? orderEdit_->picked
+				: std::clamp(skillIndex_, 0, static_cast<int>(entries.size()) - 1);
 			const auto& skillId = entries[static_cast<std::size_t>(index)];
-			const auto command = swapping ? "confirmSwap" : index < equipped ? "unequip" :
-				equipped == maxEquippedSkills() ? "swap" : "equip";
-			if (layout.earlier.size.x > 0)
+			const int slotNumber = slotOf(skillId);
+			if (!orderEdit_)
 			{
-				drawFooter(layout.earlier,statusText("earlier"),"earlier");
-				drawFooter(layout.later,statusText("later"),"later");
+				const auto command = swapping ? "confirmSwap" : slotNumber ? "unequip" :
+					equipped == maxEquippedSkills() ? "swap" : "equip";
+				const bool usable = layout.fieldUse.size.x > 0;
+				if (usable) drawFooter(layout.fieldUse,statusText("fieldUse"),"fieldUse",true);
+				drawFooter(layout.equip,statusText(command),"equip",!usable);
 			}
-			const bool usable = layout.fieldUse.size.x > 0;
-			if (usable) drawFooter(layout.fieldUse,statusText("fieldUse"),"fieldUse",true);
-			drawFooter(layout.equip,statusText(command),"equip",!usable);
 			const auto* skill = actorSkill(member->id, skillId, member->growth);
 			float lineY = layout.info.position.y + 20.f;
 			const float textX = layout.info.position.x + 24.f;
@@ -3384,9 +3470,9 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 				drawText(target, resources_.font(), unknown, static_cast<unsigned>(resources_.fontBody), { textX, lineY }, muted);
 			else
 			{
-				const auto slot = index < equipped ? tokenFill(statusText("slot"),{{"slot",std::to_string(index+1)}}) : statusText("reserve");
+				const auto slot = slotNumber ? tokenFill(statusText("slot"),{{"slot",std::to_string(slotNumber)}}) : statusText("reserve");
 				const auto slotWidth = textWidth(resources_.font(),slot,resources_.fontSmall) + 4.f;
-				drawLeftText(target,resources_.font(),slot,resources_.fontSmall,{{textX+textW-slotWidth,lineY},{slotWidth,42.f}},index < equipped ? gold : muted);
+				drawLeftText(target,resources_.font(),slot,resources_.fontSmall,{{textX+textW-slotWidth,lineY},{slotWidth,42.f}},slotNumber ? gold : muted);
 				drawLeftText(target,resources_.font(),skillDisplayName(skillId),resources_.fontHeading,{{textX,lineY},{textW-slotWidth-10.f,42.f}},ink);
 				lineY += 52.f;
 				auto primary = skill->primary;
@@ -3485,6 +3571,29 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 	else drawOverview(target,*member,layout);
 	const auto footer=layout.footer;
 	drawRule(target,resources_,contentX,footer.position.x+footer.size.x,footer.position.y-12.f);
+	if (orderEdit_)
+	{
+		const auto& edit = *orderEdit_;
+		const int index = edit.picked >= 0 ? edit.picked : edit.moved;
+		auto message = statusText(!edit.skills.empty() ? "skills.pick" : !edit.growth.empty() ? "growth.pick" : "traitPick");
+		float left = contentX;
+		if (index >= 0)
+		{
+			const auto& id = !edit.skills.empty() ? edit.skills[index] :
+				!edit.growth.empty() ? edit.growth[index].id : edit.traits[index].id;
+			const bool trait = !edit.traits.empty() || (!edit.growth.empty() && edit.growth[index].trait);
+			const auto name = trait ? localizedText("trait."+id+".name",id) : skillDisplayName(id);
+			statusSymbol(target,resources_,trait ? id : "skills",{left+15.f,footer.getCenter().y},30.f);
+			left += 39.f;
+			message = fill(statusText(edit.picked>=0?"traitPlace":"traitMoved"),
+				{{"name",name},{"position",std::to_string(index+1)}});
+		}
+		drawLeftText(target,resources_.font(),message,resources_.fontHint,
+			{{left,footer.position.y},{layout.orderCancel.position.x-left-resources_.buttonGap,footer.size.y}},index>=0?gold:ink);
+		drawFooter(layout.orderCancel,statusText("traitCancel"),"traitCancel");
+		drawFooter(layout.orderDone,statusText("traitDone"),"traitDone",edit.cursor<0 || edit.cursor==edit.count());
+		return;
+	}
 	std::string hint;
 	if (party_.size()>1 && tabId != "growth")
 		hint=fill(statusText("nextMember"),{{"key",resources_.status.switchKey}})+"        ";
@@ -3496,7 +3605,7 @@ void FieldMenu::drawStatus(sf::RenderTarget& target, CharacterManager& character
 		else
 		{
 			hint += fill(statusText("equipHint"),{{"key",KeyManager::keyName(keys.binding(KeyAction::Interact))}});
-			if (layout.earlier.size.x > 0)
+			if (layout.orderButton.size.x > 0)
 				hint += "        " + fill(statusText("orderHint"),{{"key",KeyManager::keyName(keys.binding(KeyAction::BattleCommandNext))}});
 		}
 	}

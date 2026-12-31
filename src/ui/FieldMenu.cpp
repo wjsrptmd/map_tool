@@ -38,6 +38,31 @@ constexpr AudioOption audioOptions[] = {
 constexpr int shadowGroup = 5;
 constexpr int firstAudioGroup = shadowGroup + 1;
 
+std::string growthKey(const GrowthOption& option)
+{
+	return (option.trait ? "trait:" : "skill:") + option.id;
+}
+
+int readIndex(const std::string& text, std::size_t from)
+{
+	try { return std::stoi(text.substr(from)); }
+	catch (const std::exception&) { return -1; }
+}
+
+// Keep only current entries, ignore duplicate IDs and leave new grants in their natural order at the end.
+template<class T, class Key>
+void applyDisplayOrder(std::vector<T>& entries, const std::vector<std::string>& order, Key key)
+{
+	auto next = entries.begin();
+	for (const auto& id : order)
+	{
+		const auto found = std::find_if(next, entries.end(), [&](const T& entry){ return key(entry) == id; });
+		if (found == entries.end()) continue;
+		std::rotate(next,found,found+1);
+		++next;
+	}
+}
+
 std::string screenPage(UiScreen screen)
 {
 	switch (screen)
@@ -403,6 +428,7 @@ FieldMenu::BagLayout FieldMenu::bagLayout() const
 
 void FieldMenu::setParty(std::vector<PartyMember> party)
 {
+	orderEdit_.reset();
 	resetStatusHelp();
 	traitPage_ = 0;
 	choosingHeal_.reset();
@@ -593,6 +619,139 @@ void FieldMenu::resetStatusHelp()
 	helpTime_ = 0.f;
 }
 
+std::vector<GrowthOption> FieldMenu::growthEntries() const
+{
+	if (orderEdit_ && !orderEdit_->growth.empty()) return orderEdit_->growth;
+	const auto* member = statusMember();
+	if (!member) return {};
+	auto options = growthOptions(*member, statusFlags_);
+	applyDisplayOrder(options,member->growthOrder,growthKey);
+	return options;
+}
+
+void FieldMenu::beginOrderEdit(bool keyboard)
+{
+	if (orderEdit_ || !statusDetail_ || openingRequired_ || upgrade_ || !replacingWith_.empty()) return;
+	if (!statusTabIs("stats") && !statusTabIs("growth") && !statusSkillsTab()) return;
+	auto layout = statusDetailLayout(pageRect(screen_));
+	if (layout.orderButton.size.x <= 0.f) return;
+	auto& edit = orderEdit_.emplace();
+	edit.traits = std::move(layout.traits);
+	edit.growth = std::move(layout.growth);
+	edit.skills = std::move(layout.skillIds);
+	edit.originalOffset = edit.isList() ? skillScroll_ : traitPage_;
+	edit.originalIndex = skillIndex_;
+	if (keyboard || keyHelp_ == "traitEdit")
+		edit.cursor = edit.isList() ? skillIndex_ : traitPage_*traitsPerPage;
+	resetStatusHelp();
+	stopRepeat();
+	resources_.play("confirm");
+}
+
+void FieldMenu::chooseOrderSlot(int index)
+{
+	auto& edit = *orderEdit_;
+	if (index < 0 || index >= edit.count()) return;
+	if (edit.isList()) focusSkill(index);
+	const int from = std::exchange(edit.picked, -1);
+	edit.moved = -1;
+	if (from < 0) edit.picked = index;
+	else if (from != index)
+	{
+		const auto moveTo = [&](auto first) {
+			if (from < index) std::rotate(first+from,first+from+1,first+index+1);
+			else std::rotate(first+index,first+from,first+from+1);
+		};
+		if (!edit.skills.empty()) moveTo(edit.skills.begin());
+		else if (!edit.growth.empty()) moveTo(edit.growth.begin());
+		else moveTo(edit.traits.begin());
+		edit.moved = index;
+	}
+	resources_.play(from == index ? "back" : "confirm");
+}
+
+void FieldMenu::finishOrderEdit(bool commit)
+{
+	if (!orderEdit_) return;
+	const auto& edit = *orderEdit_;
+	if (commit && !edit.skills.empty())
+	{
+		party_.at(listIndex_).skillOrder = edit.skills;
+		submitLoadout();
+	}
+	else if (commit && !edit.growth.empty())
+	{
+		auto& order = party_.at(listIndex_).growthOrder;
+		order.clear();
+		for (const auto& item : edit.growth) order.push_back(growthKey(item));
+		growthOrderChange_.emplace(listIndex_, order);
+	}
+	else if (commit)
+	{
+		auto& order = party_.at(listIndex_).traitOrder;
+		order.clear();
+		for (const auto& trait : edit.traits) order.push_back(trait.id);
+		traitOrderChange_.emplace(listIndex_, order);
+	}
+	else if (edit.isList())
+	{
+		skillIndex_ = edit.originalIndex;
+		skillScroll_ = edit.originalOffset;
+	}
+	else traitPage_ = edit.originalOffset;
+	orderEdit_.reset();
+	armed_.clear();
+	resetStatusHelp();
+	stopRepeat();
+	resources_.play(commit ? "confirm" : "back");
+}
+
+void FieldMenu::turnTraitPage(int delta)
+{
+	const int last = statusDetailLayout(pageRect(screen_)).pageCount - 1;
+	const int page = std::clamp(traitPage_ + delta, 0, last);
+	if (traitPage_ == page) return;
+	traitPage_ = page;
+	if (orderEdit_) orderEdit_->cursor = orderEdit_->moved = -1;
+	resetStatusHelp();
+	resources_.play("confirm");
+}
+
+void FieldMenu::updateOrderEdit(const KeyManager& keys, float seconds)
+{
+	auto& edit = *orderEdit_;
+	const int count = edit.count();
+	const int columns = edit.isList() ? 1 : traitColumns;
+	int delta = 0;
+	if (stepped(keys,KeyAction::MoveLeft,seconds)) delta = -1;
+	if (stepped(keys,KeyAction::MoveRight,seconds)) delta = 1;
+	if (stepped(keys,KeyAction::MoveUp,seconds)) delta = -columns;
+	if (stepped(keys,KeyAction::MoveDown,seconds)) delta = columns;
+	const int start = edit.isList() ? skillIndex_ : traitPage_*traitsPerPage;
+	if (keys.pressed(KeyAction::BattleCommandNext))
+		edit.cursor = edit.cursor == count ? start : count;
+	else if (delta)
+	{
+		const int origin = edit.cursor < 0 || edit.cursor == count ? start : edit.cursor;
+		const int next = edit.cursor < 0 && !edit.isList() ? start : origin+delta;
+		edit.cursor = std::clamp(next,0,count-1);
+		if (edit.isList())
+		{
+			focusSkill(edit.cursor);
+			playMove("skill:"+std::to_string(edit.cursor));
+		}
+		else
+		{
+			traitPage_ = edit.cursor/traitsPerPage;
+			playMove("trait:"+edit.traits[edit.cursor].id);
+		}
+	}
+	if (!keys.pressed(KeyAction::Interact)) return;
+	if (edit.cursor == count) { finishOrderEdit(true); return; }
+	if (edit.cursor < 0) edit.cursor = start;
+	chooseOrderSlot(edit.cursor);
+}
+
 void FieldMenu::cycleMember()
 {
 	if (party_.size() < 2) return;
@@ -612,16 +771,23 @@ std::vector<std::string> FieldMenu::statusEntries() const
 	if (statusTabIs("growth"))
 	{
 		std::vector<std::string> entries;
-		for (const auto& item : growthOptions(*member, statusFlags_)) entries.push_back(item.id);
+		for (const auto& item : growthEntries()) entries.push_back(growthKey(item));
 		return entries;
 	}
 	if (statusSkillsTab())
 	{
+		if (!replacingWith_.empty()) return member->equippedSkills;
+		if (orderEdit_) return orderEdit_->skills;
+		if (!member->skillOrder.empty())
+		{
+			auto entries = member->skills;
+			applyDisplayOrder(entries,member->skillOrder,std::identity{});
+			return entries;
+		}
 		auto entries = member->equippedSkills;
-		if (replacingWith_.empty())
-			for (const auto& id : member->skills)
-				if (std::find(member->equippedSkills.begin(), member->equippedSkills.end(), id) == member->equippedSkills.end())
-					entries.push_back(id);
+		for (const auto& id : member->skills)
+			if (std::find(member->equippedSkills.begin(), member->equippedSkills.end(), id) == member->equippedSkills.end())
+				entries.push_back(id);
 		return entries;
 	}
 	if (catalog_ && !catalog_->items().empty() && !previewLoaded_ && statusTabIs("gear"))
@@ -669,8 +835,8 @@ void FieldMenu::requestOpeningSlot(const PartyMember& member, const std::string&
 
 void FieldMenu::requestUpgrade()
 {
-	if (upgrade_ || !statusDetail_ || !statusTabIs("growth") || !statusMember() || openingRequired_) return;
-	const auto options = growthOptions(*statusMember(), statusFlags_);
+	if (orderEdit_ || upgrade_ || !statusDetail_ || !statusTabIs("growth") || !statusMember() || openingRequired_) return;
+	const auto options = growthEntries();
 	if (skillIndex_ < 0 || skillIndex_ >= static_cast<int>(options.size())) return;
 	const auto& option = options[skillIndex_];
 	if (!option.canUpgrade(statusMember()->growth)) return;
@@ -680,7 +846,7 @@ void FieldMenu::requestUpgrade()
 
 const SkillDefinition* FieldMenu::selectedHeal() const
 {
-	if (screen_ != UiScreen::Status || !statusDetail_ || !statusSkillsTab() || openingRequired_
+	if (screen_ != UiScreen::Status || !statusDetail_ || !statusSkillsTab() || openingRequired_ || orderEdit_
 		|| !replacingWith_.empty() || !statusMember()) return nullptr;
 	const auto entries = statusEntries();
 	if (skillIndex_ < 0 || skillIndex_ >= static_cast<int>(entries.size())) return nullptr;
@@ -781,23 +947,24 @@ void FieldMenu::showRecovery(const std::vector<PartyMember>& party, std::size_t 
 	party_ = party;
 }
 
-void FieldMenu::editSkills(int shift)
+void FieldMenu::submitLoadout()
 {
-	if (!statusDetail_ || !statusSkillsTab() || !statusMember()) return;
+	auto& member = party_.at(listIndex_);
+	// A reserve may appear between two active rows. Only active skills occupy battle slots.
+	applyDisplayOrder(member.equippedSkills,member.skillOrder,std::identity{});
+	validateEquippedSkills(member.skills,member.equippedSkills,member.id);
+	loadoutChange_ = LoadoutChange{static_cast<std::size_t>(listIndex_),member.equippedSkills,member.skillOrder};
+}
+
+void FieldMenu::editSkills()
+{
+	if (orderEdit_ || !statusDetail_ || !statusSkillsTab() || !statusMember()) return;
 	const auto entries = statusEntries();
 	if (skillIndex_ < 0 || skillIndex_ >= static_cast<int>(entries.size())) return;
 	auto& member = party_[listIndex_];
 	auto& slots = member.equippedSkills;
-	const int count = static_cast<int>(slots.size());
-	const auto& selected = entries[skillIndex_];
-	int next = skillIndex_;
-	if (shift)
-	{
-		if (!replacingWith_.empty() || skillIndex_ >= count || count < 2) return;
-		next = (skillIndex_ + shift + count) % count;
-		std::swap(slots[skillIndex_], slots[next]);
-	}
-	else if (!replacingWith_.empty())
+	auto selected = entries[skillIndex_];
+	if (!replacingWith_.empty())
 	{
 		if (openingRequired_)
 		{
@@ -810,18 +977,16 @@ void FieldMenu::editSkills(int shift)
 			resources_.play("confirm");
 			return;
 		}
-		slots[skillIndex_] = std::exchange(replacingWith_, {});
+		selected = std::exchange(replacingWith_, {});
+		member.replaceEquippedSkill(skillIndex_,selected);
 	}
-	else if (skillIndex_ < count)
+	else if (const auto active = std::find(slots.begin(),slots.end(),selected); active != slots.end())
 	{
-		slots.erase(slots.begin() + skillIndex_);
-		const auto remaining = statusEntries();
-		next = static_cast<int>(std::find(remaining.begin(), remaining.end(), selected) - remaining.begin());
+		slots.erase(active);
 	}
-	else if (count < maxEquippedSkills())
+	else if (static_cast<int>(slots.size()) < maxEquippedSkills())
 	{
 		slots.push_back(selected);
-		next = count;
 	}
 	else
 	{
@@ -830,9 +995,9 @@ void FieldMenu::editSkills(int shift)
 		resources_.play("open");
 		return;
 	}
-	validateEquippedSkills(member.skills, slots, member.id);
-	loadoutChange_.emplace(listIndex_, slots);
-	focusSkill(next);
+	submitLoadout();
+	const auto updated = statusEntries();
+	focusSkill(static_cast<int>(std::find(updated.begin(),updated.end(),selected)-updated.begin()));
 	resources_.play("confirm");
 }
 
@@ -860,6 +1025,11 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 		resources_.status.footerButton
 	};
 	const float contentBottom = layout.footer.position.y - resources_.sectionGap;
+	if (orderEdit_)
+	{
+		layout.orderDone = {{x+width-128.f,layout.footer.position.y},{128.f,layout.footer.size.y}};
+		layout.orderCancel = {{layout.orderDone.position.x-resources_.buttonGap-128.f,layout.footer.position.y},layout.orderDone.size};
+	}
 	const float listW = std::min(resources_.status.skillListWidth, width * 0.55f);
 	layout.skills = { { x, layout.contentTop }, { listW, std::max(0.f, contentBottom - layout.contentTop) } };
 	layout.info = {
@@ -871,20 +1041,35 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 	{
 		const auto& style = resources_.status;
 		const auto unit = statusUnit(*member);
-		layout.traits = unit.traits;
+		layout.traits = orderEdit_ ? orderEdit_->traits : unit.traits;
+		if (!orderEdit_)
+			applyDisplayOrder(layout.traits,member->traitOrder,[](const auto& slot) -> const auto& {return slot.id;});
 		const int count = static_cast<int>(layout.traits.size());
-		const int columns = std::max(1, static_cast<int>(width / 232.f));
-		layout.traitColumns = columns;
-		const bool pages = count > columns;
-		layout.firstTrait = count ? (traitPage_ % ((count+columns-1)/columns)) * columns : 0;
-		const int visible = std::min(columns, count-layout.firstTrait);
-		const float right = pages ? 68.f : 0.f;
-		const float cardW = (width-right+resources_.buttonGap)/std::max(1,visible)-resources_.buttonGap;
+		layout.pageCount = std::max(1,(count+traitsPerPage-1)/traitsPerPage);
+		layout.firstTrait = std::min(traitPage_,layout.pageCount-1)*traitsPerPage;
+		const int visible = std::min(traitsPerPage,count-layout.firstTrait);
+		const float gap = resources_.buttonGap;
+		const float cardW = (width+gap)/traitColumns-gap;
+		constexpr float rowGap = 6.f;
+		const float cardH = (style.traitHeight-rowGap)*.5f;
 		const float cardY = contentBottom-style.traitHeight;
-		layout.traitHeading = {{x,cardY-44.f},{width,38.f}};
+		const float headingY = cardY-44.f;
+		float right = x+width;
+		if (layout.pageCount > 1)
+		{
+			layout.traitNext = {{right-40.f,headingY},{40.f,36.f}};
+			layout.traitPages = {{right-132.f,headingY},{92.f,36.f}};
+			layout.traitPrev = {{right-172.f,headingY},{40.f,36.f}};
+			right = layout.traitPrev.position.x-gap;
+		}
+		if (count > 1)
+		{
+			layout.orderButton = {{right-148.f,headingY},{148.f,36.f}};
+			right = layout.orderButton.position.x-gap;
+		}
+		layout.traitHeading = {{x,headingY},{right-x,36.f}};
 		for (int i=0;i<visible;++i)
-			layout.cards.push_back({{x+i*(cardW+resources_.buttonGap),cardY},{cardW,style.traitHeight}});
-		if (pages) layout.traitNext = {{x+width-56.f,cardY},{56.f,style.traitHeight}};
+			layout.cards.push_back({{x+(i%traitColumns)*(cardW+gap),cardY+(i/traitColumns)*(cardH+rowGap)},{cardW,cardH}});
 		const float rowY = layout.contentTop+40.f;
 		const float space = layout.traitHeading.position.y-rowY-8.f;
 		const float columnW = (width-resources_.sectionGap)/2.f;
@@ -895,6 +1080,7 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 		};
 		buildRows(layout.basic,x,statCount());
 		buildRows(layout.combat,x+columnW+resources_.sectionGap,static_cast<int>(style.combatStats.size()));
+		if (orderEdit_) return layout;
 		layout.help = !pinnedHelp_.empty() ? pinnedHelp_ : !keyHelp_.empty() ? keyHelp_
 			: helpTime_ >= style.hoverDelay && dismissedHelp_ != hoverId_ ? hoverId_ : "";
 		if (layout.help.starts_with("basic:") && space>0.f)
@@ -928,28 +1114,30 @@ FieldMenu::StatusDetailLayout FieldMenu::statusDetailLayout(sf::FloatRect panel)
 			for (const auto& row : layout.basic)
 				layout.statButtons.push_back({{x+columnW-54.f,row.position.y+2.f},{52.f,row.size.y-4.f}});
 	}
-	const int count = static_cast<int>(statusEntries().size());
+	const bool growth = statusTabIs("growth");
+	if (growth) layout.growth = growthEntries();
+	else layout.skillIds = statusEntries();
+	if (statusSkillsTab() && member)
+	{
+		layout.equipped = member->equippedSkills;
+		if (orderEdit_) applyDisplayOrder(layout.equipped,layout.skillIds,std::identity{});
+	}
+	const int count = static_cast<int>(growth ? layout.growth.size() : layout.skillIds.size());
 	const int page = skillPageSize();
-	if (statusSkillsTab() || statusTabIs("growth"))
+	if (statusSkillsTab() || growth)
 	{
 		layout.skillHeader = {{x + 16.f, layout.contentTop + 6.f}, {listW - 32.f, 50.f}};
+		if (count > 1 && replacingWith_.empty() && !openingRequired_)
+			layout.orderButton = {{x+listW-164.f,layout.skillHeader.getCenter().y-19.f},{148.f,38.f}};
 		if (count)
 		{
 			const float left = layout.info.position.x + 20.f;
 			const float span = layout.info.size.x - 40.f;
 			const float y = contentBottom - 72.f;
-			const bool sortable = statusSkillsTab() && replacingWith_.empty() && member && member->equippedSkills.size() > 1
-				&& skillIndex_ < static_cast<int>(member->equippedSkills.size());
 			const bool usable = selectedHeal() != nullptr;
-			const int buttons = 1 + (sortable ? 2 : 0) + (usable ? 1 : 0);
-			const float width = (span - (buttons - 1) * resources_.buttonGap) / buttons;
-			int button = 0;
-			const auto nextButton = [&]() -> sf::FloatRect {
-				return {{left + button++ * (width + resources_.buttonGap),y},{width,54.f}};
-			};
-			if (sortable) { layout.earlier = nextButton(); layout.later = nextButton(); }
-			if (usable) layout.fieldUse = nextButton();
-			layout.equip = nextButton();
+			const float width = usable ? (span - resources_.buttonGap)*.5f : span;
+			if (usable) layout.fieldUse = {{left,y},{width,54.f}};
+			layout.equip = {{left+span-width,y},{width,54.f}};
 		}
 	}
 	const float rowH = resources_.status.skillRowHeight;
@@ -1371,10 +1559,6 @@ void FieldMenu::focusPointer(const std::string& id)
 		playMove("list:" + std::to_string(listIndex_));
 		return;
 	}
-	auto readIndex = [](const std::string& text, std::size_t from) -> int {
-		try { return std::stoi(text.substr(from)); }
-		catch (const std::exception&) { return -1; }
-	};
 	if (id.rfind("detail:", 0) == 0)
 	{
 		const int index = readIndex(id, 7);
@@ -1406,6 +1590,7 @@ void FieldMenu::focusPointer(const std::string& id)
 		return;
 	}
 	const bool pointed = id.rfind("tab:", 0) == 0 || id.rfind("stab:", 0) == 0 || id.rfind("shade:", 0) == 0
+		|| id.starts_with("trait") || id == "growthEdit" || id == "skillEdit"
 		|| id.starts_with("zoom:") || id.starts_with("followers:") || id.starts_with("shadows:") || id.starts_with("audio:")
 		|| id.starts_with("language:") || id.starts_with("display:") || id.starts_with("key:") || id == "resetKeys"
 		|| id == "back" || id == "pageBack" || id == "toList" || id == "action" || id == "save" || id == "load"
@@ -1448,6 +1633,7 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 		returnTo_ = UiScreen::Closed;
 	}
 	if (fromField) returnTo_ = UiScreen::Closed;
+	orderEdit_.reset();
 	choosingHeal_.reset();
 	statusDetail_ = false;
 	statusTab_ = 0;
@@ -1488,6 +1674,7 @@ void FieldMenu::openPage(const std::string& id, bool fromField)
 
 void FieldMenu::closeLayer()
 {
+	if (orderEdit_) { finishOrderEdit(false); return; }
 	if (openingRequired_) return;
 	if (choosingHeal_) { finishHeal(-1); return; }
 	if (!replacingWith_.empty())
@@ -1571,7 +1758,7 @@ void FieldMenu::confirmCurrent()
 		else if (statusTabIs("growth")) requestUpgrade();
 		else if (!pinnedHelp_.empty()) closeLayer();
 		else if (!keyHelp_.empty()) activate(keyHelp_);
-		else if (statusTabIs("stats") && (hoverId_.starts_with("combat:") || hoverId_.starts_with("trait:")))
+		else if (statusTabIs("stats") && (hoverId_.starts_with("combat:") || hoverId_.starts_with("trait")))
 			activate(hoverId_);
 		else requestPoint(statIndex_);
 		return;
@@ -1644,13 +1831,14 @@ void FieldMenu::moveSelection(int delta)
 			std::vector<std::string> ids;
 			for (const auto& id : resources_.status.combatStats) ids.push_back("combat:" + id);
 			for (const auto& slot : layout.traits) ids.push_back("trait:" + slot.id);
+			if (layout.traits.size() > 1) ids.push_back("traitEdit");
 			const auto it = std::find(ids.begin(),ids.end(),keyHelp_);
 			const int n = static_cast<int>(ids.size());
 			if (n == 0) return;
 			const int i = it == ids.end() ? (delta>0 ? 0 : n-1) : (static_cast<int>(it-ids.begin())+delta+n)%n;
 			keyHelp_ = ids[i];
-			if (i >= static_cast<int>(layout.combat.size()) && !layout.cards.empty())
-				traitPage_ = (i-static_cast<int>(layout.combat.size())) / layout.traitColumns;
+			if (keyHelp_.starts_with("trait:"))
+				traitPage_ = (i-static_cast<int>(layout.combat.size())) / traitsPerPage;
 			pinnedHelp_.clear();
 			playMove(keyHelp_);
 			return;
@@ -1799,6 +1987,27 @@ void FieldMenu::useSelected(bool keyboard)
 
 void FieldMenu::activate(const std::string& id)
 {
+	if (id == "traitPrev" || id == "traitNext") { turnTraitPage(id == "traitPrev" ? -1 : 1); return; }
+	if (orderEdit_)
+	{
+		if (id == "traitDone") finishOrderEdit(true);
+		else if (id == "traitCancel" || id == "back") finishOrderEdit(false);
+		else if (orderEdit_->isList() && id.starts_with("skill:"))
+		{
+			orderEdit_->cursor = -1;
+			chooseOrderSlot(readIndex(id,6));
+		}
+		else if (!orderEdit_->isList() && id.starts_with("trait:"))
+		{
+			auto& edit = *orderEdit_;
+			edit.cursor = -1;
+			const auto it = std::find_if(edit.traits.begin(),edit.traits.end(),
+				[&](const auto& slot){ return slot.id == id.substr(6); });
+			chooseOrderSlot(static_cast<int>(it-edit.traits.begin()));
+		}
+		return;
+	}
+	if (id == "traitEdit" || id == "growthEdit" || id == "skillEdit") { beginOrderEdit(); return; }
 	if (id.starts_with("bagStat:") || id.starts_with("basic:")) return;
 	if (bagPage())
 	{
@@ -1838,12 +2047,10 @@ void FieldMenu::activate(const std::string& id)
 	if (id == "upgrade") { requestUpgrade(); return; }
 	if (id == "fieldUse") { chooseHealTarget(); return; }
 	if (id == "equip") { editSkills(); return; }
-	if (id == "earlier" || id == "later") { editSkills(id == "earlier" ? -1 : 1); return; }
 	if (!replacingWith_.empty() && (id == "switchMember" || id.starts_with("stab:"))) return;
 	if (id == "switchMember") { cycleMember(); return; }
 	if (id == "dismissHelp") { resetStatusHelp(); return; }
 	if (id == "helpBody") return;
-	if (id == "traitNext") { ++traitPage_; resetStatusHelp(); return; }
 	if (id.starts_with("combat:") || id.starts_with("trait:"))
 	{
 		helpScroll_ = 0;
@@ -2100,7 +2307,7 @@ bool FieldMenu::tryOpenFromKeys(const KeyManager& keys)
 
 bool FieldMenu::onShortcut(sf::Keyboard::Key key, const KeyManager& keys)
 {
-	if (!replacingWith_.empty()) return false;
+	if (orderEdit_ || !replacingWith_.empty()) return false;
 	if (!available() || confirmation_ != Confirmation::None || screen_ == UiScreen::KeySettings) return false;
 	if (key == sf::Keyboard::Key::H && selectedHeal() && !shortcutBlocked(key,keys,std::nullopt)
 		&& keys.binding(KeyAction::BattleCommandNext) != key)
@@ -2206,9 +2413,11 @@ void FieldMenu::updateOpen(KeyManager& keys, float seconds)
 		if (screen_ == UiScreen::Status && !statusDetail_) statusKeyFocus_ = true;
 		return;
 	}
-	if (screen_ == UiScreen::Status && statusDetail_ && statusSkillsTab() && keys.pressed(KeyAction::BattleCommandNext))
+	if (orderEdit_) { updateOrderEdit(keys,seconds); return; }
+	if (screen_ == UiScreen::Status && statusDetail_ && (statusTabIs("growth") || statusSkillsTab())
+		&& confirmation_ == Confirmation::None && keys.pressed(KeyAction::BattleCommandNext))
 	{
-		editSkills(1);
+		beginOrderEdit(true);
 		return;
 	}
 	if (screen_ == UiScreen::Status && statusDetail_ && statusTabIs("stats")
@@ -2585,6 +2794,20 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 	}
 	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>())
 	{
+		if (orderEdit_)
+		{
+			if (wheel->wheel == sf::Mouse::Wheel::Vertical && wheel->delta != 0.f)
+			{
+				const int delta = wheel->delta > 0.f ? -1 : 1;
+				if (orderEdit_->isList())
+				{
+					orderEdit_->cursor = -1;
+					moveSelection(delta);
+				}
+				else turnTraitPage(delta);
+			}
+			return true;
+		}
 		if (confirmation_ == Confirmation::None && screen_ == UiScreen::Status && statusDetail_
 			&& statusTabIs("stats") && !pinnedHelp_.empty())
 		{
@@ -2676,6 +2899,8 @@ bool FieldMenu::handleMouse(const sf::Event& event, sf::Vector2u window)
 			if (const auto point = designPoint(moved->position, window)) dragVolume(*point);
 			return true;
 		}
+		// Changing the card under a stationary pointer must not steal keyboard focus.
+		if (orderEdit_) orderEdit_->cursor = -1;
 		trackPointer(moved->position, window);
 	}
 	return true;
@@ -2832,21 +3057,33 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 		else
 		{
 			const auto layout = statusDetailLayout(panel);
-			for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
-				add("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
-			for (std::size_t i=0; i<layout.basic.size(); ++i)
-				add("basic:"+basicStatId(i), layout.basic[i]);
-			// Hit testing prefers the last match, so + remains a separate action.
-			for (std::size_t i=0; i<layout.statButtons.size(); ++i)
-				add("spend:" + std::to_string(i), layout.statButtons[i]);
-			if (party_.size()>1) add("switchMember",layout.switchMember);
-			if (statusTabIs("stats"))
+			if (!orderEdit_)
 			{
+				for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i)
+					add("stab:" + std::to_string(i), layout.tabs[static_cast<std::size_t>(i)]);
+				for (std::size_t i=0; i<layout.basic.size(); ++i)
+					add("basic:"+basicStatId(i), layout.basic[i]);
+				// Hit testing prefers the last match, so + remains a separate action.
+				for (std::size_t i=0; i<layout.statButtons.size(); ++i)
+					add("spend:" + std::to_string(i), layout.statButtons[i]);
+				if (party_.size()>1) add("switchMember",layout.switchMember);
 				for (std::size_t i=0;i<layout.combat.size();++i)
 					add("combat:"+resources_.status.combatStats[i],layout.combat[i]);
+				if (layout.orderButton.size.x>0)
+					add(statusSkillsTab() ? "skillEdit" : statusTabIs("growth") ? "growthEdit" : "traitEdit",layout.orderButton);
+				add("toList", layout.footer);
+			}
+			else
+			{
+				add("traitCancel",layout.orderCancel);
+				add("traitDone",layout.orderDone);
+			}
+			if (statusTabIs("stats"))
+			{
 				for (std::size_t i=0;i<layout.cards.size();++i)
 					add("trait:"+layout.traits[layout.firstTrait+i].id,layout.cards[i]);
-				if (layout.traitNext.size.x>0) add("traitNext",layout.traitNext);
+				if (layout.firstTrait>0) add("traitPrev",layout.traitPrev);
+				if (layout.firstTrait+traitsPerPage < static_cast<int>(layout.traits.size())) add("traitNext",layout.traitNext);
 				if (!pinnedHelp_.empty() && layout.tip.size.x>0)
 				{
 					add("helpBody",layout.tip);
@@ -2859,14 +3096,8 @@ std::vector<UiHit> FieldMenu::hits(const Live& live) const
 				for (int i = 0; i < static_cast<int>(layout.skillRows.size()); ++i)
 					add("skill:" + std::to_string(skillScroll_ + i), layout.skillRows[static_cast<std::size_t>(i)]);
 				if (layout.fieldUse.size.x > 0) add("fieldUse",layout.fieldUse);
-				if (layout.equip.size.x > 0) add(statusTabIs("growth") ? "upgrade" : "equip",layout.equip);
-				if (layout.earlier.size.x > 0)
-				{
-					add("earlier",layout.earlier);
-					add("later",layout.later);
-				}
+				if (!orderEdit_ && layout.equip.size.x > 0) add(statusTabIs("growth") ? "upgrade" : "equip",layout.equip);
 			}
-			add("toList", layout.footer);
 		}
 	}
 	return list;
@@ -3316,28 +3547,53 @@ void FieldMenu::runStatusSelfTest()
 		expect(skillIndex_ == 1 && statusMember()->skills[1] == "test_cover", "skill selection follows the member list");
 		{
 			const auto skillLayout = statusDetailLayout(pageRect(UiScreen::Status));
-			activate(hitId(skillLayout.earlier.getCenter()));
-			expect(skillIndex_ == 0 && statusMember()->equippedSkills.front() == "test_cover", "reorder by button");
+			const auto initial = statusEntries();
+			activate(hitId(skillLayout.orderButton.getCenter()));
+			activate(hitId(skillLayout.skillRows[1].getCenter()));
+			activate(hitId(skillLayout.skillRows[0].getCenter()));
+			activate("equip");
+			activate("fieldUse");
+			activate("switchMember");
+			expect(orderEdit_ && listIndex_==5 && !choosingHeal_ && !takeLoadout() &&
+				statusEntries().front()=="test_cover" && statusMember()->equippedSkills.front()=="test_strike",
+				"skill moves are isolated until confirmed");
+			closeLayer();
+			expect(!orderEdit_ && skillIndex_==1 && statusEntries()==initial && !takeLoadout(), "cancel pending skill order");
+			activate("skillEdit");
+			activate("skill:1");
+			activate("skill:0");
+			activate("traitDone");
+			expect(skillIndex_ == 0 && statusMember()->equippedSkills.front() == "test_cover" &&
+				statusMember()->skills.front()=="test_strike", "reorder by button preserves learning order");
 			confirmCurrent();
 			expect(statusMember()->skills.size() == 6 && statusMember()->equippedSkills.size() == 1, "unequip preserves learned skills");
-			focusSkill(0);
+			focusSkill(1);
 			confirmCurrent();
 			expect(statusMember()->equippedSkills.empty() && BattleSession::profileFrom(*statusMember()).skills.empty(), "allow no skills");
 			for (int i = 0; i < 5; ++i) { focusSkill(i); confirmCurrent(); }
 			const auto full = statusMember()->equippedSkills;
 			moveSelection(1);
 			expect(skillScroll_ > 0 && skillIndex_ == 5, "reach a reserve skill");
+			activate("skillEdit");
+			activate("skill:5");
+			focusSkill(0);
+			activate("skill:0");
+			activate("traitDone");
+			expect(statusEntries().front()=="test_extra" && statusMember()->equippedSkills==full,
+				"moving a reserve does not equip it");
 			confirmCurrent();
-			expect(!replacingWith_.empty() && statusMember()->equippedSkills == full, "sixth skill requires a replacement");
+			expect(!replacingWith_.empty() && statusEntries()==full &&
+				statusDetailLayout(pageRect(screen_)).orderButton.size.x==0, "replacement uses battle slots only");
 			closeLayer();
-			expect(skillIndex_ == 5 && statusMember()->equippedSkills == full, "cancel replacement");
+			expect(skillIndex_ == 0 && statusMember()->equippedSkills == full, "cancel replacement");
 			confirmCurrent();
 			moveSelection(2);
 			confirmCurrent();
 			auto expected = full;
 			expected[2] = "test_extra";
 			const auto change = takeLoadout();
-			expect(change && change->first == 5 && change->second == expected
+			expect(change && change->member == 5 && change->equipped == expected && change->order[0]==full[2]
+				&& statusEntries().at(skillIndex_)=="test_extra"
 				&& BattleSession::profileFrom(*statusMember()).skills == expected, "battle uses only five equipped skills in order");
 			expect(party_.front().equippedSkills.empty(), "other member unaffected");
 		}

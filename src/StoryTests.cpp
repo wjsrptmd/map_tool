@@ -977,6 +977,102 @@ void FieldMenu::testBagClick(sf::RenderWindow& window, const std::string& id)
 	handleMouse(sf::Event::MouseButtonReleased{ sf::Mouse::Button::Left, point }, window.getSize());
 }
 
+void FieldMenu::testTraitOrder(sf::RenderWindow& window, const std::function<void(const std::string&)>& capture)
+{
+	const auto overview = [&] { return statusDetailLayout(pageRect(UiScreen::Status)); };
+	const auto initial = overview();
+	if (initial.traits.size()<2) return;
+	const auto click = [&](const std::string& id) { testBagClick(window,id); };
+	const auto trait = [](const EquippedTrait& slot) { return "trait:"+slot.id; };
+	const auto first = trait(initial.traits[0]), second = trait(initial.traits[1]);
+	const auto before = partyBattleUnit(*statusMember(),statusFlags_);
+	const auto saved = statusMember()->traitOrder;
+	const int member = listIndex_;
+	const auto& firstId = initial.traits.front().id;
+	party_[member].traitOrder = {"obsolete", initial.traits[1].id, initial.traits[1].id};
+	const auto repaired = overview();
+	if (repaired.traits.size()!=initial.traits.size() || trait(repaired.traits[0])!=second || trait(repaired.traits[1])!=first)
+		fail("obsolete or repeated display entries changed trait ownership");
+	party_[member].traitOrder = saved;
+
+	click(first);
+	if (pinnedHelp_!=first) fail("trait description was not pinned");
+	click("traitEdit");
+	if (!orderEdit_ || !overview().help.empty() || !overview().statButtons.empty()) fail("trait edit input leaked");
+	activate("switchMember");
+	activate("stab:1");
+	if (member!=listIndex_ || !statusTabIs("stats")) fail("trait edit lost its owner");
+	// Additional cards exist only in the uncommitted menu draft.
+	auto& cards = orderEdit_->traits;
+	if (const auto rules = battleTactics().rules)
+		for (const auto& [id,def] : rules->traits.definitions)
+		{
+			if (cards.size()>=traitsPerPage+1) break;
+			if (std::none_of(cards.begin(),cards.end(),[&](const auto& slot){ return slot.id==id; }))
+				cards.push_back({id,"story"});
+		}
+	while (cards.size()<=traitsPerPage) cards.push_back({"test_extra_"+std::to_string(cards.size()),"story"});
+	const auto last = trait(cards[traitsPerPage]);
+	const auto full = overview();
+	if (full.cards.size()!=traitsPerPage || full.cards[traitColumns].position.y<=full.cards[0].position.y ||
+		full.cards[traitColumns].position.x!=full.cards[0].position.x || hitId(full.traitPrev.getCenter())=="traitPrev")
+		fail("invalid first trait page");
+	click("traitNext");
+	const auto tail = overview();
+	if (tail.firstTrait!=traitsPerPage || tail.cards.front()!=full.cards.front()) fail("trait page changed card geometry");
+	click(last);
+	capture("status_trait_last");
+	click("traitPrev");
+	if (orderEdit_->picked!=traitsPerPage) fail("selection lost between trait pages");
+	capture("status_trait_position");
+	click(first);
+	if (trait(cards[0])!=last || trait(cards[1])!=first || trait(cards[2])!=second) fail("trait insertion must shift intermediate cards");
+	click(last);
+	click("traitNext");
+	click(trait(cards[traitsPerPage]));
+	if (trait(cards.front())!=first || trait(cards[traitsPerPage])!=last) fail("reverse trait insertion");
+	click("traitCancel");
+	if (orderEdit_ || traitPage_!=0 || takeTraitOrder() || statusMember()->traitOrder!=saved) fail("cancel changed trait order");
+
+	KeyManager input;
+	const auto pointer = testHitPoint(window,first);
+	trackPointer(pointer,window.getSize());
+	const auto press = [&](KeyAction action) {
+		input.reset();
+		input.handle(sf::Event::KeyPressed{input.binding(action)});
+		updateOpen(input,.05f);
+		trackPointer(pointer,window.getSize());
+	};
+	press(KeyAction::BattleCommandNext);
+	press(KeyAction::MoveUp);
+	press(KeyAction::Interact);
+	if (!orderEdit_ || orderEdit_->cursor!=0) fail("keyboard did not focus the first trait");
+	press(KeyAction::MoveRight);
+	press(KeyAction::Interact);
+	press(KeyAction::MoveLeft);
+	press(KeyAction::Interact);
+	if (trait(overview().traits.front())!=second || orderEdit_->cursor!=0) fail("keyboard did not move the trait");
+	press(KeyAction::BattleCommandNext);
+	if (orderEdit_->cursor!=static_cast<int>(orderEdit_->traits.size())) fail("keyboard did not focus Done");
+	press(KeyAction::Cancel);
+	if (orderEdit_ || !statusDetail_ || takeTraitOrder() || statusMember()->traitOrder!=saved) fail("back committed a trait move");
+	trackPointer({-1,-1},window.getSize());
+	click("traitEdit");
+	click(second);
+	click(first);
+	capture("status_trait_edit");
+	click("traitDone");
+	const auto applied = overview();
+	if (trait(applied.traits[0])!=second || applied.traits[1].id!=firstId || !traitOrderChange_)
+		fail("trait order was not applied");
+	const auto after = partyBattleUnit(*statusMember(),statusFlags_);
+	if (!std::equal(before.traits.begin(),before.traits.end(),after.traits.begin(),after.traits.end(),
+		[](const auto& a,const auto& b){ return a.id==b.id && a.level==b.level && a.source==b.source; }))
+		fail("display order changed battle traits");
+	capture("status_trait_reordered");
+	Log::info("trait display order, paging, cancellation and battle priority checks passed");
+}
+
 void FieldMenu::testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw)
 {
 	if (!statusMember()) fail("missing party member in stat hover test");
@@ -1243,6 +1339,8 @@ void Game::testStory(sf::RenderWindow& window)
 			|| !std::equal(settings_.party.begin(), settings_.party.end(), previous.party.begin(), previous.party.end(),
 				[](const auto& actual, const auto& saved) {
 					return actual.id == saved.id && actual.hp == saved.hp && actual.mp == saved.mp
+						&& actual.traitOrder == saved.traitOrder && actual.growthOrder == saved.growthOrder
+						&& actual.skillOrder == saved.skillOrder
 						&& (!saved.growth || *saved.growth == actual.growth)
 						&& (!saved.equippedSkills || *saved.equippedSkills == actual.equippedSkills);
 				})) fail("story save did not round-trip");
@@ -1327,8 +1425,16 @@ void Game::testStory(sf::RenderWindow& window)
 				captureStatus("status_element");
 				if (before.equippedSkills.size() == 2)
 				{
-					press(KeyAction::BattleCommandNext);
-					applyPartyEdits();
+					const auto moveSlot = [&](KeyAction direction) {
+						press(KeyAction::BattleCommandNext);
+						press(KeyAction::Interact);
+						press(direction);
+						press(KeyAction::Interact);
+						press(KeyAction::BattleCommandNext);
+						press(KeyAction::Interact);
+						applyPartyEdits();
+					};
+					moveSlot(KeyAction::MoveDown);
 					auto reordered = before.equippedSkills;
 					std::swap(reordered[0],reordered[1]);
 					if (captureSave().party.at(index).equippedSkills != reordered) fail("status skill order not saved");
@@ -1341,8 +1447,7 @@ void Game::testStory(sf::RenderWindow& window)
 						fail("unequip not applied");
 					press(KeyAction::Interact);
 					applyPartyEdits();
-					press(KeyAction::BattleCommandNext);
-					applyPartyEdits();
+					moveSlot(KeyAction::MoveUp);
 					if (settings_.party.at(index).equippedSkills != before.equippedSkills || state_.party.at(index).skills != before.skills)
 						fail("restoring equipped order changed learned skills");
 				}
@@ -1353,9 +1458,42 @@ void Game::testStory(sf::RenderWindow& window)
 					const auto fixture = readSkillLoadout({{"learnedSkills",script.at("loadoutCheck")}}, "loadoutCheck");
 					preview[index].skills = fixture.learned;
 					preview[index].equippedSkills = fixture.equipped;
+					preview[index].skillOrder.clear();
 					menu_.setParty(preview);
 					for (std::size_t i = 0; i < fixture.learned.size(); ++i) press(KeyAction::MoveUp);
 					captureStatus("status_loadout");
+					if (fixture.equipped.size()>1)
+					{
+						const auto click = [&](const std::string& id) { menu_.testBagClick(window,id); };
+						click("skillEdit");
+						click("skill:0");
+						click("skill:1");
+						click("traitCancel");
+						if (menu_.takeLoadout()) fail("skill order cancel leaked");
+						press(KeyAction::BattleCommandNext);
+						press(KeyAction::Interact);
+						press(KeyAction::MoveDown);
+						press(KeyAction::Interact);
+						press(KeyAction::Cancel);
+						if (menu_.takeLoadout()) fail("skill order Escape leaked");
+						click("skillEdit");
+						for (std::size_t i=1;i<fixture.equipped.size();++i) press(KeyAction::MoveDown);
+						click("skill:"+std::to_string(fixture.equipped.size()-1));
+						captureStatus("status_skill_order_picked");
+						for (std::size_t i=1;i<fixture.equipped.size();++i) press(KeyAction::MoveUp);
+						click("skill:0");
+						captureStatus("status_skill_order_moved");
+						click("traitDone");
+						auto expected = fixture.equipped;
+						std::rotate(expected.begin(),expected.end()-1,expected.end());
+						const auto change = menu_.takeLoadout();
+						if (!change || change->member!=index || change->equipped!=expected ||
+							change->order.size()!=fixture.learned.size() || change->order.front()!=expected.front() ||
+							menu_.takeGrowthOrder() || menu_.takeTraitOrder()) fail("independent skill order");
+						captureStatus("status_skill_order_applied");
+						menu_.setParty(preview);
+						Log::info("skill list order, cancellation and battle slots passed");
+					}
 					for (std::size_t i = 0; i < fixture.equipped.size(); ++i) press(KeyAction::MoveDown);
 					press(KeyAction::Interact);
 					captureStatus("status_swap");
@@ -1368,6 +1506,18 @@ void Game::testStory(sf::RenderWindow& window)
 			const auto shortcut = KeyManager::keyFromName(style.switchKey);
 			if (!shortcut || !menu_.onShortcut(*shortcut, keys_)) fail("status member shortcut");
 			captureStatus("status_overview");
+			const auto other = 1-index;
+			const auto orderBefore = settings_.party[index].traitOrder;
+			menu_.testTraitOrder(window,captureStatus);
+			applyPartyEdits();
+			const auto orderAfter = settings_.party[other].traitOrder;
+			if (!orderAfter.empty())
+			{
+				roundTrip();
+				if (state_.party[other].traitOrder!=orderAfter || state_.party[index].traitOrder!=orderBefore)
+					fail("per-member trait order lost on load");
+				captureStatus("status_trait_loaded");
+			}
 			menu_.testStatHover(window, keys_, [&] { captureStatus("status_basic_hover"); });
 			auto spent = settings_.party;
 			for (auto& entry : spent) entry.allocatedPoints += static_cast<int>(entry.availablePoints());
@@ -2803,7 +2953,7 @@ void Game::testStory(sf::RenderWindow& window)
 		auto& lead = state_.party.front();
 		for (int step = 0; step < 2; ++step)
 			lead.growth.gainExperience(growthRules().requiredExperience(lead.growth.level));
-		const auto options = growthOptions(lead,state_.flags);
+		auto options = growthOptions(lead,state_.flags);
 		const auto press = [&](KeyAction action) {
 			keys_.reset();
 			keys_.handle(sf::Event::KeyPressed{ keys_.binding(action) });
@@ -2823,6 +2973,54 @@ void Game::testStory(sf::RenderWindow& window)
 		// The status list remembers the previous caster, who may not be the leader.
 		menu_.testBagClick(window,"detail:0");
 		for (auto it = tabs.begin(); it != growthTab; ++it) press(KeyAction::MoveRight);
+		if (options.size()>1)
+		{
+			const auto click = [&](const std::string& id) { menu_.testBagClick(window,id); };
+			const auto before = state_.party;
+			// An edit must not consume SP even when the current row is upgradeable.
+			press(KeyAction::BattleCommandNext);
+			press(KeyAction::Interact);
+			press(KeyAction::MoveDown);
+			press(KeyAction::Interact);
+			press(KeyAction::Cancel);
+			if (menu_.takeUpgrade() || menu_.takeGrowthOrder()) fail("growth edit cancel committed a purchase or order");
+
+			auto noPoints = before;
+			noPoints.front().growth.sp = 0;
+			menu_.setParty(noPoints);
+			preview("growth_order_zero");
+			click("growthEdit");
+			click("skill:0");
+			click("skill:1");
+			click("traitCancel");
+			if (menu_.takeGrowthOrder()) fail("growth order cancel button committed a change");
+
+			// Move the final entry ahead of the first, even if it starts below the fold.
+			click("growthEdit");
+			for (std::size_t i=1; i<options.size(); ++i) press(KeyAction::MoveDown);
+			click("skill:"+std::to_string(options.size()-1));
+			preview("growth_order_picked");
+			for (std::size_t i=1; i<options.size(); ++i) press(KeyAction::MoveUp);
+			click("skill:0");
+			preview("growth_order_moved");
+			click("traitDone");
+			applyPartyEdits();
+			std::rotate(options.begin(),options.end()-1,options.end());
+			std::vector<std::string> expected;
+			for (const auto& option : options) expected.push_back((option.trait ? "trait:" : "skill:")+option.id);
+			if (lead.growthOrder != expected || settings_.party.front().growthOrder != expected)
+				fail("growth list did not shift the intermediate entries");
+			for (std::size_t i=0; i<before.size(); ++i)
+			{
+				const auto& m = state_.party[i];
+				if (m.growth!=before[i].growth || m.traitOrder!=before[i].traitOrder || m.skills!=before[i].skills ||
+					m.equippedSkills!=before[i].equippedSkills || (i && m.growthOrder!=before[i].growthOrder))
+					fail("growth order changed an unrelated member, trait, skill slot or SP");
+			}
+			menu_.setParty(settings_.party);
+			preview("growth_order_applied");
+			Log::info("independent growth order, zero SP, keyboard and mouse checks passed");
+		}
 		bool skill = false, trait = false;
 		for (const auto& item : options)
 		{

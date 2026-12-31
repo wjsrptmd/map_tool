@@ -154,6 +154,9 @@ SaveRecord Game::captureSave() const
 		const auto base = battleStatsFor(Team::Player, member.id);
 		record.party.push_back({ member.id, member.profile ? member.hp : base.maxHp, member.profile ? member.mp : base.maxMp });
 		if (member.profile) record.party.back().equippedSkills = member.equippedSkills;
+		record.party.back().traitOrder = member.traitOrder;
+		record.party.back().growthOrder = member.growthOrder;
+		record.party.back().skillOrder = member.skillOrder;
 		if (member.profile) record.party.back().growth = member.growth;
 	}
 	return record;
@@ -187,6 +190,9 @@ void Game::restoreSave(const SaveRecord& record)
 		}
 		if (saved.equippedSkills)
 			member.equippedSkills = restoreEquippedSkills(saved.id, member.skills, *saved.equippedSkills);
+		member.traitOrder = saved.traitOrder;
+		member.growthOrder = saved.growthOrder;
+		member.skillOrder = saved.skillOrder;
 		if (saved.growth)
 		{
 			// History reconstructs levels for legacy saves. Never add them to a saved level.
@@ -256,6 +262,18 @@ void Game::restoreSave(const SaveRecord& record)
 
 void Game::applyPartyEdits()
 {
+	if (auto change = menu_.takeTraitOrder())
+	{
+		auto& member = state_.party.at(change->first);
+		member.traitOrder = std::move(change->second);
+		settings_.party.at(change->first).traitOrder = member.traitOrder;
+	}
+	if (auto change = menu_.takeGrowthOrder())
+	{
+		auto& member = state_.party.at(change->first);
+		member.growthOrder = std::move(change->second);
+		settings_.party.at(change->first).growthOrder = member.growthOrder;
+	}
 	if (const auto heal = menu_.takeFieldHeal())
 	{
 		if (heal->apply(state_.party, state_.flags))
@@ -288,11 +306,13 @@ void Game::applyPartyEdits()
 	}
 	if (auto change = menu_.takeLoadout())
 	{
-		const auto index = change->first;
+		const auto index = change->member;
 		auto& member = state_.party.at(index);
-		validateEquippedSkills(member.skills, change->second, member.id);
-		member.equippedSkills = std::move(change->second);
+		validateEquippedSkills(member.skills, change->equipped, member.id);
+		member.equippedSkills = std::move(change->equipped);
+		member.skillOrder = std::move(change->order);
 		settings_.party.at(index).equippedSkills = member.equippedSkills;
+		settings_.party.at(index).skillOrder = member.skillOrder;
 	}
 	const auto purchase = menu_.takeUpgrade();
 	const auto request = menu_.takeAllocation();
@@ -594,11 +614,13 @@ void Game::startStoryBattle()
 					mode_ = GameMode::Field;
 					return;
 				}
-				equipped.at(*slot) = opening.skill;
+				member.replaceEquippedSkill(*slot, opening.skill);
 				if (!running_->replay)
 				{
 					state_.party.at(allies.size()).equippedSkills = equipped;
 					settings_.party.at(allies.size()).equippedSkills = equipped;
+					state_.party.at(allies.size()).skillOrder = member.skillOrder;
+					settings_.party.at(allies.size()).skillOrder = member.skillOrder;
 				}
 				menu_.setParty(settings_.party);
 			}

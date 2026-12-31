@@ -9,6 +9,21 @@
 
 namespace maptool
 {
+void PartyMember::replaceEquippedSkill(std::size_t slot, const std::string& incoming)
+{
+	auto& outgoing = equippedSkills.at(slot);
+	// Keep the requested battle slot when a reserve is interleaved with equipped skills.
+	if (!skillOrder.empty())
+	{
+		const auto oldRow = std::find(skillOrder.begin(),skillOrder.end(),outgoing);
+		const auto newRow = std::find(skillOrder.begin(),skillOrder.end(),incoming);
+		if (oldRow != skillOrder.end() && newRow != skillOrder.end()) std::iter_swap(oldRow,newRow);
+		else if (oldRow != skillOrder.end()) *oldRow = incoming;
+		else if (newRow != skillOrder.end()) *newRow = outgoing;
+	}
+	outgoing = incoming;
+}
+
 namespace
 {
 void requireObject(const nlohmann::json& object, const std::string& path)

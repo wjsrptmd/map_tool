@@ -802,6 +802,7 @@ void Story::commit(StoryState& state, const StoryEvent& e, int option) const
 			if (slot == skills.end() || std::find(skills.begin(), skills.end(), opening.replacement) != skills.end())
 				fail("invalid story skill change for " + e.id);
 			*slot = opening.replacement;
+			std::replace(owner.skillOrder.begin(), owner.skillOrder.end(), opening.skill, opening.replacement);
 			owner.growth.replaceSkill(owner.id, opening.skill, opening.replacement);
 			auto& equipped = owner.equippedSkills;
 			const auto active = std::find(equipped.begin(), equipped.end(), opening.skill);

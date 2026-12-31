@@ -97,8 +97,14 @@ public:
 	using Allocation = std::pair<std::string, std::string>;
 	std::optional<Allocation> takeAllocation() { return std::exchange(allocation_, std::nullopt); }
 	auto takeUpgrade() { return std::exchange(upgrade_, std::nullopt); }
-	using LoadoutChange = std::pair<std::size_t, std::vector<std::string>>;
+	struct LoadoutChange
+	{
+		std::size_t member;
+		std::vector<std::string> equipped, order;
+	};
 	std::optional<LoadoutChange> takeLoadout() { return std::exchange(loadoutChange_, std::nullopt); }
+	auto takeTraitOrder() { return std::exchange(traitOrderChange_, std::nullopt); }
+	auto takeGrowthOrder() { return std::exchange(growthOrderChange_, std::nullopt); }
 	void requestOpeningSlot(const PartyMember& member, const std::string& skill);
 	std::optional<int> takeOpeningSlot() { return std::exchange(openingSlot_, std::nullopt); }
 	std::optional<SaveRequest> takeSaveRequest();
@@ -140,6 +146,7 @@ public:
 	sf::Vector2i testHitPoint(sf::RenderWindow& window, const std::string& id) const;
 	void testBagClick(sf::RenderWindow& window, const std::string& id);
 	void testStatHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
+	void testTraitOrder(sf::RenderWindow& window, const std::function<void(const std::string&)>& capture);
 	void testBagHover(sf::RenderWindow& window, KeyManager& keys, const std::function<void()>& draw);
 	void testJournal(const std::string& expected, const std::function<void()>& draw);
 
@@ -188,16 +195,19 @@ private:
 		sf::FloatRect skills;
 		sf::FloatRect info;
 		std::vector<sf::FloatRect> skillRows;
-		sf::FloatRect equip, earlier, later, fieldUse, skillHeader;
+		std::vector<GrowthOption> growth;
+		std::vector<std::string> skillIds, equipped;
+		sf::FloatRect equip, fieldUse, skillHeader;
 		std::vector<sf::FloatRect> statButtons;
 		std::vector<sf::FloatRect> basic, combat, cards;
 		std::vector<EquippedTrait> traits;
-		sf::FloatRect switchMember, traitNext, traitHeading;
+		sf::FloatRect switchMember, traitHeading, orderButton, traitPrev, traitPages, traitNext;
+		sf::FloatRect orderCancel, orderDone;
 		sf::FloatRect tip;
 		StatusHelpLayout tipContent;
 		std::string help;
 		int firstTrait = 0;
-		int traitColumns = 1;
+		int pageCount = 1;
 		sf::FloatRect footer;
 		float contentTop = 0.f;
 	};
@@ -251,7 +261,9 @@ private:
 	BattleUnit statusUnit(const PartyMember& member) const;
 	bool statusTabIs(std::string_view id) const;
 	std::vector<std::string> statusEntries() const;
-	void editSkills(int shift = 0);
+	std::vector<GrowthOption> growthEntries() const;
+	void editSkills();
+	void submitLoadout();
 	const SkillDefinition* selectedHeal() const;
 	void chooseHealTarget(bool keyboard = false, const std::string& item = {});
 	bool canRecover(std::size_t target) const;
@@ -259,7 +271,13 @@ private:
 	void focusSkill(int index);
 	int skillPageSize() const;
 	void resetStatusHelp();
+	void beginOrderEdit(bool keyboard = false);
+	void chooseOrderSlot(int index);
+	void finishOrderEdit(bool commit);
+	void turnTraitPage(int delta);
+	void updateOrderEdit(const KeyManager& keys, float seconds);
 	void cycleMember();
+	void drawOrderButton(sf::RenderTarget& target, sf::FloatRect rect) const;
 	void drawOverview(sf::RenderTarget& target, const PartyMember& member, const StatusDetailLayout& layout) const;
 	void drawStatusHelp(sf::RenderTarget& target, const StatusDetailLayout& layout, const std::string& statTitle,
 		sf::Color accent, sf::Vector2f anchor, const EquippedTrait* focused = nullptr) const;
@@ -395,6 +413,25 @@ private:
 	float helpGrab_ = 0.f;
 	float helpTime_ = 0.f;
 	int traitPage_ = 0;
+	static constexpr int traitColumns = 5, traitsPerPage = traitColumns * 2;
+	struct OrderEdit
+	{
+		// Only the active tab has a draft. Each tab keeps its own saved order.
+		std::vector<EquippedTrait> traits;
+		std::vector<GrowthOption> growth;
+		std::vector<std::string> skills;
+		bool isList() const { return traits.empty(); }
+		int count() const { return static_cast<int>(traits.size()+growth.size()+skills.size()); }
+		int originalOffset = 0;
+		int originalIndex = 0;
+		int picked = -1;
+		int moved = -1;
+		int cursor = -1; // The index after the final card focuses Done.
+	};
+	std::optional<OrderEdit> orderEdit_;
+	using OrderChange = std::pair<std::size_t, std::vector<std::string>>;
+	std::optional<OrderChange> traitOrderChange_;
+	std::optional<OrderChange> growthOrderChange_;
 	bool statusDetail_ = false;
 	bool statusKeyFocus_ = false;
 	int statusTab_ = 0;

@@ -16,6 +16,9 @@ struct SavedMember
 	int mp = 0;
 	std::optional<std::vector<std::string>> equippedSkills;
 	std::optional<CharacterGrowth> growth;
+	std::vector<std::string> traitOrder;
+	std::vector<std::string> growthOrder;
+	std::vector<std::string> skillOrder;
 };
 
 struct SaveSummary
