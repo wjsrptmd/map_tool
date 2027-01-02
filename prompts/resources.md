@@ -196,7 +196,7 @@
 | `wait` | `seconds` 동안 기다린다. `illustration`에 챕터 기준 상대 경로를 지정하면 그림만 띄운다. |
 | `camera` | 필드 카메라의 중심과 배율을 조절하거나 원래 시점으로 돌아간다. [설정 예시](#맵과-이벤트-화면-연출) |
 | `screen` | `seconds` 동안 배경 화면에 `color` 색을 입힌다. 암전과 빛 번짐에 쓴다. |
-| `light` | `actor`의 발 위치에서 `offset`만큼 떨어진 곳에 `color` 색의 빛이 생긴다. `target`과 `targetOffset`을 함께 지정하면 빛이 대상까지 이동한다. 도착점의 가로 보정은 정면 기준이며 뒤돌거나 좌우 반전할 때 부호가 바뀐다. 대상을 생략하면 빛이 한 곳을 감싸다 흩어진다. `height`는 확대 전 픽셀로 지정하는 곡선 또는 빛의 크기이며 범위는 0 초과 256 이하다. |
+| `light` | `actor`의 발 위치에서 `offset`만큼 떨어진 곳에 `color` 색의 빛이 생긴다. `target`과 `targetOffset`을 함께 지정하면 빛이 대상까지 이동한다. 도착점의 가로 보정은 정면 기준이며 뒤돌거나 좌우 반전할 때 부호가 바뀐다. `target`을 지정하고 `absorb`를 `true`로 설정하면 빛이 도착점으로 스며들며 사라진다. 기본값은 `false`로 도착점에서 빛이 퍼진다. 대상을 생략하면 빛이 한 곳을 감싸다 흩어진다. `height`는 확대 전 픽셀로 지정하는 곡선 또는 빛의 크기이며 범위는 0 초과 256 이하다. |
 | `fracture` | `illustration` 원본의 픽셀 좌표로 충돌점 `at`과 `strokes`를 지정한다. 각 선의 `path`에는 두 점 이상을 넣고 `color`로 색을 정한다. `incoming`이 참인 선은 충돌을 향해 움직이는 빛이고 나머지는 퍼지는 균열이다. 끝나면 화면이 명령의 `color`로 덮인다. 뒤따르는 `screen`의 `from`에 같은 색을 지정하면 필드로 이어진다. |
 | `sound` | `cue`에 `resources/ui/ui_config.json`의 `audio`에 등록한 음원 키를 쓴다. 바로 다음 줄로 넘어간다. |
 | `audio` | `mix`에 [음악과 환경음 설정](#맵과-이벤트-음악)의 `cues` 키를 쓴다. `null`은 현재 대사의 음향 변경을 해제한다. |
@@ -381,7 +381,7 @@
 
 `04_touch`의 “앗!”을 닫는 순간 `wake`가 시작된다. `immediate`와 0초 카메라 전환을 사용해 첫 필드 프레임부터 루나가 1.5배 시점에서 무릎을 꿇고 옆으로 쓰러진다. 루나가 바닥에 완전히 쓰러진 다음 `helper`로 지정한 나루가 살짝 뛰어오르며 머리 위에 느낌표가 뜬다. 나루는 루나 쪽으로 반걸음 다가가서 암전까지 그 자리에 머문다. [앞모습](../resources/characters/00000001/sprites/collapse/front.png)과 [뒷모습](../resources/characters/00000001/sprites/collapse/back.png)은 각각 8프레임이다. 루나의 `collapse`를 초당 10프레임으로 한 번 재생한다. 루나가 쓰러지는 0.8초와 나루가 놀라 다가오는 0.85초를 합쳐 총 1.65초다. 화면을 완전히 검게 2초간 유지한 뒤 치유 일러스트를 0.28초에 걸쳐 밝힌다. 그림만 0.9초 더 보여 준 다음 루나의 “……나루야?”로 대화를 재개한다. [제작 설정](../resources/references/soft_anime_01/stone_collapse/installed.imagegen.json)과 [시트 제작 스크립트](../resources/characters/00000001/sources/collapse/Pack.ps1)를 함께 보관한다.
 
-[05 치유의 손길](../resources/sources/chapter1/illustrations/05.png)은 [1번 안](../resources/references/soft_anime_01/style_01.png)을 쓴다. 루나는 풀밭에 누워 양팔을 편안하게 굽히고 배 위에 두 손을 포갠다. 왼쪽에 무릎을 꿇은 나루는 상체를 세우고 팔꿈치를 몸 가까이 굽힌다. 두 손과 손가락을 가볍게 모아 루나의 상체 위에 띄운다. 두 손에서 흘러나온 초록빛이 루나의 상체를 감싼다. 두 사람의 손은 모두 대화창 위에 보인다. 원화에 진홍색 망토가 그려져 있으므로 추가로 색을 바꾸지 않는다. [게임 화면](../resources/references/chapter1_illustrations/healing/05_game.png)과 [생성 설정](../resources/references/chapter1_illustrations/healing/healing.imagegen.json)은 참고 자료로 보관한다. [00 지붕 위의 나루](../resources/references/soft_anime_01/chapter1/opening_peak.png)와 [09 낯선 손](../resources/sources/chapter1/illustrations/09.png)에도 같은 화풍을 쓴다. 03 소나무 숲은 원화를 보관하고 현재 대사에는 연결하지 않는다.
+[05 치유의 손길](../resources/sources/chapter1/illustrations/05.png)은 [1번 안](../resources/references/soft_anime_01/style_01.png)을 쓴다. 루나는 풀밭에 누워 양팔을 편안하게 굽히고 배 위에 두 손을 포갠다. 왼쪽에 무릎을 꿇은 나루는 상체를 세우고 팔꿈치를 몸 가까이 굽힌다. 두 손과 손가락을 가볍게 모아 루나의 상체 위에 띄운다. 두 손에서 흘러나온 초록빛이 루나의 상체를 감싼다. 두 사람의 손은 모두 대화창 위에 보인다. 원화에 진홍색 망토가 그려져 있으므로 추가로 색을 바꾸지 않는다. [게임 화면](../resources/references/chapter1_illustrations/healing/05_game.png)과 [생성 설정](../resources/references/chapter1_illustrations/healing/healing.imagegen.json)은 참고 자료로 보관한다. [00 지붕 위의 나루](../resources/references/soft_anime_01/chapter1/opening_peak.png)와 [09 낯선 손](../resources/sources/chapter1/illustrations/09.png)에도 같은 화풍을 쓴다. 03 소나무 숲과 09 낯선 손은 원화를 보관하고 현재 장면에는 연결하지 않는다.
 
 | 항목 | 적용 방법 |
 |---|---|
@@ -394,11 +394,11 @@
 ```json
 [
   {"file": "06.png", "from": "story.spark.7", "through": "story.spark.11", "leadIn": 0.5},
-  {"file": "09.png", "from": "story.trace.4", "through": "story.trace.5", "leadIn": 0.5}
+  {"file": "10.png", "from": "story.letter.10", "through": "story.letter.15", "leadIn": 0.55}
 ]
 ```
 
-09는 갈라진 바위를 처음 조사할 때 금빛이 루나에게 닿은 직후 나타난다. 대사 없이 진행하는 회상이라 [staging.json](../resources/sources/chapter1/staging.json)의 `rock_memory`에서 표시 시점과 균열을 함께 정한다. 11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
+11은 마지막 대사 뒤에도 1초간 찻잔을 보여 주고 그 그림 위에서 어두워진다.
 
 - [스토리만 설치](#1장-제작과-확인)하면 원본 PNG와 구간 설정을 `resources/maps/world/chapter1/illustrations/`와 `story.json`에 반영한다. 실행 파일은 그대로 쓴다. 00과 01 사이의 오프닝 전환은 `opening.json`에서 설정한다.
 - 설치 시 파일 누락, 잘못된 대사 키, 서로 겹치거나 다른 사건이나 전투 단계에 걸친 범위를 검사한다. 카메라와 캐릭터 동작은 그림 구간 전후로 옮긴다. 기존 `dialogue.py`의 단일 행 지정 방식인 `|illustration=NN`도 쓸 수 있다. 같은 대사를 두 곳에 설정하면 설치가 중단된다.
@@ -1252,8 +1252,8 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 - 돌아갈 때는 산늑대전 전까지 `ridge_back`, 승리 후에는 `descent_again`을 사용한다. 아래쪽 칸은 각각 `_lower`를 붙인다. 산늑대전 승리 후 처음 숲에 돌아오면 `descent`가 자동으로 완료된다. 반복 이동은 진행 목표와 보상을 바꾸지 않는다.
 - **주민과 선택 사건** — 마을 어귀의 버섯꾼과 들꽃길 아주머니는 자유롭게 만날 수 있다. 올라갈 때 연못 공터에는 당근이 없다. 소나무 숲을 지나 늑대전에서 승리한 뒤(`fall`) 별바라기 언덕에 돌아오기 전(`home`)까지 [연못 공터 서쪽](../resources/references/field/trail_carrot.png) `[0, 13]`에서 당근을 한 번 뽑을 수 있다. 먹으면 소모되고 안 먹으면 소지품에 남는다. 두 선택 모두 `carrot` 이력이 생기면 숨은 공터(`1_5.map`)와 맞닿은 서쪽 경계의 통행 가능한 모든 칸이 열린다. `glade_in`과 `glade_out`은 `wholeEdge`로 양방향 연결하고 행 번호를 유지한다. 0~15행 중 3행과 4행은 양쪽 나무 때문에 건널 수 없다. `home` 이후에는 양쪽 통로가 닫힌다. 당근을 지나쳐도 하산할 수 있다. 1장에는 흰토끼 수인이 등장하지 않는다.
 - **숨은 공터 첫 입장**　[첫 입장 대화](../resources/references/field/hidden_glade/glade_entry.png) `glade_view`에서 두 사람이 바위를 발견하면 카메라가 돌아오고 자유롭게 움직일 수 있다. 바위를 조사하기 전에 나갔다가 돌아와도 입장 대화는 한 번만 나온다.
-- **별의 흔적**　[갈라진 바위 조사](../resources/references/field/hidden_glade/rock_memory.gif) `rock_memory`는 [6, 7]에서 시작된다. 금빛 실이 루나의 왼손에 닿으면 회상 삽화에 균열이 퍼진다. 두 사람이 대화를 마치고 [획득 알림](../resources/references/field/hidden_glade/glade_reward.png)을 닫으면 루나가 [별의 보호](#보호막)를 한 번 배운다. 이후에는 이끼만 보이고 스승에게 바위 이야기를 한다. [전투 시전 모습](../resources/references/field/hidden_glade/star_guard.gif)
-- **이전 공터 기록**　`glade_first` 이력이 있으면 입장 때 배운 기술을 유지한다. 당시 바위를 조사하지 않았다면 회상은 볼 수 있고 습득 대사와 보상은 건너뛴다. `trace`로 조사를 마친 기록은 이끼만 보인다. `glade_first` 없이 `trace`만 있는 기록은 이미 받은 능력치 1점을 유지한다.
+- **별의 흔적**　[갈라진 바위 조사](../resources/references/field/hidden_glade/rock_memory.gif) `rock_memory`는 [6, 7]에서 시작된다. 바위틈에서 나온 금빛 실이 [루나의 가슴 중앙](../resources/references/field/hidden_glade/glade_contact.png)으로 스며든다. [staging.json](../resources/sources/chapter1/staging.json)의 `light`에 `targetOffset`을 [-2, -44], `absorb`를 `true`로 지정한다. 필드 화면에서 나루의 대사로 바로 이어진다. 두 사람이 대화를 마치고 [획득 알림](../resources/references/field/hidden_glade/glade_reward.png)을 닫으면 루나가 [별의 보호](#보호막)를 한 번 배운다. 이후에는 이끼만 보이고 스승에게 바위 이야기를 한다. [전투 시전 모습](../resources/references/field/hidden_glade/star_guard.gif)
+- **이전 공터 기록**　`glade_first` 이력이 있으면 입장 때 배운 기술을 유지한다. 당시 바위를 조사하지 않았다면 빛이 스며드는 장면을 볼 수 있고 습득 대사와 보상은 건너뛴다. `trace`로 조사를 마친 기록은 이끼만 보인다. `glade_first` 없이 `trace`만 있는 기록은 이미 받은 능력치 1점을 유지한다.
 - **밤과 아침**　[화면 연출](../resources/sources/chapter1/visuals.json)의 `night`는 `wake`의 암전 이후부터 적용한다. `afterBlack`은 사건의 조명을 암전까지 보류하며 `artTint`와 `battleTint`는 각각 삽화와 필드 전투에 적용하는 색이다. 실내에서는 `lamplight`를 쓴다. 산늑대전 후 능선을 떠나면 [맵별 음악](../resources/sources/chapter1/audio.json)으로 돌아간다.
 - **산늑대전**　`ch1_fall`은 `fieldRadius: 5`로 별의 돌을 발견한 자리 주변 11×11칸을 사용한다. 루나와 나루, 세 마리의 산늑대는 직전 필드에서 서 있던 칸을 유지한다. 흙길과 물가, 나무, 바위, 빈 돌자리도 이어진다. [시나리오](../resources/sources/chapter1/scenario.py)의 `fall.enemyCombat`에서 이 전투의 산늑대만 최대 HP 22, 이동력 4, 방어력 2로 지정한다. 루나의 “파이어볼!” 직후 전장 위에서 바로 별똥별이 날아간다. 첫 주문을 맞은 한 마리도 살아남는다. 일행이 시작 위치를 지키면 첫 턴에 세 마리가 동시에 공격할 수 없다. 승리하면 세 마리의 경험치를 한 번에 지급한다. 기본 산늑대는 최대 HP 30, 이동력 5다.
 - **산늑대전 승리 대화**　[대본](../resources/sources/chapter1/dialogue.py)의 `fall_win`에서 루나와 나루는 평소 뒷산에 없던 늑대가 나타난 것을 이상하게 여기고 숲으로 내려간다. 늑대가 나타난 이유는 2장에서 밝힌다.
@@ -1267,7 +1267,7 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
   - **낚시꾼의 집** — [1층](../resources/references/interior_stairs/village_arch/fisher_ground.png)의 왼쪽 [나무 계단](../resources/references/interior_stairs/village_arch/fisher_climb.png)과 낚시용품 선반은 `00000161`(373×360px, 기준점 `[320, 71]`)에 묶인다. `[0, 5]`에서 `[0, 1]`까지 네 칸을 오른다. [2층](../resources/references/interior_stairs/village_arch/fisher_upstairs.png) 창문 옆에 아치형 입구가 있다. 모형 돛단배는 배경 장식이다. [두 집의 제작 기록](../resources/references/interior_stairs/interior_stairs.village_arch.imagegen.json)
   - **발 위치** — `stairs.baseOffset`과 `stairs.topOffset`은 높이를 반영한 바닥 칸과 꼭대기 칸 중심에서 각각 발 위치까지의 보정값이다. `baseOffset`을 생략하면 `[0, 0]`이다. 루나의 집은 `[-2, -19]`와 `[-42, -39]`, 지도 할아버지의 집은 `[-8, -14]`와 `[-48, -8]`, 낚시꾼의 집은 `[-12, -23]`과 `[-42, -21]`을 쓴다. 보행과 클릭 판정에는 같은 위치를 쓰며 클릭 다각형은 위쪽 디딤판의 발 위치를 기준으로 한다.
   - **2층** — 세 집 모두 오른쪽 벽의 아치를 배경에 포함한다. [houses.py](../resources/sources/chapter1/houses.py)의 `Upstairs.opening`에 아치의 클릭 윤곽을, `Opening.inset`에 오른쪽 끝에서 입구 중앙까지의 칸 수를 지정한다. [루나](../resources/references/interior_stairs/interior_stairs.luna_arch.imagegen.json)는 `ARCHWAY`의 `[6, 0]`, [지도 할아버지](../resources/references/interior_stairs/village_arch/map_entry.png)는 `MAP_ARCH`의 `[7, 0]`, [낚시꾼](../resources/references/interior_stairs/village_arch/fisher_entry.png)은 `FISHER_ARCH`의 `[6, 0]`이 출입 칸이다. 2층에 도착하면 입구 한 칸 앞(Y1)에서 방 안쪽을 바라본다. 아치를 누르거나 방향키로 출입 칸(Y0)에 들어서면 1층 계단참으로 돌아간다(`stepOn: true`). 출입 칸을 옮길 때 아치 그림이 그대로라면 `outline`은 칸 중심의 투영 위치가 바뀐 만큼 반대 방향으로 보정한다.
-- **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`을 쓰고 바위 조사에는 `staging.json`의 `light`와 `fracture`를 쓴다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
+- **제작 원본** — `resources/sources/chapter1/`에서 `dialogue.py`는 한·영 대사와 효과(`stars/blackout/healing/pickup/threads`), `scenario.py`는 사건·전투·검사 경로, `world.py`·`village.py`·`houses.py`는 지형·연결·출입구, `install.py`는 설치·수치·번역을 맡는다. 당근 획득에는 `pickup`을 쓰고 바위 조사에는 `staging.json`의 `light`를 쓴다. 타이틀 변경을 재설치 후에도 유지하려면 `resources/sources/chapter1/` 원본에도 반영한다.
 
 기존 리소스와 루나 팩이 설치된 프로젝트의 루트에서 다음 명령으로 대사와 표정·말하기 효과음, 사건, 장면 일러스트와 화면 연출, BGM과 환경음을 갱신한다. `--story-only`는 맵·건물·전투 수치를 유지한다. 전체 설치 명령인 `python -B resources/sources/chapter1/install.py`를 실행하면 시작 설정·맵·건물·전투·타이틀도 갱신한다. 두 방식 모두 기존 파일의 내용이 바뀔 때만 변경 전 파일을 `resources/backup/chapter1-날짜-시각/` 아래에 원래 폴더 구조대로 보관한다.
 

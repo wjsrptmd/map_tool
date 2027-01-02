@@ -224,17 +224,20 @@ void FieldController::drawStoryLight(sf::RenderTarget& out, const FieldCameraSta
 	}
 	// The target offset describes the unmirrored front view. Reverse its horizontal
 	// component when the actor turns their back or their sprite is mirrored.
-	auto hand = a.targetOffset;
+	auto offset = a.targetOffset;
 	const auto& direction = receiver->body.direction;
 	const auto facing = resolveLogicalFacing(direction);
-	if (facing.mirrored != (direction == "up" || direction == "left")) hand.x = -hand.x;
-	const auto end = anchor(*receiver, hand);
+	if (facing.mirrored != (direction == "up" || direction == "left")) offset.x = -offset.x;
+	const auto end = anchor(*receiver, offset);
 	const float side = end.x < start.x ? -1.f : 1.f;
 	// For a lower receiver, descend from above instead of looping through
 	// the foreground tile where a companion can stand in front of the source.
 	const bool below = end.y > start.y;
 	const auto p1 = start + (below ? sf::Vector2f(.31f * side, -1.28f) : sf::Vector2f(-.32f * side, -1.55f)) * span;
-	const auto p2 = end + (below ? sf::Vector2f(-.50f * side, -.58f) : sf::Vector2f(-.74f * side, 1.03f)) * span;
+	// For absorption, approach the anchor nearly horizontally and draw the trail into it.
+	const auto incoming = a.absorb ? sf::Vector2f((below ? -.51f : -.84f) * side, .08f)
+		: (below ? sf::Vector2f(-.50f * side, -.58f) : sf::Vector2f(-.74f * side, 1.03f));
+	const auto p2 = end + incoming * span;
 	const auto point = [&](float u) {
 		const float v = 1.f - u;
 		return start * (v*v*v) + p1 * (3.f*u*v*v) + p2 * (3.f*u*u*v) + end * (u*u*u);
@@ -265,6 +268,15 @@ void FieldController::drawStoryLight(sf::RenderTarget& out, const FieldCameraSta
 			}
 			out.draw(strip, 130, sf::PrimitiveType::TriangleStrip);
 		}
+	}
+	if (a.absorb)
+	{
+		// The tip stays visible until the tail has caught up, then closes to a point.
+		const float remaining = ease((1.f - t) / .20f);
+		const float size = (5.6f + 1.8f * contact) * zoom * remaining;
+		glint(out, point(head), size, opacity(ink, ease(t * 6.f) * remaining));
+		halo(out, end, .67f * span * remaining, opacity(ink, .48f * contact));
+		return;
 	}
 	for (int i = 0; i < 24; ++i)
 	{

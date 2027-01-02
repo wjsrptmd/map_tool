@@ -78,6 +78,7 @@ struct StoryAction
 	std::optional<StoryColor> from;
 	// Offsets use unscaled sprite pixels. Illustration strokes use original image pixels.
 	Cell targetOffset{};
+	bool absorb = false;
 	struct Stroke
 	{
 		std::vector<Cell> path;

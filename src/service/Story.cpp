@@ -138,8 +138,9 @@ StoryAction readAction(const json& row, const std::string& path, bool onBattlefi
 		if (row.contains("target"))
 		{
 			a.target = text("target");
-			fields.insert("targetOffset");
+			fields.insert({"targetOffset", "absorb"});
 			a.targetOffset = cell(row.at("targetOffset"));
+			a.absorb = row.value("absorb", false);
 		}
 		duration();
 	}
