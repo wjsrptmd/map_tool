@@ -83,7 +83,6 @@ private:
 	// The last rendered, interactive frames in draw order, relative to the board.
 	struct UnitSprite { BattleUnitId id; sf::Sprite sprite; sf::FloatRect hudBounds; };
 	std::vector<UnitSprite> unitSprites_;
-	mutable std::map<const sf::Texture*, sf::Image> spriteImages_;
 	BattleCharacterAssets& assets_;
 	const MapManger& maps_;
 	std::map<std::string, sf::Texture> tileTextures_;

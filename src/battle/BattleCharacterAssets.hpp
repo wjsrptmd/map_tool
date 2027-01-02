@@ -18,6 +18,7 @@ struct ResolvedBattleAnimation
 struct BattleSpriteSheet
 {
 	sf::Texture texture;
+	std::vector<EquipmentLayer> layers;
 	std::vector<float> topInsets; // Visible top of each frame in logical pixels.
 };
 
@@ -43,6 +44,7 @@ public:
 		const std::string& pose,
 		const std::string& logicalDirection);
 
+	const sf::Image& spritePixels(const sf::Texture& texture) const;
 	const BattleSpriteSheet& spriteSheet(const Animation& animation);
 
 	// Semantic + image checks for battle_idle front/back originals.
@@ -55,5 +57,6 @@ private:
 
 	CharacterManager& characters_;
 	std::map<std::string, BattleSpriteSheet> sheets_;
+	mutable std::map<const sf::Texture*, sf::Image> spriteImages_;
 };
 }

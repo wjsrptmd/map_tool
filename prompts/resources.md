@@ -471,7 +471,7 @@
 
 - [챕터 사건](#챕터-사건)의 반복 상호작용에 `shop`을 지정한다. 가게 이름과 첫 인사는 `shop.title`과 `shop.greeting`에 적은 번역 키를 쓴다. 이동·전투·선택지는 함께 지정할 수 없다. 인물과 직접 거래하는 기존 팩은 `actor`를 사용한다.
 - [꿀단지 잡화점](../resources/sources/chapter1/scenario.py)의 `honey_shop`은 계산대의 `hit`, `hitPolygon`, `focus`로 거래를 연다. `shop.merchant`가 거래창의 점주 초상화와 이름을 정한다. `honey_chat`은 `actor`를 눌러 말을 거는 별도 사건이다. 점주 머리 위의 이름표는 사용하지 않는다.
-- `shop.stock`은 한 개 이상의 상품을 진열 순서대로 담는다. 각 행의 `item`은 [소지품](#소지품과-장비)에 등록한 고유 ID다. 같은 가게에서 ID를 중복할 수 없다. 플레이어 기준으로 `buy`는 한 개를 살 때 내는 골드, `sell`은 한 개를 팔 때 받는 골드다. 둘 다 1~2,147,483,647 정수이며 판매가는 구매가 이하다. 등록한 상품만 사고팔 수 있다. 재입고를 기다릴 필요는 없다.
+- `shop.stock`은 한 개 이상의 상품을 진열 순서대로 담는다. 각 행의 `item`은 [소지품](#소지품과-장비)에 등록한 고유 ID다. 같은 가게에서 ID를 중복할 수 없다. 플레이어 기준으로 `buy`는 한 개를 살 때 내는 골드, `sell`은 한 개를 팔 때 받는 골드다. 유료 상품의 두 가격은 1~2,147,483,647 사이의 정수이며 판매가는 구매가 이하다. 무료 상품은 두 값을 모두 0으로 지정한다. 소지금이 없어도 보유 한도까지 받을 수 있고 다시 팔 수 없다. 재입고를 기다릴 필요는 없다.
 - 꿀(`honey`)은 [회복량과 아이콘](../resources/config/inventory.json)을 지정한 소모품이다. HP를 30 회복하며 이 가게에서는 15골드에 사고 7골드에 판다. [그림 원본](../resources/sources/chapter1/shop_fixtures/honey.png) · [아이콘 제작 기록](../resources/references/soft_anime_01/honey_shop/stock/honey.imagegen.json) · [판매 목록 처리](code.md#필드-메뉴와-언어)
 - [집별 설정](../resources/sources/chapter1/houses.py)의 `SHOP_SIGNS`는 잡화점과 빵집의 그림 팻말을 각 문 사건의 `signHit`에 연결한다. `[왼쪽, 위, 너비, 높이]`는 문 앞 타일을 기준으로 한 월드 픽셀이다. 건물의 `renderParts`에 별도 `sign.png`를 겹쳐 그린다. 별도의 칸을 막지 않는다. `signHit`가 있으면 [팻말 위에 마우스를 올렸을 때](../resources/references/soft_anime_01/honey_shop/fox/hover.png)만 해당 사건의 `label`을 보여준다. `signHit`가 없을 때는 `signOffset`으로 항상 보이는 이름표의 중심까지 월드 픽셀 거리 `[x, y]`를 지정할 수 있다.
 - `shop.customerAt`은 계산대 앞에서 거래할 손님 타일이다. 생략하면 주인 옆으로 다가간다. 계산대 너머의 점주와 대화할 때는 대화 사건의 `interactFrom`에 같은 손님 자리를 지정한다. `shop.displacedTiles`에는 배치 변경으로 막혔거나 출구에 닿지 못하는 과거 저장 칸만 기록한다. 해당 칸에서 불러올 때만 손님 자리로 옮긴다.
@@ -481,7 +481,7 @@
 - 게임 화면 비교 · [바닥과 계산대](../resources/references/soft_anime_01/honey_shop/refit/interior.png) · [처음 가구를 놓았을 때](../resources/references/soft_anime_01/honey_shop/fixtures/interior.png) · [꿀단지 팻말](../resources/references/soft_anime_01/honey_shop/fox/sign_honey_in.png) · [빵집 팻말](../resources/references/soft_anime_01/honey_shop/fox/sign_bakery_in.png)
 - [가방 설정](../resources/ui/inventory.json)의 `shop.window`는 창 크기, `shop.listWidth`는 왼쪽 열 너비, `shop.rows`는 페이지당 상품 수(1~8)다. 창은 캔버스 안에 들어오고 행 간격과 오른쪽 가격 영역을 확보해야 한다. [한국어](../resources/locales/ko/ui.json)와 [영어](../resources/locales/en/ui.json)의 `ui.shop.*`에 조작 안내와 거래 결과가 있다. [입력과 거래 처리](code.md#필드-메뉴와-언어)
 
-[구매](../resources/references/soft_anime_01/honey_shop/fox/shop_buy.png) · [구매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_confirm.png) · [구매 결과](../resources/references/soft_anime_01/honey_shop/fox/shop_bought.png) · [판매](../resources/references/soft_anime_01/honey_shop/fox/shop_sell.png) · [판매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_confirm.png) · [판매할 물건이 없을 때](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_empty.png) · [골드 부족](../resources/references/soft_anime_01/honey_shop/fox/shop_empty_purse.png). 거래 예시에는 검사용 잔액을 사용했다. 루나로 새 게임을 시작하면 [시작 소지품 설정](../resources/config/inventory.json)에 따라 10골드를 가진다.
+[잔액 0G에서 루나 장비 구매](../resources/references/soft_anime_01/honey_shop/stock/shop_free.png) · [구매](../resources/references/soft_anime_01/honey_shop/fox/shop_buy.png) · [구매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_confirm.png) · [구매 결과](../resources/references/soft_anime_01/honey_shop/fox/shop_bought.png) · [판매](../resources/references/soft_anime_01/honey_shop/fox/shop_sell.png) · [판매 확인](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_confirm.png) · [판매할 물건이 없을 때](../resources/references/soft_anime_01/honey_shop/fox/shop_sell_empty.png) · [골드 부족](../resources/references/soft_anime_01/honey_shop/fox/shop_empty_purse.png). 거래 예시에는 검사용 잔액을 사용했다. 루나로 새 게임을 시작하면 [시작 소지품 설정](../resources/config/inventory.json)에 따라 10골드를 가진다.
 
 ### 전투 기술 편성
 
@@ -1092,11 +1092,33 @@
 
 루나와 나루는 작은 흰여우 귀와 꼬리 하나가 있다. 필드 대기 키는 두 사람 모두 귀 끝부터 부츠 밑까지 102픽셀이다. [시작 능력치](../resources/battles/balance.md#기본-능력치와-배분) · [직업과 기술](../resources/battles/balance.md#루나와-나루의-직업)
 
-루나는 [필드 대기와 걷기](../resources/references/soft_anime_01/pearl/motion.gif)에서 빈손이다. 전투가 시작되면 [지팡이 소환](../resources/references/luna_128/ribbon_staff.gif)을 한 번 재생한다. 불빛이 붉은 수정 지팡이로 변하고 루나는 지팡이를 두 손으로 잡는다. 전투 대기(`battle_idle`), 이동(`battle_walk`), 피격(`battle_hurt`) 중에도 지팡이를 유지한다. 짧은 은백색 머리와 금색 네 갈래 별핀을 유지한다.
+루나는 [필드 대기와 걷기](../resources/references/soft_anime_01/pearl/motion.gif)에서 빈손이다. 전투가 시작되면 [지팡이 소환](../resources/references/luna_128/ribbon_staff.gif)을 한 번 재생한다. 불빛이 장착한 지팡이로 변하고 루나는 지팡이를 두 손으로 잡는다. 전투 대기(`battle_idle`), 이동(`battle_walk`), 피격(`battle_hurt`) 중에도 지팡이를 유지한다. 짧은 은백색 머리와 금색 네 갈래 별핀을 유지한다.
 
 나루는 필드에서 빈손으로 다니고 전투 중에는 초록색 한손 지팡이를 든다. [원본과 시트 제작 스크립트](../resources/sources/chapter1/characters/00000121/sources/summon/Pack.ps1)는 각 동작의 손 위치를 기준으로 소환·대기·이동·피격 시트를 만든다. 실행하면 제작용 `sprites` 폴더가 갱신된다. 게임에 반영할 때는 이 네 폴더를 `resources/characters/00000121/sprites/`에도 복사한다.
 
-장비를 교체해도 전투 화면에서 루나와 나루가 드는 지팡이의 외형은 바뀌지 않는다. 공격 동작은 지팡이와 손을 한 프레임에 함께 그린다.
+**장비 외형**　[캐릭터 설정](../resources/characters/00000001/character.json)의 각 방향별 동작에 선택 항목 `equipment`를 둘 수 있다. 각 항목의 `item`은 [장비 ID](#소지품과-장비), `image`는 해당 캐릭터 폴더 기준의 투명 PNG다. 원본과 픽셀 크기, 프레임 수, 순서가 같아야 한다. 한 방향의 한 동작에 같은 장비를 두 번 등록할 수 없다. 착용한 항목만 배열 순서로 합성한다. `tint: true`는 원래 투명도를 유지한 채 색만 바꾼다. 기본값은 `false`로, 무기처럼 기존 실루엣을 벗어나는 부분도 표시한다. 레이어가 없거나 해당 장비를 해제하면 기본 그림이 보인다.
+
+1장에서는 루나에게만 적용한다. [시범 장비](../resources/sources/chapter1/equipment_samples.json)는 푸른별 로브, 은방울꽃 드레스, 초승달 지팡이다. 두 의상은 필드·전투 캐릭터와 소지품 전신화, 대화 초상화, 초상화를 사용하는 전투 인물창에 반영한다. 지팡이는 전투 중 무기를 드는 동작에만 적용한다. 기존 견습 장비와 능력치가 같다. 새 게임의 가방에 한 개씩 지급한다. 기존 저장을 불러온 경우에도 [꿀단지 잡화점](#잡화점) 구매 목록 첫 페이지에서 세 가지 모두 0G에 구입할 수 있다. 나루와 이야기 삽화는 기존 그림을 유지한다.
+
+### 장비별 전신화와 대화 초상화
+
+[캐릭터 설정](../resources/characters/00000001/character.json)의 선택 항목 `equipmentPortraits`는 배열이다. 각 항목에 장비 ID인 `item`과 캐릭터 폴더 기준 PNG 경로인 `inventory` 또는 `dialogue`를 넣는다. 하나 이상의 그림이 필요하다. 착용한 항목이 여러 개면 배열에서 먼저 일치하는 한 항목을 사용한다. 지정하지 않은 그림과 해당 장비를 벗었을 때의 그림은 기존 UI 설정을 따른다.
+
+- `inventory`는 해당 동료가 소지품 화면에서 선택됐을 때 보이는 투명 전신화다.
+- `dialogue`는 화자의 이름 키가 캐릭터의 `name`과 같을 때 사용하는 상반신 그림이다. 표정 지정이 없는 대사와 전투 인물창에서는 이 그림을 그대로 사용한다.
+- `expressionHeight`를 지정하면 [표정 프레임](#표정과-대사-연출)의 위쪽과 의상 그림의 아래쪽을 이어서 그린다. 의상 그림의 맨 위에서부터 센 픽셀 수로, 1 이상이고 전체 높이보다 작아야 한다. 표정 프레임의 크기가 다르면 같은 비율로 자른다. 이 항목을 생략하면 상반신 전체가 교체된다.
+
+1장은 [푸른별 로브](../resources/characters/00000001/equipment/sapphire_robe/inventory.png)와 [은방울꽃 드레스](../resources/characters/00000001/equipment/lily_dress/inventory.png)에 660×1024 전신화, 477×477 상반신 그림을 각각 한 장씩 쓴다. 상반신의 위쪽 314행을 기존 표정에서 가져온다. 표정 미지정 시에는 평온한 얼굴을 쓴다. [원화와 정렬값](../resources/sources/chapter1/portraits/outfits/)을 변경한 뒤 프로젝트 루트에서 `node resources/sources/chapter1/BakeEquipmentPortraits.cjs`를 실행한다. FFmpeg는 PATH 또는 `FFMPEG`에 지정한다. `tmp/portrait-preview/<장비 ID>/`의 두 PNG를 확인한 뒤 캐릭터의 같은 장비 폴더에 설치한다.
+
+[소지품 전후](../resources/references/portraits/luna_equipment/inventory-comparison.png) · [대화 전후](../resources/references/portraits/luna_equipment/dialogue-comparison.png) · [전체 표정](../resources/references/portraits/luna_equipment/expressions.png) · [제작 기록](../resources/references/portraits/luna_equipment/portraits.imagegen.json)
+
+### 동작별 장비 시트 제작
+
+[장비 시트 제작](../resources/sources/chapter1/BakeLunaEquipment.cjs)은 [기본 장비 캡처](code.md#변경-후-검증) 뒤 프로젝트 루트에서 `node resources/sources/chapter1/BakeLunaEquipment.cjs`로 실행한다. FFmpeg를 PATH 또는 `FFMPEG`로 지정한다. `tmp/equipment-preview/0/`의 기본색 시트와 내려치기의 손잡이 궤적을 사용한다. `tmp/equipment-layers/`의 장비별 폴더를 확인하고 [캐릭터 장비 폴더](../resources/characters/00000001/equipment/)에 반영한다. 새 아이콘은 [도안](../resources/sources/chapter1/inventory_icons.json)을 사용하며 생성한 `gear.png`는 [1장 원본](../resources/sources/chapter1/gear.png)과 [소지품 시트](../resources/ui/icons/gear.png)에 함께 반영한다. [필드 비교](../resources/references/field/luna_equipment/luna-field.gif) · [전투 비교](../resources/references/field/luna_equipment/luna-battle.gif)
+
+[은방울꽃 드레스 제작](../resources/sources/chapter1/BakeLunaDress.cjs)은 장비 시트를 만든 뒤 같은 루트에서 `node resources/sources/chapter1/BakeLunaDress.cjs`로 실행한다. 기본 동작의 허리·손 위치에 맞춰 소매, 꽃잎 모양 치마, 등 리본을 그리고 꼬리와 지팡이가 앞에 오는 부분은 비워 둔다. [내려치기](../resources/sources/chapter1/BakeLunaOverhead.cjs)의 팔꿈치와 손잡이 좌표를 공유한다. `tmp/equipment-layers/lily_dress/`의 앞뒤 18개 PNG를 [드레스 폴더](../resources/characters/00000001/equipment/lily_dress/)에 설치한다. [루나의 동작 설정](../resources/characters/00000001/character.json)에서 `lily_dress`는 지팡이보다 먼저 합성하며 `tint`를 생략한다. 게임 실행 중에는 제작 도구를 사용하지 않는다.
+
+[필드 의상 비교](../resources/references/field/luna_dress/luna-field.gif) · [전투 의상 비교](../resources/references/field/luna_dress/luna-battle.gif) · [장비 선택](../resources/references/field/luna_dress/inventory_outfit.png) · [불러온 직후](../resources/references/field/luna_dress/outfit_restored.png)
 
 [시전 동작 제작](../resources/sources/chapter1/BakeStaffStrikes.ps1) 시 `-LunaCast`는 [루나](../resources/sources/chapter1/BakeLunaCast.hpp), `-NaruCast`는 [나루](../resources/sources/chapter1/BakeNaruCast.hpp)의 `sprites/battle_cast`만 다시 만든다. `-Cast`는 두 사람의 시트를 모두 다시 만든다. 나루는 1장 제작 원본도 함께 갱신한다. 두 캐릭터 모두 주문 종류에 관계없이 각자의 시전 동작을 공유한다. 투사체는 `sourceHeight`로 출발 높이를 정하고, 대상에게 바로 나타나는 마법은 `at: "target"`과 `targetHeight`로 표시 위치를 정한다.
 
@@ -1166,7 +1188,7 @@ A안 루나의 기본 장비는 [01번 푸른 수정 지팡이](../resources/ref
 | `battle_summon` | 루나·나루 5장, 6fps 한 번 | (64, 120). 빈손 → 집중 → 불빛 → 지팡이 소환 → 잡기. 루나는 두 손, 나루는 한 손을 쓴다. |
 | `battle_walk` (선택) | 4장, 8fps 반복 | (64, 120). 루나는 두 손, 나루는 한 손으로 지팡이를 잡고 걷는다. 전용 동작이 없는 방향에서는 일반 걷기를 쓴다. |
 | `battle_idle` | 4장, 4fps 반복 | (64, 120). 발을 고정하고 가볍게 호흡한다. |
-| `battle_cast` (선택) | 90장, 30fps 한 번 | (64, 120). 두 사람 모두 양발을 고정한다. 0.30~2.40초 동안 루나는 눈을 감고 처음의 비스듬한 지팡이 자세를 유지한다. 나루는 눈을 뜬 채 지팡이를 들어 올린다. 루나는 빨간 보석, 나루는 초록 보석만 밝아진다. |
+| `battle_cast` (선택) | 90장, 30fps 한 번 | (64, 120). 두 사람 모두 양발을 고정한다. 0.30~2.40초 동안 루나는 눈을 감고 처음의 비스듬한 지팡이 자세를 유지한다. 나루는 눈을 뜬 채 지팡이를 들어 올린다. 루나는 장착한 지팡이에 따라 붉은 수정이나 물빛 구슬이, 나루는 초록 보석이 밝아진다. |
 | `battle_basic_melee` (선택) | 루나·나루 71장 120fps, 한 번 재생 | 근접 기본 공격과 반격은 두 사람 모두 `frameAnchors`를 따른다. 36번째 장에서 타격한다. 루나는 양손으로 내려치고 나루는 한손으로 사선으로 벤다. |
 | `battle_attack` (선택) | 산늑대·물슬라임 14장, 25fps 한 번 | 두 몬스터의 기본 공격과 반격은 8번째 장(0.28초)에서 타격한다. 도약과 착지는 `frameAnchors`를 따르고 전투 칸은 그대로 유지한다. |
 | `collapse` | 8장, 10fps 한 번 | (64, 120). [루나](../resources/characters/00000001/sprites/collapse/front.png)와 [나루](../resources/characters/00000121/sprites/collapse/front.png)는 전투에서 HP가 0이 되는 순간부터 쓰러지며 마지막 자세를 유지한다. 앞·뒤 두 방향을 준비한다. |

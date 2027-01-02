@@ -27,6 +27,7 @@ struct ShopOffer
 {
 	std::string item;
 	int buy = 0, sell = 0; // Prices from the customer's point of view.
+	bool validPrices() const { return (buy == 0 && sell == 0) || (sell > 0 && sell <= buy); }
 };
 
 struct Trade

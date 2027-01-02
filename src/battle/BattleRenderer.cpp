@@ -235,9 +235,7 @@ BattleViewRect BattleRenderer::viewBounds(const BattleMapDefinition& map, const 
 
 const sf::Image& BattleRenderer::spritePixels(const sf::Texture& texture) const
 {
-	auto [cached, added] = spriteImages_.try_emplace(&texture);
-	if (added) cached->second = texture.copyToImage();
-	return cached->second;
+	return assets_.spritePixels(texture);
 }
 
 std::optional<Cell> BattleRenderer::unitAt(const BattleController& battle, sf::Vector2f local) const

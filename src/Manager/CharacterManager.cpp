@@ -1,4 +1,6 @@
 #include "CharacterManager.hpp"
+#include "../model/Inventory.hpp"
+#include "../render/ArtPalette.hpp"
 #include "../model/MapFile.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -7,6 +9,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <system_error>
 #include "../util/Log.hpp"
@@ -313,6 +316,78 @@ CharacterManager::CharacterManager()
     loadIndex();
 }
 
+void CharacterManager::setEquipment(const Inventory& bag, const ItemCatalog& catalog)
+{
+    // Resolve once per equipment change. Live actors also carry copies of the clips.
+    decltype(worn_) selected;
+    decltype(portraits_) portraits;
+    for (const auto& [member, slots] : bag.loadouts)
+    {
+        if (!contains(member)) continue;
+        const auto& body = character(member);
+        const auto wearing = [&](const std::string& id, const std::string& context) {
+            const auto& item = catalog.get(id);
+            if (!item.equipment() || (!item.owner.empty() && item.owner != member))
+                maptool::fail("invalid equipment " + id + " on " + context);
+            const auto slot = slots.find(item.slot);
+            return slot != slots.end() && slot->second == item.id;
+        };
+        for (const auto& [state, directions] : body.animations)
+            for (const auto& [facing, clip] : directions)
+                for (const auto& layer : clip.equipment)
+                    if (wearing(layer.item, clip.equipmentKey)) selected[clip.equipmentKey].push_back(layer);
+
+        // The first matching outfit wins. Only retain art for the current loadout.
+        for (const auto& art : body.equipmentPortraits)
+        {
+            if (!wearing(art.item, member + "/equipmentPortraits") || portraits.contains(member)) continue;
+            if (const auto old = portraits_.find(member); old != portraits_.end() && old->second->item == art.item)
+            {
+                portraits.emplace(member, old->second);
+                continue;
+            }
+            const auto load = [&](sf::Texture& texture, const std::filesystem::path& path) {
+                if (path.empty()) return;
+                if (!loadArtTexture(texture, path))
+                    maptool::fail("cannot load portrait " + member + "/" + art.item + " " + path.generic_string());
+                texture.setSmooth(true);
+                if (!texture.generateMipmap()) Log::warning("portrait mipmap unavailable: " + path.generic_string());
+            };
+            auto set = std::make_shared<Portraits>();
+            set->item = art.item;
+            load(set->inventory, art.inventory);
+            load(set->dialogue, art.dialogue);
+            set->expressionHeight = art.expressionHeight;
+            if (art.expressionHeight && art.expressionHeight >= static_cast<int>(set->dialogue.getSize().y))
+                maptool::fail("invalid expressionHeight on " + member + "/" + art.item + ": " + art.dialogue.generic_string());
+            portraits.emplace(member, std::move(set));
+        }
+    }
+    worn_ = std::move(selected);
+    portraits_ = std::move(portraits);
+}
+
+const CharacterManager::Portraits* CharacterManager::equippedPortraits(const std::string& member) const
+{
+    const auto it = portraits_.find(member);
+    return it == portraits_.end() ? nullptr : it->second.get();
+}
+
+const CharacterManager::Portraits* CharacterManager::speakerPortraits(const std::string& nameKey) const
+{
+    for (const auto& [member, art] : portraits_)
+        if (index_.at(member).name == nameKey && art->dialogue.getSize().x) return art.get();
+    return nullptr;
+}
+
+const std::vector<EquipmentLayer>& CharacterManager::activeLayers(const Animation& animation) const
+{
+    static const std::vector<EquipmentLayer> empty;
+    if (animation.equipmentKey.empty()) return empty;
+    const auto it = worn_.find(animation.equipmentKey);
+    return it == worn_.end() ? empty : it->second;
+}
+
 bool CharacterManager::contains(const std::string& id) const
 {
     return index_.contains(id);
@@ -496,7 +571,7 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             if (key != "id" && key != "name" && key != "defaultState" && key != "defaultDirection"
                 && key != "anchor" && key != "collisionRadius" && key != "animations" && key != "move"
                 && key != "aggro" && key != "isEnemy" && key != "respawnOnMapReentry" && key != "idlePlayback"
-                && key != "dialogueFacing" && key != "battleRadius")
+                && key != "dialogueFacing" && key != "battleRadius" && key != "equipmentPortraits")
                 maptool::fail("unknown key " + key);
         }
         for (const char* key : {"id", "name", "defaultState", "defaultDirection", "anchor", "collisionRadius", "animations"})
@@ -521,6 +596,26 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
         if (!root["animations"].is_object() || root["animations"].empty())
             maptool::fail("needs animations");
         const auto folder = file.parent_path();
+        if (const auto outfits = root.find("equipmentPortraits"); outfits != root.end())
+        {
+            if (!outfits->is_array()) maptool::fail("equipmentPortraits must be an array");
+            std::set<std::string> items;
+            for (const auto& row : *outfits)
+            {
+                requireFields(row, {"item"}, {"inventory", "dialogue", "expressionHeight"});
+                EquipmentPortrait p;
+                p.item = requireText(row, "item");
+                if (!items.insert(p.item).second) maptool::fail("duplicate equipmentPortraits item " + p.item);
+                if (row.contains("inventory"))
+                    p.inventory = fileInside(charactersDir_, folder, requireText(row, "inventory"));
+                if (row.contains("dialogue"))
+                    p.dialogue = fileInside(charactersDir_, folder, requireText(row, "dialogue"));
+                if (row.contains("expressionHeight")) p.expressionHeight = requireInt(row, "expressionHeight", 1);
+                if (p.dialogue.empty() && (p.inventory.empty() || p.expressionHeight))
+                    maptool::fail("missing equipmentPortraits image for " + p.item);
+                character.equipmentPortraits.push_back(std::move(p));
+            }
+        }
         for (const auto& state : root["animations"].items())
         {
             if (state.key().empty() || !state.value().is_object() || state.value().empty())
@@ -528,9 +623,24 @@ Character CharacterManager::readCharacter(const std::string& id, const Entry& en
             for (const auto& direction : state.value().items())
             {
                 if (direction.key().empty()) maptool::fail("animation direction is empty");
-                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors", "blink", "releaseFrame"});
+                requireFields(direction.value(), {"image", "frames", "fps", "loop"}, {"frameAnchors", "blink", "releaseFrame", "equipment"});
                 Animation animation;
                 animation.image = fileInside(charactersDir_, folder, requireText(direction.value(), "image"));
+                if (const auto layers = direction.value().find("equipment"); layers != direction.value().end())
+                {
+                    const auto where = state.key() + "/" + direction.key() + ".equipment";
+                    if (!layers->is_array() || layers->empty()) maptool::fail(where + " needs a list");
+                    animation.equipmentKey = id + "/" + where;
+                    std::set<std::string> seen;
+                    for (const auto& layer : *layers)
+                    {
+                        requireFields(layer, {"item", "image"}, {"tint"});
+                        const auto item = requireText(layer, "item");
+                        if (!seen.insert(item).second) maptool::fail(where + " duplicate " + item);
+                        animation.equipment.push_back({item, fileInside(charactersDir_, folder, requireText(layer, "image")),
+                            layer.value("tint", false)});
+                    }
+                }
                 animation.frames = requireInt(direction.value(), "frames", 1);
                 animation.fps = requireNumber(direction.value(), "fps", 0.f);
                 animation.loop = requireBool(direction.value(), "loop");

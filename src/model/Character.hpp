@@ -40,6 +40,22 @@ struct IdleBlink
     int frame(float elapsed) const;
 };
 
+struct EquipmentLayer
+{
+    std::string item;
+    std::filesystem::path image;
+    bool tint = false;
+    bool operator==(const EquipmentLayer&) const = default;
+};
+
+struct EquipmentPortrait
+{
+    std::string item;
+    std::filesystem::path inventory, dialogue;
+    // Keep this many rows of the expression frame, starting from the top.
+    int expressionHeight = 0;
+};
+
 struct Animation
 {
     std::filesystem::path image;
@@ -50,6 +66,10 @@ struct Animation
     std::optional<IdlePlayback> idlePlayback;
     std::optional<IdleBlink> blink;
     int releaseFrame = -1; // Optional authored spell release, counted from zero.
+
+    // The same source sheet can be shared by different actors and poses.
+    std::string equipmentKey;
+    std::vector<EquipmentLayer> equipment;
 
     CharacterAnchor anchorForFrame(int frame, CharacterAnchor fallback) const
     {
@@ -99,6 +119,7 @@ public:
     std::string defaultDirection;
     DialogueFacing dialogueFacing = DialogueFacing::Player;
     std::map<std::string, std::map<std::string, Animation>> animations;
+    std::vector<EquipmentPortrait> equipmentPortraits;
     std::optional<MovementDefinition> movement;
     std::optional<AggroDefinition> aggro;
     bool isEnemy = false;

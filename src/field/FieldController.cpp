@@ -515,14 +515,19 @@ namespace maptool
 
 	const sf::Texture& FieldController::spriteTexture(const Animation& animation)
 	{
-		const auto key = animation.image.generic_string();
-		if (const auto found = sprites_.find(key); found != sprites_.end()) return found->second;
-		sf::Texture texture(artImage(animation.image));
+		const auto key = animation.equipmentKey.empty() ? animation.image.generic_string() : animation.equipmentKey;
+		const auto& layers = characters_.activeLayers(animation);
+		if (const auto found = sprites_.find(key); found != sprites_.end())
+		{
+			if (found->second.layers == layers) return found->second.texture;
+			if (actorFocus_.source == &found->second.texture) actorFocus_ = {};
+		}
+		sf::Texture texture(characterImage(animation.image, layers));
 		const auto& sheet = characters_.config();
 		texture.setSmooth(sheet.textureSmooth);
 		const auto size = texture.getSize();
 		Log::info("loaded sprite " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
-		return sprites_.emplace(key, std::move(texture)).first->second;
+		return sprites_.insert_or_assign(key, SpriteSheet{std::move(texture), layers}).first->second.texture;
 	}
 
 	namespace
@@ -2444,7 +2449,10 @@ void main()
 			out.setView(previousView);
 			return;
 		}
-		auto sprite = delivery_.portrait();
+		auto expression = delivery_.portrait();
+		const auto* outfit = characters_.speakerPortraits(dialogueSpeakerKey_);
+		auto sprite = expression;
+		if (outfit) sprite.emplace(outfit->dialogue);
 		if (!sprite)
 			if (const auto it = d.portraits.find(dialogueSpeakerKey_); it != d.portraits.end())
 				sprite.emplace(it->second);
@@ -2461,6 +2469,22 @@ void main()
 				const float top = box.rect.position.y - size.y + box.padding * .5f;
 				sprite->setScale({ ratio, ratio });
 				sprite->setPosition({ std::round(left), std::round(top) });
+				if (outfit && expression && outfit->expressionHeight)
+				{
+					// Keep the expression intact and replace the lower part, including
+					// transparent pixels where a wider collar used to be.
+					auto face = expression->getTextureRect();
+					const auto body = sprite->getTextureRect().size;
+					const int split = outfit->expressionHeight;
+					face.size.y = std::clamp(static_cast<int>(std::round(
+						float(split) * face.size.y / body.y)), 1, face.size.y);
+					expression->setTextureRect(face);
+					expression->setScale({size.x / face.size.x, ratio * split / face.size.y});
+					expression->setPosition(sprite->getPosition());
+					out.draw(*expression);
+					sprite->setTextureRect({{0,split},{body.x,body.y-split}});
+					sprite->move({0.f,ratio*split});
+				}
 				out.draw(*sprite);
 				const float x = left + size.x + 18.f;
 				delivery_.drawBubble(out, { x + 40.f < design.x ? x : left - 18.f, std::max(44.f, top + size.y * .17f) });

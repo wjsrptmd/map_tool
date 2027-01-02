@@ -94,7 +94,8 @@ int Inventory::spare(const std::string& id) const
 
 int Inventory::tradeLimit(const ShopOffer& offer, bool selling) const
 {
-	if (offer.buy <= 0 || offer.sell <= 0 || offer.sell > offer.buy) return 0;
+	if (offer.item.empty() || !offer.validPrices()) return 0;
+	if (offer.buy == 0) return selling ? 0 : maxCount - count(offer.item);
 	if (selling) return std::min(spare(offer.item), (std::numeric_limits<int>::max() - gold) / offer.sell);
 	return std::min(maxCount - count(offer.item), gold / offer.buy);
 }

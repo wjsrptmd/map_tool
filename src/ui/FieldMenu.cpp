@@ -369,7 +369,7 @@ void FieldMenu::refreshShopOffers()
 	for (const auto& offer : s.event->shop->stock)
 	{
 		// A merchant can buy only items it quotes. All saved loadouts reserve their copies.
-		if (!s.selling || bag_.spare(offer.item) > 0) s.offers.push_back(&offer);
+		if (!s.selling || (offer.sell > 0 && bag_.spare(offer.item) > 0)) s.offers.push_back(&offer);
 	}
 	const auto found = std::find(s.offers.begin(), s.offers.end(), selected);
 	if (found != s.offers.end()) s.index = static_cast<int>(found - s.offers.begin());

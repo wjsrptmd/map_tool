@@ -1646,9 +1646,11 @@ void battlePortrait(sf::RenderTarget& out, BattleCharacterAssets& assets, const 
 	const sf::Texture* texture;
 	sf::IntRect crop;
 	bool mirror = false;
-	if (portrait.useDialoguePortraits && found != art.end())
+	const auto* outfit = assets.characters().equippedPortraits(unit.actorDefinitionId);
+	const auto* bust = outfit && outfit->dialogue.getSize().x ? &outfit->dialogue : nullptr;
+	if (portrait.useDialoguePortraits && (bust || found != art.end()))
 	{
-		texture = &found->second;
+		texture = bust ? bust : &found->second;
 		const auto size = sf::Vector2f(texture->getSize());
 		const auto& region = portrait.dialogueCrop;
 		const auto center = region.getCenter().componentWiseMul(size);
@@ -3237,7 +3239,10 @@ void FieldMenu::drawBag(sf::RenderTarget& target, CharacterManager& characters) 
 			const auto p = mid+sf::Vector2f{std::cos(angle),std::sin(angle)}*radius*.94f;
 			drawUiStar(target,p,n%4==0 ? 10.f : n%2==0 ? 5.f : 3.f,{246,210,144,190});
 		}
-		if (const auto* portrait = ui.inventoryPortrait(member->id))
+		const auto* outfit = characters.equippedPortraits(member->id);
+		const auto* portrait = outfit && outfit->inventory.getSize().x
+			? &outfit->inventory : ui.inventoryPortrait(member->id);
+		if (portrait)
 		{
 			const auto size = sf::Vector2f(portrait->getSize());
 			const float scale = std::min(available/size.x,(available-14.f)/size.y);

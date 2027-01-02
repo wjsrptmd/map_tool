@@ -703,13 +703,13 @@ void Story::load(const MapManger& maps, const ObjectManager& objects, CharacterM
 					if (offer.item.empty() || !items.insert(offer.item).second) fail("duplicate or empty shop item " + offer.item);
 					const auto price = [&](const char* key) {
 						const auto& v = entry.at(key);
-						if (!v.is_number_integer() || v < 1 || v > std::numeric_limits<int>::max())
+						if (!v.is_number_integer() || v < 0 || v > std::numeric_limits<int>::max())
 							fail("invalid shop price " + offer.item + "." + key);
 						return v.get<int>();
 					};
 					offer.buy = price("buy");
 					offer.sell = price("sell");
-					if (offer.sell > offer.buy) fail("shop sell price exceeds purchase price for " + offer.item);
+					if (!offer.validPrices()) fail("invalid shop buy/sell combination for " + offer.item);
 				}
 			}
 			if (e.repeat && (e.automatic || e.onEnter || !e.join.empty() || !e.invite.empty() || e.depart

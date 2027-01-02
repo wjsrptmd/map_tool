@@ -1,12 +1,17 @@
 #pragma once
 #include "../model/Character.hpp"
+#include <SFML/Graphics/Texture.hpp>
 #include <filesystem>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
 
 namespace maptool
 {
+struct Inventory;
+class ItemCatalog;
+
 struct ActorPartyMember
 {
     std::string characterId;
@@ -64,6 +69,16 @@ public:
     CharacterManager& operator=(CharacterManager&&) noexcept = default;
 
     const CharacterConfig& config() const noexcept { return config_; }
+    struct Portraits
+    {
+        std::string item;
+        sf::Texture inventory, dialogue;
+        int expressionHeight = 0;
+    };
+    void setEquipment(const Inventory& bag, const ItemCatalog& catalog);
+    const Portraits* equippedPortraits(const std::string& member) const;
+    const Portraits* speakerPortraits(const std::string& nameKey) const;
+    const std::vector<EquipmentLayer>& activeLayers(const Animation& animation) const;
     bool contains(const std::string& id) const;
     const Character& character(const std::string& id);
     const MovementDefinition* movement(const std::string& id);
@@ -94,6 +109,8 @@ private:
 
     std::filesystem::path charactersDir_;
     CharacterConfig config_;
+    std::map<std::string, std::vector<EquipmentLayer>> worn_;
+    std::map<std::string, std::shared_ptr<const Portraits>> portraits_;
     std::map<std::string, Entry> index_;
     std::map<std::string, Character> loaded_;
     std::vector<Actor> actors_;

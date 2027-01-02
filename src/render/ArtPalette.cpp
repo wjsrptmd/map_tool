@@ -1,4 +1,5 @@
 #include "ArtPalette.hpp"
+#include "../model/Character.hpp"
 #include "../model/MapFile.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -240,6 +241,27 @@ sf::Image artImage(const Path& path)
 {
 	sf::Image image(path);
 	if (const auto* material = materialFor(path)) material->apply(image);
+	return image;
+}
+
+sf::Image characterImage(const Path& path, const std::vector<EquipmentLayer>& layers)
+{
+	auto image = artImage(path);
+	for (const auto& layer : layers)
+	{
+		const auto& file = layer.image;
+		if (layer.tint)
+		{
+			Material tint;
+			tint.colorLayer = file;
+			tint.apply(image);
+			continue;
+		}
+		sf::Image overlay;
+		if (!overlay.loadFromFile(file) || overlay.getSize() != image.getSize()
+			|| !image.copy(overlay, {0, 0}, {}, true))
+			throw std::runtime_error("invalid equipment layer " + file.generic_string() + " for " + path.generic_string());
+	}
 	return image;
 }
 

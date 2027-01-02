@@ -933,6 +933,13 @@ bool FieldController::testApproachStory(const StoryEvent& event)
 	return approaching_ == &event;
 }
 
+void FieldController::testPortraitLine(const StoryLine& line, const StoryState& state)
+{
+	showStory({line}, state);
+	if (!dialogueOpen() || playingAction()) fail("missing portrait line: " + line.text);
+	delivery_.reveal();
+}
+
 void FieldController::testStorySequence(KeyManager& keys)
 {
 	using Kind = StoryAction::Kind;
@@ -1048,7 +1055,7 @@ void FieldMenu::testShopRows() const
 	std::size_t n = 0;
 	for (const auto& offer : shop_.event->shop->stock)
 	{
-		if (!bag_.spare(offer.item)) continue;
+		if (offer.sell == 0 || !bag_.spare(offer.item)) continue;
 		if (n >= shop_.offers.size() || shop_.offers[n++] != &offer) fail("incorrect item on sell tab");
 	}
 	if (n != shop_.offers.size() || (n && shop_.index >= static_cast<int>(n)))
@@ -1473,7 +1480,16 @@ static void testTrades()
 	reject(false,2);
 	if (!bag.trade({offer,false,1})) fail("last stack slot");
 	reject(false,1);
-	Log::info("shop balances, worn equipment and stack boundaries passed");
+
+	const ShopOffer freeItem{"trial",0,0};
+	bag.gold = 0;
+	if (bag.tradeLimit(freeItem,false) != Inventory::stackLimit || !bag.trade({freeItem,false,1})
+		|| bag.gold || bag.count(freeItem.item) != 1) fail("free purchase with no gold");
+	const auto before = bag;
+	if (bag.trade({freeItem,true,1}) || bag.trade({freeItem,false,Inventory::stackLimit})
+		|| bag.trade({{"trial",0,1},true,1}) || bag.trade({{"trial",-1,0},false,1})
+		|| bag != before) fail("invalid free trade changed inventory");
+	Log::info("shop balances, free offers, worn equipment and stack boundaries passed");
 }
 
 static void testVictoryLoot(const std::filesystem::path& folder)
@@ -1578,6 +1594,64 @@ void Game::testStory(sf::RenderWindow& window)
 	const auto script = nlohmann::json::parse(input);
 	nlohmann::json report = { {"battles", nlohmann::json::array()}, {"routes", nlohmann::json::array()} };
 	std::string route = "common";
+	// Capture the exact textures used by the two sprite caches. Keep test inventories local.
+	std::size_t captureEquipment = 0;
+	getenv_s(&captureEquipment, nullptr, 0, "MAP_TOOL_CAPTURE_EQUIPMENT");
+	if (script.contains("equipmentChecks") || captureEquipment)
+	{
+		const auto& actor = characters_.character(settings_.characterId);
+		BattleCharacterAssets combat(characters_);
+		const auto variants = script.value("equipmentChecks", std::vector<std::vector<std::string>>{{}});
+		for (std::size_t i = 0; i < variants.size(); ++i)
+		{
+			auto outfit = bag_;
+			auto member = state_.party.front();
+			for (const auto& item : variants[i])
+			{
+				const auto& def = catalog_.get(item);
+				if (!def.equipment() || !catalog_.apply(outfit, member, item)
+					|| outfit.equipped(actor.id, def.slot) != item) fail("cannot equip " + item);
+			}
+			auto restored = nlohmann::json(outfit).get<Inventory>();
+			auto party = state_.party;
+			catalog_.sync(restored, party);
+			if (restored != outfit || party.front().gear != member.gear) fail("equipment round trip");
+			characters_.setEquipment(restored, catalog_);
+			const auto* portraits = characters_.equippedPortraits(actor.id);
+			const auto match = std::find_if(actor.equipmentPortraits.begin(), actor.equipmentPortraits.end(),
+				[&](const auto& art) { return restored.equipped(actor.id, catalog_.get(art.item).slot) == art.item; });
+			if (match == actor.equipmentPortraits.end())
+			{
+				if (portraits || characters_.speakerPortraits(actor.name)) fail("stale equipped portrait");
+			}
+			else if (!portraits || portraits->item != match->item
+				|| (!match->inventory.empty() && !portraits->inventory.getSize().x)
+				|| (!match->dialogue.empty() && characters_.speakerPortraits(actor.name) != portraits))
+				fail("incorrect equipment portraits: " + match->item);
+			const auto folder = fs::path("tmp") / "equipment-preview" / std::to_string(i);
+			if (captureEquipment) fs::create_directories(folder);
+			std::set<std::string> covered;
+			for (const auto& [pose, directions] : actor.animations)
+				for (const auto& [facing, clip] : directions)
+				{
+					for (const auto& layer : characters_.activeLayers(clip)) covered.insert(layer.item);
+					if (!captureEquipment && clip.equipment.empty()) continue;
+					const auto& tex = pose == "idle" || pose == "walk"
+						? field_.spriteTexture(clip) : combat.spriteSheet(clip).texture;
+					if (!captureEquipment) continue;
+					const auto name = pose + "_" + facing + ".png";
+					if (fs::path(name).filename() != name) fail("invalid equipment preview name");
+					const bool saved = (pose == "idle" || pose == "walk")
+						? tex.copyToImage().saveToFile(folder / name)
+						: combat.spritePixels(tex).saveToFile(folder / name);
+					if (!saved) fail("cannot export equipment preview " + name);
+				}
+			for (const auto& id : variants[i])
+				if (!covered.contains(id)) fail("missing animation layers for " + id);
+		}
+		characters_.setEquipment(bag_, catalog_);
+		Log::info("verified equipment variants: " + std::to_string(variants.size()));
+	}
 	const auto folder = fs::temp_directory_path() / ("story-test-" + std::to_string(_getpid())
 		+ "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	if (!fs::create_directory(folder)) fail("cannot isolate story saves");
@@ -2194,6 +2268,77 @@ void Game::testStory(sf::RenderWindow& window)
 		tab("all");
 		press(KeyAction::Cancel);
 		restoreSave(snapshot);
+		if (test.contains("tryEquipment"))
+		{
+			const auto items = test.at("tryEquipment").get<std::vector<std::string>>();
+			open(KeyAction::Inventory);
+			click("bagBack"); // The preceding equipment test left the second member selected.
+			const auto equipFromMenu = [&](const std::string& id) {
+				const auto& slot = catalog_.get(id).slot;
+				tab(slot);
+				int row = 0;
+				for (const auto& def : catalog_.items())
+				{
+					if (def.id == id) break;
+					if (def.slot == slot && bag_.count(def.id)) ++row;
+				}
+				const auto target = "list:" + std::to_string(row);
+				click(target);
+				click(target);
+				if (bag_.equipped(hero,slot) != id) fail("inventory equipment swap " + id);
+			};
+			for (const auto& id : items) equipFromMenu(id);
+			draw("inventory_outfit");
+			tab("all");
+			press(KeyAction::Cancel);
+			const auto checkAppearance = [&] {
+				std::set<std::string> active;
+				for (const auto& [pose, directions] : characters_.actor(service_.player()).body.animations)
+					for (const auto& [facing, clip] : directions)
+						for (const auto& layer : characters_.activeLayers(clip)) active.insert(layer.item);
+				for (const auto& id : items)
+					if (!active.contains(id)) fail("outfit not applied to player: " + id);
+				for (const auto& art : characters_.character(hero).equipmentPortraits)
+				{
+					if (std::find(items.begin(), items.end(), art.item) == items.end()) continue;
+					const auto* equipped = characters_.equippedPortraits(hero);
+					if (!equipped || equipped->item != art.item) fail("portrait not restored: " + art.item);
+				}
+			};
+			checkAppearance();
+			roundTrip();
+			checkAppearance();
+			draw("outfit_restored");
+			if (captureEquipment && script.contains("portraitChecks"))
+			{
+				const auto body = characters_.character(hero);
+				const auto lines = script.at("portraitChecks").get<std::vector<std::string>>();
+				const auto captureFaces = [&](const std::string& tag) {
+					for (std::size_t n = 0; n < lines.size(); ++n)
+					{
+						field_.testPortraitLine({body.name, lines[n]}, state_);
+						draw("portrait_" + tag + "_" + std::to_string(n));
+						field_.closeDialogue();
+					}
+				};
+				restoreSave(snapshot);
+				captureFaces("base");
+				for (std::size_t i = 0; i < body.equipmentPortraits.size(); ++i)
+				{
+					const auto& id = body.equipmentPortraits[i].item;
+					if (!bag_.count(id)) continue;
+					const auto tag = std::to_string(i);
+					open(KeyAction::Inventory);
+					if (bag_.equipped(hero,catalog_.get(id).slot) != id) equipFromMenu(id);
+					draw("portrait_bag_" + tag);
+					tab("all");
+					press(KeyAction::Cancel);
+					captureFaces(tag);
+				}
+			}
+			restoreSave(snapshot);
+			Log::info("equipment UI swap and saved appearance passed");
+		}
 		Log::info("inventory kits, keyboard, double click, HP/MP picker, empty stack, slots and legacy save tests passed");
 	};
 
@@ -2442,6 +2587,22 @@ void Game::testStory(sf::RenderWindow& window)
 		click("shopAction");
 		if (bag_.gold || bag_.counts!=original.counts) fail("unfunded purchase");
 		capture("shop_empty_purse");
+		// Walk the whole list once, returning to the first paid item for the usual checks.
+		int freePurchases = 0;
+		for (const auto& entry : event.shop->stock)
+		{
+			if (entry.buy == 0)
+			{
+				if (!freePurchases) capture("shop_free");
+				click("shopAction");
+				click("shopAccept");
+				if (bag_.gold || bag_.count(entry.item) != original.count(entry.item) + 1)
+					fail("free shop purchase " + entry.item);
+				++freePurchases;
+			}
+			press(KeyAction::MoveDown);
+		}
+		Log::info("shop purchases at zero gold: " + std::to_string(freePurchases));
 		bag_.gold = 8*offer.buy;
 		menu_.setInventory(catalog_,bag_);
 		const auto start = bag_;

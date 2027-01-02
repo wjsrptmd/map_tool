@@ -82,25 +82,36 @@ void BattleCharacterAssets::validateAnchor(const Character& character) const
 		maptool::fail("character " + character.id + " anchor is out of range");
 }
 
+const sf::Image& BattleCharacterAssets::spritePixels(const sf::Texture& texture) const
+{
+	auto [cached, added] = spriteImages_.try_emplace(&texture);
+	if (added) cached->second = texture.copyToImage();
+	return cached->second;
+}
+
 const BattleSpriteSheet& BattleCharacterAssets::spriteSheet(const Animation& animation)
 {
-	const auto key = animation.image.generic_string();
+	const auto key = animation.equipmentKey.empty() ? animation.image.generic_string() : animation.equipmentKey;
+	const auto& layers = characters_.activeLayers(animation);
 	if (const auto found = sheets_.find(key); found != sheets_.end())
-		return found->second;
+	{
+		if (found->second.layers == layers) return found->second;
+		spriteImages_.erase(&found->second.texture);
+	}
 
 	if (!std::filesystem::is_regular_file(animation.image))
-		maptool::fail("missing character image " + key);
+		maptool::fail("missing character image " + animation.image.generic_string());
 
-	const auto image = artImage(animation.image);
+	const auto image = characterImage(animation.image, layers);
 	const auto size = image.getSize();
 	const CharacterFrame layout(sheet(), animation, size);
-	BattleSpriteSheet loaded{ sf::Texture(image), {} };
+	BattleSpriteSheet loaded{ sf::Texture(image), layers, {} };
 	loaded.texture.setSmooth(sheet().textureSmooth);
 	loaded.topInsets.reserve(animation.frames);
 	for (int frame = 0; frame < animation.frames; ++frame)
 		loaded.topInsets.push_back(visibleTop(image, layout, frame));
 	Log::info("loaded battle sprite " + key + " " + std::to_string(size.x) + "x" + std::to_string(size.y));
-	return sheets_.emplace(key, std::move(loaded)).first->second;
+	return sheets_.insert_or_assign(key, std::move(loaded)).first->second;
 }
 
 void BattleCharacterAssets::ensureBattleIdle(const std::string& actorDefinitionId)

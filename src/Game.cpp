@@ -143,6 +143,7 @@ void Game::openChapter(const GameSettings& settings)
 	bag_ = {};
 	bag_.gold = catalog_.startingGold(settings.characterId);
 	catalog_.sync(bag_, state_.party);
+	characters_.setEquipment(bag_, catalog_);
 	settings_.party = state_.party;
 	refreshStory();
 }
@@ -270,6 +271,7 @@ void Game::restoreSave(const SaveRecord& record)
 	}
 	auto bag = record.inventory.value_or(Inventory{});
 	catalog_.sync(bag, state.party);
+	characters.setEquipment(bag, catalog_);
 	auto menuParty = state.party;
 	auto party = state.party;
 
@@ -332,6 +334,7 @@ void Game::applyPartyEdits()
 			settings_.party = state_.party;
 			if (catalog_.get(id).equipment())
 			{
+				characters_.setEquipment(bag_, catalog_);
 				menu_.setParty(settings_.party);
 				menu_.playSound("confirm");
 			}
@@ -842,6 +845,7 @@ void Game::updateStory()
 	story_.commit(state_, *running_, option);
 	if (encounter && !running_->replay) battle_.commitVictoryLoot(bag_);
 	catalog_.sync(bag_, state_.party);
+	characters_.setEquipment(bag_, catalog_);
 	settings_.party = state_.party;
 	menu_.setParty(settings_.party);
 	if (const auto& to = running_->destination)

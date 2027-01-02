@@ -79,6 +79,7 @@ public:
 	Cell storyTile(const StoryEvent& event) const;
 	const StoryEvent* storyInteraction(bool interact);
 	std::string stairSound(Cell from, Cell to) const;
+	const sf::Texture& spriteTexture(const Animation& animation);
 	void testInteriorView();
 	void testSlopePicking() const;
 	void testClickFloor(Cell target, const StoryEvent* guard = nullptr);
@@ -102,6 +103,7 @@ public:
 	bool followerOnCue() const noexcept { return returnFollower_.has_value(); }
 	bool directedActor(int actor) const { return directed_.contains(actor); }
 	void testStorySequence(KeyManager& keys);
+	void testPortraitLine(const StoryLine& line, const StoryState& state);
 	int selectedOption() const { return option_; }
 	bool dialogueOpen() const noexcept { return dialogueOpen_; }
 	DialogueDelivery& delivery() { return delivery_; }
@@ -140,7 +142,6 @@ private:
 
 	static sf::Color toSf(Color color);
 	static Cell directionStep(KeyAction action);
-	const sf::Texture& spriteTexture(const Animation& animation);
 	void drawDiamondTile(sf::RenderTarget& out, const std::string& tileId, sf::Vector2f center) const;
 	sf::Vector2f drawTerrainCell(sf::RenderTarget& out, Cell cell, const FieldCameraState& camera,
 		sf::VertexArray* floorShading);
@@ -347,7 +348,12 @@ private:
 	std::vector<float> zoomPresets_{ 1.f };
 	TilePictures pictures_;
 	std::optional<sf::Texture> cliffStrip_;
-	std::map<std::string, sf::Texture> sprites_;
+	struct SpriteSheet
+	{
+		sf::Texture texture;
+		std::vector<EquipmentLayer> layers;
+	};
+	std::map<std::string, SpriteSheet> sprites_;
 	std::map<std::string, sf::Texture> objectTextures_;
 	std::map<std::string, FocusOutline> focusOutlines_;
 	ActorFocus actorFocus_;
